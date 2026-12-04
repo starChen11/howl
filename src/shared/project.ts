@@ -19,6 +19,8 @@ export type PendingDecision =
   | 'vote'
   | 'shoot'
   | 'chat'
+  // RFC-024：遗言复用 speak / skip，但决策点单独标记。
+  | 'last-words'
   // RFC-022 新增决策点。服务端尚未接入时可以不产出这些值（向后兼容）。
   | 'sheriff-signup'
   | 'sheriff-speech'
@@ -98,6 +100,15 @@ export interface SpeechContext {
     | null;
 }
 
+/** 遗言阶段的公开进度（RFC-024）。只含公开事件能推出的东西。 */
+export interface LastWordsView {
+  seats: SeatId[];
+  spoken: SeatId[];
+  current: SeatId | null;
+  selfSpoken: boolean;
+  mode: 'first-night' | 'exile';
+}
+
 export interface ProjectedContext {
   self: { seat: SeatId; role: Role; alive: boolean; personaId: string | null };
   /** 投影后的阶段：夜间的子阶段（seer / witch / hunter 开枪）全部折成 `'NIGHT'`。 */
@@ -139,5 +150,7 @@ export interface ProjectedContext {
   sheriffOrderOptions?: { startSeat: SeatId; direction: SpeechDirection }[];
   /** 发言阶段的顺序；非发言阶段为 undefined。 */
   speech?: SpeechContext;
+  /** 遗言阶段（RFC-024）；非遗言阶段为 undefined。 */
+  lastWords?: LastWordsView;
   pending: PendingDecision;
 }

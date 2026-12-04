@@ -6,6 +6,7 @@ import { pendingChatters } from '@engine/phases/wolf-chat';
 import { step } from '@engine/step';
 
 import { reachDay, speakAll } from '../fixtures/day';
+import { skipLastWords } from '../fixtures/sheriff';
 import { lobbyState, startActionOf } from '../fixtures/states';
 
 /**
@@ -131,6 +132,7 @@ describe('第二夜起夜聊仍然存在（评审 B1）', () => {
     for (const seat of alive) {
       current = step(current, { type: 'VOTE', ts: 20, seat, target: victim }).state;
     }
+    current = skipLastWords(current).state;
 
     expect(current.phase).toBe('NIGHT_WOLF_CHAT');
     // 第二夜的夜聊必须从空开始（上一夜的发声不能带过来）

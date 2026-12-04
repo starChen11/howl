@@ -28,7 +28,12 @@ import { replay } from '@engine/replay';
 import { step } from '@engine/step';
 
 import { anyRoleSeat, run } from '../fixtures/night';
-import { sheriffSignupTrace, signupSeats, skipSheriffElection } from '../fixtures/sheriff';
+import {
+  sheriffSignupTrace,
+  signupSeats,
+  skipLastWords,
+  skipSheriffElection,
+} from '../fixtures/sheriff';
 
 /**
  * RFC-022 · 完整警长竞选与警徽。
@@ -70,7 +75,8 @@ function respondWithdrawals(state: GameState, withdrawOf: (seat: SeatId) => bool
       withdraw: withdrawOf(seat),
     }).state;
   }
-  return current;
+  // RFC-024：只剩一名候选人时竞选直接结束；旧用例从遗言之后继续。
+  return skipLastWords(current).state;
 }
 
 /** 警下投票 / 重投：按当前阶段逐个投票，直到票箱关闭。 */
@@ -86,7 +92,8 @@ function castSheriffVotes(
     const target = targetOf(seat, current.phase);
     current = step(current, { type: 'SHERIFF_VOTE', ts: 230, seat, target }).state;
   }
-  return current;
+  // RFC-024：投票结算后先公布死讯、再遗言；旧用例从遗言之后继续。
+  return skipLastWords(current).state;
 }
 
 /** 完整竞选：指定候选人 → 全员发言 → 退水 → 警下投票。 */
@@ -101,10 +108,12 @@ function runElection(
   const signed = signupSeats(state, candidates).state;
   const spoken = speakCandidates(signed);
   const withdrawn = respondWithdrawals(spoken, options.withdrawOf ?? (() => false));
-  return castSheriffVotes(
+  const voted = castSheriffVotes(
     withdrawn,
     options.voteOf ?? ((seat) => candidates.find((candidate) => candidate !== seat) ?? 'abstain'),
   );
+  // RFC-024：竞选结束后先公布死讯、再遗言；旧用例从遗言之后开始断言。
+  return skipLastWords(voted).state;
 }
 
 /** 一个不是 hunter / seer / witch（默认）且不在禁止集合里的席位。 */
@@ -621,7 +630,7 @@ describe('AC-9 / AC-11 · 警长死亡后的移交与撕徽', () => {
     const deadSheriff = at.killTarget;
     const signed = signupSeats(at.state, [deadSheriff]).state;
     const spoken = speakCandidates(signed);
-    const transferPhase = respondWithdrawals(spoken, () => false);
+    const transferPhase = skipLastWords(respondWithdrawals(spoken, () => false)).state;
     expect(transferPhase.phase).toBe('DAY_BADGE_TRANSFER');
 
     const successor = transferPhase.seats.find((seat) => seat.alive && seat.seat !== deadSheriff);
@@ -645,7 +654,7 @@ describe('AC-9 / AC-11 · 警长死亡后的移交与撕徽', () => {
     const deadSheriff = at.killTarget;
     const signed = signupSeats(at.state, [deadSheriff]).state;
     const spoken = speakCandidates(signed);
-    const transferPhase = respondWithdrawals(spoken, () => false);
+    const transferPhase = skipLastWords(respondWithdrawals(spoken, () => false)).state;
 
     const torn = step(transferPhase, {
       type: 'BADGE_TRANSFER',
@@ -664,7 +673,7 @@ describe('AC-9 / AC-11 · 警长死亡后的移交与撕徽', () => {
     const deadSheriff = at.killTarget;
     const signed = signupSeats(at.state, [deadSheriff]).state;
     const spoken = speakCandidates(signed);
-    const transferPhase = respondWithdrawals(spoken, () => false);
+    const transferPhase = skipLastWords(respondWithdrawals(spoken, () => false)).state;
 
     const otherDead = transferPhase.seats.find((seat) => seat.alive && seat.seat !== deadSheriff);
     if (otherDead === undefined) throw new Error('没有其他存活者');
@@ -691,8 +700,9 @@ describe('AC-13 · 竞选期狼人自曝：吞警徽、公布死讯、入夜', (
     const at = atSignup();
     const wolf = anyRoleSeat(at.state, 'wolf');
 
-    const acted = run(at.state, { type: 'SELF_EXPOSE', ts: 340, seat: wolf });
-    const events = [...at.events, ...acted.events];
+    const exposed = run(at.state, { type: 'SELF_EXPOSE', ts: 340, seat: wolf });
+    const acted = { state: skipLastWords(exposed.state).state };
+    const events = [...at.events, ...exposed.events];
 
     expect(sheriffSeatOf(acted.state)).toBeNull();
     expect(badgeOf(acted.state)).toBe('none');
@@ -710,7 +720,8 @@ describe('AC-13 · 竞选期狼人自曝：吞警徽、公布死讯、入夜', (
     const at = atSignup({ killTarget: hunter });
     const wolf = anyRoleSeat(at.state, 'wolf');
 
-    const acted = run(at.state, { type: 'SELF_EXPOSE', ts: 341, seat: wolf });
+    const exposed = run(at.state, { type: 'SELF_EXPOSE', ts: 341, seat: wolf });
+    const acted = { state: skipLastWords(exposed.state).state };
     expect(sheriffSeatOf(acted.state)).toBeNull();
     expect(acted.state.phase).toBe('NIGHT_HUNTER_SHOOT');
     expect(acted.state.seats.find((seat) => seat.seat === hunter)?.alive).toBe(false);
@@ -808,6 +819,11 @@ describe('AC-15 · 竞选、票权与移交全部进入事件流且可重放', (
       push(result.state, result.events);
     }
 
+    if (current.phase === 'DAY_LAST_WORDS') {
+      const skipped = skipLastWords(current);
+      push(skipped.state, skipped.events);
+    }
+
     expect(sheriffSeatOf(current)).toBe(sheriff);
     expect(current.phase).toBe('DAY_SHERIFF_ORDER');
 
@@ -865,7 +881,7 @@ describe('AC-10 · 白天放逐警长：先结算死亡，再移交，然后入�
     const signed = signupSeats(at.state, [sheriff, rival]).state;
     const spoken = speakCandidates(signed);
     const voting = respondWithdrawals(spoken, (seat) => seat === rival);
-    const elected = castSheriffVotes(voting, () => sheriff);
+    const elected = skipLastWords(castSheriffVotes(voting, () => sheriff)).state;
     expect(sheriffSeatOf(elected)).toBe(sheriff);
 
     const option = sheriffOrderOptions(elected)[0];
@@ -897,6 +913,7 @@ describe('AC-10 · 白天放逐警长：先结算死亡，再移交，然后入�
     for (const seat of alive) {
       current = step(current, { type: 'VOTE', ts: 510, seat, target: sheriff }).state;
     }
+    current = skipLastWords(current).state;
 
     expect(current.phase).toBe('DAY_BADGE_TRANSFER');
     expect(current.sheriffSeat).toBe(sheriff);
@@ -925,6 +942,7 @@ describe('AC-10 · 白天放逐警长：先结算死亡，再移交，然后入�
     for (const seat of alive) {
       current = step(current, { type: 'VOTE', ts: 520, seat, target: sheriff }).state;
     }
+    current = skipLastWords(current).state;
     expect(current.phase).toBe('DAY_BADGE_TRANSFER');
 
     const torn = step(current, {
@@ -949,6 +967,7 @@ describe('AC-10 · 白天放逐警长：先结算死亡，再移交，然后入�
     for (const seat of alive) {
       current = step(current, { type: 'VOTE', ts: 550, seat, target: hunter }).state;
     }
+    current = skipLastWords(current).state;
     expect(current.phase).toBe('DAY_HUNTER_SHOOT');
 
     const shot = step(current, {

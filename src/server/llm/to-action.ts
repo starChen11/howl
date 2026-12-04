@@ -63,6 +63,7 @@ function phaseAllows(action: Decision['action'], ctx: DecisionContext): boolean 
       return (
         ctx.phase === 'DAY_SPEECH' ||
         ctx.phase === 'DAY_PK_SPEECH' ||
+        ctx.phase === 'DAY_LAST_WORDS' ||
         ctx.phase === 'DAY_SHERIFF_SPEECH' ||
         ctx.phase === 'DAY_SHERIFF_PK' ||
         ctx.phase === 'DAY_SHERIFF_FINAL_SPEECH'

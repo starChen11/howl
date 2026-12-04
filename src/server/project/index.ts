@@ -70,6 +70,21 @@ function speechContextOf(state: GameState, observer: SeatId): ProjectedContext['
   };
 }
 
+/** 遗言阶段的公开进度（RFC-024）。只读状态里的派生字段，不额外计算顺序。 */
+function lastWordsContextOf(state: GameState, observer: SeatId): ProjectedContext['lastWords'] {
+  const lastWords = state.lastWords;
+  if (state.phase !== 'DAY_LAST_WORDS' || lastWords === undefined) return undefined;
+  const seats = [...lastWords.seats].sort((a, b) => a - b);
+  const spoken = [...lastWords.spoken];
+  return {
+    seats,
+    spoken,
+    current: seats.find((seat) => !spoken.includes(seat)) ?? null,
+    selfSpoken: spoken.includes(observer),
+    mode: lastWords.mode,
+  };
+}
+
 /**
  * 上下文投影（RFC-007 §2.1 / §2.3）。
  *
@@ -144,6 +159,7 @@ export function project(input: ProjectInput): ProjectedContext {
     .map((seat) => seat.seat);
 
   const speechCtx = speechContextOf(state, observer);
+  const lastWordsCtx = lastWordsContextOf(state, observer);
 
   return {
     self: {
@@ -169,6 +185,7 @@ export function project(input: ProjectInput): ProjectedContext {
       ? { sheriffOrderOptions: sheriffOrderOptions(state) }
       : {}),
     ...(speechCtx === undefined ? {} : { speech: speechCtx }),
+    ...(lastWordsCtx === undefined ? {} : { lastWords: lastWordsCtx }),
     pending,
     ...(self.role === 'wolf' && self.alive
       ? {

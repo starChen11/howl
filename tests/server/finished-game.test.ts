@@ -84,6 +84,14 @@ async function playToFinish(
           action = { type: 'HUNTER_SHOOT', ts: 1, seat: hunter };
           break;
         }
+        case 'DAY_LAST_WORDS': {
+          const seat = state.lastWords?.seats.find(
+            (candidate) => !(state.lastWords?.spoken ?? []).includes(candidate),
+          );
+          if (seat === undefined) return record;
+          action = { type: 'SPEECH_SKIP', ts: 1, seat };
+          break;
+        }
         case 'DAY_SPEECH': {
           // 必须问引擎「现在轮到谁」——自己按座位挑会被判 NOT_YOUR_TURN。
           const speaker = currentSpeaker(state);

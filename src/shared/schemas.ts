@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ACTION_TYPES, WITCH_POTIONS } from './actions';
 import {
+  LAST_WORDS_MODES,
   PHASES,
   ROLES,
   SEAT_IDS,
@@ -37,6 +38,7 @@ export const witchPotionSchema = z.enum(WITCH_POTIONS);
 export const speechDirectionSchema = z.enum(SPEECH_DIRECTIONS);
 export const sheriffVoteRoundSchema = z.enum(SHERIFF_VOTE_ROUNDS);
 export const sheriffElectionFailureReasonSchema = z.enum(SHERIFF_ELECTION_FAILURE_REASONS);
+export const lastWordsModeSchema = z.enum(LAST_WORDS_MODES);
 
 /** `self:<seat>` 的合法集合由 `SEAT_IDS` 派生，不存在两个地方各写一份座位表的可能。 */
 export const SELF_VISIBILITY_PATTERN = new RegExp(
@@ -347,6 +349,22 @@ export const DayStartedPayloadSchema = z.object({
   speechStartSeat: seatIdSchema,
 });
 
+/* ---- RFC-024 · 首夜与放逐遗言 ---- */
+
+export const LastWordsStartedPayloadSchema = z.object({
+  day: z.number().int().min(1),
+  seats: z.array(seatIdSchema),
+  mode: lastWordsModeSchema,
+  hunterShotPending: z.boolean(),
+});
+
+export const LastWordsPayloadSchema = z.object({
+  seat: seatIdSchema,
+  text: z.string(),
+});
+
+export const LastWordsSkippedPayloadSchema = z.object({ seat: seatIdSchema });
+
 export const GameEndedPayloadSchema = z.object({
   result: z.enum(['wolf', 'good']),
   condition: z.string().min(1),
@@ -434,4 +452,7 @@ export const PAYLOAD_SCHEMAS = {
   BADGE_TRANSFERRED: BadgeTransferredPayloadSchema,
   BADGE_DESTROYED: BadgeDestroyedPayloadSchema,
   SHERIFF_ORDER_CHOSEN: SheriffOrderChosenPayloadSchema,
+  LAST_WORDS_STARTED: LastWordsStartedPayloadSchema,
+  LAST_WORDS: LastWordsPayloadSchema,
+  LAST_WORDS_SKIPPED: LastWordsSkippedPayloadSchema,
 } as const;

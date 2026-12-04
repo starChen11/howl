@@ -28,6 +28,7 @@ const EXPECTED_PHASES = [
   'DAY_SHERIFF_RUNOFF',
   'DAY_SHERIFF_RESULT',
   'DAY_ANNOUNCE',
+  'DAY_LAST_WORDS',
   'DAY_BADGE_TRANSFER',
   'DAY_SHERIFF_ORDER',
   'DAY_SPEECH',
@@ -41,19 +42,19 @@ const EXPECTED_PHASES = [
 ] as const;
 
 describe('AC-5 · Phase 的取值集合', () => {
-  it('恰好 26 个取值，且与 RFC 列出的取值逐项一致', () => {
-    expect(PHASES).toHaveLength(26);
+  it('恰好 27 个取值，且与 RFC 列出的取值逐项一致', () => {
+    expect(PHASES).toHaveLength(27);
     expect([...PHASES]).toEqual([...EXPECTED_PHASES]);
-    expect(new Set(PHASES).size).toBe(26);
+    expect(new Set(PHASES).size).toBe(27);
   });
 
   it('是封闭联合：列表外的取值无法赋给 Phase', () => {
-    // @ts-expect-error 'NIGHT_MOON' 不在 26 个取值里
+    // @ts-expect-error 'NIGHT_MOON' 不在 27 个取值里
     const unknownPhase: Phase = 'NIGHT_MOON';
     expect(unknownPhase).toBe('NIGHT_MOON');
   });
 
-  it('类型集合与运行时数组完全相等（加第 27 个类型成员会编译失败）', () => {
+  it('类型集合与运行时数组完全相等（加第 28 个类型成员会编译失败）', () => {
     // 评审 M1：只加类型成员、不改数组时，运行时断言与上面的夹具都仍然通过。
     // toEqualTypeOf 是双向精确比较，多一个少一个都编译失败。
     expectTypeOf<Phase>().toEqualTypeOf<(typeof EXPECTED_PHASES)[number]>();

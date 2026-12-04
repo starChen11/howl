@@ -42,6 +42,8 @@ export const DEFAULT_TRANSITIONS: TransitionTable = {
   DAY_SHERIFF_RESULT: [],
   // DAY_ANNOUNCE 是自动阶段（天亮由 step 的自动循环推进），所以它没有允许的 action。
   DAY_ANNOUNCE: [],
+  // RFC-024：遗言复用 SPEECH / SPEECH_SKIP；死人也必须能提交。
+  DAY_LAST_WORDS: ['SPEECH', 'SPEECH_SKIP'],
   // 警徽移交 / 警长定序只在需要时进入，均为玩家动作阶段。
   DAY_BADGE_TRANSFER: ['BADGE_TRANSFER'],
   DAY_SHERIFF_ORDER: ['SHERIFF_ORDER'],

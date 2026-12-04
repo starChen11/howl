@@ -10,6 +10,7 @@ import {
   timeoutForPhase,
 } from '@server/config/phase-timers';
 import { nextActor, pendingForPhase, isPlayerPhase, runGame } from '@server/orchestrator';
+import { skipLastWordsInRegistry } from '../helpers/sheriff';
 import { project } from '@server/project';
 import { phaseTimer } from '@server/project/timer';
 import { buildReplaySnapshot } from '@server/replay/snapshot';
@@ -212,6 +213,10 @@ async function castSheriffVotes(
       seat,
       target: votes[seat] ?? 'abstain',
     });
+  }
+  // RFC-024：竞选结果后先公布死讯、再遗言；旧用例从遗言之后继续。
+  if (registry.stateOf(current).phase === 'DAY_LAST_WORDS') {
+    current = await skipLastWordsInRegistry(registry, session, current);
   }
   return current;
 }

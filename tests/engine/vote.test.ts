@@ -6,6 +6,7 @@ import { outcomeOf, tallyOf } from '@engine/phases/vote';
 import { step } from '@engine/step';
 
 import { reachDay, speakAll, voteAll } from '../fixtures/day';
+import { skipLastWords } from '../fixtures/sheriff';
 
 /**
  * AC-5 ~ AC-9：投票、公布、放逐与重投（RFC-004 §2.3）。
@@ -127,6 +128,8 @@ describe('AC-7 · 唯一最高票者被放逐', () => {
     const died = events.find((event) => event.type === 'PLAYER_DIED');
     expect(died?.payload).toEqual({ seat: victim, cause: 'lynch' });
     if (events[0] !== undefined) expect(events.length).toBeGreaterThan(0);
+    // RFC-024：放逐后先遗言；旧用例从遗言之后继续断言。
+    current = skipLastWords(current).state;
     // 放逐之后进入下一夜（`NIGHT_WOLF_CHAT` 被跳过，与 START 一致）
     expect(current.phase).toBe('NIGHT_WOLF_CHAT');
     expect(current.seats.find((seat) => seat.seat === victim)?.alive).toBe(false);

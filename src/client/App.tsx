@@ -10,6 +10,7 @@ import {
   hasCastSheriffVote,
   hasPendingSheriffChoice,
   isSheriffElectionPhase,
+  lastWordsViewOf,
   maskDeathsDuringElection,
   ownWithdrawalDecision,
   sheriffElectionOf,
@@ -201,15 +202,22 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const lines: SpeechLine[] = useMemo(() => {
     if (safeView === null) return [];
     const committed = safeView.publicEvents
-      .filter((event) => event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH')
+      .filter(
+        (event) =>
+          event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
+      )
       .map((event) => {
         const payload = event.payload as { seat: number; text: string };
         return {
           id: event.seq,
           seat: payload.seat,
           text: payload.text,
-          // 竞选发言与白天发言分开显示，避免把竞选进度误读成第一天的正式发言。
-          ...(event.type === 'SHERIFF_SPEECH' ? { tag: '竞选发言' } : {}),
+          // 竞选发言、遗言与白天发言分开显示，避免把阶段进度误读成正式发言。
+          ...(event.type === 'SHERIFF_SPEECH'
+            ? { tag: '竞选发言' }
+            : event.type === 'LAST_WORDS'
+              ? { tag: '遗言' }
+              : {}),
         };
       })
       // 同一个人连续两条完全相同的正文只保留一条（引擎正常不会产生；
@@ -284,6 +292,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       : null);
   const speaking = board.speakingSeat;
   const myTurn = speaking === selfSeat;
+  const lastWords = lastWordsViewOf(display);
+  const lastWordsMine = lastWords !== null && lastWords.current === selfSeat;
   const speechCopy = speechCopyFor(ctx.phase);
 
   const expose = async () => {
@@ -483,7 +493,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             onTransfer={(target) => void sheriffAction({ type: 'BADGE_TRANSFER', target })}
           />
         ) : null}
-        {display.self.alive && myTurn ? (
+        {(display.self.alive && myTurn) || lastWordsMine ? (
           <SpeechInput
             remaining={remaining ?? 0}
             onSubmit={submit}
@@ -668,6 +678,13 @@ function speechCopyFor(phase: string): SpeechCopy {
         heading: '警长归票发言',
         hint: '所有人都说完了。这是你额外的一次归票发言，说完就进入投票。',
         submitLabel: '归票发言',
+        skipLabel: '跳过',
+      };
+    case 'DAY_LAST_WORDS':
+      return {
+        heading: '遗言',
+        hint: '你已经出局。这是你最后一段公开发言：可以留下判断、提醒或怀疑对象。',
+        submitLabel: '发表遗言',
         skipLabel: '跳过',
       };
     default:

@@ -24,6 +24,8 @@ export interface PhaseTimers {
   badgeTransferMs: number;
   sheriffOrderMs: number;
   sheriffFinalSpeechMs: number;
+  /* ---- RFC-024：遗言（默认 120 秒，可配） ---- */
+  lastWordsMs: number;
 }
 
 export const DEFAULT_PHASE_TIMERS: PhaseTimers = {
@@ -45,6 +47,7 @@ export const DEFAULT_PHASE_TIMERS: PhaseTimers = {
   badgeTransferMs: 120_000,
   sheriffOrderMs: 120_000,
   sheriffFinalSpeechMs: 120_000,
+  lastWordsMs: 120_000,
 };
 
 function readMs(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -85,6 +88,7 @@ export function loadPhaseTimers(env: NodeJS.ProcessEnv = process.env): PhaseTime
       'HOWL_SHERIFF_FINAL_SPEECH_MS',
       DEFAULT_PHASE_TIMERS.sheriffFinalSpeechMs,
     ),
+    lastWordsMs: readMs(env, 'HOWL_LAST_WORDS_MS', DEFAULT_PHASE_TIMERS.lastWordsMs),
   };
 }
 
@@ -130,6 +134,8 @@ export function timeoutForPhase(phase: string, timers: PhaseTimers): number | nu
       return timers.sheriffOrderMs;
     case 'DAY_SHERIFF_FINAL_SPEECH':
       return timers.sheriffFinalSpeechMs;
+    case 'DAY_LAST_WORDS':
+      return timers.lastWordsMs;
     default:
       return null;
   }

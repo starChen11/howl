@@ -48,6 +48,8 @@ export default defineConfig({
       HOWL_WOLF_VOTE_MS: '3000',
       HOWL_WOLF_READY_MS: '0',
       HOWL_WOLF_VOTE_DELAY_MS: '0',
+      // RFC-024：遗言在 e2e 里不必等真实的 120 秒。
+      HOWL_LAST_WORDS_MS: '3000',
     },
   },
 });

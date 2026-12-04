@@ -82,6 +82,7 @@ function goalOf(ctx: ProjectedContext): string {
   if (!ctx.self.alive) {
     // 出局不等于没事做：轮到你开枪时要说清这一点。
     if (ctx.pending === 'shoot') return '你已出局，但可以开枪带走一个人（或不开枪）。';
+    if (ctx.pending === 'last-words') return '你已出局，现在可以发表遗言（也可以跳过）。';
     return '你已经出局，只能旁观。';
   }
   switch (ctx.self.role) {

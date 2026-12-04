@@ -316,6 +316,9 @@ test.describe('复盘（RFC-014）', () => {
         case 'shoot':
           await act(body.version, { type: 'HUNTER_SHOOT', ts, seat });
           break;
+        case 'last-words':
+          await act(body.version, { type: 'SPEECH_SKIP', ts, seat });
+          break;
         case 'sheriff-signup':
           await act(body.version, { type: 'SHERIFF_SIGNUP', ts, seat, run: false });
           break;
@@ -407,19 +410,28 @@ test.describe('首页入口（RFC-016）', () => {
 });
 
 test.describe('猎人出局（回归：曾经卡死）', () => {
-  test('玩家是猎人、夜里被杀后能自己选开枪，且对局继续', async ({ page }) => {
+  test('玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续', async ({ page }) => {
     // seed=2：1 号固定是猎人，并在第一夜被刀。
     await page.goto('/?seed=2');
     await expect(page.locator('.app')).toBeVisible();
     await dismissResultModal(page);
 
-    // 首夜死讯公布前先过警长竞选；之后才进入猎人开枪。
-    for (let guard = 0; guard < 40; guard += 1) {
+    // 首夜死讯公布前先过警长竞选；之后进入遗言，再进入猎人开枪。
+    for (let guard = 0; guard < 60; guard += 1) {
       await dismissResultModal(page);
       if ((await page.getByRole('button', { name: '不开枪' }).count()) > 0) break;
+      if ((await page.getByRole('textbox', { name: '遗言' }).count()) > 0) break;
       if (await passSheriffElection(page)) continue;
       await page.waitForTimeout(100);
     }
+
+    // RFC-024：首夜猎人先遗言，再决定是否开枪。死者本人也能输入。
+    const lastWords = page.getByRole('textbox', { name: '遗言' });
+    await expect(lastWords).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('遗言').first()).toBeVisible();
+    await lastWords.fill('我先走一步，3 号像狼。');
+    await page.getByRole('button', { name: '发表遗言', exact: true }).click();
+    await expect(page.getByText('我先走一步，3 号像狼。')).toBeVisible({ timeout: 10_000 });
 
     // 出局后出现开枪选择（不是只剩「打开真相视图」）
     await expect(page.getByRole('button', { name: '不开枪' })).toBeVisible({ timeout: 30_000 });

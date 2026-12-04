@@ -41,6 +41,8 @@ export function phaseLabel(phase: string): string {
       return '警长结果';
     case 'DAY_ANNOUNCE':
       return '天亮公布';
+    case 'DAY_LAST_WORDS':
+      return '遗言';
     case 'DAY_BADGE_TRANSFER':
       return '警徽移交';
     case 'DAY_SHERIFF_ORDER':

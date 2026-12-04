@@ -18,10 +18,12 @@ export function SeatGrid({
       <h2>席位</h2>
       <ul className="seats__list">
         {seats.map((seat) => {
-          const status = !seat.alive
-            ? '已出局'
-            : seat.speaking
+          const status = seat.speaking
+            ? seat.alive
               ? '正在发言'
+              : '发表遗言'
+            : !seat.alive
+              ? '已出局'
               : seat.hasSpoken
                 ? '已发言'
                 : '未发言';
@@ -35,7 +37,7 @@ export function SeatGrid({
           return (
             <li
               key={seat.seat}
-              className={`seat seat--${!seat.alive ? 'dead' : seat.speaking ? 'speaking' : 'alive'}`}
+              className={`seat seat--${seat.speaking ? 'speaking' : !seat.alive ? 'dead' : 'alive'}`}
             >
               <button
                 type="button"

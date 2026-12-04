@@ -1,5 +1,10 @@
 import type { SeatId, SheriffBadgeState, SpeechDirection } from '@shared/domain';
-import type { SheriffElectionStep, SheriffElectionView, ProjectedContext } from '@shared/project';
+import type {
+  LastWordsView,
+  ProjectedContext,
+  SheriffElectionStep,
+  SheriffElectionView,
+} from '@shared/project';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 
@@ -379,6 +384,46 @@ export function sheriffFailureReasonLabel(reason: string): string {
   }
 }
 
+/**
+ * 遗言阶段的公开进度（RFC-024）。
+ *
+ * 服务端投影给出权威的 `lastWords`；旧投影 / 客户端实测夹具没有该字段时，退回公开事件推导，
+ * 保证 `DAY_LAST_WORDS` 的输入框与席位标记不会因为缺字段而消失。
+ */
+export function lastWordsViewOf(ctx: ProjectedContext): LastWordsView | null {
+  if (ctx.phase !== 'DAY_LAST_WORDS') return null;
+  if (ctx.lastWords !== undefined) return ctx.lastWords;
+
+  let seats: number[] = [];
+  let mode: LastWordsView['mode'] = 'first-night';
+  let startIndex = -1;
+  ctx.publicEvents.forEach((event, index) => {
+    if (event.type !== 'LAST_WORDS_STARTED') return;
+    const payload = event.payload as {
+      seats?: number[];
+      mode?: LastWordsView['mode'];
+    };
+    seats = [...(payload.seats ?? [])].sort((a, b) => a - b);
+    mode = payload.mode ?? 'first-night';
+    startIndex = index;
+  });
+  if (startIndex === -1) return null;
+
+  const spoken = ctx.publicEvents
+    .slice(startIndex + 1)
+    .filter((event) => event.type === 'LAST_WORDS' || event.type === 'LAST_WORDS_SKIPPED')
+    .map((event) => (event.payload as { seat?: number }).seat)
+    .filter((seat): seat is number => typeof seat === 'number');
+
+  return {
+    seats: seats as LastWordsView['seats'],
+    spoken: spoken as LastWordsView['spoken'],
+    current: (seats.find((seat) => !spoken.includes(seat)) ?? null) as LastWordsView['current'],
+    selfSpoken: spoken.includes(ctx.self.seat),
+    mode,
+  };
+}
+
 /** 公开事件里「谁说过话」。 */
 export function spokenSeats(ctx: ProjectedContext): number[] {
   // **只算最近一天**：跨天累加会让第二天开局时所有人都显示「已发言」（C-121）。
@@ -523,6 +568,10 @@ function rotateAlive(
  * - `DAY_SPEECH` 必须服从 `SHERIFF_ORDER_CHOSEN` 的起点与方向。
  */
 export function speakingSeat(ctx: ProjectedContext): number | null {
+  if (ctx.phase === 'DAY_LAST_WORDS') {
+    return lastWordsViewOf(ctx)?.current ?? null;
+  }
+
   if (ctx.phase === 'DAY_SHERIFF_SPEECH' || ctx.phase === 'DAY_SHERIFF_PK') {
     return sheriffSpeakingSeat(ctx);
   }
@@ -563,7 +612,14 @@ export function buildBoard(ctx: ProjectedContext): BoardView {
   const election = sheriffElectionOf(safe);
   const electionActive = election.phase !== null;
   const sheriff = effectiveSheriffSeat(safe);
-  const spoken = new Set(electionActive ? sheriffSpokenSeats(safe) : spokenSeats(safe));
+  const lastWords = lastWordsViewOf(safe);
+  const spoken = new Set(
+    lastWords !== null
+      ? lastWords.spoken
+      : electionActive
+        ? sheriffSpokenSeats(safe)
+        : spokenSeats(safe),
+  );
   const speaking = speakingSeat(safe);
   const withdrawn = new Set<number>(election.withdrawn);
   const alive: readonly number[] = safe.aliveSeats;
@@ -608,6 +664,10 @@ export function boardAnnouncement(ctx: ProjectedContext): string {
   const sheriff = effectiveSheriffSeat(safe);
   const sheriffText = typeof sheriff === 'number' ? `，警长 ${sheriff} 号` : '';
   return `你是 ${safe.self.seat} 号，${dayLabel(safe.day, safe.phase)}，${phaseLabel(safe.phase)}${sheriffText}${
-    speaking === null ? '' : `，轮到 ${speaking} 号发言`
+    speaking === null
+      ? ''
+      : safe.phase === 'DAY_LAST_WORDS'
+        ? `，轮到 ${speaking} 号发表遗言`
+        : `，轮到 ${speaking} 号发言`
   }。`;
 }

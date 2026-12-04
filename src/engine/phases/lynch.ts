@@ -2,12 +2,11 @@ import type { GameState } from '@shared/domain';
 import { EFFECT_ORDER } from '@shared/effects';
 
 import { applyEffects } from '../effects';
+import { startLastWordsDraft } from './last-words';
 import { seatAt } from '../queries';
 import { DEATH_APPLIERS } from '../resolve/deaths';
 import type { EventDraft } from '../step';
 import { checkWin } from '../win';
-import { enterNight } from './vote';
-import { phaseChangedDraft } from './visibility';
 
 /**
  * 放逐与放逐后的开枪（RFC-004 §2.4）。
@@ -52,18 +51,10 @@ export function lynchEntry(state: GameState): EventDraft[] {
     return drafts;
   }
 
-  // RUL-1：只有被放逐的是 hunter 时才进开枪阶段；且他必须是刚出局的那个。
-  if (seatAt(state, lynched).role === 'hunter') {
-    drafts.push(phaseChangedDraft('DAY_LYNCH', 'DAY_HUNTER_SHOOT'));
-    return drafts;
-  }
-
-  // RFC-022 §3.3：警长被放逐后先移交/撕徽，再进入夜晚。
-  if (state.sheriffSeat === lynched) {
-    drafts.push(phaseChangedDraft('DAY_LYNCH', 'DAY_BADGE_TRANSFER'));
-    return drafts;
-  }
-
-  drafts.push(...enterNight('DAY_LYNCH'));
+  // RFC-024：放逐先落地死亡并判负，未终局才让被放逐者发表遗言。
+  // hunter / 警长 / 入夜的去向都在遗言结束后处理（RUL-19）。
+  drafts.push(
+    ...startLastWordsDraft(state, [lynched], 'exile', seatAt(state, lynched).role === 'hunter'),
+  );
   return drafts;
 }

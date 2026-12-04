@@ -1,5 +1,6 @@
 import type { Action } from './actions';
 import type {
+  LastWordsMode,
   Phase,
   Role,
   RngState,
@@ -180,6 +181,29 @@ export interface SheriffOrderChosenPayload {
   direction: SpeechDirection;
 }
 
+/* ---------------------------------------------------------------------------
+ * RFC-024 · 首夜与放逐遗言
+ * ------------------------------------------------------------------------- */
+
+/** 遗言开始。`seats` 已按座位升序；`mode` 决定结束后的去向。 */
+export interface LastWordsStartedPayload {
+  day: number;
+  seats: SeatId[];
+  mode: LastWordsMode;
+  hunterShotPending: boolean;
+}
+
+/** 一条遗言正文（公开事件，复盘与事件面板都能看到）。 */
+export interface LastWordsPayload {
+  seat: SeatId;
+  text: string;
+}
+
+/** 放弃遗言。与 `SPEECH_SKIPPED` 一样也算「说完了」，游标继续前进。 */
+export interface LastWordsSkippedPayload {
+  seat: SeatId;
+}
+
 /**
  * 放逐票型公布（RFC-004，RFC-022 §13.4 扩展）。
  *
@@ -242,6 +266,11 @@ export interface GameEventMap {
   BADGE_TRANSFERRED: BadgeTransferredPayload;
   BADGE_DESTROYED: BadgeDestroyedPayload;
   SHERIFF_ORDER_CHOSEN: SheriffOrderChosenPayload;
+
+  /* ---- RFC-024 · 首夜与放逐遗言 ---- */
+  LAST_WORDS_STARTED: LastWordsStartedPayload;
+  LAST_WORDS: LastWordsPayload;
+  LAST_WORDS_SKIPPED: LastWordsSkippedPayload;
 
   /**
    * 阶段推进（RFC-003 引入）。
@@ -313,6 +342,9 @@ export const GAME_EVENT_TYPES = [
   'BADGE_TRANSFERRED',
   'BADGE_DESTROYED',
   'SHERIFF_ORDER_CHOSEN',
+  'LAST_WORDS_STARTED',
+  'LAST_WORDS',
+  'LAST_WORDS_SKIPPED',
   'PHASE_CHANGED',
   'AI_THOUGHT',
   'GAME_ENDED',

@@ -68,6 +68,7 @@ export function legalTargetsOf(
 
     case 'speak':
     case 'chat':
+    case 'last-words':
       return [];
 
     /* ---- RFC-022 · 竞选 ---- */

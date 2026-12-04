@@ -184,6 +184,34 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
         entries.push({ seq: event.seq, day, phase, text: `${String(payload['seat'])} 号自曝` });
         break;
 
+      /* ---- RFC-024 · 首夜与放逐遗言 ---- */
+      case 'LAST_WORDS_STARTED': {
+        const seats = payload['seats'] as number[];
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${payload['mode'] === 'first-night' ? '首夜' : '放逐'}遗言开始：${seats.join('、')} 号按座位顺序发言`,
+        });
+        break;
+      }
+      case 'LAST_WORDS':
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${String(payload['seat'])} 号遗言：${String(payload['text'])}`,
+        });
+        break;
+      case 'LAST_WORDS_SKIPPED':
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${String(payload['seat'])} 号放弃遗言`,
+        });
+        break;
+
       /* ---- RFC-022 · 警长竞选 / 警徽（全部写入复盘，不丢数据） ---- */
       case 'SHERIFF_ELECTION_STARTED':
         entries.push({ seq: event.seq, day, phase, text: '警长竞选开始' });

@@ -17,7 +17,7 @@ import { directionLabel, sheriffFailureReasonLabel } from '../game-state';
 export interface PanelEntry {
   seq: number;
   day: number;
-  kind: 'death' | 'banish' | 'vote' | 'sheriff';
+  kind: 'death' | 'banish' | 'vote' | 'sheriff' | 'last-words';
   text: string;
   /** 发言流里可以定位到的 `seq`；没有对应发言时为 `null`。 */
   anchor: number | null;
@@ -38,7 +38,10 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
 
   // 发言事件按 seq 递增，方便「找此前的最后一条」。
   const speeches = ctx.publicEvents
-    .filter((event) => event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH')
+    .filter(
+      (event) =>
+        event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
+    )
     .map((event) => event.seq);
 
   const anchorFor = (seq: number): number | null => {
@@ -80,6 +83,43 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
           anchor: anchorFor(event.seq),
         });
       }
+      continue;
+    }
+
+    /* ---- RFC-024 · 遗言 ---- */
+    if (event.type === 'LAST_WORDS_STARTED') {
+      const payload = event.payload as { seats: number[]; mode: 'first-night' | 'exile' };
+      entries.push({
+        seq: event.seq,
+        day,
+        kind: 'last-words',
+        text: `${payload.mode === 'first-night' ? '首夜' : '白天'}遗言：${payload.seats.map((seat) => `${seat} 号`).join('、')}`,
+        anchor: anchorFor(event.seq),
+      });
+      continue;
+    }
+
+    if (event.type === 'LAST_WORDS') {
+      const payload = event.payload as { seat: number; text: string };
+      entries.push({
+        seq: event.seq,
+        day,
+        kind: 'last-words',
+        text: `${payload.seat} 号遗言：${payload.text}`,
+        anchor: event.seq,
+      });
+      continue;
+    }
+
+    if (event.type === 'LAST_WORDS_SKIPPED') {
+      const payload = event.payload as { seat: number };
+      entries.push({
+        seq: event.seq,
+        day,
+        kind: 'last-words',
+        text: `${payload.seat} 号放弃遗言`,
+        anchor: event.seq,
+      });
       continue;
     }
 

@@ -2,6 +2,7 @@ import type { Action } from '@shared/actions';
 import type { GameState } from '@shared/domain';
 import type { GameEvent } from '@shared/events';
 
+import { nextLastWordsSpeaker } from '@engine/phases/last-words';
 import {
   activeCandidatesOf,
   nextSheriffFinalSpeaker,
@@ -31,7 +32,23 @@ export interface EngineRun {
   events: GameEvent[];
 }
 
-/** 让所有还没表态的席位选择「不上警」，把竞选推进到 `DAY_SHERIFF_RESULT`。 */
+/** 把首夜遗言全部跳过（引擎级）。 */
+export function skipLastWords(state: GameState): EngineRun {
+  let current = state;
+  const events: GameEvent[] = [];
+
+  for (let guard = 0; guard < 20 && current.phase === 'DAY_LAST_WORDS'; guard += 1) {
+    const seat = nextLastWordsSpeaker(current);
+    if (seat === undefined) break;
+    const result = step(current, { type: 'SPEECH_SKIP', ts: 1, seat });
+    current = result.state;
+    events.push(...result.events);
+  }
+
+  return { state: current, events };
+}
+
+/** 让所有还没表态的席位选择「不上警」，把竞选与首夜遗言一起推进到天亮之后。 */
 export function skipSheriffElection(state: GameState): EngineRun {
   let current = state;
   const events: GameEvent[] = [];
@@ -44,14 +61,51 @@ export function skipSheriffElection(state: GameState): EngineRun {
     events.push(...result.events);
   }
 
+  if (current.phase === 'DAY_LAST_WORDS') {
+    const skipped = skipLastWords(current);
+    current = skipped.state;
+    events.push(...skipped.events);
+  }
+
   return { state: current, events };
 }
 
-/** 注册表版本：全员不上警，返回竞选结束后的记录。 */
+/** 注册表版本：把首夜遗言全部跳过。 */
+export async function skipLastWordsInRegistry(
+  registry: GameRegistry,
+  session: SessionRecord,
+  record: GameRecord,
+): Promise<GameRecord> {
+  let current = record;
+
+  for (let guard = 0; guard < 20; guard += 1) {
+    const state = registry.stateOf(current);
+    if (state.phase !== 'DAY_LAST_WORDS') break;
+    const seat = nextLastWordsSpeaker(state);
+    if (seat === undefined) break;
+    const result = await registry.submit(
+      session,
+      current,
+      { type: 'SPEECH_SKIP', ts: 1, seat } as never,
+      state.seq,
+    );
+    if (!result.ok) throw new Error(`跳过遗言失败：${result.code}`);
+    current = result.record;
+  }
+
+  return current;
+}
+
+/**
+ * 注册表版本：全员不上警，返回天亮之后的记录。
+ *
+ * 默认连同首夜遗言一起跳过；需要观察遗言的测试传 `{ skipLastWords: false }`。
+ */
 export async function skipSheriffElectionInRegistry(
   registry: GameRegistry,
   session: SessionRecord,
   record: GameRecord,
+  options: { skipLastWords?: boolean } = {},
 ): Promise<GameRecord> {
   let current = record;
 
@@ -68,6 +122,10 @@ export async function skipSheriffElectionInRegistry(
     );
     if (!result.ok) throw new Error(`跳过竞选失败：${result.code}`);
     current = result.record;
+  }
+
+  if (options.skipLastWords !== false && registry.stateOf(current).phase === 'DAY_LAST_WORDS') {
+    current = await skipLastWordsInRegistry(registry, session, current);
   }
 
   return current;

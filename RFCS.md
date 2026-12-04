@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.164 · 来源 `PRD.md` v0.5 / `FEATURES.md` v1.0 / `RULES.md` v1.4 · 最后更新 2026-11-21
+> 版本 v2.165 · 来源 `PRD.md` v0.6 / `FEATURES.md` v1.1 / `RULES.md` v1.10 · 最后更新 2026-12-04
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -60,8 +60,9 @@
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
+| [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 
-**复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 7、Low 3。
+**复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3。
 
 ---
 
@@ -92,6 +93,7 @@
 | RFC-021 | 012, 018, 019, 020 | — |
 | RFC-022 | 002, 003, 004, 006, 007, 012, 014, 020, 021 | — |
 | RFC-023 | 014, 022 | — |
+| RFC-024 | 004, 022 | — |
 
 **可并行分支**（顺序实现时无意义，多人协作有用）：
 
@@ -122,7 +124,7 @@
 
 | 范围 | 数量 | 落点 |
 |---|---|---|
-| Must 功能 | 31 | 全部分配到 16 个 RFC（脚本校验：无遗漏、无跨 RFC 拆分） |
+| Must 功能 | 34 | 全部分配到 24 个 RFC（脚本校验：无遗漏、无跨 RFC 拆分） |
 | Should 功能 | 11 | 全部已分配 |
 | Could 功能 | 3 | F29 → RFC-013、F32 → RFC-014；**F45 延后** |
 | Won't 功能 | 12 | 不进入任何 RFC（见 §7） |
@@ -1321,10 +1323,17 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 | **C-237** | `TEST-STRATEGY.md` RFC-018 第 7/8 行把「重投阶段弃权被拒」和「AI 在讨论阶段能推进/回应」标为 `existing`，但 `tests/engine/wolf-vote.test.ts` 全文没有 `abstain`，`tests/server/wolf-chat-room.test.ts` 只有两条超时用例。计划的测试不存在，导致 B1 / B2 都没有回归锁 | **阻塞 RFC-018（测试计划失信）**。补测试后回填 `Exists?`；同时修正 `TEST-STRATEGY.md` 的版本头（v1.21 / 2026-11-19）与 `§0.2` 基线（89 files / 794 tests，实际 87 / 789） | `TEST-STRATEGY.md:504-515`、`tests/engine/wolf-vote.test.ts:1-189`、`tests/server/wolf-chat-room.test.ts:1-65`、`reviews/REVIEW-RFC-018.md` B1/B2/N-7 |
 | **C-238** | RUL-14 / RFC-018 AC-5 规定「仅玩家+脚本替身的对局 5 秒可准备」，实现只认 URL 参数 `?fast=1`；反向地，`?fast=1` 在真实模型局也生效。30 秒门槛只由客户端按钮 `disabled` 表达，`跳过`（空 `WOLF_CHAT`）会在服务端被 `normalizeInput` 翻成 `skip` 并直接 `markReady`，绕过门槛 | **Closed（Round 4）**（原为阻塞 RFC-018 / B3、AC-4、AC-5）。由实现会话把门槛搬到服务端可判定处（decider 种类 / 投影字段），并把「跳过空消息」与「准备」拆开；`?fast=1` 只能作为 e2e 专用旁路且不得在真实模型局生效 | `src/client/App.tsx:336-338`、`src/client/components/NightAction.tsx:89-107`、`src/server/routes/games.ts:353-355`、`src/shared/speech.ts:24-28`、`src/server/orchestrator.ts:590-592`、`reviews/REVIEW-RFC-018.md` B3；**Round 4 复核**：`src/server/routes/games.ts:311-318` 在 `registry.submit` 前拒绝空 `WOLF_CHAT`，`tests/server/strengthen.test.ts:458-462` 断言无 `WOLF_CHAT_POSTED` 且版本不变；`src/client/App.tsx:336` 的 `readyAfterSeconds` 只由 `__HOWL_FAKE_AI__` 决定，`src/client/pages/Home.tsx:38` 不再传 `?fast=1`。B3 闭合 |
 
+### 8.64 RFC-024 开工时的前置状态（2026-12-04）
+
+| # | 冲突 | 处理 | 状态与痕迹 |
+|---|---|---|---|
+| **C-239** | RFC-024 声明的直接前置是 **RFC-004** 与 RFC-022。RFC-022 已是 `Implemented`，但 RFC-004 在 `RFCS.md` 的 Status 是 **`Spec changed`**，按 `AGENTS.md` 硬规则 2 字面上不满足「前置必须是 `Implemented` / `Reviewed`」。RFC-004 的代码早已落地，且后续 RFC-005/017/019/020/022 都在其上继续扩展；本次只新增 `DAY_LAST_WORDS` 插入点，不改 RFC-004 的验收口径 | **按用户明确指令实施**：用户在本轮直接要求完整实现 RFC-024、更新文档并提交，确认了 10 条遗言规则；RFC-004 的既有路径（夜间结算、`DAY_ANNOUNCE`、`DAY_LYNCH`、警徽移交、胜负判定）都有回归测试。此条为流程状态记录，不是代码缺陷；若 RFC-004 后续变更，RFC-024 需同步复核 | `RFCs/RFC-024-last-words.md` 头部、`RFCS.md` §2 状态表、`TEST-STRATEGY.md` RFC-024 小节、`changes/CHANGE-REQUEST-018.md` |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-04 | v2.165 | CHANGE-REQUEST-018 / RFC-024：首夜与放逐遗言（RUL-19）。新增 RFC-024（F59，Medium）；PRD FR-43 / FEATURES F59 / TEST-STRATEGY / 代码同步 |
 | 2026-11-25 | v2.164 | CHANGE-REQUEST-016：9 人局完整警长（RUL-18）。新增 RFC-022（Planned）；RFC-002/004/006/007/011/012/014/021 → Spec changed |
 | 2026-11-24 | v2.163 | CHANGE-REQUEST-015 / RFC-021：阶段倒计时全部可配置；默认翻倍（RUL-17）。新增 RFC-021（Implemented） |
 | 2026-11-23 | v2.162 | CHANGE-REQUEST-014 / RFC-020：RUL-16 放逐平票先 PK 发言再重投。RFC-004 → Spec changed；新增 RFC-020（Implemented） |

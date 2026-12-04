@@ -8,6 +8,7 @@ import { DEATH_APPLIERS, resolveNight } from '../resolve/deaths';
 import { nextInt } from '../rng';
 import type { ActionHandlerFor, EventDraft } from '../step';
 import { checkWin } from '../win';
+import { lastWordsSpeechDraft, startLastWordsDraft } from './last-words';
 import { nightParamsOf } from './night';
 import {
   nextSheriffFinalSpeaker,
@@ -86,6 +87,7 @@ export function dayAnnounceEntry(state: GameState): EventDraft[] {
   const drafts: EventDraft[] = [];
   let afterDeaths: GameState = state;
   let hunterKilledByWolf = false;
+  const firstNightDeaths: SeatId[] = [];
   const deferredDeaths: EventDraft[] = [];
 
   if (firstNight) {
@@ -104,6 +106,7 @@ export function dayAnnounceEntry(state: GameState): EventDraft[] {
     hunterKilledByWolf = resolution.deaths.some(
       (death) => death.cause === 'wolf' && seatAt(state, death.seat).role === 'hunter',
     );
+    firstNightDeaths.push(...resolution.deaths.map((death) => death.seat));
   }
 
   const { seat, rng } = speechStartOf(afterDeaths);
@@ -131,6 +134,13 @@ export function dayAnnounceEntry(state: GameState): EventDraft[] {
       drafts.push({ type: 'GAME_ENDED', visibleTo: 'public', payload: win });
       return drafts;
     }
+  }
+
+  // RFC-024：首夜所有死者先发表遗言，遗言结束后再处理开枪 / 警徽 / 入夜。
+  // 遗言在死亡落地、胜负判定之后（RUL-19）；已终局时上面已经返回，不会走到这里。
+  if (firstNight && firstNightDeaths.length > 0) {
+    drafts.push(...startLastWordsDraft(state, firstNightDeaths, 'first-night', hunterKilledByWolf));
+    return drafts;
   }
 
   // 竞选期自曝：本局无警长；仍先公布死讯、处理开枪，然后入夜（RFC-022 §2.2）。
@@ -256,8 +266,11 @@ function advanceIfDone(state: GameState, spokenAfter: readonly SeatId[]): EventD
   return [phaseChangedDraft('DAY_SPEECH', 'DAY_VOTE')];
 }
 
-/** `SPEECH`：白天轮转 / 警上竞选 / PK / 警长归票四类发言共用一个 action。 */
+/** `SPEECH`：白天轮转 / 遗言 / 警上竞选 / PK / 警长归票共用一个 action。 */
 const speech: ActionHandlerFor<'SPEECH'> = (state, action) => {
+  if (state.phase === 'DAY_LAST_WORDS') {
+    return lastWordsSpeechDraft(state, action);
+  }
   if (state.phase === 'DAY_SHERIFF_SPEECH' || state.phase === 'DAY_SHERIFF_PK') {
     return sheriffSpeechDraft(state, action);
   }
@@ -279,6 +292,9 @@ const speech: ActionHandlerFor<'SPEECH'> = (state, action) => {
 
 /** `SPEECH_SKIP`：与 `SPEECH` 同一套发言顺序，只是不产出文本。 */
 const skipSpeech: ActionHandlerFor<'SPEECH_SKIP'> = (state, action) => {
+  if (state.phase === 'DAY_LAST_WORDS') {
+    return lastWordsSpeechDraft(state, action);
+  }
   if (state.phase === 'DAY_SHERIFF_SPEECH' || state.phase === 'DAY_SHERIFF_PK') {
     return sheriffSpeechDraft(state, action);
   }

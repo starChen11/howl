@@ -60,6 +60,7 @@ describe('RFC-022 / 投票并发', () => {
         badgeTransferMs: 50,
         sheriffOrderMs: 50,
         sheriffFinalSpeechMs: 50,
+        lastWordsMs: 50,
       },
     });
 
@@ -122,6 +123,7 @@ describe('RFC-022 / 狼队投票并发', () => {
         badgeTransferMs: 50,
         sheriffOrderMs: 50,
         sheriffFinalSpeechMs: 50,
+        lastWordsMs: 50,
       },
     });
 

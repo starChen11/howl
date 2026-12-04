@@ -53,6 +53,18 @@ export function phaseTimer(
       }
     }
   }
+  // RFC-024：遗言也是「每人 120 秒」，每说完 / 跳过一人重新计时。
+  if (phase === 'DAY_LAST_WORDS') {
+    for (let index = phaseStartIndex + 1; index < record.events.length; index += 1) {
+      const event = record.events[index];
+      if (
+        event !== undefined &&
+        (event.type === 'LAST_WORDS' || event.type === 'LAST_WORDS_SKIPPED')
+      ) {
+        startedAt = event.ts;
+      }
+    }
+  }
   if (phase === 'DAY_SHERIFF_SPEECH' || phase === 'DAY_SHERIFF_PK') {
     for (let index = phaseStartIndex + 1; index < record.events.length; index += 1) {
       const event = record.events[index];

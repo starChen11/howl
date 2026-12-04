@@ -344,6 +344,12 @@ describe('出局后仍待决定时不能看真相（防作弊）', () => {
               ? undefined
               : { type: 'WITCH_ACT', ts: 0, seat: witch, potion: 'none' };
           }
+          case 'DAY_LAST_WORDS': {
+            const seat = state.lastWords?.seats.find(
+              (candidate) => !(state.lastWords?.spoken ?? []).includes(candidate),
+            );
+            return seat === undefined ? undefined : { type: 'SPEECH_SKIP', ts: 0, seat };
+          }
           default:
             return undefined;
         }

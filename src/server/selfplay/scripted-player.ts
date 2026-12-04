@@ -50,6 +50,7 @@ export function scriptedPlayerAction(
 
   switch (ctx.pending) {
     case 'speak':
+    case 'last-words':
       return { type: 'SPEECH_SKIP', ts: Date.now(), seat };
 
     case 'vote': {
@@ -169,6 +170,7 @@ export function legalActionFor(
 
   switch (ctx.pending) {
     case 'speak':
+    case 'last-words':
       return { type: 'SPEECH_SKIP', ts: Date.now(), seat };
     case 'vote': {
       if (ctx.legalTargets.some((target) => target === 'abstain')) {

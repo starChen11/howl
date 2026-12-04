@@ -1,0 +1,165 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { App } from '@client/App';
+import type { ApiClient } from '@client/api';
+import { EventPanel, buildPanelEntries } from '@client/components/EventPanel';
+import { StatusBar } from '@client/components/StatusBar';
+import type { EventEnvelope } from '@shared/events';
+import type { ProjectedContext } from '@shared/project';
+
+/**
+ * RFC-024 · 遗言界面。
+ *
+ * 从 `App` 进入：只有整页测试才看得到「死者本人也能输入」与「状态条/席位/事件面板
+ * 同时显示遗言」，单独测组件会漏掉挂载条件。
+ */
+
+afterEach(cleanup);
+
+function ev(seq: number, type: string, payload: unknown): EventEnvelope {
+  return { gameId: 'g', seq, ts: 0, type, visibleTo: 'public', payload } as never;
+}
+
+function view(partial: Partial<ProjectedContext> = {}): ProjectedContext {
+  return {
+    self: { seat: 1, role: 'villager', alive: false, personaId: null },
+    phase: 'DAY_LAST_WORDS',
+    day: 1,
+    aliveSeats: [2, 3, 4, 5, 6, 7, 8, 9],
+    deadSeats: [1],
+    publicEvents: [
+      ev(1, 'DAY_STARTED', { day: 1, diedLastNight: [1], speechStartSeat: 2 }),
+      ev(2, 'LAST_WORDS_STARTED', {
+        day: 1,
+        seats: [1],
+        mode: 'first-night',
+        hunterShotPending: false,
+      }),
+    ],
+    privateEvents: [],
+    knowledge: {
+      teammates: [],
+      checks: [],
+      potions: { heal: 'used', poison: 'used' },
+      canShoot: false,
+      knownKillTarget: null,
+    },
+    legalTargets: [],
+    pending: 'last-words',
+    lastWords: {
+      seats: [1],
+      spoken: [],
+      current: 1,
+      selfSpoken: false,
+      mode: 'first-night',
+    },
+    ...partial,
+  };
+}
+
+function fakeClient(ctx: ProjectedContext) {
+  const submitted: { action: Record<string, unknown> }[] = [];
+  const client = {
+    game: async () => ({
+      version: 7,
+      view: ctx,
+      timer: { phase: 'DAY_LAST_WORDS', totalSeconds: 120, remainingSeconds: 90 },
+    }),
+    openStream: () => () => undefined,
+    draft: async () => undefined,
+    submit: async (_gameId: string, body: { action: Record<string, unknown> }) => {
+      submitted.push(body);
+      return { ok: true as const };
+    },
+    truth: async () => null,
+    replay: async () => null,
+  } as unknown as ApiClient;
+  return { client, submitted };
+}
+
+async function renderApp(ctx: ProjectedContext) {
+  const { client, submitted } = fakeClient(ctx);
+  render(<App gameId="g" client={client} />);
+  await screen.findByRole('heading', { name: '你的身份' });
+  return { submitted };
+}
+
+describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
+  it('死者轮到自己时显示「遗言」输入框，提交 SPEECH', async () => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+
+    const box = await screen.findByLabelText('遗言');
+    expect(box).toBeTruthy();
+    await user.type(box, '小心 3 号');
+    await user.click(screen.getByRole('button', { name: '发表遗言' }));
+
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject({
+      type: 'SPEECH',
+      seat: 1,
+      text: '小心 3 号',
+    });
+  });
+
+  it('死者也可以跳过遗言，提交 SPEECH_SKIP', async () => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+
+    await user.click(await screen.findByRole('button', { name: '跳过' }));
+
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject({ type: 'SPEECH_SKIP', seat: 1 });
+  });
+
+  it('状态条显示「遗言」，席位标记「发表遗言」', async () => {
+    await renderApp(view());
+
+    expect(screen.getAllByText('遗言').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('1 号：发表遗言（你）')).toBeTruthy();
+  });
+
+  it('发言流与事件面板都能看到遗言', async () => {
+    const ctx = view({
+      publicEvents: [...view().publicEvents, ev(3, 'LAST_WORDS', { seat: 1, text: '小心 3 号' })],
+    });
+    await renderApp(ctx);
+
+    expect(screen.getByText('小心 3 号')).toBeTruthy();
+    expect(screen.getByText('1 号遗言：小心 3 号')).toBeTruthy();
+  });
+});
+
+describe('RFC-024 AC-10 · 状态条 / 事件面板的独立断言', () => {
+  it('StatusBar 用 phaseLabel 显示「遗言」', () => {
+    render(
+      <StatusBar day={1} phase="DAY_LAST_WORDS" aliveCount={8} remaining={90} speakingSeat={1} />,
+    );
+    expect(screen.getByText('遗言')).toBeTruthy();
+    expect(screen.getByText('1 号遗言')).toBeTruthy();
+  });
+
+  it('EventPanel 把遗言事件渲染成可读条目', () => {
+    const entries = buildPanelEntries(view());
+    const labels = entries.map((entry) => entry.text).join('｜');
+    expect(labels).toContain('首夜遗言');
+    expect(labels).toContain('1 号出局');
+  });
+
+  it('EventPanel 显示遗言正文与跳过', () => {
+    const entries = buildPanelEntries(
+      view({
+        publicEvents: [
+          ...view().publicEvents,
+          ev(3, 'LAST_WORDS', { seat: 1, text: '小心 3 号' }),
+          ev(4, 'LAST_WORDS_SKIPPED', { seat: 2 }),
+        ],
+      }),
+    );
+    render(<EventPanel entries={entries} />);
+    expect(screen.getByText('1 号遗言：小心 3 号')).toBeTruthy();
+    expect(screen.getByText('2 号放弃遗言')).toBeTruthy();
+  });
+});

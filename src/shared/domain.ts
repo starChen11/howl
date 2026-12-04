@@ -38,12 +38,12 @@ export const FACTION_OF = {
 } as const satisfies Record<Role, Faction>;
 
 /**
- * 对局阶段，共 26 个取值。
+ * 对局阶段，共 27 个取值。
  *
- * 首日顺序（RFC-022）：`NIGHT_RESOLVE → DAY_SHERIFF_SIGNUP → DAY_SHERIFF_SPEECH →
+ * 首日顺序（RFC-022 / RFC-024）：`NIGHT_RESOLVE → DAY_SHERIFF_SIGNUP → DAY_SHERIFF_SPEECH →
  * DAY_SHERIFF_WITHDRAW → DAY_SHERIFF_VOTE → (DAY_SHERIFF_PK → DAY_SHERIFF_RUNOFF) →
- * DAY_SHERIFF_RESULT → DAY_ANNOUNCE → (NIGHT_HUNTER_SHOOT) → (DAY_BADGE_TRANSFER) →
- * DAY_SHERIFF_ORDER → DAY_SPEECH → DAY_SHERIFF_FINAL_SPEECH → DAY_VOTE`。
+ * DAY_SHERIFF_RESULT → DAY_ANNOUNCE → (DAY_LAST_WORDS) → (NIGHT_HUNTER_SHOOT) →
+ * (DAY_BADGE_TRANSFER) → DAY_SHERIFF_ORDER → DAY_SPEECH → DAY_SHERIFF_FINAL_SPEECH → DAY_VOTE`。
  */
 export const PHASES = [
   'LOBBY',
@@ -62,6 +62,7 @@ export const PHASES = [
   'DAY_SHERIFF_RUNOFF',
   'DAY_SHERIFF_RESULT',
   'DAY_ANNOUNCE',
+  'DAY_LAST_WORDS',
   'DAY_BADGE_TRANSFER',
   'DAY_SHERIFF_ORDER',
   'DAY_SPEECH',
@@ -78,6 +79,21 @@ export type Phase = (typeof PHASES)[number];
 /** 警徽状态。`none` = 本局从未有警长 / 竞选失败；`destroyed` = 曾有警长但被撕徽。 */
 export const SHERIFF_BADGE_STATES = ['none', 'held', 'destroyed'] as const;
 export type SheriffBadgeState = (typeof SHERIFF_BADGE_STATES)[number];
+
+/** 遗言归属（RFC-024）。`first-night` = 首夜全部死者；`exile` = 白天被放逐者。 */
+export const LAST_WORDS_MODES = ['first-night', 'exile'] as const;
+export type LastWordsMode = (typeof LAST_WORDS_MODES)[number];
+
+/** 一位死者遗言未说完的进度。整段由 `LAST_WORDS_STARTED` / `LAST_WORDS*` 折叠而来（C-18）。 */
+export interface LastWordsContext {
+  /** 本阶段应发言的席位，按座位升序。 */
+  seats: SeatId[];
+  /** 已经发言或跳过的席位。 */
+  spoken: SeatId[];
+  mode: LastWordsMode;
+  /** 首夜被狼刀死的hunter：遗言结束后进入开枪阶段。 */
+  hunterShotPending: boolean;
+}
 
 /** 发言方向。由警长选择的起点与方向一起写进 `SHERIFF_ORDER_CHOSEN`，不靠位置猜。 */
 export const SPEECH_DIRECTIONS = ['clockwise', 'counterclockwise'] as const;
@@ -229,4 +245,9 @@ export interface GameState {
   dayAnnounced?: boolean;
   /** 进入 `DAY_BADGE_TRANSFER` 时来自哪个阶段：决定移交后回白天还是入夜。 */
   badgeTransferFrom?: Phase;
+  /**
+   * 本段遗言进度（RFC-024）。只由 `LAST_WORDS_STARTED` / `LAST_WORDS*` 折叠而来；
+   * 离开遗言后保留到入夜，供 `badgeTransferFrom = DAY_LAST_WORDS` 判断首夜 / 放逐语义。
+   */
+  lastWords?: LastWordsContext;
 }

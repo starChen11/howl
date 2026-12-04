@@ -22,6 +22,16 @@ export function canSeeTruth(state: GameState, playerSeat: number): boolean {
     if (hunter === playerSeat) return false;
   }
 
+  // RFC-024：遗言尚未发言的死者也不能提前看真相——否则可以按身份决定说什么。
+  if (state.phase === 'DAY_LAST_WORDS' && state.lastWords !== undefined) {
+    if (
+      state.lastWords.seats.some((seat) => seat === playerSeat) &&
+      !state.lastWords.spoken.some((seat) => seat === playerSeat)
+    ) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -93,6 +103,13 @@ function actionsBySeat(state: GameState, events: readonly EventEnvelope[]): Map<
     }
     if (event.type === 'SHERIFF_SPEECH_SKIPPED' && typeof payload['seat'] === 'number') {
       push(payload['seat'] as number, '跳过竞选发言');
+    }
+    /* ---- RFC-024 · 遗言 ---- */
+    if (event.type === 'LAST_WORDS' && typeof payload['seat'] === 'number') {
+      push(payload['seat'] as number, `遗言：${String(payload['text'])}`);
+    }
+    if (event.type === 'LAST_WORDS_SKIPPED' && typeof payload['seat'] === 'number') {
+      push(payload['seat'] as number, '放弃遗言');
     }
     if (event.type === 'SHERIFF_WITHDRAWN' && typeof payload['seat'] === 'number') {
       push(payload['seat'] as number, payload['withdraw'] === true ? '退水' : '留在警上');

@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.21 · 来源 `PRD.md` v0.4 / `FEATURES.md` v1.0 / `RULES.md` v1.3 / `RFCS.md` v2.65 · 最后更新 2026-11-19
+> 版本 v1.22 · 来源 `PRD.md` v0.6 / `FEATURES.md` v1.1 / `RULES.md` v1.10 / `RFCS.md` v2.165 · 最后更新 2026-12-04
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -36,6 +36,25 @@ $ pnpm typecheck   ⇒ 0    $ pnpm lint ⇒ 0    $ pnpm format:check ⇒ 0    $ 
 ```
 
 覆盖统计：**16 个 RFC、222 条验收标准；RFC-001 ~ 016 的用例已全部落地（`existing`）。**
+
+### 0.3 RFC-024 实施后的基线（2026-12-04）
+
+```
+$ pnpm test
+ Test Files  102 passed (102)   # unit 86 + client 16
+      Tests  1002 passed (1002)
+ Test Files  7 passed (7)      # meta
+      Tests  35 passed (35)
+
+$ pnpm typecheck   ⇒ 0
+$ pnpm lint        ⇒ 0
+$ pnpm format:check ⇒ 0
+$ pnpm build       ⇒ 0
+$ pnpm test:e2e    ⇒ 16 passed
+```
+
+RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 e2e 猎人遗言路径已落地；
+其 `## RFC-024` 小节中的 `Exists?` 已从 `proposed` 回填为 `existing`。
 
 ---
 
@@ -109,9 +128,17 @@ $ pnpm typecheck   ⇒ 0    $ pnpm lint ⇒ 0    $ pnpm format:check ⇒ 0    $ 
 | RFC-014 复盘 | 14 | 6 | 1 |
 | RFC-015 headless | 9 | 5 | 1 |
 | RFC-016 浏览器与首屏 | 8 | 6 | 0 |
-| **合计** | **222** | **126** | **6** |
+| RFC-017 狼队投票决定刀谁 | 15 | 15 | 0 |
+| RFC-018 狼队夜间讨论改为限时聊天室 | 8 | 8 | 0 |
+| RFC-019 狼队自由投票与确认 | 8 | 8 | 0 |
+| RFC-020 放逐平票的 PK 发言 | 5 | 5 | 0 |
+| RFC-021 可配置的阶段倒计时 | 5 | 5 | 0 |
+| RFC-022 完整警长竞选与警徽 | 16 | 16 | 0 |
+| RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
+| RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
+| **合计** | **300** | **204** | **6** |
 
-**覆盖率**：222 / 222 条验收标准都有对应的测试行（由脚本逐 RFC 比对"验收标准编号集合"与"表格 Criterion 列"得出，无遗漏、无越界引用）。
+**覆盖率**：300 / 300 条验收标准都有对应的测试行（由脚本逐 RFC 比对"验收标准编号集合"与"表格 Criterion 列"得出，无遗漏、无越界引用）。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -581,3 +608,22 @@ $ pnpm typecheck   ⇒ 0    $ pnpm lint ⇒ 0    $ pnpm format:check ⇒ 0    $ 
 | 7 | 不影响原对局结果 | integration | existing | Must |
 | 8 | 非终局/无权限错误 | server | planned | Should |
 | 9 | 模型失败不破坏复盘 | client | existing | Must |
+
+## RFC-024: 首夜与放逐遗言
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/engine/last-words.test.ts`：首夜单死/多死（刀 + 毒）在死讯与判胜负后进入 DAY_LAST_WORDS；seats 按座位升序、mode=first-night | engine | existing | Must |
+| 2 | 同上：首夜猎人被狼刀 → 遗言后 NIGHT_HUNTER_SHOOT；被毒 → 不开枪；同目标毒优先（RUL-11）不开枪 | engine | existing | Must |
+| 3 | 同上：遗言结束后的五种去向——自曝、hunterShotPending、警长死亡（badgeTransferFrom=DAY_LAST_WORDS）、存活警长、无警长 | engine | existing | Must |
+| 4 | 同上：放逐先 PLAYER_DIED/判胜负再进 DAY_LAST_WORDS；mode=exile、seats=[lynched] | engine | existing | Must |
+| 5 | 同上：放逐猎人 → DAY_HUNTER_SHOOT；放逐警长 → DAY_BADGE_TRANSFER 后入夜；普通放逐 → 入夜 | engine | existing | Must |
+| 6 | 同上：第二夜起夜间死亡、枪杀、非首夜毒杀都不产生 LAST_WORDS_* | engine | existing | Must |
+| 7 | `tests/server/phase-timer.test.ts`：DAY_LAST_WORDS 默认 120 秒、HOWL_LAST_WORDS_MS 覆盖、逐发言人重置、非法值抛错 | unit | existing | Must |
+| 8 | `tests/engine/last-words.test.ts` + `tests/server/last-words.test.ts`：玩家与 AI 的 SPEECH/SPEECH_SKIP 都推进顺序，写入公开事件 | engine/integration | existing | Must |
+| 9 | `tests/engine/last-words.test.ts`：LAST_WORDS_* 可 replay，最终状态深度相等；状态可 JSON 序列化 | engine | existing | Must |
+| 10 | `tests/client/last-words.test.tsx`：死者轮到遗言时出现「遗言」输入并可提交/跳过；状态条、席位、事件面板显示遗言 | client | existing | Must |
+| 11 | `tests/engine/last-words.test.ts`：首夜终局与放逐终局都不产生 LAST_WORDS_* | engine | existing | Must |
+| 12 | `tests/server/last-words.test.ts` + `tests/server/truth.test.ts`：遗言是公开事件；未发言的死者不能提前打开真相；AI 提示只含公开信息并显示遗言阶段 | integration | existing | Must |
+
+测试数据：首夜用 `sheriffSignupTrace` / `nightTrace` 的真实路径，必要时直接构造 `DAY_LAST_WORDS` 残局；放逐用 `reachDay` + 全票；猎人 / 警长场景用 `stateWithRoles` 或真实竞选。全量旧测试驱动（`fixtures/day.ts`、`selfplay`、e2e API 循环）在遇到 `DAY_LAST_WORDS` 时自动提交 `SPEECH_SKIP`，专门的遗言测试不跳过。

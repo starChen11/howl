@@ -22,7 +22,7 @@ const DECLARED_PAIRS: readonly (readonly [string, Action['type']])[] = Object.en
 ).flatMap(([phase, actions]) => actions.map((action) => [phase, action] as const));
 
 describe('AC-9 · 声明与实现一致', () => {
-  it('表覆盖全部 26 个 phase（漏一个阶段会变成运行时 undefined）', () => {
+  it('表覆盖全部 27 个 phase（漏一个阶段会变成运行时 undefined）', () => {
     for (const phase of PHASES) {
       expect(DEFAULT_TRANSITIONS[phase], `缺少阶段 ${phase}`).toBeDefined();
     }
@@ -49,6 +49,7 @@ describe('AC-9 · 声明与实现一致', () => {
       'DAY_SHERIFF_VOTE',
       'DAY_SHERIFF_PK',
       'DAY_SHERIFF_RUNOFF',
+      'DAY_LAST_WORDS',
       'DAY_BADGE_TRANSFER',
       'DAY_SHERIFF_ORDER',
       'DAY_SPEECH',

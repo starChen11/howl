@@ -58,6 +58,8 @@ const SHERIFF_TIMED_PHASES: ReadonlySet<string> = new Set([
   'DAY_BADGE_TRANSFER',
   'DAY_SHERIFF_ORDER',
   'DAY_SHERIFF_FINAL_SPEECH',
+  // RFC-024：遗言每人 120 秒，也走服务端权威的 phaseTimer。
+  'DAY_LAST_WORDS',
 ]);
 
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {

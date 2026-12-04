@@ -118,6 +118,19 @@ export async function passSheriffElection(page: Page): Promise<boolean> {
   return false;
 }
 
+/**
+ * 遗言：轮到玩家时跳过。返回是否点到了遗言输入框。
+ *
+ * 专门的遗言用例（猎人出局）不会调用它，而是真的输入一句话。
+ */
+export async function passLastWords(page: Page): Promise<boolean> {
+  const box = page.getByRole('textbox', { name: '遗言' });
+  if ((await box.count()) === 0 || !(await box.first().isVisible())) return false;
+  const skip = page.getByRole('button', { name: '跳过' }).last();
+  await skip.click({ timeout: 2_000 }).catch(() => undefined);
+  return true;
+}
+
 export async function waitForMyTurn(page: Page, timeoutMs = 45_000): Promise<void> {
   const box = page.getByLabel('你的发言');
   const deadline = Date.now() + timeoutMs;
@@ -125,6 +138,7 @@ export async function waitForMyTurn(page: Page, timeoutMs = 45_000): Promise<voi
   while (Date.now() < deadline) {
     await dismissResultModal(page);
     if ((await box.count()) > 0 && (await box.first().isVisible())) return;
+    if (await passLastWords(page)) continue;
     if (await passSheriffElection(page)) continue;
     if (await page.getByRole('heading', { name: '复盘' }).count()) {
       throw new Error('对局已经结束，等不到发言输入框');

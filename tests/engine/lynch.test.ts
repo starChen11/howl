@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { step } from '@engine/step';
 
 import { reachDay, speakAll } from '../fixtures/day';
+import { skipLastWords } from '../fixtures/sheriff';
 
 /**
  * AC-7 / AC-10 ~ AC-14：放逐、两次胜负判定与「没有平局」。
@@ -28,7 +29,8 @@ function lynch(state: ReturnType<typeof reachDay>['state'], victim: number) {
     events = result.events;
   }
 
-  return { state: current, events };
+  // RFC-024：旧用例关心的是放逐后的开枪/入夜，让被放逐者的遗言自动跳过。
+  return { state: skipLastWords(current).state, events };
 }
 
 describe('放逐与入夜', () => {

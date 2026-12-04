@@ -99,6 +99,8 @@ export interface ActorState {
   sheriffRunoff?: number[];
   sheriffFinalSpeechDone?: boolean;
   sheriffOrder?: { startSeat: number; direction: SpeechDirection };
+  /* ---- RFC-024 遗言 ---- */
+  lastWords?: { seats: number[]; spoken: number[] };
 }
 
 /** 按座位升序排列（警长相关集合在状态里不一定有序）。 */
@@ -216,6 +218,8 @@ export function pendingForPhase(phase: string): PendingDecision | null {
     case 'DAY_SPEECH':
     case 'DAY_PK_SPEECH':
       return 'speak';
+    case 'DAY_LAST_WORDS':
+      return 'last-words';
     case 'DAY_VOTE':
     case 'DAY_VOTE_RUNOFF':
       return 'vote';
@@ -251,6 +255,7 @@ export function pendingForPhase(phase: string): PendingDecision | null {
 /** 需要「说一句话」的相位。AI 的流式输出与降级都按这一集合判断。 */
 const SPEECH_PHASES: ReadonlySet<string> = new Set<string>([
   'DAY_SPEECH',
+  'DAY_LAST_WORDS',
   'DAY_PK_SPEECH',
   'DAY_SHERIFF_SPEECH',
   'DAY_SHERIFF_PK',
@@ -272,6 +277,7 @@ export function isPlayerPhase(phase: string): boolean {
   return (
     phase === 'DAY_SPEECH' ||
     phase === 'DAY_PK_SPEECH' ||
+    phase === 'DAY_LAST_WORDS' ||
     phase === 'DAY_VOTE' ||
     phase === 'DAY_VOTE_RUNOFF' ||
     // 夜间行动也属于玩家：狼要讨论与刀人、神职要查验与用药。
@@ -299,6 +305,13 @@ export function isPlayerPhase(phase: string): boolean {
 
 /** 从状态推出「现在该谁说话」；不是发言阶段返回 `undefined`。 */
 export function seatToSpeak(state: ActorState): number | undefined {
+  // RFC-024：遗言顺序独立于普通白天发言；发言人可能已经出局，所以不能过滤 alive。
+  if (state.phase === 'DAY_LAST_WORDS') {
+    const lastWords = state.lastWords;
+    if (lastWords === undefined) return undefined;
+    const spoken = new Set(lastWords.spoken);
+    return [...lastWords.seats].sort(bySeat).find((seat) => !spoken.has(seat));
+  }
   // 竞选发言 / PK 发言 / 警长归票各有自己的 cursor，不复用白天的 `speech`（RFC-022 §13.2）。
   if (state.phase === 'DAY_SHERIFF_SPEECH' || state.phase === 'DAY_SHERIFF_PK') {
     const eligible =
@@ -360,6 +373,8 @@ export function defaultActionFor(
     case 'DAY_SHERIFF_SPEECH':
     case 'DAY_SHERIFF_PK':
     case 'DAY_SHERIFF_FINAL_SPEECH':
+      return { type: 'SPEECH_SKIP', ts, seat: seat as never };
+    case 'DAY_LAST_WORDS':
       return { type: 'SPEECH_SKIP', ts, seat: seat as never };
     case 'DAY_SHERIFF_WITHDRAW':
       return { type: 'SHERIFF_WITHDRAW', ts, seat: seat as never, withdraw: false };
@@ -780,7 +795,11 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     if (isAi && speechPhase && action.action?.type === 'SPEECH') {
       // 竞选发言的事件是 `SHERIFF_SPEECH`（RFC-022 §13.2），白天/归票仍是 `SPEECH`。
       const speechEvent = result.events.find(
-        (event) => event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH',
+        (event) =>
+          event.type === 'SPEECH' ||
+          event.type === 'SHERIFF_SPEECH' ||
+          // RFC-024：遗言事件也承载 AI 正文，必须推送同一份流式终稿。
+          event.type === 'LAST_WORDS',
       );
       if (speechEvent !== undefined) {
         deps.output.emit({

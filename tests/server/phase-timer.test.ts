@@ -41,6 +41,7 @@ describe('阶段倒计时（每个相位、跨天）', () => {
     ['DAY_VOTE', 120],
     ['DAY_VOTE_RUNOFF', 120],
     ['DAY_HUNTER_SHOOT', 120],
+    ['DAY_LAST_WORDS', 120],
   ])('%s 有倒计时且上限为 %i 秒', (phase, total) => {
     const timer = phaseTimer(record([phaseChanged(phase, NOW - 3_000)]), phase, {}, NOW);
     expect(timer).not.toBeNull();
@@ -85,6 +86,7 @@ describe('RFC-021 · 环境变量覆盖', () => {
     expect(timers.seerMs).toBe(120_000);
     expect(timers.witchMs).toBe(120_000);
     expect(timers.hunterShootMs).toBe(120_000);
+    expect(timers.lastWordsMs).toBe(120_000);
   });
 
   it('单个环境变量会同时改变倒计时上限', () => {
@@ -96,11 +98,22 @@ describe('RFC-021 · 环境变量覆盖', () => {
     );
     expect(timer?.totalSeconds).toBe(30);
     expect(timer?.remainingSeconds).toBe(29);
+
+    const lastWords = phaseTimer(
+      record([phaseChanged('DAY_LAST_WORDS', NOW - 1_000)]),
+      'DAY_LAST_WORDS',
+      { HOWL_LAST_WORDS_MS: '45000' } as NodeJS.ProcessEnv,
+      NOW,
+    );
+    expect(lastWords?.totalSeconds).toBe(45);
+    expect(lastWords?.remainingSeconds).toBe(44);
   });
 
   it('非法值明确报错，不静默回退', () => {
     expect(() => loadPhaseTimers({ HOWL_DAY_VOTE_MS: 'abc' })).toThrow(/HOWL_DAY_VOTE_MS/);
     expect(() => loadPhaseTimers({ HOWL_DAY_VOTE_MS: '0' })).toThrow(/HOWL_DAY_VOTE_MS/);
+    expect(() => loadPhaseTimers({ HOWL_LAST_WORDS_MS: 'abc' })).toThrow(/HOWL_LAST_WORDS_MS/);
+    expect(() => loadPhaseTimers({ HOWL_LAST_WORDS_MS: '0' })).toThrow(/HOWL_LAST_WORDS_MS/);
   });
 });
 
@@ -117,6 +130,35 @@ describe('白天发言按「当前发言人」重新计时', () => {
     );
     expect(timer?.totalSeconds).toBe(120);
     expect(timer?.remainingSeconds).toBe(115);
+  });
+});
+
+describe('遗言按「当前发言人」重新计时', () => {
+  it('上一位说完后剩余时间回到 120 秒', () => {
+    const timer = phaseTimer(
+      record([
+        phaseChanged('DAY_LAST_WORDS', NOW - 100_000),
+        { type: 'LAST_WORDS', ts: NOW - 5_000, payload: { seat: 6, text: '我先走' } },
+      ]),
+      'DAY_LAST_WORDS',
+      {},
+      NOW,
+    );
+    expect(timer?.totalSeconds).toBe(120);
+    expect(timer?.remainingSeconds).toBe(115);
+  });
+
+  it('跳过也会重置下一位的倒计时', () => {
+    const timer = phaseTimer(
+      record([
+        phaseChanged('DAY_LAST_WORDS', NOW - 100_000),
+        { type: 'LAST_WORDS_SKIPPED', ts: NOW - 20_000, payload: { seat: 6 } },
+      ]),
+      'DAY_LAST_WORDS',
+      {},
+      NOW,
+    );
+    expect(timer?.remainingSeconds).toBe(100);
   });
 });
 

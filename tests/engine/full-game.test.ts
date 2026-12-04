@@ -76,6 +76,13 @@ function nextAction(state: GameState, ts: number): Action | undefined {
       return seat === undefined ? undefined : { type: 'SHERIFF_SIGNUP', ts, seat, run: false };
     }
 
+    case 'DAY_LAST_WORDS': {
+      const seat = state.lastWords?.seats.find(
+        (candidate) => !(state.lastWords?.spoken ?? []).includes(candidate),
+      );
+      return seat === undefined ? undefined : { type: 'SPEECH_SKIP', ts, seat };
+    }
+
     case 'DAY_SPEECH': {
       // 必须问引擎「现在轮到谁」，不能用座位顺序自己挑——挑错就会被拒。
       const speaker = currentSpeaker(state);

@@ -93,6 +93,25 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
       return `${(event.payload as { seat: number }).seat} 号出局。`;
     case 'SELF_EXPOSE':
       return `${(event.payload as { seat: number }).seat} 号自曝是 ${ROLE_LABELS.wolf}。`;
+    /* ---- RFC-024 · 遗言 ---- */
+    case 'LAST_WORDS_STARTED': {
+      const payload = event.payload as {
+        seats: number[];
+        mode: 'first-night' | 'exile';
+      };
+      const label = payload.mode === 'first-night' ? '首夜出局者' : '被放逐者';
+      return `进入遗言阶段：${label} ${payload.seats.join('、')} 号按座位顺序发言。`;
+    }
+    case 'LAST_WORDS': {
+      const payload = event.payload as { seat: number; text: string };
+      const wrapped = wrapPublicUtterance({
+        seat: payload.seat as ProjectedContext['self']['seat'],
+        text: payload.text,
+      });
+      return wrapped.ok ? `（遗言）${wrapped.text}` : `${payload.seat} 号遗言（过长，已省略）`;
+    }
+    case 'LAST_WORDS_SKIPPED':
+      return `${(event.payload as { seat: number }).seat} 号放弃遗言。`;
     /* ---- RFC-022 · 竞选与警徽 ---- */
     case 'SHERIFF_ELECTION_STARTED':
       return '警长竞选开始：所有人依次表态是否上警。';
@@ -221,6 +240,7 @@ const PENDING_HINTS: Readonly<Record<string, string>> = {
   'badge-transfer': '移交警徽用 vote 指向存活玩家，撕徽用 tear',
   'sheriff-order': '顺序用 order：target 是发言起点，direction 取 clockwise 或 counterclockwise',
   'sheriff-final-speech': '警长归票发言用 speak 或 skip',
+  'last-words': '发表遗言用 speak；放弃遗言用 skip',
 };
 
 /** 把竞选状态渲染成一行（候选 / 警下 / 自己的身份）。 */
@@ -304,6 +324,18 @@ export function buildUserMessage(ctx: ProjectedContext): string {
   ];
   lines.push(...sheriffLines(ctx));
   lines.push(...speechLines(ctx));
+
+  if (ctx.phase === 'DAY_LAST_WORDS') {
+    const lastWords = ctx.lastWords;
+    lines.push(
+      lastWords === undefined
+        ? '现在是遗言阶段：首夜出局者或白天被放逐者按座位顺序发言，说完才进入后续流程。'
+        : `现在是遗言阶段（${lastWords.mode === 'first-night' ? '首夜出局者' : '被放逐者'}）：${lastWords.seats.join('、')} 号按座位顺序发言；当前该 ${lastWords.current ?? '无（已说完）'} 号。`,
+    );
+    if (ctx.self.alive === false) {
+      lines.push('你已经出局；遗言是你最后一段公开发言，说完不再参与之后的投票。');
+    }
+  }
 
   if (ctx.knowledge.teammates.length > 0) {
     lines.push(`你的狼队友：${ctx.knowledge.teammates.join('、')}。`);

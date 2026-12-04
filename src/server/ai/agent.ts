@@ -133,6 +133,11 @@ export const scriptedAgent: Decider = async ({ seat, ctx, phase }) => {
       return {
         action: { type: 'SPEECH', ts, seat: seat as never, text: '我不是狼，请别投我。' },
       };
+    case 'DAY_LAST_WORDS':
+      // RFC-024：死人也要发言；脚本替身给一句不泄露身份的遗言。
+      return {
+        action: { type: 'SPEECH', ts, seat: seat as never, text: '我先走了，后面靠你们了。' },
+      };
     case 'DAY_VOTE':
       return target === undefined || target === 'abstain'
         ? { action: { type: 'VOTE', ts, seat: seat as never, target: 'abstain' } }
@@ -323,5 +328,7 @@ export function agentFor(kind: AgentKind, input: Parameters<typeof createLlmAgen
 
 /** 供编排层判断「现在要不要问模型」。 */
 export function pendingKind(phase: string): PendingDecision | null {
-  return phase === 'DAY_SPEECH' ? 'speak' : null;
+  if (phase === 'DAY_SPEECH') return 'speak';
+  if (phase === 'DAY_LAST_WORDS') return 'last-words';
+  return null;
 }

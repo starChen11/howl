@@ -5,7 +5,7 @@ import { runGame } from '@server/orchestrator';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { canSeeTruth } from '@server/view/truth';
-import { isSheriffPhase, sheriffActionFor } from '../helpers/sheriff';
+import { isSheriffPhase, sheriffActionFor, skipLastWordsInRegistry } from '../helpers/sheriff';
 
 /**
  * 出局后的能力矩阵（用户要求：每种角色 × 每种死法都要有据可查）。
@@ -55,6 +55,11 @@ async function submitNight(
       state.phase === 'FINISHED'
     ) {
       return current;
+    }
+    // RFC-024：首夜先遗言；矩阵用例关心的是遗言之后的开枪/观战能力。
+    if (state.phase === 'DAY_LAST_WORDS') {
+      current = await skipLastWordsInRegistry(setup.registry, setup.session, current);
+      continue;
     }
     // RFC-022：首日先走竞选（这里一律「全员不上警」）。
     const action = isSheriffPhase(state.phase) ? sheriffActionFor(state) : plan(state);
@@ -309,6 +314,12 @@ describe('矩阵：猎人被放逐 → 白天开枪（此时不能看真相）',
             return witch === undefined
               ? undefined
               : { type: 'WITCH_ACT', ts: 0, seat: witch, potion: 'none' };
+          }
+          case 'DAY_LAST_WORDS': {
+            const seat = state.lastWords?.seats.find(
+              (candidate) => !(state.lastWords?.spoken ?? []).includes(candidate),
+            );
+            return seat === undefined ? undefined : { type: 'SPEECH_SKIP', ts: 0, seat };
           }
           case 'DAY_SPEECH': {
             const order = state.seats.filter((seat) => seat.alive).map((seat) => seat.seat);

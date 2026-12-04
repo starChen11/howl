@@ -45,7 +45,13 @@ export function StatusBar({
         </div>
         <div>
           <dt>轮次</dt>
-          <dd>{speakingSeat === null ? '等待' : `${speakingSeat} 号发言`}</dd>
+          <dd>
+            {speakingSeat === null
+              ? '等待'
+              : phase === 'DAY_LAST_WORDS'
+                ? `${speakingSeat} 号遗言`
+                : `${speakingSeat} 号发言`}
+          </dd>
         </div>
         <div>
           <dt>警长</dt>

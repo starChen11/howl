@@ -133,6 +133,13 @@ export function applyEvent(state: GameState, event: GameEvent): GameState {
     case 'VOTE_REVEALED':
       return applyVoteRevealed(base, event.payload);
 
+    /* ---- RFC-024 · 首夜与放逐遗言 ---- */
+    case 'LAST_WORDS_STARTED':
+      return applyLastWordsStarted(base, event.payload);
+    case 'LAST_WORDS':
+    case 'LAST_WORDS_SKIPPED':
+      return appendLastWordsSpoken(base, event.payload.seat);
+
     /* ---- RFC-022 · 警长竞选与警徽 ---- */
     case 'SHERIFF_ELECTION_STARTED':
       return applySheriffElectionStarted(base);
@@ -169,8 +176,11 @@ export function applyEvent(state: GameState, event: GameEvent): GameState {
         speechDirection: event.payload.direction,
         sheriffOrder: { startSeat: event.payload.startSeat, direction: event.payload.direction },
       };
-    case 'GAME_ENDED':
-      return { ...base, phase: 'FINISHED' };
+    case 'GAME_ENDED': {
+      const next: GameState = { ...base, phase: 'FINISHED' };
+      delete next.lastWords;
+      return next;
+    }
     default:
       // 类型合法但本 RFC 还没实现折叠，或者运行时出现了不在 GameEventMap 里的 type。
       throw new UnknownEventError((event as { type: string }).type);
@@ -248,6 +258,7 @@ function applyPhaseChanged(state: GameState, payload: { from: Phase; to: Phase }
     delete next.lastNightDeaths;
     delete next.dayAnnounced;
     delete next.badgeTransferFrom;
+    delete next.lastWords;
     if (state.phase !== 'LOBBY') {
       next.day = state.day + 1;
     }
@@ -281,6 +292,48 @@ function appendVote(
     throw new InvalidEventStreamError(`座位 ${vote.seat} 投了两次票`);
   }
   return { ...state, votes: [...(state.votes ?? []), vote] };
+}
+
+/** `LAST_WORDS_STARTED`：建立本段遗言进度。`seats` 去重并按座位升序，重放与公开顺序一致。 */
+function applyLastWordsStarted(
+  state: GameState,
+  payload: {
+    day: number;
+    seats: import('@shared/domain').SeatId[];
+    mode: import('@shared/domain').LastWordsMode;
+    hunterShotPending: boolean;
+  },
+): GameState {
+  const seats = [...new Set(payload.seats)].sort((a, b) => a - b);
+  if (seats.length === 0) {
+    throw new InvalidEventStreamError('LAST_WORDS_STARTED 的 seats 不能为空');
+  }
+  return {
+    ...state,
+    lastWords: {
+      seats,
+      spoken: [],
+      mode: payload.mode,
+      hunterShotPending: payload.hunterShotPending,
+    },
+  };
+}
+
+/** 记一位死者的遗言 / 跳过；重复记录说明事件流被拼错了。 */
+function appendLastWordsSpoken(state: GameState, seatId: SeatId): GameState {
+  const lastWords = state.lastWords;
+  if (lastWords === undefined) {
+    throw new InvalidEventStreamError(
+      `LAST_WORDS 之前没有 LAST_WORDS_STARTED，无法记录席位 ${seatId}`,
+    );
+  }
+  if (!lastWords.seats.includes(seatId)) {
+    throw new InvalidEventStreamError(`席位 ${seatId} 不在本段遗言名单里`);
+  }
+  if (lastWords.spoken.includes(seatId)) {
+    throw new InvalidEventStreamError(`席位 ${seatId} 已经发过遗言，LAST_WORDS 重复`);
+  }
+  return { ...state, lastWords: { ...lastWords, spoken: [...lastWords.spoken, seatId] } };
 }
 
 /** 记一笔**竞选**发言（与白天的 `speech` cursor 完全独立）。 */

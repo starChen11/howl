@@ -516,6 +516,20 @@ const badgeTransfer: ActionHandlerFor<'BADGE_TRANSFER'> = (state, action) => {
     return drafts;
   }
 
+  // RFC-024：遗言阶段的警徽移交按 mode 映射——首夜同 DAY_ANNOUNCE（移交后定序/撕徽后发言），
+  // 放逐同 DAY_LYNCH（移交/撕徽后入夜）。不能只看到 from 就决定，必须读 mode。
+  if (from === 'DAY_LAST_WORDS') {
+    if (state.lastWords?.mode === 'exile') {
+      drafts.push(...enterNight('DAY_BADGE_TRANSFER'));
+      return drafts;
+    }
+    if (state.lastWords?.mode !== 'first-night') {
+      throw new InvalidEventStreamError('DAY_LAST_WORDS 的警徽移交缺少遗言模式，无法决定去向');
+    }
+    drafts.push(phaseChangedDraft('DAY_BADGE_TRANSFER', tear ? 'DAY_SPEECH' : 'DAY_SHERIFF_ORDER'));
+    return drafts;
+  }
+
   if (from !== 'DAY_ANNOUNCE' && from !== 'NIGHT_HUNTER_SHOOT') {
     throw new InvalidEventStreamError(`DAY_BADGE_TRANSFER 的来源阶段不合法：${from}`);
   }
