@@ -378,3 +378,9 @@ tests/shared/schemas.test.ts
 tests/shared/terms.test.ts
 tests/shared/votes.test.ts
 ```
+
+
+### 2026-12-04 补充
+
+- 修复警长重投时首轮 `SHERIFF_VOTE_CAST` 仍把重投面板藏掉：`hasCastSheriffVote` 只看最近一次唱票之后的本轮票。
+- 未上警的玩家在警下投票阶段已用浏览器复现，投影 `isVoter=true`、投票面板正常出现。

@@ -6,6 +6,7 @@ import {
   buildBoard,
   effectiveBadge,
   effectiveSheriffSeat,
+  hasCastSheriffVote,
   hasPendingSheriffChoice,
   maskDeathsDuringElection,
   sheriffElectionOf,
@@ -356,5 +357,41 @@ describe('RFC-022 · 真相视图锁定', () => {
 
   it('普通玩家不算', () => {
     expect(hasPendingSheriffChoice(ctx({ phase: 'DAY_SHERIFF_SIGNUP' }))).toBe(false);
+  });
+});
+
+describe('RFC-022 · 警长重投的投票输入', () => {
+  it('首轮投过票，重投仍显示投票面板', () => {
+    const base = ctx({
+      phase: 'DAY_SHERIFF_RUNOFF',
+      publicEvents: [ev(3, 'SHERIFF_VOTE_REVEALED', { votes: [], round: 'initial' })],
+      privateEvents: [
+        {
+          gameId: 'g',
+          seq: 2,
+          ts: 0,
+          type: 'SHERIFF_VOTE_CAST',
+          visibleTo: 'self:1',
+          payload: { seat: 1, target: 4 },
+        } as never,
+      ],
+    });
+    expect(hasCastSheriffVote(base)).toBe(false);
+    expect(
+      hasCastSheriffVote({
+        ...base,
+        privateEvents: [
+          ...base.privateEvents,
+          {
+            gameId: 'g',
+            seq: 4,
+            ts: 0,
+            type: 'SHERIFF_VOTE_CAST',
+            visibleTo: 'self:1',
+            payload: { seat: 1, target: 8 },
+          } as never,
+        ],
+      }),
+    ).toBe(true);
   });
 });

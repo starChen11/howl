@@ -265,8 +265,14 @@ export function ownWithdrawalDecision(ctx: ProjectedContext): boolean | undefine
 
 /** 自己这一轮是否已经投过警长票（`SHERIFF_VOTE_CAST` 只对自己可见）。 */
 export function hasCastSheriffVote(ctx: ProjectedContext): boolean {
-  return ctx.privateEvents.some((event) => {
-    if (event.type !== 'SHERIFF_VOTE_CAST') return false;
+  // 首轮唱票后会进入 PK/重投；首轮那张票不能把重投的输入也一起藏掉。
+  const events = [...ctx.publicEvents, ...ctx.privateEvents].sort((a, b) => a.seq - b.seq);
+  let lastReveal = 0;
+  for (const event of events) {
+    if (event.type === 'SHERIFF_VOTE_REVEALED') lastReveal = event.seq;
+  }
+  return events.some((event) => {
+    if (event.seq <= lastReveal || event.type !== 'SHERIFF_VOTE_CAST') return false;
     return (event.payload as { seat: number }).seat === ctx.self.seat;
   });
 }
