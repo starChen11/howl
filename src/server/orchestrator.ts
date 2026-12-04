@@ -504,6 +504,27 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       if (voteBatchKey !== key) {
         voteBatch = await prefetchVotes(deps, record, state);
         voteBatchKey = key;
+        // 上警/退水是公开同时表态：AI 决策已经在手，直接成批提交，不能等玩家先动。
+        if (
+          (state.phase === 'DAY_SHERIFF_SIGNUP' || state.phase === 'DAY_SHERIFF_WITHDRAW') &&
+          voteBatch !== null
+        ) {
+          for (const key of Object.keys(voteBatch)
+            .map(Number)
+            .sort((a, b) => a - b)) {
+            const cached = voteBatch[key];
+            if (cached?.action === undefined) continue;
+            const latest = await registry.getGame(record.gameId);
+            if (latest === undefined) break;
+            const latestState = registry.stateOf(latest);
+            if (latestState.phase !== state.phase) break;
+            const result = await registry.submit(session, latest, cached.action, latestState.seq);
+            if (result.ok) {
+              record = result.record;
+              delete voteBatch[key];
+            }
+          }
+        }
         // 并发调用期间玩家可能已经投票并推进了相位；重读后再继续。
         const latest = await registry.getGame(record.gameId);
         if (latest !== undefined) record = latest;
