@@ -41,7 +41,7 @@ export function SheriffSignup({
     <section className="sheriff" aria-label="上警表态">
       <h2>上警表态</h2>
       <p className="sheriff__hint">
-        上警的人依次做竞选发言；没上警的人留在警下，负责投票选出警长。
+        所有人同时举手表态，不是轮流；表态结束后，上警的人再依次做竞选发言，没上警的人留在警下投票。
       </p>
       {own === undefined ? (
         <div className="sheriff__actions">
