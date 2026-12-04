@@ -250,6 +250,48 @@ function sheriffLines(ctx: ProjectedContext): string[] {
   return lines;
 }
 
+/** 发言顺序、当前轮次与“之后还有没有发言机会”。 */
+function speechLines(ctx: ProjectedContext): string[] {
+  const speech = ctx.speech;
+  if (speech === undefined) return [];
+  const seats = (list: number[]) =>
+    list.length === 0 ? '无' : list.map((seat) => `${seat} 号`).join('、');
+  const nextText =
+    speech.next === 'DAY_SHERIFF_FINAL_SPEECH'
+      ? '普通发言结束后还有一次警长归票发言，然后才进入放逐投票。'
+      : speech.next === 'DAY_SHERIFF_WITHDRAW'
+        ? '之后进入退水表态，不再有竞选发言。'
+        : speech.next === 'DAY_SHERIFF_RUNOFF'
+          ? '之后进入警长重投，不再有发言。'
+          : speech.next === 'DAY_VOTE_RUNOFF'
+            ? '之后进入放逐重投，不再有发言。'
+            : '之后进入放逐投票，投票结束后立即入夜。';
+  const lines = [
+    `本阶段发言顺序：${speech.order.map((seat) => `${seat}号`).join(' → ')}。`,
+    `已发言：${seats(speech.spoken)}；当前该 ${speech.current === null ? '无（全员已发言）' : `${speech.current} 号`}。`,
+  ];
+  if (speech.selfSpoken) {
+    if (speech.sheriffFinalAfter && ctx.sheriffSeat === ctx.self.seat) {
+      lines.push('你本阶段普通发言已经结束，但所有普通发言结束后你还有一次警长归票发言。');
+    } else {
+      lines.push('你本阶段已经发言完毕，本阶段不会再轮到你。');
+    }
+  } else if (speech.current === ctx.self.seat) {
+    lines.push(
+      speech.afterCurrent.length === 0
+        ? '你是本阶段最后一位发言者。'
+        : `你之后还有 ${seats(speech.afterCurrent)} 发言。`,
+    );
+  } else if (speech.current !== null) {
+    lines.push(`你还没发言，排在 ${speech.current} 号之后。`);
+  }
+  if (speech.sheriffFinalAfter && ctx.sheriffSeat === ctx.self.seat && ctx.phase === 'DAY_SPEECH') {
+    lines.push('除当前发言外，你作为警长之后还有一次归票发言；不要把它当成投票后的发言。');
+  }
+  lines.push(`本阶段结束后：${nextText}`);
+  return lines;
+}
+
 /** 把知情清单渲染成用户消息。 */
 export function buildUserMessage(ctx: ProjectedContext): string {
   const alive = ctx.aliveSeats.join('、');
@@ -261,6 +303,7 @@ export function buildUserMessage(ctx: ProjectedContext): string {
     `存活席位：${alive}；已出局：${dead}。`,
   ];
   lines.push(...sheriffLines(ctx));
+  lines.push(...speechLines(ctx));
 
   if (ctx.knowledge.teammates.length > 0) {
     lines.push(`你的狼队友：${ctx.knowledge.teammates.join('、')}。`);

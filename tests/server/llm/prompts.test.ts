@@ -378,4 +378,26 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     expect(message).toContain('从 8 号开始（逆时针）');
     expect(message).toContain('direction 取 clockwise 或 counterclockwise');
   });
+
+  it('发言阶段告诉 AI 完整顺序、当前席位和自己之后是否还有发言', () => {
+    const withSpeech = {
+      ...CTX,
+      phase: 'DAY_SPEECH',
+      self: { ...CTX.self, seat: 3, role: 'villager' },
+      speech: {
+        order: [1, 2, 3, 4],
+        spoken: [1, 2],
+        current: 3,
+        afterCurrent: [4],
+        selfSpoken: false,
+        sheriffFinalAfter: false,
+        next: 'DAY_VOTE',
+      },
+    } as unknown as ProjectedContext;
+    const message = buildUserMessage(withSpeech);
+    expect(message).toContain('本阶段发言顺序：1号 → 2号 → 3号 → 4号');
+    expect(message).toContain('当前该 3 号');
+    expect(message).toContain('你之后还有 4 号 发言');
+    expect(message).toContain('投票结束后立即入夜');
+  });
 });

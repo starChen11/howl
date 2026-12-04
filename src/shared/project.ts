@@ -79,6 +79,25 @@ export interface RoleKnowledge {
 /** 观察者能知道的阶段：夜间一律折成 `'NIGHT'`（C-28）。 */
 export type ProjectedPhase = 'LOBBY' | 'NIGHT' | Exclude<Phase, 'LOBBY' | 'FINISHED'> | 'FINISHED';
 
+/** 当前发言阶段的公开顺序与自己的位置（只对发言阶段填充）。 */
+export interface SpeechContext {
+  order: SeatId[];
+  spoken: SeatId[];
+  current: SeatId | null;
+  afterCurrent: SeatId[];
+  selfSpoken: boolean;
+  /** 普通白天发言结束后，是否还有一次警长归票发言。 */
+  sheriffFinalAfter: boolean;
+  /** 本阶段结束后的自动去向（用于告诉模型“之后没有发言机会”）。 */
+  next:
+    | 'DAY_SHERIFF_FINAL_SPEECH'
+    | 'DAY_SHERIFF_WITHDRAW'
+    | 'DAY_SHERIFF_RUNOFF'
+    | 'DAY_VOTE'
+    | 'DAY_VOTE_RUNOFF'
+    | null;
+}
+
 export interface ProjectedContext {
   self: { seat: SeatId; role: Role; alive: boolean; personaId: string | null };
   /** 投影后的阶段：夜间的子阶段（seer / witch / hunter 开枪）全部折成 `'NIGHT'`。 */
@@ -118,5 +137,7 @@ export interface ProjectedContext {
    * 表达不了方向，AI 会输出引擎拒绝的组合。
    */
   sheriffOrderOptions?: { startSeat: SeatId; direction: SpeechDirection }[];
+  /** 发言阶段的顺序；非发言阶段为 undefined。 */
+  speech?: SpeechContext;
   pending: PendingDecision;
 }

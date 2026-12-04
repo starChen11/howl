@@ -12,8 +12,63 @@ import {
 } from '@engine/phases/sheriff';
 import { createEmptyState } from '@engine/init';
 import { seatAt } from '@engine/queries';
+import { speechOrder } from '@engine/phases/day';
 import { knowledgeOf } from './knowledge';
 import { legalTargetsOf } from './targets';
+
+function speechContextOf(state: GameState, observer: SeatId): ProjectedContext['speech'] {
+  const phases = new Set([
+    'DAY_SPEECH',
+    'DAY_PK_SPEECH',
+    'DAY_SHERIFF_SPEECH',
+    'DAY_SHERIFF_PK',
+    'DAY_SHERIFF_FINAL_SPEECH',
+  ]);
+  if (!phases.has(state.phase)) return undefined;
+  const order = speechOrder(state);
+  const spoken =
+    state.phase === 'DAY_SHERIFF_FINAL_SPEECH'
+      ? state.sheriffFinalSpeechDone === true &&
+        state.sheriffSeat !== null &&
+        state.sheriffSeat !== undefined
+        ? [state.sheriffSeat]
+        : []
+      : [...new Set(state.speech?.spoken ?? state.sheriffSpeech?.spoken ?? [])];
+  const current = order.find((seat) => !spoken.includes(seat)) ?? null;
+  const index = current === null ? -1 : order.indexOf(current);
+  const sheriffFinalAfter =
+    state.phase === 'DAY_SPEECH' &&
+    state.sheriffSeat !== null &&
+    state.sheriffSeat !== undefined &&
+    state.seats.some((seat) => seat.seat === state.sheriffSeat && seat.alive);
+  const next: ProjectedContext['speech'] extends infer T
+    ? T extends { next: infer N }
+      ? N
+      : never
+    : never = (() => {
+    switch (state.phase) {
+      case 'DAY_PK_SPEECH':
+        return 'DAY_VOTE_RUNOFF';
+      case 'DAY_SHERIFF_SPEECH':
+        return 'DAY_SHERIFF_WITHDRAW';
+      case 'DAY_SHERIFF_PK':
+        return 'DAY_SHERIFF_RUNOFF';
+      case 'DAY_SHERIFF_FINAL_SPEECH':
+        return 'DAY_VOTE';
+      default:
+        return sheriffFinalAfter ? 'DAY_SHERIFF_FINAL_SPEECH' : 'DAY_VOTE';
+    }
+  })();
+  return {
+    order,
+    spoken,
+    current,
+    afterCurrent: index === -1 ? [] : order.slice(index + 1),
+    selfSpoken: spoken.includes(observer),
+    sheriffFinalAfter,
+    next,
+  };
+}
 
 /**
  * 上下文投影（RFC-007 §2.1 / §2.3）。
@@ -88,6 +143,8 @@ export function project(input: ProjectInput): ProjectedContext {
     .filter((seat) => !knownDead.has(seat.seat))
     .map((seat) => seat.seat);
 
+  const speechCtx = speechContextOf(state, observer);
+
   return {
     self: {
       seat: observer,
@@ -111,6 +168,7 @@ export function project(input: ProjectInput): ProjectedContext {
     ...(state.phase === 'DAY_SHERIFF_ORDER'
       ? { sheriffOrderOptions: sheriffOrderOptions(state) }
       : {}),
+    ...(speechCtx === undefined ? {} : { speech: speechCtx }),
     pending,
     ...(self.role === 'wolf' && self.alive
       ? {
