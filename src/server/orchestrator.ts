@@ -1234,7 +1234,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   const chatMs = deps.wolfChatMs ?? 50_000;
   const readyMs = deps.wolfReadyMs ?? 0;
   const aiReady = deps.wolfAiReady ?? 'auto';
-  let readyNudged = false;
+  let aiReadyUnlocked = false;
   const startedAt = (deps.now ?? Date.now)();
   let record = initial;
 
@@ -1272,7 +1272,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       phase: 'NIGHT_WOLF_CHAT',
     });
     if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action);
-    if (decision.action?.type === 'WOLF_READY') await submit(seat, decision.action);
+    // 玩家还在讨论时，AI 不能靠一次 ready 决策提前收场；等玩家发过言或主动准备后再统一收尾。
+    if (decision.action?.type === 'WOLF_READY' && aiReadyUnlocked) {
+      await submit(seat, decision.action);
+    }
   };
 
   const markReady = async (seat: number): Promise<void> => {
@@ -1348,7 +1351,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       phase: 'NIGHT_WOLF_CHAT',
     });
     if (decision.action?.type === 'WOLF_READY') {
-      await submit(seat, decision.action);
+      if (aiReadyUnlocked) await submit(seat, decision.action);
       return;
     }
     if (decision.action?.type !== 'WOLF_CHAT') return;
@@ -1396,9 +1399,22 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         continue;
       }
 
-      // 真实模型的明确准备点：讨论过半时问一次「还有新意见吗？没有就 ready」。
-      if (aiReady === 'model' && !readyNudged && elapsed >= Math.min(8_000, chatMs / 2)) {
-        readyNudged = true;
+      // 玩家是狼时，AI 必须给玩家留出讨论空间：
+      // - 玩家主动准备，或
+      // - 玩家已经发过言且安静了 15 秒
+      // 才让 AI 做最后一次“补充/ready”表决。玩家没说话时不要抢先准备。
+      const currentState = registry.stateOf(record);
+      const playerReady = (currentState.wolfReady ?? []).includes(playerSeat as never);
+      const playerChatEvents = (record.events ?? []).filter(
+        (event) =>
+          event.type === 'WOLF_CHAT_POSTED' &&
+          (event.payload as { seat: number }).seat === playerSeat,
+      );
+      const lastPlayerChatAt = Math.max(0, ...playerChatEvents.map((event) => event.ts));
+      const playerSpoken = playerChatEvents.length > 0;
+      const playerQuiet = playerSpoken && Date.now() - lastPlayerChatAt >= 15_000;
+      if (aiReady === 'model' && !aiReadyUnlocked && (playerReady || playerQuiet)) {
+        aiReadyUnlocked = true;
         for (const seat of aiWolves()) {
           const current = registry.stateOf(record);
           if ((current.wolfReady ?? []).includes(seat as never)) continue;
@@ -1412,7 +1428,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
             }),
             phase: 'NIGHT_WOLF_CHAT',
             instruction:
-              '讨论时间已过半。现在明确表态：如果还有新的意见，输出 action=chat 并在 speech 里说明；否则输出 action=ready 表示准备完成。',
+              '玩家已经有足够时间讨论/或已经准备。现在给最终意见：如果还有新的意见，输出 action=chat 并在 speech 里说明；否则输出 action=ready 表示准备完成。',
           });
           if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action);
           await markReady(seat);
