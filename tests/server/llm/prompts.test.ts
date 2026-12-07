@@ -452,4 +452,11 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     expect(message).toContain('天亮摘要：2、9 号出局');
     expect(message).toContain('警徽已被撕毁');
   });
+
+  it('警徽流潜规则以建议形式进入提示词', () => {
+    const prompt = buildSystemPrompt({ personaId: null, mode: 'slaughter-side' });
+    expect(prompt).toContain('警徽流 A、B');
+    expect(prompt).toContain('通常表示 A 是金水');
+    expect(prompt).toContain('不要机械套用');
+  });
 });
