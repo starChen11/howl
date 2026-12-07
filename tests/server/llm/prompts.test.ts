@@ -459,5 +459,7 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     expect(prompt).toContain('不是一晚验两人');
     expect(prompt).toContain('警徽给 A 通常表示 A 金水');
     expect(prompt).toContain('不要机械套用');
+    expect(prompt).toContain('双金水撕徽”有前提');
+    expect(prompt).toContain('自曝跳过发言');
   });
 });
