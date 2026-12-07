@@ -455,8 +455,9 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
 
   it('警徽流潜规则以建议形式进入提示词', () => {
     const prompt = buildSystemPrompt({ personaId: null, mode: 'slaughter-side' });
-    expect(prompt).toContain('警徽流 A、B');
-    expect(prompt).toContain('通常表示 A 是金水');
+    expect(prompt).toContain('接下来两晚各验一人');
+    expect(prompt).toContain('不是一晚验两人');
+    expect(prompt).toContain('警徽给 A 通常表示 A 金水');
     expect(prompt).toContain('不要机械套用');
   });
 });
