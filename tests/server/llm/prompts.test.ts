@@ -418,4 +418,11 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     const message = buildUserMessage(ctx);
     expect(message).toContain('9 号是猎人，开枪带走 1 号');
   });
+
+  it('终局神职与放逐优先级规则进入提示词', () => {
+    const prompt = buildSystemPrompt({ personaId: null, mode: 'slaughter-side' });
+    expect(prompt).toContain('真神不要主动亮身份');
+    expect(prompt).toContain('好人可能故意跳神挡刀');
+    expect(prompt).toContain('放逐票优先归这个明确狼');
+  });
 });
