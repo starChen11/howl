@@ -291,7 +291,10 @@ function maxTokensFor(config: LlmConfig, personaId: string | null): number {
   if (personaId === null) return config.maxOutputTokens;
   const style = styleOf(personaId);
   const factor = style.targetSentences / 2; // 1 档 → 0.5，2 档 → 1，3 档 → 1.5
-  return Math.max(120, Math.round(config.maxOutputTokens * factor));
+  // 低 verbosity 人格不能把预算压到 2048：思维链会先吃掉全部 token，
+  // 结果只剩空正文，最终降级成「我先过」这类脚本发言。
+  const floor = config.maxOutputTokens >= 4096 ? 4096 : 120;
+  return Math.max(floor, Math.round(config.maxOutputTokens * factor));
 }
 
 /**
