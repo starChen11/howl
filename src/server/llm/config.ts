@@ -22,7 +22,7 @@ export const DEFAULT_LLM_CONFIG = {
   thinking: true,
   temperature: 0.8,
   // 思维链也占输出预算；800 在后期容易只剩思考没有正文。
-  maxOutputTokens: 4096,
+  maxOutputTokens: 20_480,
   timeoutMs: 30_000,
   maxRetries: 1,
 } as const;
