@@ -76,6 +76,12 @@ describe('AC-13 · HttpInputChannel 由服务端计时', () => {
     expect(await pending).toEqual({ kind: 'skip' });
   });
 
+  it('行动类轮询超时不能伪装成玩家 skip', async () => {
+    const channel = new HttpInputChannel({ timeoutMs: 10 });
+    const pending = channel.read({ seat: 1 as never, timeoutMs: 10, kind: 'action' });
+    expect(await pending).toEqual({ kind: 'timeout', text: '' });
+  });
+
   it('没有挂起时 submit 返回 false（不是覆盖下一轮）', () => {
     const channel = new HttpInputChannel({ timeoutMs: 10 });
     expect(channel.submit('空放')).toBe(false);

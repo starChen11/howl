@@ -51,7 +51,13 @@ export class HttpInputChannel implements InputChannel {
         // 没同步过就是空 → 弃权。
         const text = this.draft;
         this.draft = '';
-        resolve(normalizeInput({ text, timedOut: true }));
+        // 行动类轮询（狼队聊天室每 200ms 读一次）不能用“空超时=skip”，
+        // 否则玩家会被轮询本身自动当成点了准备。
+        resolve(
+          prompt.kind === 'action' && text.trim() === ''
+            ? { kind: 'timeout', text: '' }
+            : normalizeInput({ text, timedOut: true }),
+        );
       }, prompt.timeoutMs);
 
       this.pending = { resolve, timer };
