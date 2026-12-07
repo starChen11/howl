@@ -329,6 +329,30 @@ export function buildUserMessage(ctx: ProjectedContext): string {
     `存活席位：${alive}；已出局：${dead}。`,
   ];
   lines.push(...sheriffLines(ctx));
+  // 天亮的死亡/警徽变化要放在最前面，避免模型在长事件流里漏掉多死或撕徽。
+  const lastDayStarted = [...ctx.publicEvents]
+    .reverse()
+    .find((event) => event.type === 'DAY_STARTED');
+  if (lastDayStarted !== undefined) {
+    const payload = lastDayStarted.payload as { diedLastNight: number[] };
+    if (payload.diedLastNight.length > 0) {
+      lines.push(
+        `天亮摘要：${payload.diedLastNight.join('、')} 号出局${
+          payload.diedLastNight.length > 1 ? '（多人死亡；必须分别讨论刀/毒/枪可能）' : ''
+        }。`,
+      );
+    }
+  }
+  const lastBadge = [...ctx.publicEvents]
+    .reverse()
+    .find((event) => event.type === 'BADGE_DESTROYED' || event.type === 'BADGE_TRANSFERRED');
+  if (lastBadge !== undefined) {
+    lines.push(
+      lastBadge.type === 'BADGE_DESTROYED'
+        ? '警徽状态：警徽已被撕毁，本局没有警长。'
+        : `警徽状态：警徽已移交给 ${(lastBadge.payload as { to: number }).to} 号。`,
+    );
+  }
   lines.push(...speechLines(ctx));
 
   if (ctx.phase === 'DAY_LAST_WORDS') {

@@ -425,4 +425,31 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     expect(prompt).toContain('好人可能故意跳神挡刀');
     expect(prompt).toContain('放逐票优先归这个明确狼');
   });
+
+  it('天亮摘要明确列出多死和警徽状态', () => {
+    const ctx = {
+      ...CTX,
+      publicEvents: [
+        {
+          gameId: 'g',
+          seq: 1,
+          ts: 0,
+          type: 'DAY_STARTED',
+          visibleTo: 'public',
+          payload: { day: 2, diedLastNight: [2, 9], speechStartSeat: 3 },
+        },
+        {
+          gameId: 'g',
+          seq: 2,
+          ts: 0,
+          type: 'BADGE_DESTROYED',
+          visibleTo: 'public',
+          payload: { seat: 9 },
+        },
+      ],
+    } as unknown as ProjectedContext;
+    const message = buildUserMessage(ctx);
+    expect(message).toContain('天亮摘要：2、9 号出局');
+    expect(message).toContain('警徽已被撕毁');
+  });
 });

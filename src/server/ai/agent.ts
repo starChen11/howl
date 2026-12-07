@@ -3,6 +3,7 @@ import type { PendingDecision, ProjectedContext } from '@shared/project';
 
 import { decide } from '../llm/client';
 import { toAction } from '../llm/to-action';
+import { logGame } from '../diagnostics';
 import { usageMetaLog } from '../llm/usage';
 
 /**
@@ -296,7 +297,15 @@ export function createLlmAgent(input: {
         };
         if (outcome.decision.claim !== undefined) thought.claim = outcome.decision.claim;
 
-        if (!('reject' in translated)) return { action: translated.action, thought };
+        if (!('reject' in translated)) {
+          logGame(input.gameId, 'llm-decision', {
+            seat,
+            phase,
+            action: translated.action,
+            reason: outcome.decision.reason,
+          });
+          return { action: translated.action, thought };
+        }
         lastFeedback = translated.reject;
       } catch (error) {
         if (controller.signal.aborted) return { action: undefined };
