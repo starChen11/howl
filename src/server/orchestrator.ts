@@ -1297,6 +1297,35 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   }
 
   // 真实模型：每当有狼发言就重新思考；同一结论不重复刷屏（每个 AI 最多 3 条）。
+  // 三个狼全是 AI：没有真人要等，不该傻等满 100 秒。
+  // 开场各说一句后，再让每个 AI 做一次“还有补充吗”的最终表态，然后准备。
+  if (
+    !playerIsWolf &&
+    aiReady === 'model' &&
+    registry.stateOf(record).phase === 'NIGHT_WOLF_CHAT'
+  ) {
+    for (const seat of aiWolves()) {
+      if (registry.stateOf(record).phase !== 'NIGHT_WOLF_CHAT') break;
+      const current = registry.stateOf(record);
+      if ((current.wolfReady ?? []).includes(seat as never)) continue;
+      const decision = await deps.decide({
+        seat,
+        ctx: project({
+          state: current,
+          events: record.events ?? [],
+          observer: seat as never,
+          pending: 'chat',
+        }),
+        phase: 'NIGHT_WOLF_CHAT',
+        instruction:
+          '狼队讨论的发言机会有限。如果还有新的信息或刀口建议，输出 action=chat 并在 speech 里说明；如果没有补充，输出 action=ready。',
+      });
+      if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action);
+      await markReady(seat);
+    }
+    return record;
+  }
+
   const lastSpeech: Record<number, string> = {};
   for (const entry of registry.stateOf(record).wolfChat ?? []) {
     lastSpeech[entry.seat] = entry.text;
