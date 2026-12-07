@@ -59,6 +59,24 @@ pnpm test       # 793 个用例，含五条命令与覆盖率门禁
 DEEPSEEK_API_KEY=sk-... pnpm selfplay --games=10 --seed=42 --out=./reports
 ```
 
+## 诊断日志
+
+每局会在本地 `logs/games/<gameId>.jsonl` 写一份 JSONL 诊断记录（默认开启，测试环境关闭）：
+
+- `action`：每次提交的动作、席位、阶段、版本；
+- `rejected`：被拒绝的动作与错误码；
+- `events`：服务端实际写入的事件流（含 payload）；
+- `llm-prompt`：每次 AI 调用实际看到的 system/user 消息。
+
+请求失败或 AI“理解错局面”时，优先查这里：
+
+```bash
+ls -lt logs/games | head
+tail -n 20 logs/games/<gameId>.jsonl
+```
+
+用 `HOWL_DIAGNOSTICS=0` 关闭，`HOWL_DIAGNOSTICS=1` 在测试环境强制开启。日志只落本地，不发送到网络，也不包含 API key。
+
 ## 怎么参与开发
 
 本项目由人和 AI agent 在 DeepSeek Harness（DSH）里协作完成，流程与工具已固定在仓库内，不依赖个人环境。

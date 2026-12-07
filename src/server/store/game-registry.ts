@@ -10,6 +10,7 @@ import { createEmptyState, createInitialState } from '@engine/init';
 import { replay } from '@engine/replay';
 import { createEngine } from '@engine/step';
 import { isVisibleTo } from '@shared/visibility';
+import { logGame } from '../diagnostics';
 import { buildReplaySnapshot } from '../replay/snapshot';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
@@ -186,6 +187,12 @@ export class GameRegistry {
     | { ok: false; code: 'ALREADY_APPLIED' | 'VERSION_MISMATCH'; version: number }
   > {
     const state = this.stateOf(record);
+    logGame(record.gameId, 'action', {
+      version: state.seq,
+      expectedVersion,
+      phase: state.phase,
+      action,
+    });
     const currentVersion = state.seq;
 
     if (expectedVersion !== currentVersion) {
@@ -195,6 +202,13 @@ export class GameRegistry {
           entry.type === action.type &&
           entry.seat === ('seat' in action ? action.seat : -1),
       );
+      logGame(record.gameId, 'rejected', {
+        version: currentVersion,
+        expectedVersion,
+        phase: state.phase,
+        action,
+        code: sameAction ? 'ALREADY_APPLIED' : 'VERSION_MISMATCH',
+      });
       return {
         ok: false,
         code: sameAction ? 'ALREADY_APPLIED' : 'VERSION_MISMATCH',
@@ -224,6 +238,11 @@ export class GameRegistry {
       });
     }
 
+    logGame(record.gameId, 'events', {
+      phase: result.state.phase,
+      version: result.state.seq,
+      events: result.events,
+    });
     await this.store.set(gameKey(record.gameId), updated);
     if (updated.status === 'finished') await this.enforceRetention(session);
 

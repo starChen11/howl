@@ -8,6 +8,7 @@ import { DecisionLog, type DecisionKey } from './decision-log';
 import { CallMetaLog, type CallMeta } from './meta';
 import { DecisionSchema, type Decision } from './schema';
 import { buildSystemPrompt, buildUserMessage } from './prompts/base';
+import { logGame } from '../diagnostics';
 
 /**
  * 模型客户端（RFC-006 §2.1 / §4）。
@@ -118,6 +119,13 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
       content: `你上一次的 action 被拒绝：${input.feedback}。请换一个合法动作，仍然只返回 JSON。`,
     });
   }
+
+  logGame(input.gameId, 'llm-prompt', {
+    seat: input.ctx.self.seat,
+    phase: input.ctx.phase,
+    day: input.ctx.day,
+    messages,
+  });
 
   let lastError: LlmError | undefined;
 
