@@ -91,6 +91,12 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
     }
     case 'PLAYER_DIED':
       return `${(event.payload as { seat: number }).seat} 号出局。`;
+    case 'HUNTER_SHOOT': {
+      const payload = event.payload as { seat: number; target: number | null };
+      return payload.target === null
+        ? `${payload.seat} 号是${ROLE_LABELS.hunter}，选择不开枪。`
+        : `${payload.seat} 号是${ROLE_LABELS.hunter}，开枪带走 ${payload.target} 号。`;
+    }
     case 'SELF_EXPOSE':
       return `${(event.payload as { seat: number }).seat} 号自曝是 ${ROLE_LABELS.wolf}。`;
     /* ---- RFC-024 · 遗言 ---- */

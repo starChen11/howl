@@ -400,4 +400,22 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     expect(message).toContain('你之后还有 4 号 发言');
     expect(message).toContain('投票结束后立即入夜');
   });
+
+  it('猎人开枪时明确写出开枪者，而不是只给一个 HUNTER_SHOOT 类型', () => {
+    const ctx = {
+      ...CTX,
+      publicEvents: [
+        {
+          gameId: 'g',
+          seq: 10,
+          ts: 0,
+          type: 'HUNTER_SHOOT',
+          visibleTo: 'public',
+          payload: { seat: 9, target: 1 },
+        },
+      ],
+    } as unknown as ProjectedContext;
+    const message = buildUserMessage(ctx);
+    expect(message).toContain('9 号是猎人，开枪带走 1 号');
+  });
 });
