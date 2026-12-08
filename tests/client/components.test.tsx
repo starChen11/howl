@@ -201,7 +201,16 @@ describe('C-123 · 身份卡有技能与目标', () => {
       aliveSeats: [1, 2, 3],
       deadSeats: [],
       publicEvents: [],
-      privateEvents: [],
+      privateEvents: [
+        {
+          gameId: 'g',
+          seq: 10,
+          ts: 0,
+          type: 'WITCH_POTION_USED',
+          visibleTo: 'witch',
+          payload: { potion: 'poison', target: 2 },
+        },
+      ],
       knowledge: {
         teammates: [],
         checks: [],
@@ -218,6 +227,7 @@ describe('C-123 · 身份卡有技能与目标', () => {
     expect(screen.getByText(/女巫/)).toBeTruthy();
     expect(screen.getByText(/一瓶解药/)).toBeTruthy();
     expect(screen.getByText(/解药 1 次/)).toBeTruthy();
+    expect(screen.getByText(/毒药已用：毒 2 号/)).toBeTruthy();
     expect(screen.getByText(/决定用不用解药/)).toBeTruthy();
   });
 });

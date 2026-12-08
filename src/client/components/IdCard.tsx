@@ -43,10 +43,10 @@ export function IdCard({ ctx }: { ctx: ProjectedContext }) {
             ))
           : null}
         {role === 'witch' ? (
-          <li>
-            解药{ctx.knowledge.potions.heal === 'used' ? '已用' : '可用'}；毒药
-            {ctx.knowledge.potions.poison === 'used' ? '已用' : '可用'}
-          </li>
+          <>
+            <li>{potionFact(ctx, 'heal')}</li>
+            <li>{potionFact(ctx, 'poison')}</li>
+          </>
         ) : null}
         {role === 'hunter' ? <li>{ctx.knowledge.canShoot ? '可以开枪' : '暂不能开枪'}</li> : null}
         {role === 'wolf' ? (
@@ -60,6 +60,20 @@ export function IdCard({ ctx }: { ctx: ProjectedContext }) {
       </ul>
     </section>
   );
+}
+
+function potionFact(ctx: ProjectedContext, potion: 'heal' | 'poison'): string {
+  const used = ctx.knowledge.potions[potion] === 'used';
+  if (!used) return `${potion === 'heal' ? '解药' : '毒药'}可用`;
+  let target: number | undefined;
+  for (const event of ctx.privateEvents) {
+    if (event.type !== 'WITCH_POTION_USED') continue;
+    const payload = event.payload as { potion: 'heal' | 'poison'; target: number };
+    if (payload.potion === potion) target = payload.target;
+  }
+  return target === undefined
+    ? `${potion === 'heal' ? '解药' : '毒药'}已用（目标不可见）`
+    : `${potion === 'heal' ? '解药' : '毒药'}已用：${potion === 'heal' ? '救' : '毒'} ${target} 号`;
 }
 
 /** 技能与目标（与 RFC-011 的服务端身份卡同一套语义，但只读投影）。 */
