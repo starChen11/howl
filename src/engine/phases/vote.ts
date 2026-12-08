@@ -102,7 +102,10 @@ function voterProblem(
 export function enterNight(from: Phase): EventDraft[] {
   // 只发一条：进入 `NIGHT_WOLF_CHAT` 后由狼队夜聊推进到 `NIGHT_WOLVES`（RFC-005）。
   // 这个阶段还负责 `day++`、清空本夜暂存与昨夜死者。
-  return [phaseChangedDraft(from, 'NIGHT_WOLF_CHAT')];
+  return [
+    { type: 'NIGHT_STARTED', visibleTo: 'public', payload: {} },
+    phaseChangedDraft(from, 'NIGHT_WOLF_CHAT'),
+  ];
 }
 
 /** 投票结算：公布票型，然后决定去向。 */

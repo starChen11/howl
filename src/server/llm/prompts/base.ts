@@ -81,6 +81,8 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
         .join('，');
       return `投票结果：${parts.join('，')}；折算票：${summary}。`;
     }
+    case 'NIGHT_STARTED':
+      return '天黑了，进入夜晚。';
     case 'DAY_STARTED': {
       const payload = event.payload as { diedLastNight: number[] };
       const died =

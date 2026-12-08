@@ -108,6 +108,7 @@ describe('PAYLOAD_SCHEMAS · 登记表完整性（Round 2 评审）', () => {
       'LAST_WORDS',
       'LAST_WORDS_SKIPPED',
       'LAST_WORDS_STARTED',
+      'NIGHT_STARTED',
       'PHASE_CHANGED',
       'PLAYER_DIED',
       'REJECTED',

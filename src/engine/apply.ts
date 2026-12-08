@@ -102,6 +102,8 @@ export function applyEvent(state: GameState, event: GameEvent): GameState {
     case 'HUNTER_SHOOT':
       // 开枪的后果由 `PLAYER_DIED(cause: 'shoot')` 承载，这条事件只记录「谁对谁开了枪」。
       return base;
+    case 'NIGHT_STARTED':
+      return base;
     case 'DAY_STARTED':
       // 消费昨夜死者（已在状态里），并把发言进度重置到本次起点。
       return applyDayStarted(base, event.payload);

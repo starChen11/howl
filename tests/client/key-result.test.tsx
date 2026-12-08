@@ -22,7 +22,7 @@ const BANISHED = {
   ts: 0,
   type: 'PLAYER_DIED',
   visibleTo: 'public',
-  payload: { seat: 4, cause: 'vote' },
+  payload: { seat: 4, cause: 'lynch' },
 } as never;
 
 const GAME_OVER = {
@@ -96,6 +96,19 @@ describe('关键结果弹窗', () => {
     } as never;
     expect(latestKeyResult([night], 2)?.title).toBe('第 2 夜');
     expect(latestKeyResult([night], 2)?.body).toContain('天黑请闭眼');
+  });
+
+  it('每一夜都能从 NIGHT_STARTED 弹出入夜提示', () => {
+    const night = {
+      gameId: 'g',
+      seq: 5,
+      ts: 0,
+      type: 'NIGHT_STARTED',
+      visibleTo: 'public',
+      payload: {},
+    } as never;
+    expect(latestKeyResult([night], 3)?.title).toBe('第 3 夜');
+    expect(latestKeyResult([night], 3)?.body).toContain('天黑请闭眼');
   });
 
   it('没有关键事件时不弹窗', () => {

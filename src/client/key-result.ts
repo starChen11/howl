@@ -22,6 +22,14 @@ export function latestKeyResult(
 
   for (const event of events) {
     const seq = event.seq;
+    if (event.type === 'NIGHT_STARTED') {
+      latest = {
+        seq,
+        title: dayLabel(day, 'NIGHT_WOLF_CHAT'),
+        body: `天黑请闭眼，${ROLE_LABELS.wolf}开始行动。`,
+        tone: 'info',
+      };
+    }
     if (event.type === 'DAY_STARTED') {
       const died = (event.payload as { diedLastNight?: number[] }).diedLastNight ?? [];
       latest = {
@@ -34,11 +42,13 @@ export function latestKeyResult(
     if (event.type === 'PLAYER_DIED') {
       const payload = event.payload as { seat: number; cause: string };
       const verb =
-        payload.cause === 'vote'
+        payload.cause === 'lynch'
           ? '被放逐'
           : payload.cause === 'shoot'
             ? `被${ROLE_LABELS.hunter}带走`
-            : '出局';
+            : payload.cause === 'poison'
+              ? '被毒'
+              : '出局';
       latest = {
         seq,
         title: '有人出局',
@@ -63,6 +73,43 @@ export function latestKeyResult(
         seq,
         title: dayLabel(day, 'NIGHT_WOLF_CHAT'),
         body: `天黑请闭眼，${ROLE_LABELS.wolf}开始行动。`,
+        tone: 'info',
+      };
+    }
+    if (event.type === 'HUNTER_SHOOT') {
+      const payload = event.payload as { seat: number; target: number | null };
+      latest = {
+        seq,
+        title: `${ROLE_LABELS.hunter}开枪`,
+        body:
+          payload.target === null
+            ? `${payload.seat} 号${ROLE_LABELS.hunter}选择不开枪。`
+            : `${payload.seat} 号${ROLE_LABELS.hunter}开枪带走 ${payload.target} 号。`,
+        tone: 'danger',
+      };
+    }
+    if (event.type === 'SHERIFF_ELECTED') {
+      latest = {
+        seq,
+        title: '警长当选',
+        body: `${(event.payload as { seat: number }).seat} 号当选警长（放逐票 1.5 票）。`,
+        tone: 'good',
+      };
+    }
+    if (event.type === 'BADGE_TRANSFERRED') {
+      const payload = event.payload as { from: number; to: number };
+      latest = {
+        seq,
+        title: '警徽移交',
+        body: `${payload.from} 号把警徽移交给 ${payload.to} 号。`,
+        tone: 'info',
+      };
+    }
+    if (event.type === 'BADGE_DESTROYED') {
+      latest = {
+        seq,
+        title: '警徽被撕毁',
+        body: `${(event.payload as { seat: number }).seat} 号撕毁警徽，本局不再有警长。`,
         tone: 'info',
       };
     }

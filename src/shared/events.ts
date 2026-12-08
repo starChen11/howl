@@ -244,6 +244,7 @@ export interface GameEventMap {
   PLAYER_DIED: { seat: SeatId; cause: 'wolf' | 'poison' | 'lynch' | 'shoot' };
   HUNTER_SHOOT: { seat: SeatId; target: SeatId | null };
   DAY_STARTED: DayStartedPayload;
+  NIGHT_STARTED: { day?: number };
   SPEECH: { seat: SeatId; text: string };
   SPEECH_SKIPPED: { seat: SeatId };
   VOTE_CAST: { seat: SeatId; target: SeatId | 'abstain' };
@@ -322,6 +323,7 @@ export const GAME_EVENT_TYPES = [
   'PLAYER_DIED',
   'HUNTER_SHOOT',
   'DAY_STARTED',
+  'NIGHT_STARTED',
   'SPEECH',
   'SPEECH_SKIPPED',
   'VOTE_CAST',

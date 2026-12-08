@@ -420,6 +420,7 @@ export const PAYLOAD_SCHEMAS = {
   GAME_STARTED: GameStartedPayloadSchema,
   REJECTED: RejectedPayloadSchema,
   DAY_STARTED: DayStartedPayloadSchema,
+  NIGHT_STARTED: z.object({}),
   WOLF_CHAT_POSTED: WolfChatPostedPayloadSchema,
   SELF_EXPOSE: SelfExposePayloadSchema,
   SPEECH: SpeechPayloadSchema,
