@@ -48,7 +48,9 @@ export function latestKeyResult(
             ? `被${ROLE_LABELS.hunter}带走`
             : payload.cause === 'poison'
               ? '被毒'
-              : '出局';
+              : payload.cause === 'self-expose'
+                ? '自曝出局'
+                : '出局';
       latest = {
         seq,
         title: '有人出局',

@@ -79,6 +79,8 @@ export function causeLabel(cause: string): string {
       return '被放逐';
     case 'shoot':
       return '被枪杀';
+    case 'self-expose':
+      return '自曝出局';
     default:
       return cause;
   }

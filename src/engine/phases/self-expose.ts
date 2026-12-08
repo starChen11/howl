@@ -1,10 +1,14 @@
 import type { GameState } from '@shared/domain';
+import { EFFECT_ORDER } from '@shared/effects';
 
 import { seatAt } from '../queries';
 import { rejectionDraft } from '../reject';
 import type { ActionHandlerFor, EventDraft } from '../step';
 import { isElectionActionPhase } from './sheriff';
 import { phaseChangedDraft } from './visibility';
+import { applyEffects } from '../effects';
+import { DEATH_APPLIERS } from '../resolve/deaths';
+import { checkWin } from '../win';
 
 /**
  * wolf 白天自曝（RFC-005 §2.3 / RFC-022 §2.2）：**用一天换一夜**。
@@ -58,10 +62,35 @@ const selfExpose: ActionHandlerFor<'SELF_EXPOSE'> = (state, action) => {
     ];
   }
 
-  return [
+  const afterDeath = applyEffects(
+    state,
+    [
+      {
+        id: 'self-expose',
+        source: 'role',
+        type: 'kill',
+        target: action.seat,
+        payload: { cause: 'self-expose' },
+        order: EFFECT_ORDER.DEATH,
+      },
+    ],
+    DEATH_APPLIERS,
+  );
+  const drafts: EventDraft[] = [
     { type: 'SELF_EXPOSE', visibleTo: 'public', payload: { seat: action.seat } },
-    ...selfExposeDraft(state),
+    {
+      type: 'PLAYER_DIED',
+      visibleTo: 'public',
+      payload: { seat: action.seat, cause: 'self-expose' },
+    },
   ];
+  const win = checkWin(afterDeath);
+  if (win !== null) {
+    drafts.push({ type: 'GAME_ENDED', visibleTo: 'public', payload: win });
+    return drafts;
+  }
+  drafts.push(...selfExposeDraft(state));
+  return drafts;
 };
 
 export const SELF_EXPOSE_HANDLERS = { SELF_EXPOSE: selfExpose } as const;

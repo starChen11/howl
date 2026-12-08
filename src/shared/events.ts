@@ -241,7 +241,7 @@ export interface GameEventMap {
   };
   SEER_CHECKED: { target: SeatId; result: 'wolf' | 'not-wolf' };
   WITCH_POTION_USED: { potion: 'heal' | 'poison'; target: SeatId };
-  PLAYER_DIED: { seat: SeatId; cause: 'wolf' | 'poison' | 'lynch' | 'shoot' };
+  PLAYER_DIED: { seat: SeatId; cause: 'wolf' | 'poison' | 'lynch' | 'shoot' | 'self-expose' };
   HUNTER_SHOOT: { seat: SeatId; target: SeatId | null };
   DAY_STARTED: DayStartedPayload;
   NIGHT_STARTED: { day?: number };

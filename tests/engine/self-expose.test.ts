@@ -131,15 +131,17 @@ describe('AC-12 · 非狼与已出局狼都不能自曝', () => {
   });
 });
 
-describe('AC-13 · 自曝不改变存活计数', () => {
-  it('自曝前后的存活席位相同', () => {
+describe('AC-13 · 自曝立即出局', () => {
+  it('自曝者从存活席位中移除', () => {
     const day = reachDay();
     const wolf = day.state.seats.find((seat) => seat.alive && seat.role === 'wolf')?.seat;
     if (wolf === undefined) throw new Error('没有存活的 wolf');
 
     const before = day.state.seats.filter((seat) => seat.alive).length;
-    const { state } = step(day.state, { type: 'SELF_EXPOSE', ts: 50, seat: wolf });
+    const { state, events } = step(day.state, { type: 'SELF_EXPOSE', ts: 50, seat: wolf });
 
-    expect(state.seats.filter((seat) => seat.alive).length).toBe(before);
+    expect(state.seats.filter((seat) => seat.alive).length).toBe(before - 1);
+    expect(state.seats.find((seat) => seat.seat === wolf)?.alive).toBe(false);
+    expect(events.some((event) => event.type === 'PLAYER_DIED')).toBe(true);
   });
 });

@@ -98,7 +98,7 @@ export function applyEvent(state: GameState, event: GameEvent): GameState {
       // 不写进 state：写进去就成了第二份来源，而投影（RFC-007）读的是事件。
       return base;
     case 'PLAYER_DIED':
-      return applyPlayerDied(base, event.payload.seat);
+      return applyPlayerDied(base, event.payload);
     case 'HUNTER_SHOOT':
       // 开枪的后果由 `PLAYER_DIED(cause: 'shoot')` 承载，这条事件只记录「谁对谁开了枪」。
       return base;
@@ -536,7 +536,11 @@ function applyWitchPotion(
 }
 
 /** `PLAYER_DIED`：置为出局，并把 `diedSeq` 记成这条事件的 `seq`（可见性判定需要它）。 */
-function applyPlayerDied(state: GameState, seatId: import('@shared/domain').SeatId): GameState {
+function applyPlayerDied(
+  state: GameState,
+  payload: { seat: import('@shared/domain').SeatId; cause: string },
+): GameState {
+  const seatId = payload.seat;
   const seat = state.seats.find((candidate) => candidate.seat === seatId);
   if (seat === undefined) {
     throw new InvalidEventStreamError(`PLAYER_DIED 指向不存在的座位 ${seatId}`);
@@ -555,7 +559,7 @@ function applyPlayerDied(state: GameState, seatId: import('@shared/domain').Seat
   // 昨夜死者按**结算顺序**累积（内部顺序；公开的 `DAY_STARTED.diedLastNight` 会重新按座位排序，C-31）。
   // 死讯已经公布之后发生的死亡（首夜延后落地的死亡、白天放逐/开枪）不再进入 `pendingDeaths`：
   // 它们不属于下一夜的死讯，而且 `DAY_STARTED` 已经消费过本轮死讯。
-  if (state.dayAnnounced !== true) {
+  if (state.dayAnnounced !== true && payload.cause !== 'self-expose') {
     next.pendingDeaths = [...(state.pendingDeaths ?? []), seatId];
   }
   return next;
