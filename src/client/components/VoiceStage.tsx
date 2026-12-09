@@ -15,11 +15,13 @@ export function VoiceStage({
   api,
   announcements,
   onActiveChange,
+  onCurrentChange,
 }: {
   gameId: string;
   api: ApiClient;
   announcements: Announcement[];
   onActiveChange: (active: boolean) => void;
+  onCurrentChange: (current: Announcement | null) => void;
 }) {
   const report = (status: 'playing' | 'played' | 'off', seq = 0): void => {
     if (typeof api.voiceStatus !== 'function') return;
@@ -54,8 +56,9 @@ export function VoiceStage({
 
   useEffect(() => {
     onActiveChange(current !== null);
+    onCurrentChange(current);
     return () => onActiveChange(false);
-  }, [current, onActiveChange]);
+  }, [current, onActiveChange, onCurrentChange]);
 
   // 队列长度不能放进播报 effect 的依赖：把下一条从 queue 移到 current 会改变
   // queue.length，若此时依赖它，React 会先 cancel 当前句再重启同一句，

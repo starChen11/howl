@@ -14,6 +14,7 @@ export function NightAction({
   potions,
   killTarget,
   wolfChats,
+  activeChat = null,
   wolfVotes,
   selfConfirmed = false,
   selfSeat = 0,
@@ -37,6 +38,8 @@ export function NightAction({
   killTarget: number | null;
   /** 狼队频道：自己和队友说过的话（只有狼看得到）。 */
   wolfChats: { seat: number; text: string }[];
+  /** 当前正在语音播报的那句狼聊；优先于列表最后一条。 */
+  activeChat?: { seat: number; text: string } | null;
   /** 狼队当前票型（只有狼看得到）。 */
   wolfVotes: { seat: number; target: number | 'abstain'; confirmed: boolean }[];
   /** 狼队投票进行中、但还轮不到自己（或自己已投）：面板保留但只读。 */
@@ -74,6 +77,7 @@ export function NightAction({
   }, [pending]);
 
   if (pending === 'chat') {
+    const shown = activeChat ?? wolfChats.at(-1) ?? null;
     const remaining =
       currentRemaining === null ? Math.max(0, chatSeconds - elapsed) : currentRemaining;
     const canReady = elapsed >= readyAfterSeconds;
@@ -81,21 +85,17 @@ export function NightAction({
     return (
       <section className="night" aria-label={`${ROLE_LABELS.wolf}队讨论`}>
         <p className="night__hint">狼队讨论：还剩 {remaining} 秒，超时自动进入投票。</p>
-        <div className="night__stage" aria-live="polite">
-          {wolfChats.length === 0 ? (
-            <p className="night__stage-empty">等待队友发言…</p>
-          ) : (
-            <>
+        {activeChat === null ? (
+          <div className="night__stage" aria-live="polite">
+            {shown === null ? (
+              <p className="night__stage-empty">等待队友发言…</p>
+            ) : (
               <p className="night__stage-text">
-                {`${wolfChats[wolfChats.length - 1]?.seat} 号：${
-                  wolfChats[wolfChats.length - 1]?.text === ''
-                    ? '（没说话）'
-                    : (wolfChats[wolfChats.length - 1]?.text ?? '')
-                }`}
+                {`${shown.seat} 号：${shown.text === '' ? '（没说话）' : shown.text}`}
               </p>
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        ) : null}
         {wolfChats.length > 1 ? (
           <details className="night__chat-history">
             <summary>查看之前的发言</summary>
@@ -195,23 +195,7 @@ export function NightAction({
             : '狼队投票决定今晚刀谁；票型只有狼看得到。'}
           {selfConfirmed ? '' : ` 还剩 ${Math.max(0, 10 - elapsed)} 秒。`}
         </p>
-        <div className="night__stage" aria-live="polite">
-          {wolfChats.length === 0 ? (
-            <p className="night__stage-empty">等待队友发言…</p>
-          ) : (
-            <>
-              <p className="night__stage-text">
-                <strong className="night__stage-speaker">
-                  {wolfChats[wolfChats.length - 1]?.seat} 号
-                </strong>
-                ：
-                {wolfChats[wolfChats.length - 1]?.text === ''
-                  ? '（没说话）'
-                  : wolfChats[wolfChats.length - 1]?.text}
-              </p>
-            </>
-          )}
-        </div>
+
         {wolfChats.length > 1 ? (
           <details className="night__chat-history">
             <summary>查看之前的发言</summary>

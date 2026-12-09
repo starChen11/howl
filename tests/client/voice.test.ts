@@ -59,9 +59,9 @@ const base = {
 describe('语音播报', () => {
   it('只播公开的 AI/死者发言，不重复播玩家自己的输入', () => {
     expect(announcementsFrom(base, 1)).toEqual([
-      { seq: 3, seat: 2, text: '今晚刀 5 号' },
-      { seq: 4, seat: 2, text: '我是 2 号' },
-      { seq: 6, seat: 3, text: '我的遗言' },
+      { seq: 3, seat: 2, text: '今晚刀 5 号', kind: 'wolf-chat' },
+      { seq: 4, seat: 2, text: '我是 2 号', kind: 'speech' },
+      { seq: 6, seat: 3, text: '我的遗言', kind: 'last-words' },
     ]);
   });
 

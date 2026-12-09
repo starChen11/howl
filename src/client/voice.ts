@@ -5,6 +5,7 @@ export interface Announcement {
   seq: number;
   seat: number;
   text: string;
+  kind: 'speech' | 'last-words' | 'wolf-chat';
 }
 
 /** 从公开事件和自己可见的狼聊里取发言；玩家自己的输入不播。 */
@@ -21,6 +22,12 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
       seq: event.seq,
       seat: (event.payload as { seat: number }).seat,
       text: (event.payload as { text?: string; seat: number }).text ?? '',
+      kind:
+        event.type === 'WOLF_CHAT_POSTED'
+          ? ('wolf-chat' as const)
+          : event.type === 'LAST_WORDS'
+            ? ('last-words' as const)
+            : ('speech' as const),
     }))
     .filter((entry) => entry.text.trim() !== '')
     .sort((a, b) => a.seq - b.seq);

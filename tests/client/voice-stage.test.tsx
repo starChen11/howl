@@ -41,16 +41,28 @@ afterEach(() => {
 describe('RFC-025 · VoiceStage 队列', () => {
   it('队列长度变化不会重启当前句', () => {
     const { spoken, api } = setup();
-    const first = { seq: 1, seat: 2, text: '第一句' };
-    const second = { seq: 2, seat: 3, text: '第二句' };
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
     const view = render(
       <StrictMode>
-        <VoiceStage gameId="g" api={api} announcements={[]} onActiveChange={() => undefined} />
+        <VoiceStage
+          gameId="g"
+          api={api}
+          announcements={[]}
+          onCurrentChange={() => undefined}
+          onActiveChange={() => undefined}
+        />
       </StrictMode>,
     );
     view.rerender(
       <StrictMode>
-        <VoiceStage gameId="g" api={api} announcements={[first]} onActiveChange={() => undefined} />
+        <VoiceStage
+          gameId="g"
+          api={api}
+          announcements={[first]}
+          onCurrentChange={() => undefined}
+          onActiveChange={() => undefined}
+        />
       </StrictMode>,
     );
     expect(spoken.map((item) => item.text)).toEqual(['第一句']);
@@ -62,6 +74,7 @@ describe('RFC-025 · VoiceStage 队列', () => {
           gameId="g"
           api={api}
           announcements={[first, second]}
+          onCurrentChange={() => undefined}
           onActiveChange={() => undefined}
         />
       </StrictMode>,

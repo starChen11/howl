@@ -49,7 +49,7 @@ import {
   SheriffWithdraw,
 } from './components/SheriffPanel';
 import { latestKeyResult } from './key-result';
-import { announcementsFrom } from './voice';
+import { announcementsFrom, type Announcement } from './voice';
 import { VoiceStage } from './components/VoiceStage';
 import { streamReducer, initialStreamState, type StreamState } from './use-stream';
 
@@ -80,6 +80,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [restarting, setRestarting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -403,6 +404,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           api={api}
           announcements={announcementsFrom(safeView, safeView.self.seat)}
           onActiveChange={setVoiceActive}
+          onCurrentChange={setVoiceCurrent}
         />
       ) : null}
       <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
@@ -593,6 +595,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
               setWolfTarget(null);
               void nightAction({ type: 'WOLF_VOTE', target, confirmed: true });
             }}
+            activeChat={voiceCurrent?.kind === 'wolf-chat' ? voiceCurrent : null}
             wolfChats={currentNightWolfEvents(ctx.privateEvents)
               .filter((event) => event.type === 'WOLF_CHAT_POSTED')
               .map((event) => ({
