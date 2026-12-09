@@ -78,7 +78,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [highlight, setHighlight] = useState<number | null>(null);
   const [replay, setReplay] = useState<ReplaySnapshot | null>(null);
   const [restarting, setRestarting] = useState(false);
-  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
 
   const refresh = useCallback(async () => {

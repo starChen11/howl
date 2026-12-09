@@ -21,6 +21,10 @@ export function VoiceStage({
   announcements: Announcement[];
   onActiveChange: (active: boolean) => void;
 }) {
+  const report = (status: 'playing' | 'played' | 'off', seq = 0): void => {
+    if (typeof api.voiceStatus !== 'function') return;
+    void api.voiceStatus(gameId, status, seq);
+  };
   const [queue, setQueue] = useState<Announcement[]>([]);
   const [current, setCurrent] = useState<Announcement | null>(null);
   const seen = useRef(0);
@@ -55,12 +59,12 @@ export function VoiceStage({
 
   useEffect(() => {
     if (current === null) {
-      if (queue.length === 0) void api.voiceStatus(gameId, 'played');
+      if (queue.length === 0) report('played');
       return;
     }
-    void api.voiceStatus(gameId, 'playing', current.seq);
+    report('playing', current.seq);
     const heartbeat = setInterval(() => {
-      void api.voiceStatus(gameId, 'playing', current.seq);
+      report('playing', current.seq);
     }, 5_000);
     const local = ++token.current;
     const utterance = speakAnnouncement(
@@ -79,7 +83,7 @@ export function VoiceStage({
 
   useEffect(() => {
     return () => {
-      void api.voiceStatus(gameId, 'off');
+      report('off');
     };
   }, [api, gameId]);
 

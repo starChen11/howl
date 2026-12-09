@@ -41,7 +41,11 @@ export function speakAnnouncement(
   voices: SpeechSynthesisVoice[],
   onEnd?: () => void,
 ): SpeechSynthesisUtterance | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (
+    typeof window === 'undefined' ||
+    !('speechSynthesis' in window) ||
+    typeof SpeechSynthesisUtterance === 'undefined'
+  ) {
     onEnd?.();
     return null;
   }
