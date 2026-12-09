@@ -81,16 +81,21 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [voiceOn, setVoiceOn] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
+  const voiceResetPhase = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const next = await api.game(gameId);
       setView(next);
-      setRemaining(
-        next.timer === null || next.timer === undefined
-          ? null
-          : Math.max(0, next.timer.remainingSeconds),
-      );
+      // 语音播完后，玩家计时从完整时长重新显示；刷新不能被服务端的旧剩余秒数覆盖。
+      if (voiceResetPhase.current !== next.view.phase) {
+        voiceResetPhase.current = null;
+        setRemaining(
+          next.timer === null || next.timer === undefined
+            ? null
+            : Math.max(0, next.timer.remainingSeconds),
+        );
+      }
       setError(null);
     } catch (cause) {
       // 对局已被释放（GET 410）时仍然可以看复盘：这里退到复盘接口。
@@ -99,6 +104,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       if (snapshot !== null) setReplay(snapshot);
     }
   }, [api, gameId]);
+
+  useEffect(() => {
+    if (view === null) return;
+    if (voiceActive) {
+      voiceResetPhase.current = view.view.phase;
+      return;
+    }
+    if (voiceResetPhase.current === view.view.phase && view.timer !== undefined) {
+      setRemaining(view.timer === null ? null : view.timer.totalSeconds);
+    }
+  }, [voiceActive, view]);
 
   // 还有待决定（例如出局后的开枪、死亡警长选警徽去向）时不开放真相视图：
   // 否则可以直接按身份挑人。服务端尚未为警长动作产出 `pending` 时，用相位 + 警长字段兜底。
