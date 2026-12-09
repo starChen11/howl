@@ -7,12 +7,14 @@ export interface Announcement {
   text: string;
 }
 
-/** 从公开事件里取 AI/死者的发言；玩家自己的发言不播。 */
+/** 从公开事件和自己可见的狼聊里取发言；玩家自己的输入不播。 */
 export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Announcement[] {
-  return ctx.publicEvents
+  return [...ctx.publicEvents, ...ctx.privateEvents]
     .filter(
       (event) =>
-        (event.type === 'SPEECH' || event.type === 'LAST_WORDS') &&
+        (event.type === 'SPEECH' ||
+          event.type === 'LAST_WORDS' ||
+          event.type === 'WOLF_CHAT_POSTED') &&
         (event.payload as { seat: number }).seat !== selfSeat,
     )
     .map((event) => ({
@@ -20,7 +22,8 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
       seat: (event.payload as { seat: number }).seat,
       text: (event.payload as { text?: string; seat: number }).text ?? '',
     }))
-    .filter((entry) => entry.text.trim() !== '');
+    .filter((entry) => entry.text.trim() !== '')
+    .sort((a, b) => a.seq - b.seq);
 }
 
 /** 每个 AI 座位一个稳定的音色参数（浏览器合成器的音色/音高/语速）。 */

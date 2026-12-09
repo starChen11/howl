@@ -35,7 +35,16 @@ const base = {
       payload: { seat: 3, text: '我的遗言' },
     },
   ],
-  privateEvents: [],
+  privateEvents: [
+    {
+      gameId: 'g',
+      seq: 3,
+      ts: 0,
+      type: 'WOLF_CHAT_POSTED',
+      visibleTo: 'wolves',
+      payload: { seat: 2, text: '今晚刀 5 号', round: 'night-chat' },
+    },
+  ],
   knowledge: {
     teammates: [],
     checks: [],
@@ -50,6 +59,7 @@ const base = {
 describe('语音播报', () => {
   it('只播公开的 AI/死者发言，不重复播玩家自己的输入', () => {
     expect(announcementsFrom(base, 1)).toEqual([
+      { seq: 3, seat: 2, text: '今晚刀 5 号' },
       { seq: 4, seat: 2, text: '我是 2 号' },
       { seq: 6, seat: 3, text: '我的遗言' },
     ]);
