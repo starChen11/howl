@@ -123,13 +123,6 @@ export function PostmortemPanel({
   const askTarget = async () => {
     if (target === null || question.trim() === '') return;
     setBusy(true);
-    if (voiceEnabled) {
-      speakAnnouncement(
-        `我问 ${target} 号：${question.trim()}`,
-        turnSeat,
-        window.speechSynthesis?.getVoices() ?? [],
-      );
-    }
     try {
       const response = await askRef.current({
         kind: 'answer',
