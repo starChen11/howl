@@ -81,15 +81,33 @@ export function NightAction({
     return (
       <section className="night" aria-label={`${ROLE_LABELS.wolf}队讨论`}>
         <p className="night__hint">狼队讨论：还剩 {remaining} 秒，超时自动进入投票。</p>
-        {wolfChats.length === 0 ? null : (
-          <ul className="night__chat-log" aria-label="狼队消息">
-            {wolfChats.map((chat, index) => (
-              <li key={`${chat.seat}-${index}`}>
-                {chat.seat} 号：{chat.text === '' ? '（没说话）' : chat.text}
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="night__stage" aria-live="polite">
+          {wolfChats.length === 0 ? (
+            <p className="night__stage-empty">等待队友发言…</p>
+          ) : (
+            <>
+              <p className="night__stage-text">
+                {`${wolfChats[wolfChats.length - 1]?.seat} 号：${
+                  wolfChats[wolfChats.length - 1]?.text === ''
+                    ? '（没说话）'
+                    : (wolfChats[wolfChats.length - 1]?.text ?? '')
+                }`}
+              </p>
+            </>
+          )}
+        </div>
+        {wolfChats.length > 1 ? (
+          <details className="night__chat-history">
+            <summary>查看之前的发言</summary>
+            <ul className="night__chat-log" aria-label="狼队消息">
+              {wolfChats.map((chat, index) => (
+                <li key={`${chat.seat}-${index}`}>
+                  {chat.seat} 号：{chat.text === '' ? '（没说话）' : chat.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         <p className="night__hint">
           已准备 {readySeats.length}/{wolfCount} 人{selfReady ? '（你已准备）' : ''}
         </p>
@@ -177,15 +195,35 @@ export function NightAction({
             : '狼队投票决定今晚刀谁；票型只有狼看得到。'}
           {selfConfirmed ? '' : ` 还剩 ${Math.max(0, 10 - elapsed)} 秒。`}
         </p>
-        {wolfChats.length === 0 ? null : (
-          <ul className="night__chat-log" aria-label="狼队消息">
-            {wolfChats.map((chat, index) => (
-              <li key={`${chat.seat}-${index}`}>
-                {chat.seat} 号：{chat.text === '' ? '（没说话）' : chat.text}
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="night__stage" aria-live="polite">
+          {wolfChats.length === 0 ? (
+            <p className="night__stage-empty">等待队友发言…</p>
+          ) : (
+            <>
+              <p className="night__stage-text">
+                <strong className="night__stage-speaker">
+                  {wolfChats[wolfChats.length - 1]?.seat} 号
+                </strong>
+                ：
+                {wolfChats[wolfChats.length - 1]?.text === ''
+                  ? '（没说话）'
+                  : wolfChats[wolfChats.length - 1]?.text}
+              </p>
+            </>
+          )}
+        </div>
+        {wolfChats.length > 1 ? (
+          <details className="night__chat-history">
+            <summary>查看之前的发言</summary>
+            <ul className="night__chat-log" aria-label="狼队消息">
+              {wolfChats.map((chat, index) => (
+                <li key={`${chat.seat}-${index}`}>
+                  {chat.seat} 号：{chat.text === '' ? '（没说话）' : chat.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {wolfVotes.length === 0 ? null : (
           <p className="night__hint" aria-live="polite">
             已确认 {wolfVotes.filter((vote) => vote.confirmed).length}/{wolfCount} 票
