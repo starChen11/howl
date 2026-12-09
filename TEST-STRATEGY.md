@@ -136,7 +136,8 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-022 完整警长竞选与警徽 | 16 | 16 | 0 |
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
-| **合计** | **300** | **204** | **6** |
+| RFC-025 语音播报同步与 Galgame 界面 | 10 | 0 | 10 |
+| **合计** | **310** | **204** | **16** |
 
 **覆盖率**：300 / 300 条验收标准都有对应的测试行（由脚本逐 RFC 比对"验收标准编号集合"与"表格 Criterion 列"得出，无遗漏、无越界引用）。
 
@@ -627,3 +628,20 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 12 | `tests/server/last-words.test.ts` + `tests/server/truth.test.ts`：遗言是公开事件；未发言的死者不能提前打开真相；AI 提示只含公开信息并显示遗言阶段 | integration | existing | Must |
 
 测试数据：首夜用 `sheriffSignupTrace` / `nightTrace` 的真实路径，必要时直接构造 `DAY_LAST_WORDS` 残局；放逐用 `reachDay` + 全票；猎人 / 警长场景用 `stateWithRoles` 或真实竞选。全量旧测试驱动（`fixtures/day.ts`、`selfplay`、e2e API 循环）在遇到 `DAY_LAST_WORDS` 时自动提交 `SPEECH_SKIP`，专门的遗言测试不跳过。
+
+## RFC-025: 语音播报同步与 Galgame 发言界面
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/server/orchestrator-voice.test.ts`：AI 阶段不等待；只有 playerAction 调用 gate | server | planned | Must |
+| 2 | 同上：playing 心跳持续时等待；`played` 后放行 | server | planned | Must |
+| 3 | 同上：15 秒无心跳自动放行并记录超时 | server | planned | Must |
+| 4 | `tests/server/phase-timer.test.ts`：放行后玩家计时从头开始，不把播报时间算入 | server | planned | Must |
+| 5 | `tests/client/voice-queue.test.tsx`：点击/Enter/空格取消当前并播下一条；队列空发 played | client | planned | Must |
+| 6 | 同上：语音关闭/不支持/异常立即 off，文字输入可用 | client | planned | Must |
+| 7 | `tests/server/voice-visibility.test.ts`：狼聊只给狼；预言家/女巫私有信息不进入他人语音 | server | planned | Must |
+| 8 | `tests/engine/**`：引擎不 import DOM/网络，语音改动不改变引擎测试 | engine | planned | Must |
+| 9 | `tests/server/games.test.ts`：voice 接口鉴权、非法 status/seq、404 | server | planned | Must |
+| 10 | `tests/e2e/voice.spec.ts`：真人回合前播放门闸与 Galgame 推进的完整流程 | e2e | planned | Must |
+
+测试数据：使用脚本化 decider + 可控 InputChannel 到达真人回合；VoiceGate 用注入时钟/心跳避免真实 15 秒等待；客户端用假 `speechSynthesis`/音频队列，不依赖真实声卡。

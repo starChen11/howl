@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.165 · 来源 `PRD.md` v0.6 / `FEATURES.md` v1.1 / `RULES.md` v1.10 · 最后更新 2026-12-04
+> 版本 v2.166 · 来源 `PRD.md` v0.7 / `FEATURES.md` v1.2 / `RULES.md` v1.11 · 最后更新 2026-12-09
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -61,8 +61,9 @@
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
+| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | Planned |
 
-**复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3。
+**复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
 
 ---
 
@@ -94,6 +95,7 @@
 | RFC-022 | 002, 003, 004, 006, 007, 012, 014, 020, 021 | — |
 | RFC-023 | 014, 022 | — |
 | RFC-024 | 004, 022 | — |
+| RFC-025 | 011, 012, 018 | — |
 
 **可并行分支**（顺序实现时无意义，多人协作有用）：
 
@@ -175,6 +177,7 @@ F46 ~ F57 不进入任何 RFC：联机、AI 补位、语音通道、警长与警
 | # | 冲突 | 处理 | 痕迹 |
 |---|---|---|---|
 | C-1 | RFC-011 初稿把编排层放客户端，违反 `ARCH-9`（服务端持有状态） | 按 RULES 走：编排层在 `src/server/orchestrator.ts`，浏览器只渲染与提交 | RFC-011 §2.3、AC-10 |
+| C-240 | RFC-025 声明的前置 RFC-011/RFC-012 状态为 `Spec changed`，字面上不满足硬规则 2 | 用户 2026-12-09 明确接受语音范围变更；011/012 的代码路径已被后续 RFC 使用，RFC-025 只加 server/client 层，不改引擎 | CR-019、RFC-025 头部、§8 本节 |
 | C-2 | RFC-008 的 `GET /api/games/:id` 曾计划在投影未完成前返回完整状态，违反 `SEC-5` | 通过重排让投影（RFC-007）成为会话（RFC-008）的**前置**，临时实现不再需要 | RFC-008 Depends on、§2.2 |
 | C-3 | `NFR-1` 在 PRD v0.3 改了数字，而 `FR-20/FR-21` 仍写旧值 | PRD v0.4 已改为引用 NFR-1；RFC-010 只实现一套口径 | PRD 变更记录 v0.4 |
 | C-4 | `F10` 的验收要求「好人 AI 的上下文不含夜聊」，但投影在 RFC-007 | 可见性判定放 `src/shared/visibility.ts`（RFC-001），`isVisibleTo` 行为在 RFC-005 验收，投影集成在 RFC-007 AC-9 验收 | RFC-001 §2.3、RFC-005、RFC-007 |
@@ -1333,6 +1336,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-09 | v2.166 | CR-019：新增 RFC-025（F60/F61，Large，Planned）；语音从 v1 Won't 调整为后续 Should |
 | 2026-12-04 | v2.165 | CHANGE-REQUEST-018 / RFC-024：首夜与放逐遗言（RUL-19）。新增 RFC-024（F59，Medium）；PRD FR-43 / FEATURES F59 / TEST-STRATEGY / 代码同步 |
 | 2026-11-25 | v2.164 | CHANGE-REQUEST-016：9 人局完整警长（RUL-18）。新增 RFC-022（Planned）；RFC-002/004/006/007/011/012/014/021 → Spec changed |
 | 2026-11-24 | v2.163 | CHANGE-REQUEST-015 / RFC-021：阶段倒计时全部可配置；默认翻倍（RUL-17）。新增 RFC-021（Implemented） |
