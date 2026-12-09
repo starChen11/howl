@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 import type { ReplaySnapshot } from '@shared/replay';
 
+import { speakAnnouncement } from '../voice';
+
 type Entry = { seat: number; target: number; question: string; answer: string };
 type Phase = 'questioning' | 'voting' | 'speech' | 'done';
 
@@ -12,10 +14,12 @@ export function PostmortemPanel({
   snapshot,
   playerSeat,
   ask,
+  voiceEnabled = true,
 }: {
   snapshot: ReplaySnapshot;
   playerSeat: number;
   ask: (body: PostmortemRequest) => Promise<PostmortemResponse>;
+  voiceEnabled?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>('questioning');
   const [turnSeat, setTurnSeat] = useState(1);
@@ -39,6 +43,7 @@ export function PostmortemPanel({
   } | null>(null);
   const [humanAnswer, setHumanAnswer] = useState('');
   const aiTurn = useRef('');
+  const spokenHistory = useRef(0);
   const askRef = useRef(ask);
   askRef.current = ask;
   const historyRef = useRef(history);
@@ -118,6 +123,13 @@ export function PostmortemPanel({
   const askTarget = async () => {
     if (target === null || question.trim() === '') return;
     setBusy(true);
+    if (voiceEnabled) {
+      speakAnnouncement(
+        `我问 ${target} 号：${question.trim()}`,
+        turnSeat,
+        window.speechSynthesis?.getVoices() ?? [],
+      );
+    }
     try {
       const response = await askRef.current({
         kind: 'answer',
@@ -230,6 +242,22 @@ export function PostmortemPanel({
     setSpeeches((previous) => ({ ...previous, [playerSeat]: speechDraft.trim() }));
     setSpeechDraft('');
   };
+
+  // 赛后拷问也走同一套浏览器语音：AI 问话与被问者回答都播报。
+  useEffect(() => {
+    if (!voiceEnabled || pendingQuestion === null) return;
+    const text = `${pendingQuestion.seat} 号问 ${pendingQuestion.target} 号：${pendingQuestion.question}`;
+    speakAnnouncement(text, pendingQuestion.seat, window.speechSynthesis?.getVoices() ?? []);
+  }, [pendingQuestion, voiceEnabled]);
+
+  useEffect(() => {
+    if (!voiceEnabled) return;
+    if (history.length <= spokenHistory.current) return;
+    const latest = history[history.length - 1];
+    spokenHistory.current = history.length;
+    if (latest === undefined) return;
+    speakAnnouncement(latest.answer, latest.target, window.speechSynthesis?.getVoices() ?? []);
+  }, [history, voiceEnabled]);
 
   const label = (seat: number) => {
     const info = snapshot.seats.find((entry) => entry.seat === seat);

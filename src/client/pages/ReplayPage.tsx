@@ -29,6 +29,7 @@ export interface ReplayPageProps {
   /** 赛后拷问的模型入口；单测不传时不显示赛后环节。 */
   postmortem?: (body: PostmortemRequest) => Promise<PostmortemResponse>;
   playerSeat?: number;
+  voiceEnabled?: boolean;
 }
 
 export function ReplayPage({
@@ -38,6 +39,7 @@ export function ReplayPage({
   loadPerspective,
   postmortem,
   playerSeat,
+  voiceEnabled = false,
 }: ReplayPageProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
@@ -148,7 +150,12 @@ export function ReplayPage({
         ))}
       </section>
       {postmortem === undefined || playerSeat === undefined ? null : (
-        <PostmortemPanel snapshot={snapshot} playerSeat={playerSeat} ask={postmortem} />
+        <PostmortemPanel
+          snapshot={snapshot}
+          playerSeat={playerSeat}
+          ask={postmortem}
+          voiceEnabled={voiceEnabled}
+        />
       )}
     </div>
   );

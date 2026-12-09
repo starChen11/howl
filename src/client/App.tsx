@@ -279,6 +279,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         <ReplayPage
           snapshot={replay}
           playerSeat={view.view.self.seat}
+          voiceEnabled={voiceOn}
           postmortem={postmortem}
           loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
           restarting={restarting}
