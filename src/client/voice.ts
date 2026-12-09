@@ -14,6 +14,7 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
     .filter(
       (event) =>
         (event.type === 'SPEECH' ||
+          event.type === 'SHERIFF_SPEECH' ||
           event.type === 'LAST_WORDS' ||
           event.type === 'WOLF_CHAT_POSTED') &&
         (event.payload as { seat: number }).seat !== selfSeat,

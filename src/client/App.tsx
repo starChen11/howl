@@ -518,16 +518,22 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           />
         ) : null}
         {(display.self.alive && myTurn) || lastWordsMine ? (
-          <SpeechInput
-            remaining={remaining ?? 0}
-            onSubmit={submit}
-            onSkip={skip}
-            onDraft={syncDraft}
-            heading={speechCopy.heading}
-            hint={speechCopy.hint}
-            submitLabel={speechCopy.submitLabel}
-            skipLabel={speechCopy.skipLabel}
-          />
+          voiceActive ? (
+            <p className="input__hint" role="status">
+              语音播报结束后自动显示输入区…
+            </p>
+          ) : (
+            <SpeechInput
+              remaining={remaining ?? 0}
+              onSubmit={submit}
+              onSkip={skip}
+              onDraft={syncDraft}
+              heading={speechCopy.heading}
+              hint={speechCopy.hint}
+              submitLabel={speechCopy.submitLabel}
+              skipLabel={speechCopy.skipLabel}
+            />
+          )
         ) : null}
         {ctx.pending === 'chat' ||
         ctx.pending === 'kill' ||

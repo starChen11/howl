@@ -74,6 +74,14 @@ export function VoiceStage({
       report('playing', current.seq);
     }, 5_000);
     const local = ++token.current;
+    // 浏览器语音在后台标签/无声卡/某些系统上可能永远不触发 onend；
+    // 用文本长度估一个兜底时长，超时自动推进，避免和服务端一起卡住。
+    const watchdog = setTimeout(
+      () => {
+        if (local === token.current) setCurrent(null);
+      },
+      Math.min(60_000, Math.max(8_000, current.text.length * 300)),
+    );
     const utterance = speakAnnouncement(
       current.text,
       current.seat,
@@ -84,6 +92,7 @@ export function VoiceStage({
     );
     return () => {
       clearInterval(heartbeat);
+      clearTimeout(watchdog);
       if (utterance !== null) window.speechSynthesis?.cancel();
     };
   }, [api, current, gameId]);
@@ -97,7 +106,13 @@ export function VoiceStage({
   const advance = () => {
     token.current += 1;
     window.speechSynthesis?.cancel();
-    setCurrent(null);
+    if (queue.length > 0) {
+      const [next, ...rest] = queue;
+      setQueue(rest);
+      setCurrent(next ?? null);
+    } else {
+      setCurrent(null);
+    }
   };
 
   if (current === null) return null;
@@ -118,6 +133,16 @@ export function VoiceStage({
       <div className="voice-stage__speaker">{current.seat} 号</div>
       <p className="voice-stage__text">{current.text}</p>
       <p className="voice-stage__hint">播放中 · 还有 {queue.length} 条 · 点击 / Enter 继续</p>
+      <button
+        type="button"
+        className="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          advance();
+        }}
+      >
+        下一条
+      </button>
     </section>
   );
 }

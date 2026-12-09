@@ -85,17 +85,15 @@ export function NightAction({
     return (
       <section className="night" aria-label={`${ROLE_LABELS.wolf}队讨论`}>
         <p className="night__hint">狼队讨论：还剩 {remaining} 秒，超时自动进入投票。</p>
-        {activeChat === null ? (
-          <div className="night__stage" aria-live="polite">
-            {shown === null ? (
-              <p className="night__stage-empty">等待队友发言…</p>
-            ) : (
-              <p className="night__stage-text">
-                {`${shown.seat} 号：${shown.text === '' ? '（没说话）' : shown.text}`}
-              </p>
-            )}
-          </div>
-        ) : null}
+        <div className="night__stage" aria-live="polite">
+          {shown === null ? (
+            <p className="night__stage-empty">等待队友发言…</p>
+          ) : (
+            <p className="night__stage-text">
+              {`${shown.seat} 号：${shown.text === '' ? '（没说话）' : shown.text}`}
+            </p>
+          )}
+        </div>
         {wolfChats.length > 1 ? (
           <details className="night__chat-history">
             <summary>查看之前的发言</summary>
