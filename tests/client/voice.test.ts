@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ProjectedContext } from '@shared/project';
+import { announcementsFrom, voiceStyleFor } from '@client/voice';
+
+const base = {
+  self: { seat: 1, role: 'villager', alive: true, personaId: null },
+  phase: 'DAY_SPEECH',
+  day: 1,
+  aliveSeats: [1, 2, 3],
+  deadSeats: [],
+  publicEvents: [
+    {
+      gameId: 'g',
+      seq: 4,
+      ts: 0,
+      type: 'SPEECH',
+      visibleTo: 'public',
+      payload: { seat: 2, text: '我是 2 号' },
+    },
+    {
+      gameId: 'g',
+      seq: 5,
+      ts: 0,
+      type: 'SPEECH',
+      visibleTo: 'public',
+      payload: { seat: 1, text: '我是玩家' },
+    },
+    {
+      gameId: 'g',
+      seq: 6,
+      ts: 0,
+      type: 'LAST_WORDS',
+      visibleTo: 'public',
+      payload: { seat: 3, text: '我的遗言' },
+    },
+  ],
+  privateEvents: [],
+  knowledge: {
+    teammates: [],
+    checks: [],
+    potions: { heal: 'used', poison: 'used' },
+    canShoot: false,
+    knownKillTarget: null,
+  },
+  legalTargets: [],
+  pending: null,
+} as unknown as ProjectedContext;
+
+describe('语音播报', () => {
+  it('只播公开的 AI/死者发言，不重复播玩家自己的输入', () => {
+    expect(announcementsFrom(base, 1)).toEqual([
+      { seq: 4, seat: 2, text: '我是 2 号' },
+      { seq: 6, seat: 3, text: '我的遗言' },
+    ]);
+  });
+
+  it('每个座位有稳定且不同的音色参数', () => {
+    expect(voiceStyleFor(2)).toEqual(voiceStyleFor(2));
+    expect(voiceStyleFor(2)).not.toEqual(voiceStyleFor(3));
+  });
+});

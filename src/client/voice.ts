@@ -1,0 +1,50 @@
+import type { ProjectedContext } from '@shared/project';
+
+/** 语音播报的一条公开发言。 */
+export interface Announcement {
+  seq: number;
+  seat: number;
+  text: string;
+}
+
+/** 从公开事件里取 AI/死者的发言；玩家自己的发言不播。 */
+export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Announcement[] {
+  return ctx.publicEvents
+    .filter(
+      (event) =>
+        (event.type === 'SPEECH' || event.type === 'LAST_WORDS') &&
+        (event.payload as { seat: number }).seat !== selfSeat,
+    )
+    .map((event) => ({
+      seq: event.seq,
+      seat: (event.payload as { seat: number }).seat,
+      text: (event.payload as { text?: string; seat: number }).text ?? '',
+    }))
+    .filter((entry) => entry.text.trim() !== '');
+}
+
+/** 每个 AI 座位一个稳定的音色参数（浏览器合成器的音色/音高/语速）。 */
+export function voiceStyleFor(seat: number): { rate: number; pitch: number } {
+  const n = ((seat - 1) % 8) + 1;
+  return {
+    rate: 0.86 + ((n * 7) % 7) * 0.035,
+    pitch: 0.82 + ((n * 5) % 9) * 0.035,
+  };
+}
+
+export function speakAnnouncement(
+  text: string,
+  seat: number,
+  voices: SpeechSynthesisVoice[],
+): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const style = voiceStyleFor(seat);
+  const utterance = new SpeechSynthesisUtterance(text);
+  const chinese = voices.filter((voice) => voice.lang.toLowerCase().startsWith('zh'));
+  const voice = chinese.length === 0 ? undefined : chinese[(seat - 1) % chinese.length];
+  if (voice !== undefined) utterance.voice = voice;
+  utterance.lang = voice?.lang ?? 'zh-CN';
+  utterance.rate = style.rate;
+  utterance.pitch = style.pitch;
+  window.speechSynthesis.speak(utterance);
+}
