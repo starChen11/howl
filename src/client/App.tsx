@@ -38,7 +38,7 @@ import { SeatGrid } from './components/SeatGrid';
 import { SpeechFeed, type SpeechLine } from './components/SpeechFeed';
 import { SpeechInput } from './components/SpeechInput';
 import { StatusBar } from './components/StatusBar';
-import { OnboardingHints } from './components/OnboardingHints';
+import { GameMenu } from './components/GameMenu';
 import { ResultModal } from './components/ResultModal';
 import { PhaseClock } from './components/PhaseClock';
 import {
@@ -81,6 +81,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [voiceOn, setVoiceOn] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
   const [, setVoiceCurrent] = useState<Announcement | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const voiceResetPhase = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -211,6 +212,14 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   }, [api, gameId, truth]);
 
   // 语音队列在 VoiceStage 内维护（RFC-025）；这里只负责开关。
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen((value) => !value);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // 读屏公告只在「阶段 / 天数 / 轮到谁」变化时更新；跟着倒计时每秒刷会淹掉读屏（C-123）。
   const [announcement, setAnnouncement] = useState('');
@@ -430,25 +439,11 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         sheriffSeat={sheriffSeat}
         badge={badge}
       />
-      {voiceOn && safeView !== null ? (
-        <VoiceStage
-          gameId={gameId}
-          api={api}
-          announcements={announcementsFrom(safeView, safeView.self.seat)}
-          onActiveChange={setVoiceActive}
-          onCurrentChange={setVoiceCurrent}
-        />
-      ) : null}
       <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
         <div className="app__side">
           <IdCard ctx={display} />
-          <button
-            type="button"
-            className="button"
-            aria-pressed={voiceOn}
-            onClick={() => setVoiceOn((value) => !value)}
-          >
-            语音播报：{voiceOn ? '开' : '关'}
+          <button type="button" className="button" onClick={() => setMenuOpen(true)}>
+            菜单（ESC）
           </button>
           <SeatGrid seats={board.seats} />
           <EventPanel entries={panelEntries} onJump={jumpTo} />
@@ -460,6 +455,15 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         {announcement}
       </p>
       <footer className="app__footer">
+        {voiceOn && safeView !== null ? (
+          <VoiceStage
+            gameId={gameId}
+            api={api}
+            announcements={announcementsFrom(safeView, safeView.self.seat)}
+            onActiveChange={setVoiceActive}
+            onCurrentChange={setVoiceCurrent}
+          />
+        ) : null}
         {ctx.phase === 'FINISHED' || remaining === null ? null : (
           <PhaseClock remaining={remaining} />
         )}
@@ -686,13 +690,19 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         {display.self.alive && ctx.self.role === 'wolf' && canSelfExpose(ctx.phase) ? (
           <SelfExposeButton onExpose={() => void expose()} />
         ) : null}
-        <p className="app__hint">
-          {electionActive
-            ? '竞选阶段：上警的人发言，警下的人投票选出警长。'
-            : '轮到你时可以说说你的怀疑；不认识的词可以在下方的说明里查。'}
-        </p>
-        <OnboardingHints role={ctx.self.role} goal="先听一两轮，再决定信谁。" />
       </footer>
+      <GameMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        role={ctx.self.role}
+        phaseHint={
+          electionActive
+            ? '竞选阶段：上警的人发言，警下的人投票选出警长。'
+            : '轮到你时可以说说你的怀疑；不认识的词可以在帮助里查。'
+        }
+        voiceOn={voiceOn}
+        onVoiceChange={setVoiceOn}
+      />
       {error === null ? null : (
         <p className="app__error" role="alert">
           {error}
