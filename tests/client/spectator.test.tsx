@@ -129,7 +129,10 @@ describe('AC-13 ~ AC-15 · 记事板', () => {
     const user = userEvent.setup();
     const { client, calls } = fakeClient(view());
     render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
 
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    await user.click(screen.getByRole('tab', { name: '记事板' }));
     const box = await screen.findByLabelText('记事板内容');
     await user.click(box);
     await user.paste('3 号发言太急，可疑。');
@@ -181,6 +184,8 @@ describe('AC-4 · 点面板条目真的定位到发言', () => {
       render(<App gameId="g" client={client} />);
 
       await screen.findByRole('heading', { name: '你的身份' });
+      await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+      await user.click(screen.getByRole('tab', { name: '公开事件' }));
       await user.click(screen.getByRole('button', { name: /1 号出局/ }));
 
       await waitFor(() => expect(scrolls).toContain('2'));
@@ -219,6 +224,9 @@ describe('AC-5 / AC-7 · 观战仍能看发言与公开事件', () => {
 
     await screen.findByRole('heading', { name: '你的身份' });
     expect(screen.getByText('后面这局我看完了')).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    await user.click(screen.getByRole('tab', { name: '公开事件' }));
     expect(screen.getByRole('heading', { name: '公开事件' })).toBeTruthy();
   });
 });
@@ -257,6 +265,9 @@ describe('AC-13 / AC-14 · 记事板内容不会随发言提交', () => {
     } as unknown as ApiClient;
 
     render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    await user.click(screen.getByRole('tab', { name: '记事板' }));
     const notepad = await screen.findByLabelText('记事板内容');
     await user.click(notepad);
     await user.paste('3 号可疑（私密）');
@@ -303,6 +314,9 @@ describe('AC-7 · 对局结束后仍能看到完整信息', () => {
 
     await screen.findByRole('heading', { name: '你的身份' });
     expect(screen.getByText('这局打完了')).toBeTruthy();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    await user.click(screen.getByRole('tab', { name: '公开事件' }));
     expect(screen.getByRole('heading', { name: '公开事件' })).toBeTruthy();
     expect(screen.getByText(/你已出局，正在观战/)).toBeTruthy();
   });

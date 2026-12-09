@@ -444,9 +444,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           <button type="button" className="button" onClick={() => setMenuOpen(true)}>
             菜单（ESC）
           </button>
-          <SeatGrid seats={board.seats} />
-          <EventPanel entries={panelEntries} onJump={jumpTo} />
-          <Notepad gameId={gameId} />
         </div>
         <SpeechFeed lines={lines} wolfLines={wolfLines} highlightSeq={highlight} />
       </main>
@@ -698,6 +695,9 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         }
         voiceOn={voiceOn}
         onVoiceChange={setVoiceOn}
+        seatsPanel={<SeatGrid seats={board.seats} />}
+        eventsPanel={<EventPanel entries={panelEntries} onJump={jumpTo} />}
+        notesPanel={<Notepad gameId={gameId} />}
       />
       {error === null ? null : (
         <p className="app__error" role="alert">

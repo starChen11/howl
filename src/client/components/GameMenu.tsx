@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import type { Role } from '@shared/domain';
 
@@ -12,6 +12,9 @@ export function GameMenu({
   phaseHint,
   voiceOn,
   onVoiceChange,
+  seatsPanel,
+  eventsPanel,
+  notesPanel,
 }: {
   open: boolean;
   onClose: () => void;
@@ -19,8 +22,11 @@ export function GameMenu({
   phaseHint: string;
   voiceOn: boolean;
   onVoiceChange: (enabled: boolean) => void;
+  seatsPanel?: ReactNode;
+  eventsPanel?: ReactNode;
+  notesPanel?: ReactNode;
 }) {
-  const [tab, setTab] = useState<'help' | 'settings'>('help');
+  const [tab, setTab] = useState<'help' | 'seats' | 'events' | 'notes' | 'settings'>('help');
 
   useEffect(() => {
     if (!open) return;
@@ -48,31 +54,37 @@ export function GameMenu({
           </button>
         </header>
         <div className="menu__tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'help'}
-            className={`menu__tab${tab === 'help' ? ' menu__tab--active' : ''}`}
-            onClick={() => setTab('help')}
-          >
-            帮助
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'settings'}
-            className={`menu__tab${tab === 'settings' ? ' menu__tab--active' : ''}`}
-            onClick={() => setTab('settings')}
-          >
-            设置
-          </button>
+          {(
+            [
+              ['help', '帮助'],
+              ...(seatsPanel === undefined ? [] : [['seats', '席位'] as const]),
+              ...(eventsPanel === undefined ? [] : [['events', '公开事件'] as const]),
+              ...(notesPanel === undefined ? [] : [['notes', '记事板'] as const]),
+              ['settings', '设置'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={`menu__tab${tab === id ? ' menu__tab--active' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
         {tab === 'help' ? (
           <div className="menu__body">
             <p>{phaseHint}</p>
             <OnboardingHints role={role} goal="先听一两轮，再决定信谁。" />
           </div>
-        ) : (
+        ) : null}
+        {tab === 'seats' ? <div className="menu__body">{seatsPanel}</div> : null}
+        {tab === 'events' ? <div className="menu__body">{eventsPanel}</div> : null}
+        {tab === 'notes' ? <div className="menu__body">{notesPanel}</div> : null}
+        {tab === 'settings' ? (
           <div className="menu__body">
             <label className="menu__setting">
               <input
@@ -84,7 +96,7 @@ export function GameMenu({
             </label>
             <p className="menu__hint">关闭后 AI 发言、狼队讨论和赛后拷问都不再播放语音。</p>
           </div>
-        )}
+        ) : null}
       </section>
     </div>
   );

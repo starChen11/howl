@@ -116,6 +116,9 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
 
   it('状态条显示「遗言」，席位标记「发表遗言」', async () => {
     await renderApp(view());
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    await user.click(screen.getByRole('tab', { name: '席位' }));
 
     expect(screen.getAllByText('遗言').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('1 号：发表遗言（你）')).toBeTruthy();
@@ -126,6 +129,9 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
       publicEvents: [...view().publicEvents, ev(3, 'LAST_WORDS', { seat: 1, text: '小心 3 号' })],
     });
     await renderApp(ctx);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    await user.click(screen.getByRole('tab', { name: '公开事件' }));
 
     expect(screen.getByText('小心 3 号')).toBeTruthy();
     expect(screen.getByText('1 号遗言：小心 3 号')).toBeTruthy();
