@@ -684,6 +684,12 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       break;
     }
 
+    // AI 发言也按语音节奏提交：模型可以先算好下一句（预计算），但上一句还没播完时
+    // 不写入事件流。这样服务端仍然提前调用模型，界面/语音却不会跑到下一位。
+    if (isAi && action.action.type === 'SPEECH') {
+      await deps.voiceGate?.waitForPlayback();
+    }
+
     // **提交前再读一次**：等玩家输入的那段时间里，路由可能已经写入了别的动作
     // （比如玩家自己 POST 上来的发言）。用等待前的 `record` 提交会把它覆盖掉（B-R6-1）。
     const latest = (await registry.getGame(record.gameId)) ?? record;
