@@ -304,6 +304,25 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     });
   });
 
+  app.post<{ Params: { id: string } }>('/api/games/:id/voice', async (request, reply) => {
+    const body = request.body as { status?: unknown; seq?: unknown };
+    if (body.status !== 'playing' && body.status !== 'played' && body.status !== 'off') {
+      return reply.code(400).send(validationError('status 只能是 playing / played / off'));
+    }
+    const { session } = await resolveSession(registry, request, reply, production);
+    const record = await registry.getGame(request.params.id);
+    if (record === undefined || !session.gameIds.includes(record.gameId)) {
+      return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
+    }
+    channels
+      .voiceFor(record.gameId)
+      .status(
+        body.status,
+        typeof body.seq === 'number' && Number.isInteger(body.seq) ? body.seq : 0,
+      );
+    return reply.send({ ok: true });
+  });
+
   app.post<{ Params: { id: string } }>('/api/games/:id/actions', async (request, reply) => {
     const parsed = SubmitActionBodySchema.safeParse(request.body);
     if (!parsed.success) {

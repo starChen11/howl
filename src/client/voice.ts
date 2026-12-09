@@ -39,8 +39,12 @@ export function speakAnnouncement(
   text: string,
   seat: number,
   voices: SpeechSynthesisVoice[],
-): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  onEnd?: () => void,
+): SpeechSynthesisUtterance | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onEnd?.();
+    return null;
+  }
   const style = voiceStyleFor(seat);
   const utterance = new SpeechSynthesisUtterance(text);
   const chinese = voices.filter((voice) => voice.lang.toLowerCase().startsWith('zh'));
@@ -49,5 +53,8 @@ export function speakAnnouncement(
   utterance.lang = voice?.lang ?? 'zh-CN';
   utterance.rate = style.rate;
   utterance.pitch = style.pitch;
+  utterance.onend = () => onEnd?.();
+  utterance.onerror = () => onEnd?.();
   window.speechSynthesis.speak(utterance);
+  return utterance;
 }

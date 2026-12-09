@@ -63,6 +63,8 @@ export interface OrchestratorDeps {
   /** AI 狼在夜间投票时每条票之间的间隔（毫秒），让待投票的狼看到实时票型。 */
   wolfVoteDelayMs?: number;
   now?: () => number;
+  /** 真人回合前等待浏览器语音播报（RFC-025）；不传则不等。 */
+  voiceGate?: import('./channels/voice').VoiceGate;
 }
 
 export interface OrchestratorResult {
@@ -916,6 +918,7 @@ async function playerAction(
   ctx: ProjectedContext,
   gameId: string,
 ): Promise<AgentDecision> {
+  const voiceWaited = (await deps.voiceGate?.waitForPlayback()) ?? false;
   const now = deps.now ?? Date.now;
   // 玩家可能在「不是自己行动」的瞬间通过路由确认/投票；如果此时编排层正阻塞在
   // 等输入上，会一直等到超时。这里同时轮询「是否已经轮不到我 / 相位是否已变」。
@@ -940,8 +943,9 @@ async function playerAction(
     timerRecord === undefined
       ? null
       : phaseTimer(timerRecord, phase, deps.phaseTimers ?? loadPhaseTimers());
-  const timeoutMs =
-    liveTimer === null
+  const timeoutMs = voiceWaited
+    ? (timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? 120_000)
+    : liveTimer === null
       ? (timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? 120_000)
       : Math.max(0, liveTimer.remainingSeconds * 1000);
 

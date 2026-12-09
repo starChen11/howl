@@ -68,6 +68,16 @@ export class ApiClient {
     return { ok: false, error: (await response.json()) as ApiError };
   }
 
+  /** 语音播放心跳/完成（RFC-025）：只影响真人回合门闸，不改游戏状态。 */
+  async voiceStatus(gameId: string, status: 'playing' | 'played' | 'off', seq = 0): Promise<void> {
+    await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/voice`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status, seq }),
+    });
+  }
+
   /** 赛后拷问/甩锅（RFC-023）。 */
   async postmortem(gameId: string, body: PostmortemRequest): Promise<PostmortemResponse> {
     const response = await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/postmortem`, {

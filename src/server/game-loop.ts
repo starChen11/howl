@@ -64,6 +64,7 @@ export class GameLoop {
         gameId,
         input,
         output,
+        voiceGate: channels.voiceFor(gameId),
         decide,
         // RUL-14 的时限：生产读环境变量（e2e 用极短时限），引擎本身不读时钟。
         wolfChatMs: phaseTimers.wolfChatMs,

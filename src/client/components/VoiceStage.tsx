@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'react';
+
+import type { ApiClient } from '../api';
+import type { Announcement } from '../voice';
+import { speakAnnouncement } from '../voice';
+
+/**
+ * Galgame 式语音队列（RFC-025）。
+ *
+ * 当前台词是主内容；点击/Enter/空格取消当前播报并下一条。
+ * 播放中每 5 秒给服务端心跳；队列空时发 played，放行真人回合。
+ */
+export function VoiceStage({
+  gameId,
+  api,
+  announcements,
+  onActiveChange,
+}: {
+  gameId: string;
+  api: ApiClient;
+  announcements: Announcement[];
+  onActiveChange: (active: boolean) => void;
+}) {
+  const [queue, setQueue] = useState<Announcement[]>([]);
+  const [current, setCurrent] = useState<Announcement | null>(null);
+  const seen = useRef(0);
+  const initialized = useRef(false);
+  const token = useRef(0);
+
+  useEffect(() => {
+    const last = announcements.at(-1)?.seq ?? 0;
+    // 首次打开语音时不要回放整局历史，只从当前时刻之后开始。
+    if (!initialized.current) {
+      initialized.current = true;
+      seen.current = last;
+      return;
+    }
+    const fresh = announcements.filter((item) => item.seq > seen.current);
+    if (last > seen.current) seen.current = last;
+    if (fresh.length > 0) setQueue((previous) => [...previous, ...fresh]);
+  }, [announcements]);
+
+  useEffect(() => {
+    if (current === null && queue.length > 0) {
+      const [next, ...rest] = queue;
+      setQueue(rest);
+      setCurrent(next ?? null);
+    }
+  }, [current, queue]);
+
+  useEffect(() => {
+    onActiveChange(current !== null);
+    return () => onActiveChange(false);
+  }, [current, onActiveChange]);
+
+  useEffect(() => {
+    if (current === null) {
+      if (queue.length === 0) void api.voiceStatus(gameId, 'played');
+      return;
+    }
+    void api.voiceStatus(gameId, 'playing', current.seq);
+    const heartbeat = setInterval(() => {
+      void api.voiceStatus(gameId, 'playing', current.seq);
+    }, 5_000);
+    const local = ++token.current;
+    const utterance = speakAnnouncement(
+      current.text,
+      current.seat,
+      window.speechSynthesis?.getVoices() ?? [],
+      () => {
+        if (local === token.current) setCurrent(null);
+      },
+    );
+    return () => {
+      clearInterval(heartbeat);
+      if (utterance !== null) window.speechSynthesis?.cancel();
+    };
+  }, [api, current, gameId, queue.length]);
+
+  useEffect(() => {
+    return () => {
+      void api.voiceStatus(gameId, 'off');
+    };
+  }, [api, gameId]);
+
+  const advance = () => {
+    token.current += 1;
+    window.speechSynthesis?.cancel();
+    setCurrent(null);
+  };
+
+  if (current === null) return null;
+  return (
+    <section
+      className="voice-stage"
+      role="dialog"
+      aria-label="当前发言"
+      tabIndex={0}
+      onClick={advance}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
+          event.preventDefault();
+          advance();
+        }
+      }}
+    >
+      <div className="voice-stage__speaker">{current.seat} 号</div>
+      <p className="voice-stage__text">{current.text}</p>
+      <p className="voice-stage__hint">播放中 · 还有 {queue.length} 条 · 点击 / Enter 继续</p>
+    </section>
+  );
+}

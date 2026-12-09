@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: Planned
+**Status**: In progress
 
 ## 1. 摘要
 
@@ -100,3 +100,20 @@ POST /api/games/:id/voice
 - 不做 CosyVoice/FunASR 模型部署（浏览器语音是当前实现，后续可替换为音频接口）；
 - 不做语音克隆/音色训练；
 - 不做服务端保存音频。
+
+## Implementation Notes
+
+2026-12-09 首轮实现：
+
+- 新增 `src/server/channels/voice.ts` 的 `VoiceGate` 与 `ChannelRegistry.voiceFor`；
+- 新增 `POST /api/games/:id/voice`（鉴权沿用游戏会话）；
+- `playerAction` 在真人输入前等待 `VoiceGate`；放行后使用完整阶段时长；
+- `GameLoop` 注入每局 gate；
+- 客户端新增 `ApiClient.voiceStatus`、`VoiceStage` 队列与 Galgame 主内容；
+- 语音只在当前玩家可见的 public/private 事件里取，跳过玩家自己的发言；
+- 当前仍使用浏览器 `speechSynthesis`，CosyVoice/FunASR 模型 sidecar 不在本 RFC 范围内。
+
+未完成 / 待评审：
+- `TEST-STRATEGY.md` 中部分 planned 测试（e2e、完整 UI 队列）尚未落；
+- 浏览器真人流程需要手工验收；
+- 因此状态保持 `In progress`，不标 `Implemented`。

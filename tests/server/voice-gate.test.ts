@@ -1,0 +1,36 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { VoiceGate } from '@server/channels/voice';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('RFC-025 · VoiceGate', () => {
+  it('关闭语音时立即放行', async () => {
+    const gate = new VoiceGate();
+    gate.status('off');
+    await expect(gate.waitForPlayback()).resolves.toBe(false);
+  });
+
+  it('心跳期间保持等待，played 后放行', async () => {
+    vi.useFakeTimers();
+    const gate = new VoiceGate();
+    gate.status('playing', 1);
+    const waiting = gate.waitForPlayback();
+    await vi.advanceTimersByTimeAsync(5_000);
+    gate.status('playing', 1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    gate.status('played', 1);
+    await expect(waiting).resolves.toBe(true);
+  });
+
+  it('15 秒没有心跳自动放行', async () => {
+    vi.useFakeTimers();
+    const gate = new VoiceGate();
+    gate.status('playing', 1);
+    const waiting = gate.waitForPlayback();
+    await vi.advanceTimersByTimeAsync(16_000);
+    await expect(waiting).resolves.toBe(true);
+  });
+});

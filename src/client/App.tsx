@@ -49,7 +49,8 @@ import {
   SheriffWithdraw,
 } from './components/SheriffPanel';
 import { latestKeyResult } from './key-result';
-import { announcementsFrom, speakAnnouncement } from './voice';
+import { announcementsFrom } from './voice';
+import { VoiceStage } from './components/VoiceStage';
 import { streamReducer, initialStreamState, type StreamState } from './use-stream';
 
 /**
@@ -78,7 +79,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [replay, setReplay] = useState<ReplaySnapshot | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(false);
-  const spokenThrough = useRef(0);
+  const [voiceActive, setVoiceActive] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -192,30 +193,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     setTruthData(await api.truth(gameId));
   }, [api, gameId, truth]);
 
-  // 语音播报：只播公开的 AI/死者发言；玩家自己的输入不播。
-  useEffect(() => {
-    if (view === null) return;
-    const announcements = announcementsFrom(view.view, view.view.self.seat);
-    const latest = announcements.at(-1)?.seq ?? 0;
-    if (!voiceOn) {
-      if (latest > spokenThrough.current) spokenThrough.current = latest;
-      return;
-    }
-    const voices = typeof window !== 'undefined' ? (window.speechSynthesis?.getVoices() ?? []) : [];
-    for (const item of announcements) {
-      if (item.seq <= spokenThrough.current) continue;
-      speakAnnouncement(item.text, item.seat, voices);
-    }
-    if (latest > spokenThrough.current) spokenThrough.current = latest;
-  }, [view, voiceOn]);
-
-  // 浏览器合成器在部分浏览器里异步加载音色；切换开关不会影响已入队语音。
-  useEffect(() => {
-    if (!voiceOn && typeof window !== 'undefined') window.speechSynthesis?.cancel();
-    return () => {
-      if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
-    };
-  }, [voiceOn]);
+  // 语音队列在 VoiceStage 内维护（RFC-025）；这里只负责开关。
 
   // 读屏公告只在「阶段 / 天数 / 轮到谁」变化时更新；跟着倒计时每秒刷会淹掉读屏（C-123）。
   const [announcement, setAnnouncement] = useState('');
@@ -419,7 +397,15 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         sheriffSeat={sheriffSeat}
         badge={badge}
       />
-      <main className="app__main">
+      {voiceOn && safeView !== null ? (
+        <VoiceStage
+          gameId={gameId}
+          api={api}
+          announcements={announcementsFrom(safeView, safeView.self.seat)}
+          onActiveChange={setVoiceActive}
+        />
+      ) : null}
+      <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
         <div className="app__side">
           <IdCard ctx={display} />
           <button

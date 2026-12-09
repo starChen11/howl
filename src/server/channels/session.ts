@@ -1,5 +1,6 @@
 import { HttpInputChannel } from './http';
 import { SseOutputChannel } from './sse';
+import { VoiceGate } from './voice';
 import type { StreamBus } from '../stream/bus';
 
 /**
@@ -18,6 +19,7 @@ export interface GameChannels {
 
 export class ChannelRegistry {
   private readonly byGame = new Map<string, GameChannels>();
+  private readonly voiceGates = new Map<string, VoiceGate>();
   private readonly bus: StreamBus;
 
   constructor(bus: StreamBus) {
@@ -33,6 +35,14 @@ export class ChannelRegistry {
       output: new SseOutputChannel(this.bus, gameId),
     };
     this.byGame.set(gameId, created);
+    return created;
+  }
+
+  voiceFor(gameId: string): VoiceGate {
+    const existing = this.voiceGates.get(gameId);
+    if (existing !== undefined) return existing;
+    const created = new VoiceGate();
+    this.voiceGates.set(gameId, created);
     return created;
   }
 
