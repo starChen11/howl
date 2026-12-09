@@ -57,11 +57,15 @@ export function VoiceStage({
     return () => onActiveChange(false);
   }, [current, onActiveChange]);
 
+  // 队列长度不能放进播报 effect 的依赖：把下一条从 queue 移到 current 会改变
+  // queue.length，若此时依赖它，React 会先 cancel 当前句再重启同一句，
+  // 浏览器里听起来就是“女声播一半又换男声重播”。
   useEffect(() => {
-    if (current === null) {
-      if (queue.length === 0) report('played');
-      return;
-    }
+    if (current === null && queue.length === 0) report('played');
+  }, [current, queue.length]);
+
+  useEffect(() => {
+    if (current === null) return;
     report('playing', current.seq);
     const heartbeat = setInterval(() => {
       report('playing', current.seq);
@@ -79,7 +83,7 @@ export function VoiceStage({
       clearInterval(heartbeat);
       if (utterance !== null) window.speechSynthesis?.cancel();
     };
-  }, [api, current, gameId, queue.length]);
+  }, [api, current, gameId]);
 
   useEffect(() => {
     return () => {
