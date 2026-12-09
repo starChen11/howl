@@ -765,6 +765,31 @@ body {
   gap: 8px;
 }
 
+.feed__tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.feed__tab {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.feed__tab--active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feed__tag--wolf {
+  border-color: #b8863b;
+  color: #b8863b;
+}
+
 .feed__tag {
   font-size: 0.75rem;
   color: var(--accent);
@@ -1022,7 +1047,8 @@ body {
      header/main/footer 整体挤错位，台词会叠到身份卡和主区后面。
      固定成顶部浮层，三行布局保持原样。 */
   position: fixed;
-  top: 84px;
+  top: auto;
+  bottom: 110px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;

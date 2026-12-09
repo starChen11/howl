@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * 发言流（RFC-012 §2.1 / §4；RFC-022 §7 的竞选发言列表）。
@@ -16,11 +16,23 @@ export interface SpeechLine {
 
 export function SpeechFeed({
   lines,
+  wolfLines = [],
   highlightSeq,
 }: {
   lines: SpeechLine[];
+  /** 当前玩家可见的狼队讨论；只有狼会传，非狼为空。 */
+  wolfLines?: SpeechLine[];
   highlightSeq?: number | null;
 }) {
+  const [tab, setTab] = useState<'public' | 'wolf'>('public');
+
+  useEffect(() => {
+    // 夜间狼队开始聊天时，公开区通常是空的；自动切到狼队讨论，
+    // 但不覆盖玩家已经手动选择的标签。
+    if (wolfLines.length > 0 && lines.length === 0 && tab === 'public') setTab('wolf');
+  }, [wolfLines.length, lines.length, tab]);
+
+  const shown = tab === 'wolf' ? wolfLines : lines;
   const endRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLOListElement>(null);
 
@@ -33,25 +45,55 @@ export function SpeechFeed({
     const target = endRef.current as
       (HTMLElement & { scrollIntoView?: (options?: unknown) => void }) | null;
     target?.scrollIntoView?.({ block: 'end' });
-  }, [lines.length]);
+  }, [shown.length]);
 
   return (
-    <section className="feed" aria-label="发言记录">
-      <h2>发言记录</h2>
+    <section className="feed" aria-label="讨论内容">
+      <h2>讨论内容</h2>
+      <div className="feed__tabs" role="tablist" aria-label="讨论类型">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'public'}
+          className={`feed__tab${tab === 'public' ? ' feed__tab--active' : ''}`}
+          onClick={() => setTab('public')}
+        >
+          公开发言
+        </button>
+        {wolfLines.length > 0 ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'wolf'}
+            className={`feed__tab${tab === 'wolf' ? ' feed__tab--active' : ''}`}
+            onClick={() => setTab('wolf')}
+          >
+            狼队讨论 <span className="feed__tag feed__tag--wolf">仅狼可见</span>
+          </button>
+        ) : null}
+      </div>
       <ol className="feed__list" ref={containerRef} aria-live="polite">
-        {lines.map((line) => (
+        {shown.map((line) => (
           <li
             key={line.id}
             className={`feed__line${line.id === highlightSeq ? ' feed__line--highlight' : ''}`}
             data-seq={line.id}
           >
-            {line.tag === undefined ? null : <span className="feed__tag">{line.tag}</span>}
-            <span className="feed__seat">{line.seat} 号</span>
-            <span className="feed__text">{line.text}</span>
+            {line.tag === undefined ? null : (
+              <span className={`feed__tag${tab === 'wolf' ? ' feed__tag--wolf' : ''}`}>
+                {line.tag}
+              </span>
+            )}
+            {tab === 'wolf' ? null : <span className="feed__seat">{line.seat} 号</span>}
+            <span className="feed__text">
+              {tab === 'wolf' ? `${line.seat} 号：${line.text}` : line.text}
+            </span>
             {line.degraded === true ? <span className="feed__degraded">（模型降级）</span> : null}
           </li>
         ))}
-        {lines.length === 0 ? <li className="feed__empty">还没有人发言。</li> : null}
+        {shown.length === 0 ? (
+          <li className="feed__empty">{tab === 'wolf' ? '狼队还没有讨论。' : '还没有人发言。'}</li>
+        ) : null}
       </ol>
       <div ref={endRef} />
     </section>

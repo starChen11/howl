@@ -80,7 +80,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [restarting, setRestarting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
-  const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
+  const [, setVoiceCurrent] = useState<Announcement | null>(null);
   const voiceResetPhase = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -262,6 +262,21 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     return duplicated ? committed : [...committed, ...live];
   }, [safeView, stream]);
 
+  const wolfLines: SpeechLine[] = useMemo(() => {
+    if (safeView === null || safeView.self.role !== 'wolf') return [];
+    return currentNightWolfEvents(safeView.privateEvents)
+      .filter((event) => event.type === 'WOLF_CHAT_POSTED')
+      .map((event) => {
+        const payload = event.payload as { seat: number; text: string };
+        return {
+          id: event.seq,
+          seat: payload.seat,
+          text: payload.text,
+          tag: '狼队讨论',
+        };
+      });
+  }, [safeView]);
+
   if (view === null || board === null) {
     if (replay !== null) {
       return (
@@ -439,7 +454,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           <EventPanel entries={panelEntries} onJump={jumpTo} />
           <Notepad gameId={gameId} />
         </div>
-        <SpeechFeed lines={lines} highlightSeq={highlight} />
+        <SpeechFeed lines={lines} wolfLines={wolfLines} highlightSeq={highlight} />
       </main>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
@@ -618,13 +633,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
               setWolfTarget(null);
               void nightAction({ type: 'WOLF_VOTE', target, confirmed: true });
             }}
-            activeChat={voiceCurrent?.kind === 'wolf-chat' ? voiceCurrent : null}
-            wolfChats={currentNightWolfEvents(ctx.privateEvents)
-              .filter((event) => event.type === 'WOLF_CHAT_POSTED')
-              .map((event) => ({
-                seat: (event.payload as { seat: number }).seat,
-                text: (event.payload as { text: string }).text,
-              }))}
             potions={ctx.knowledge.potions}
             killTarget={ctx.knowledge.knownKillTarget}
             onChat={(text) => void nightAction({ type: 'WOLF_CHAT', text })}
@@ -761,7 +769,9 @@ function canSelfExpose(phase: string): boolean {
  * 不能把整局的 `WOLF_VOTE_CAST` 都算进去：唱票（`WOLF_VOTE_REVEALED`）会开新一轮，
  * 跨夜与跨轮都要重置，否则界面会显示上一轮甚至上一夜的票。
  */
-function currentNightWolfEvents(events: { type: string; payload: unknown }[]) {
+export function currentNightWolfEvents<T extends { type: string; payload: unknown }>(
+  events: T[],
+): T[] {
   // 新一夜从「上一次唱票/刀口」之后开始：聊天、准备、票型都只取这一段。
   let start = 0;
   events.forEach((event, index) => {
