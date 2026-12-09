@@ -40,7 +40,6 @@ import { SpeechInput } from './components/SpeechInput';
 import { StatusBar } from './components/StatusBar';
 import { GameMenu } from './components/GameMenu';
 import { ResultModal } from './components/ResultModal';
-import { PhaseClock } from './components/PhaseClock';
 import {
   BadgeTransferPanel,
   SheriffOrderPicker,
@@ -464,9 +463,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             onCurrentChange={setVoiceCurrent}
           />
         ) : null}
-        {ctx.phase === 'FINISHED' || remaining === null ? null : (
-          <PhaseClock remaining={remaining} />
-        )}
         {display.self.alive || ctx.pending !== null || badgeTransferMine ? null : (
           <SpectatorBar truthEnabled={truth.enabled} onToggleTruth={() => void onToggleTruth()} />
         )}
