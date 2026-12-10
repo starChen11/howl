@@ -227,7 +227,6 @@ body {
   position: static;
   height: auto;
   min-height: 170px;
-  max-height: 300px;
   flex: none;
   background: linear-gradient(135deg, #1b2530, #141c25);
   color: var(--text);
@@ -237,7 +236,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .input {
