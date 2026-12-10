@@ -135,23 +135,19 @@ export function VoiceStage({
         }
       }}
     >
-      <div className="voice-stage__line">
-        <div className="voice-stage__speaker">{current.seat} 号</div>
-        <p className="voice-stage__text">{current.text}</p>
-      </div>
-      <div className="voice-stage__side">
-        <span className="voice-stage__hint">还有 {queue.length} 条</span>
-        <button
-          type="button"
-          className="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            advance();
-          }}
-        >
-          下一条
-        </button>
-      </div>
+      <div className="voice-stage__speaker">{current.seat} 号</div>
+      <p className="voice-stage__text">{current.text}</p>
+      <p className="voice-stage__hint">播放中 · 还有 {queue.length} 条 · 点击 / Enter 继续</p>
+      <button
+        type="button"
+        className="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          advance();
+        }}
+      >
+        下一条
+      </button>
     </section>
   );
 }
