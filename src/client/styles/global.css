@@ -1216,3 +1216,45 @@ body {
   width: auto;
   min-width: 0;
 }
+
+/* 没有台词时的阶段提示 */
+.voice-stage--idle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+}
+.voice-stage__idle-label {
+  flex: none;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.voice-stage__idle-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+}
+
+/* 讨论内容占满剩余高度 */
+.app__main {
+  overflow: hidden;
+}
+@media (min-width: 1024px) {
+  .app__main {
+    align-items: stretch;
+  }
+}
+.feed {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.feed__list {
+  max-height: none;
+  flex: 1;
+  min-height: 0;
+}

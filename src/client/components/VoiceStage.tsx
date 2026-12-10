@@ -14,12 +14,14 @@ export function VoiceStage({
   gameId,
   api,
   announcements,
+  phaseHint,
   onActiveChange,
   onCurrentChange,
 }: {
   gameId: string;
   api: ApiClient;
   announcements: Announcement[];
+  phaseHint?: string;
   onActiveChange: (active: boolean) => void;
   onCurrentChange: (current: Announcement | null) => void;
 }) {
@@ -120,7 +122,15 @@ export function VoiceStage({
     }
   };
 
-  if (current === null) return null;
+  if (current === null) {
+    if (phaseHint === undefined || phaseHint.trim() === '') return null;
+    return (
+      <section className="voice-stage voice-stage--idle" aria-label="阶段提示">
+        <span className="voice-stage__idle-label">当前阶段</span>
+        <p className="voice-stage__idle-text">{phaseHint}</p>
+      </section>
+    );
+  }
   return (
     <section
       className="voice-stage"

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { GameViewResponse } from './api';
+import type { ProjectedContext } from '@shared/project';
 import { ApiClient } from './api';
 import {
   boardAnnouncement,
@@ -456,6 +457,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             gameId={gameId}
             api={api}
             announcements={announcementsFrom(safeView, safeView.self.seat)}
+            phaseHint={phaseHintOf(safeView, board)}
             onActiveChange={setVoiceActive}
             onCurrentChange={setVoiceCurrent}
           />
@@ -808,4 +810,65 @@ function currentWolfVotes(
     }
   }
   return [...votes.values()];
+}
+
+/** 没有台词时也告诉玩家“现在是哪一段、谁在行动”。 */
+function phaseHintOf(ctx: ProjectedContext, board: ReturnType<typeof buildBoard>): string {
+  const day = `第 ${ctx.day} 天`;
+  const night = `第 ${ctx.day} 夜`;
+  if (ctx.phase === 'NIGHT') {
+    switch (ctx.pending) {
+      case 'chat':
+        return `${night} · 狼队正在讨论今晚刀谁。`;
+      case 'kill':
+      case 'wolf-vote':
+      case 'wolf-runoff':
+        return `${night} · 狼队正在选择袭击目标。`;
+      case 'check':
+        return `${night} · 预言家正在查验一名玩家的身份。`;
+      case 'witch':
+        return `${night} · 女巫正在决定是否用药。`;
+      case 'shoot':
+        return `${night} · 猎人正在决定是否开枪。`;
+      default:
+        return `${night} · 夜间行动正在结算。`;
+    }
+  }
+  switch (ctx.phase) {
+    case 'NIGHT_WOLF_CHAT':
+      return `${night} · 狼队正在讨论今晚刀谁。`;
+    case 'NIGHT_WOLVES':
+    case 'NIGHT_WOLF_RUNOFF':
+      return `${night} · 狼队正在投票选择袭击目标。`;
+    case 'NIGHT_SEER':
+      return `${night} · 预言家正在查验一名玩家的身份。`;
+    case 'NIGHT_WITCH':
+      return `${night} · 女巫正在决定是否用药。`;
+    case 'NIGHT_HUNTER_SHOOT':
+      return `${night} · 猎人正在决定是否开枪。`;
+    case 'NIGHT_RESOLVE':
+      return `${night} · 夜间行动正在结算。`;
+    case 'DAY_ANNOUNCE':
+      return `${day} · 正在公布昨夜死讯。`;
+    case 'DAY_SHERIFF_SIGNUP':
+    case 'DAY_SHERIFF_SPEECH':
+    case 'DAY_SHERIFF_WITHDRAW':
+    case 'DAY_SHERIFF_VOTE':
+    case 'DAY_SHERIFF_RUNOFF':
+      return `${day} · 警长竞选正在进行。`;
+    case 'DAY_SPEECH':
+    case 'DAY_PK_SPEECH':
+      return board.speakingSeat === null
+        ? `${day} · 正在轮流发言。`
+        : `${day} · ${board.speakingSeat} 号正在发言。`;
+    case 'DAY_VOTE':
+    case 'DAY_VOTE_RUNOFF':
+      return `${day} · 正在投票决定放逐谁。`;
+    case 'DAY_LAST_WORDS':
+      return `${day} · 出局玩家正在发表遗言。`;
+    case 'FINISHED':
+      return '本局已经结束。';
+    default:
+      return `${day} · 等待下一步行动。`;
+  }
 }
