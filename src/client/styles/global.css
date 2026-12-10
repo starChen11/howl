@@ -1392,3 +1392,57 @@ body {
 .postmortem--embedded .postmortem__box {
   min-height: 48px;
 }
+
+/* 复盘顶栏：标题、菜单、摘要同一行，垂直居中对齐 */
+.replay__top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.replay__title {
+  margin: 0;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.replay__menu {
+  min-width: 0;
+  flex: initial;
+}
+.replay__summary {
+  justify-content: flex-end;
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .replay__top {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .replay__summary {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+/* 消息行：标签、正文、按钮统一垂直居中 */
+.replay-feed .feed__line {
+  align-items: center;
+}
+.replay-feed .feed__tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  line-height: 1;
+}
+.replay-entry {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  line-height: 1.5;
+}
+.replay-voice__ask {
+  align-items: center;
+}
+.replay-voice__ask .postmortem__actions {
+  display: flex;
+  align-items: center;
+}
