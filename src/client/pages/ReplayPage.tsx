@@ -42,7 +42,6 @@ export function ReplayPage({
 }: ReplayPageProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [postmortemStarted, setPostmortemStarted] = useState(false);
-  const [postmortemDismissed, setPostmortemDismissed] = useState(false);
   const [postmortemEntries, setPostmortemEntries] = useState<PostmortemEntry[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
@@ -170,7 +169,7 @@ export function ReplayPage({
               embedded
               onEntries={(entries) => setPostmortemEntries((previous) => [...previous, ...entries])}
             />
-          ) : postmortem !== undefined && playerSeat !== undefined && !postmortemDismissed ? (
+          ) : postmortem !== undefined && playerSeat !== undefined ? (
             <div className="replay-voice__ask">
               <span className="voice-stage__speaker">赛后拷问</span>
               <p className="voice-stage__text">身份已经公开。是否开始赛后拷问环节？</p>
@@ -181,13 +180,6 @@ export function ReplayPage({
                   onClick={() => setPostmortemStarted(true)}
                 >
                   开始拷问
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => setPostmortemDismissed(true)}
-                >
-                  先看复盘
                 </button>
               </div>
             </div>
