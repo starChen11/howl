@@ -374,6 +374,7 @@ describe('C-171 · 对局已释放时仍能看到复盘', () => {
     render(<App gameId="g" client={client} />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '复盘' })).toBeTruthy());
+    await userEvent.setup().click(screen.getByRole('button', { name: '推理' }));
     expect(screen.getByText(/释放后仍可读/)).toBeTruthy();
   });
 });

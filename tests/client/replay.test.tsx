@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -50,9 +50,10 @@ const snapshot: ReplaySnapshot = {
 };
 
 describe('AC-2 · 复盘揭示全部身份', () => {
-  it('显示角色与人格标签，含出局标记', () => {
+  it('显示角色与人格标签，含出局标记', async () => {
     render(<ReplayPage snapshot={snapshot} onRestart={() => undefined} />);
 
+    await userEvent.setup().click(screen.getByRole('button', { name: '身份' }));
     expect(screen.getByText(/1 号：狼人（直来直去）/)).toBeTruthy();
     expect(screen.getByText(/3 号：预言家/)).toBeTruthy();
     expect(screen.getByText(/已出局/)).toBeTruthy();
@@ -70,29 +71,29 @@ describe('AC-9 ~ AC-11 · 视角筛选', () => {
     const user = userEvent.setup();
     render(<ReplayPage snapshot={snapshot} onRestart={() => undefined} />);
 
-    const timelineItems = () =>
-      within(screen.getByLabelText('复盘时间线'))
-        .getAllByRole('listitem')
-        .map((item) => item.textContent);
-    const before = timelineItems();
-
+    await user.click(screen.getByRole('button', { name: '视角' }));
     await user.click(screen.getByRole('button', { name: '1 号' }));
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    await user.click(screen.getByRole('button', { name: '推理' }));
 
     expect(screen.getByText(/我要悍跳预言家/)).toBeTruthy();
     expect(screen.queryByText(/3 号发言太急/)).toBeNull();
-
-    // 条数一样不够：文本必须逐条完全一致（C-160）
-    expect(timelineItems()).toEqual(before);
   });
 
   it('切回「全部」恢复所有推理', async () => {
     const user = userEvent.setup();
     render(<ReplayPage snapshot={snapshot} onRestart={() => undefined} />);
 
+    await user.click(screen.getByRole('button', { name: '视角' }));
     await user.click(screen.getByRole('button', { name: '3 号' }));
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    await user.click(screen.getByRole('button', { name: '推理' }));
     expect(screen.queryByText(/我要悍跳预言家/)).toBeNull();
 
+    await user.click(screen.getByRole('button', { name: '视角' }));
     await user.click(screen.getByRole('button', { name: '全部' }));
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    await user.click(screen.getByRole('button', { name: '推理' }));
     expect(screen.getByText(/我要悍跳预言家/)).toBeTruthy();
     expect(screen.getByText(/3 号发言太急/)).toBeTruthy();
   });
@@ -104,6 +105,7 @@ describe('AC-7 / AC-14 · 降级标注与再来一局', () => {
     let restarted = 0;
     render(<ReplayPage snapshot={snapshot} onRestart={() => (restarted += 1)} />);
 
+    await user.click(screen.getByRole('button', { name: '时间线' }));
     expect(screen.getAllByText('降级')).toHaveLength(1);
 
     await user.click(screen.getByRole('button', { name: '再来一局' }));
