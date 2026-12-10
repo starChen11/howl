@@ -10,7 +10,7 @@ import { dayLabel } from '@shared/phase-labels';
 import { PerspectiveFilter } from '../components/PerspectiveFilter';
 import { ThoughtCard } from '../components/ThoughtCard';
 import { Timeline } from '../components/Timeline';
-import { PostmortemPanel } from '../components/PostmortemPanel';
+import { PostmortemPanel, type PostmortemEntry } from '../components/PostmortemPanel';
 
 type Panel = 'seats' | 'perspective' | 'timeline' | 'thoughts' | 'postmortem' | null;
 
@@ -41,6 +41,9 @@ export function ReplayPage({
   voiceEnabled = false,
 }: ReplayPageProps) {
   const [panel, setPanel] = useState<Panel>(null);
+  const [postmortemStarted, setPostmortemStarted] = useState(false);
+  const [postmortemDismissed, setPostmortemDismissed] = useState(false);
+  const [postmortemEntries, setPostmortemEntries] = useState<PostmortemEntry[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
   const [cursor, setCursor] = useState(() => Math.max(0, snapshot.timeline.length - 1));
@@ -140,11 +143,55 @@ export function ReplayPage({
                 </button>
               </li>
             ))}
+            {postmortemEntries.map((entry, index) => (
+              <li key={`pm-${index}`} className="feed__line">
+                <span className="feed__tag">赛后拷问</span>
+                <span className="feed__seat">
+                  {entry.seat} 号问 {entry.target} 号
+                </span>
+                <span className="feed__text">
+                  {entry.question}（答：{entry.answer}）
+                </span>
+              </li>
+            ))}
           </ol>
         </section>
 
-        <section className="voice-stage replay-voice" aria-label="当前复盘台词">
-          {current === undefined ? null : (
+        <section
+          className={`voice-stage replay-voice${postmortemStarted ? ' replay-voice--flow' : ''}`}
+          aria-label="当前复盘台词"
+        >
+          {postmortemStarted && postmortem !== undefined && playerSeat !== undefined ? (
+            <PostmortemPanel
+              snapshot={snapshot}
+              playerSeat={playerSeat}
+              ask={postmortem}
+              voiceEnabled={voiceEnabled}
+              embedded
+              onEntries={(entries) => setPostmortemEntries((previous) => [...previous, ...entries])}
+            />
+          ) : postmortem !== undefined && playerSeat !== undefined && !postmortemDismissed ? (
+            <div className="replay-voice__ask">
+              <span className="voice-stage__speaker">赛后拷问</span>
+              <p className="voice-stage__text">身份已经公开。是否开始赛后拷问环节？</p>
+              <div className="postmortem__actions">
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => setPostmortemStarted(true)}
+                >
+                  开始拷问
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => setPostmortemDismissed(true)}
+                >
+                  先看复盘
+                </button>
+              </div>
+            </div>
+          ) : current === undefined ? null : (
             <>
               <button
                 type="button"

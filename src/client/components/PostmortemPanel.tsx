@@ -5,7 +5,8 @@ import type { ReplaySnapshot } from '@shared/replay';
 
 import { speakAnnouncement } from '../voice';
 
-type Entry = { seat: number; target: number; question: string; answer: string };
+export type PostmortemEntry = { seat: number; target: number; question: string; answer: string };
+type Entry = PostmortemEntry;
 type Phase = 'questioning' | 'voting' | 'speech' | 'done';
 
 const SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
@@ -15,11 +16,15 @@ export function PostmortemPanel({
   playerSeat,
   ask,
   voiceEnabled = true,
+  embedded = false,
+  onEntries,
 }: {
   snapshot: ReplaySnapshot;
   playerSeat: number;
   ask: (body: PostmortemRequest) => Promise<PostmortemResponse>;
   voiceEnabled?: boolean;
+  embedded?: boolean;
+  onEntries?: (entries: PostmortemEntry[]) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('questioning');
   const [turnSeat, setTurnSeat] = useState(1);
@@ -48,6 +53,14 @@ export function PostmortemPanel({
   askRef.current = ask;
   const historyRef = useRef(history);
   historyRef.current = history;
+  const reportedHistory = useRef(0);
+
+  useEffect(() => {
+    if (onEntries === undefined || history.length <= reportedHistory.current) return;
+    const next = history.slice(reportedHistory.current);
+    reportedHistory.current = history.length;
+    onEntries(next);
+  }, [history, onEntries]);
 
   const appendEntries = useCallback((entries: Entry[]) => {
     historyRef.current = [...historyRef.current, ...entries];
@@ -258,12 +271,18 @@ export function PostmortemPanel({
   };
 
   return (
-    <section className="postmortem" aria-label="赛后拷问" aria-busy={busy}>
-      <h2>赛后拷问 / 甩锅</h2>
-      <p className="postmortem__hint">
-        身份已经公开。按 1～9 号轮流拷问：可以问多个席位，也可以直接结束自己的回合。
-        所有人问完后，大家一起投出本局“最大责任人”。
-      </p>
+    <section
+      className={`postmortem${embedded ? ' postmortem--embedded' : ''}`}
+      aria-label="赛后拷问"
+      aria-busy={busy}
+    >
+      {embedded ? null : <h2>赛后拷问 / 甩锅</h2>}
+      {embedded ? null : (
+        <p className="postmortem__hint">
+          身份已经公开。按 1～9 号轮流拷问：可以问多个席位，也可以直接结束自己的回合。
+          所有人问完后，大家一起投出本局“最大责任人”。
+        </p>
+      )}
       {error === null ? null : <p className="postmortem__error">{error}</p>}
 
       {phase === 'questioning' ? (
