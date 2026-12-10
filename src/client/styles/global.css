@@ -227,20 +227,16 @@ body {
   position: static;
   height: clamp(300px, 40dvh, 380px);
   flex: none;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(244, 240, 232, 0.96));
-  color: #2b2118;
+  background: linear-gradient(135deg, #1b2530, #141c25);
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 16px 16px 0 0;
-  padding: 12px;
+  padding: 10px 16px 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-bottom: 8px;
   min-height: 0;
-  max-height: none;
-  overflow: visible;
-  padding: 10px 16px 14px;
-  border-radius: 16px 16px 0 0;
+  overflow: hidden;
 }
 
 .input {
@@ -1052,11 +1048,8 @@ body {
 
 /* RFC-025 · Galgame 式当前台词 */
 .voice-stage {
-  /* .app 是三行 grid；VoiceStage 是额外子元素，若留在普通流里会把
-     header/main/footer 整体挤错位，台词会叠到身份卡和主区后面。
-     固定成顶部浮层，三行布局保持原样。 */
   position: static;
-  color: #2b2118;
+  color: var(--text);
   width: 100%;
   box-sizing: border-box;
   margin: 0 0 12px;
