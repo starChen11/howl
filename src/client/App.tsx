@@ -80,7 +80,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [restarting, setRestarting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
-  const [, setVoiceCurrent] = useState<Announcement | null>(null);
+  const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const voiceResetPhase = useRef<string | null>(null);
 
@@ -446,7 +446,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             菜单（ESC）
           </button>
         </div>
-        <SpeechFeed lines={lines} wolfLines={wolfLines} highlightSeq={highlight} />
+        <SpeechFeed
+          lines={
+            voiceCurrent === null ? lines : lines.filter((line) => line.id <= voiceCurrent.seq)
+          }
+          wolfLines={
+            voiceCurrent === null
+              ? wolfLines
+              : wolfLines.filter((line) => line.id <= voiceCurrent.seq)
+          }
+          highlightSeq={highlight}
+        />
       </main>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
@@ -825,11 +835,11 @@ function phaseHintOf(ctx: ProjectedContext, board: ReturnType<typeof buildBoard>
       case 'wolf-runoff':
         return `${night} · 狼队正在选择袭击目标。`;
       case 'check':
-        return `${night} · 预言家正在查验一名玩家的身份。`;
+        return `${night} · ${ROLE_LABELS.seer}正在查验一名玩家的身份。`;
       case 'witch':
-        return `${night} · 女巫正在决定是否用药。`;
+        return `${night} · ${ROLE_LABELS.witch}正在决定是否用药。`;
       case 'shoot':
-        return `${night} · 猎人正在决定是否开枪。`;
+        return `${night} · ${ROLE_LABELS.hunter}正在决定是否开枪。`;
       default:
         return `${night} · 夜间行动正在结算。`;
     }
@@ -841,11 +851,11 @@ function phaseHintOf(ctx: ProjectedContext, board: ReturnType<typeof buildBoard>
     case 'NIGHT_WOLF_RUNOFF':
       return `${night} · 狼队正在投票选择袭击目标。`;
     case 'NIGHT_SEER':
-      return `${night} · 预言家正在查验一名玩家的身份。`;
+      return `${night} · ${ROLE_LABELS.seer}正在查验一名玩家的身份。`;
     case 'NIGHT_WITCH':
-      return `${night} · 女巫正在决定是否用药。`;
+      return `${night} · ${ROLE_LABELS.witch}正在决定是否用药。`;
     case 'NIGHT_HUNTER_SHOOT':
-      return `${night} · 猎人正在决定是否开枪。`;
+      return `${night} · ${ROLE_LABELS.hunter}正在决定是否开枪。`;
     case 'NIGHT_RESOLVE':
       return `${night} · 夜间行动正在结算。`;
     case 'DAY_ANNOUNCE':
