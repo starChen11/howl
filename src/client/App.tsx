@@ -273,7 +273,19 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   const wolfLines: SpeechLine[] = useMemo(() => {
     if (safeView === null || safeView.self.role !== 'wolf') return [];
-    return currentNightWolfEvents(safeView.privateEvents)
+    const events = safeView.privateEvents;
+    // 夜里只显示当前这一轮的狼聊；白天保留刚过去那一夜的记录，
+    // 让狼队讨论 tab 不会一到白天就消失。
+    let slice = currentNightWolfEvents(events);
+    if (safeView.phase !== 'NIGHT') {
+      const killIndexes = events
+        .map((event, index) => (event.type === 'WOLF_KILL_CHOSEN' ? index : -1))
+        .filter((index) => index >= 0);
+      const end = killIndexes.at(-1) ?? events.length;
+      const start = killIndexes.at(-2) ?? -1;
+      slice = events.slice(start + 1, end);
+    }
+    return slice
       .filter((event) => event.type === 'WOLF_CHAT_POSTED')
       .map((event) => {
         const payload = event.payload as { seat: number; text: string };
@@ -281,7 +293,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           id: event.seq,
           seat: payload.seat,
           text: payload.text,
-          tag: '狼队讨论',
+          tag: safeView.phase === 'NIGHT' ? '狼队讨论' : '上一夜狼队讨论',
         };
       });
   }, [safeView]);
@@ -455,6 +467,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
               ? wolfLines
               : wolfLines.filter((line) => line.id <= voiceCurrent.seq)
           }
+          wolfActive={ctx.phase === 'NIGHT' && ctx.pending === 'chat'}
           highlightSeq={highlight}
         />
       </main>

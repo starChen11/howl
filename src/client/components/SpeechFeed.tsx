@@ -17,22 +17,32 @@ export interface SpeechLine {
 export function SpeechFeed({
   lines,
   wolfLines = [],
+  wolfActive = false,
   highlightSeq,
 }: {
   lines: SpeechLine[];
   /** 当前玩家可见的狼队讨论；只有狼会传，非狼为空。 */
   wolfLines?: SpeechLine[];
+  /** 当前是否处于狼队讨论阶段；白天要自动回到公开发言。 */
+  wolfActive?: boolean;
   highlightSeq?: number | null;
 }) {
   const [tab, setTab] = useState<'public' | 'wolf'>('public');
 
   useEffect(() => {
-    // 夜间狼队开始聊天时，公开区通常是空的；自动切到狼队讨论，
-    // 但不覆盖玩家已经手动选择的标签。
-    if (wolfLines.length > 0 && lines.length === 0 && tab === 'public') setTab('wolf');
-  }, [wolfLines.length, lines.length, tab]);
+    // 狼队讨论开始/结束是阶段信号：夜里自动看狼队，白天自动回到公开区。
+    // 只跟随阶段切换，不覆盖玩家在同一阶段内手动点的 tab。
+    if (wolfActive) {
+      if (wolfLines.length > 0) setTab('wolf');
+    } else {
+      setTab('public');
+    }
+  }, [wolfActive]);
 
-  const shown = tab === 'wolf' ? wolfLines : lines;
+  // 狼队没有可见记录时，即使内部状态还停在 wolf，也必须回落到公开发言，
+  // 否则页面上只剩一个公开 tab，却渲染空列表。
+  const effectiveTab = tab === 'wolf' && wolfLines.length === 0 ? 'public' : tab;
+  const shown = effectiveTab === 'wolf' ? wolfLines : lines;
   const endRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLOListElement>(null);
 
@@ -54,8 +64,8 @@ export function SpeechFeed({
         <button
           type="button"
           role="tab"
-          aria-selected={tab === 'public'}
-          className={`feed__tab${tab === 'public' ? ' feed__tab--active' : ''}`}
+          aria-selected={effectiveTab === 'public'}
+          className={`feed__tab${effectiveTab === 'public' ? ' feed__tab--active' : ''}`}
           onClick={() => setTab('public')}
         >
           公开发言
@@ -64,8 +74,8 @@ export function SpeechFeed({
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'wolf'}
-            className={`feed__tab${tab === 'wolf' ? ' feed__tab--active' : ''}`}
+            aria-selected={effectiveTab === 'wolf'}
+            className={`feed__tab${effectiveTab === 'wolf' ? ' feed__tab--active' : ''}`}
             onClick={() => setTab('wolf')}
           >
             狼队讨论 <span className="feed__tag feed__tag--wolf">仅狼可见</span>
@@ -80,13 +90,13 @@ export function SpeechFeed({
             data-seq={line.id}
           >
             {line.tag === undefined ? null : (
-              <span className={`feed__tag${tab === 'wolf' ? ' feed__tag--wolf' : ''}`}>
+              <span className={`feed__tag${effectiveTab === 'wolf' ? ' feed__tag--wolf' : ''}`}>
                 {line.tag}
               </span>
             )}
-            {tab === 'wolf' ? null : <span className="feed__seat">{line.seat} 号</span>}
+            {effectiveTab === 'wolf' ? null : <span className="feed__seat">{line.seat} 号</span>}
             <span className="feed__text">
-              {tab === 'wolf' ? `${line.seat} 号：${line.text}` : line.text}
+              {effectiveTab === 'wolf' ? `${line.seat} 号：${line.text}` : line.text}
             </span>
             {line.degraded === true ? <span className="feed__degraded">（模型降级）</span> : null}
           </li>

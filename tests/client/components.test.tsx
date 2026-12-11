@@ -160,6 +160,28 @@ describe('AC-11 · 输入区键盘可用', () => {
   });
 });
 
+describe('讨论 tab · 狼队/公开切换', () => {
+  it('白天狼队 tab 消失时自动回落到公开发言', async () => {
+    const { rerender } = render(
+      <SpeechFeed
+        lines={[]}
+        wolfActive
+        wolfLines={[{ id: 1, seat: 4, text: '夜里刀 6 号', tag: '狼队讨论' }]}
+      />,
+    );
+    expect(await screen.findByText(/夜里刀 6 号/)).toBeTruthy();
+
+    rerender(
+      <SpeechFeed
+        lines={[{ id: 2, seat: 3, text: '白天我先发言' }]}
+        wolfActive={false}
+        wolfLines={[]}
+      />,
+    );
+    expect(await screen.findByText('白天我先发言')).toBeTruthy();
+  });
+});
+
 describe('AC-1 · 发言流', () => {
   it('空状态有提示；有内容时按席位显示', () => {
     const { rerender } = render(<SpeechFeed lines={[]} />);
