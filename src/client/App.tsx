@@ -83,19 +83,26 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const voiceResetPhase = useRef<string | null>(null);
+  const timerPhase = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const next = await api.game(gameId);
       setView(next);
+      const phaseChanged = timerPhase.current !== next.view.phase;
+      timerPhase.current = next.view.phase;
       // 语音播完后，玩家计时从完整时长重新显示；刷新不能被服务端的旧剩余秒数覆盖。
       if (voiceResetPhase.current !== next.view.phase) {
         voiceResetPhase.current = null;
-        setRemaining(
-          next.timer === null || next.timer === undefined
-            ? null
-            : Math.max(0, next.timer.remainingSeconds),
-        );
+        setRemaining((current) => {
+          if (next.timer === null || next.timer === undefined) return null;
+          const server = Math.max(0, next.timer.remainingSeconds);
+          // 同一阶段内以本地每秒递减为准；轮询回来的旧值只差 1 秒时
+          // 覆盖会造成 100/99/100/99 式抖动。阶段切换或明显漂移才校准。
+          return phaseChanged || current === null || Math.abs(current - server) > 5
+            ? server
+            : current;
+        });
       }
       setError(null);
     } catch (cause) {
@@ -105,17 +112,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       if (snapshot !== null) setReplay(snapshot);
     }
   }, [api, gameId]);
-
-  useEffect(() => {
-    if (view === null) return;
-    if (voiceActive) {
-      voiceResetPhase.current = view.view.phase;
-      return;
-    }
-    if (voiceResetPhase.current === view.view.phase && view.timer !== undefined) {
-      setRemaining(view.timer === null ? null : view.timer.totalSeconds);
-    }
-  }, [voiceActive, view]);
 
   // 还有待决定（例如出局后的开枪、死亡警长选警徽去向）时不开放真相视图：
   // 否则可以直接按身份挑人。服务端尚未为警长动作产出 `pending` 时，用相位 + 警长字段兜底。
@@ -313,6 +309,20 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         };
       });
   }, [eventTimes, safeView]);
+
+  useEffect(() => {
+    if (view === null) return;
+    if (voiceActive) {
+      voiceResetPhase.current = view.view.phase;
+      return;
+    }
+    if (voiceResetPhase.current !== view.view.phase || view.timer === undefined) return;
+    // 只有轮到玩家自己发言/遗言时，语音结束才从头计时。
+    // 狼队讨论等 AI 间的对话不应把讨论倒计时重置回满。
+    const playerTurn = board !== null && board.speakingSeat === view.view.self.seat;
+    if (playerTurn && view.timer !== null) setRemaining(view.timer.totalSeconds);
+    voiceResetPhase.current = null;
+  }, [voiceActive, view, board]);
 
   if (view === null || board === null) {
     if (replay !== null) {
