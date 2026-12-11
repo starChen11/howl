@@ -89,8 +89,14 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     try {
       const next = await api.game(gameId);
       setView(next);
-      const phaseChanged = timerPhase.current !== next.view.phase;
-      timerPhase.current = next.view.phase;
+      // 不能只看 view.phase：夜间会从狼聊切到狼票/查验/用药，阶段名仍是 NIGHT。
+      // 把 timer 自己的 phase 和总时长也纳入 key，才能在新计时开始时校准。
+      const timerKey =
+        next.timer === null || next.timer === undefined
+          ? `${next.view.phase}|none`
+          : `${next.view.phase}|${next.timer.phase}|${next.timer.totalSeconds}`;
+      const phaseChanged = timerPhase.current !== timerKey;
+      timerPhase.current = timerKey;
       // 语音播完后，玩家计时从完整时长重新显示；刷新不能被服务端的旧剩余秒数覆盖。
       if (voiceResetPhase.current !== next.view.phase) {
         voiceResetPhase.current = null;
