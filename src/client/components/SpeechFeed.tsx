@@ -12,6 +12,8 @@ export interface SpeechLine {
   degraded?: boolean;
   /** 阶段标签，例如「竞选发言」。普通白天发言不显示。 */
   tag?: string;
+  /** 这条消息发生的第几天/第几夜。 */
+  when?: string;
 }
 
 export function SpeechFeed({
@@ -89,6 +91,7 @@ export function SpeechFeed({
             className={`feed__line${line.id === highlightSeq ? ' feed__line--highlight' : ''}`}
             data-seq={line.id}
           >
+            {line.when === undefined ? null : <span className="feed__when">{line.when}</span>}
             {line.tag === undefined ? null : (
               <span className={`feed__tag${effectiveTab === 'wolf' ? ' feed__tag--wolf' : ''}`}>
                 {line.tag}

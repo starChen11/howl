@@ -1455,3 +1455,13 @@ body {
   align-items: center;
   margin-top: 0;
 }
+
+/* 每条讨论消息的“第 N 天/第 N 夜”时间标签 */
+.feed__when {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}

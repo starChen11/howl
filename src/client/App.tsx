@@ -231,6 +231,30 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     setAnnouncement(boardAnnouncement(safeView));
   }, [announcementKey]);
 
+  const eventTimes = useMemo(() => {
+    if (safeView === null) return new Map<number, string>();
+    const times = new Map<number, string>();
+    const all = [...safeView.publicEvents, ...safeView.privateEvents].sort((a, b) => a.seq - b.seq);
+    let day = 1;
+    let night = 1;
+    let current = `第 ${night} 夜`;
+    for (const event of all) {
+      if (event.type === 'GAME_STARTED') {
+        day = 1;
+        night = 1;
+        current = `第 ${night} 夜`;
+      } else if (event.type === 'NIGHT_STARTED') {
+        night += 1;
+        current = `第 ${night} 夜`;
+      } else if (event.type === 'DAY_STARTED') {
+        day = (event.payload as { day?: number }).day ?? day;
+        current = `第 ${day} 天`;
+      }
+      times.set(event.seq, current);
+    }
+    return times;
+  }, [safeView]);
+
   const lines: SpeechLine[] = useMemo(() => {
     if (safeView === null) return [];
     const committed = safeView.publicEvents
@@ -244,6 +268,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           id: event.seq,
           seat: payload.seat,
           text: payload.text,
+          ...(eventTimes.get(event.seq) === undefined ? {} : { when: eventTimes.get(event.seq) }),
           // 竞选发言、遗言与白天发言分开显示，避免把阶段进度误读成正式发言。
           ...(event.type === 'SHERIFF_SPEECH'
             ? { tag: '竞选发言' }
@@ -269,7 +294,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       liveLine !== undefined &&
       committed.some((line) => line.seat === liveLine.seat && line.text === liveLine.text);
     return duplicated ? committed : [...committed, ...live];
-  }, [safeView, stream]);
+  }, [eventTimes, safeView, stream]);
 
   const wolfLines: SpeechLine[] = useMemo(() => {
     if (safeView === null || safeView.self.role !== 'wolf') return [];
@@ -283,10 +308,11 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           id: event.seq,
           seat: payload.seat,
           text: payload.text,
+          when: eventTimes.get(event.seq) ?? '',
           tag: '狼队讨论',
         };
       });
-  }, [safeView]);
+  }, [eventTimes, safeView]);
 
   if (view === null || board === null) {
     if (replay !== null) {
