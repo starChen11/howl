@@ -273,19 +273,9 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   const wolfLines: SpeechLine[] = useMemo(() => {
     if (safeView === null || safeView.self.role !== 'wolf') return [];
-    const events = safeView.privateEvents;
-    // 夜里只显示当前这一轮的狼聊；白天保留刚过去那一夜的记录，
-    // 让狼队讨论 tab 不会一到白天就消失。
-    let slice = currentNightWolfEvents(events);
-    if (safeView.phase !== 'NIGHT') {
-      const killIndexes = events
-        .map((event, index) => (event.type === 'WOLF_KILL_CHOSEN' ? index : -1))
-        .filter((index) => index >= 0);
-      const end = killIndexes.at(-1) ?? events.length;
-      const start = killIndexes.at(-2) ?? -1;
-      slice = events.slice(start + 1, end);
-    }
-    return slice
+    // 狼队讨论是只对狼开放的档案：整局的狼聊都保留，白天也能回看，
+    // 不再只截取当前这一夜。
+    return safeView.privateEvents
       .filter((event) => event.type === 'WOLF_CHAT_POSTED')
       .map((event) => {
         const payload = event.payload as { seat: number; text: string };
@@ -293,7 +283,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           id: event.seq,
           seat: payload.seat,
           text: payload.text,
-          tag: safeView.phase === 'NIGHT' ? '狼队讨论' : '上一夜狼队讨论',
+          tag: '狼队讨论',
         };
       });
   }, [safeView]);

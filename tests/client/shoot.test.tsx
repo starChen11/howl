@@ -538,7 +538,7 @@ describe('RUL-14 · 聊天室不把空消息当准备', () => {
 });
 
 describe('RUL-14 · 聊天室只显示本夜数据', () => {
-  it('上一夜的聊天与准备状态不会带到下一夜', async () => {
+  it('讨论档案保留上一夜聊天，准备状态只算本夜', async () => {
     const view = {
       ...hunterView(),
       self: { seat: 1, role: 'wolf', alive: true, personaId: null },
@@ -599,7 +599,7 @@ describe('RUL-14 · 聊天室只显示本夜数据', () => {
     render(<App gameId="g" client={client} />);
 
     await screen.findByText(/这一夜的新消息/);
-    expect(screen.queryByText(/上一夜的旧消息/)).toBeNull();
+    expect(screen.getByText(/上一夜的旧消息/)).toBeTruthy();
     expect(document.body.textContent).toContain('已准备 0/');
   });
 });
