@@ -161,6 +161,14 @@ describe('AC-11 · 输入区键盘可用', () => {
 });
 
 describe('讨论 tab · 狼队/公开切换', () => {
+  it('首夜狼聊晚到时也会自动切到狼队讨论', async () => {
+    const { rerender } = render(<SpeechFeed lines={[]} wolfActive wolfLines={[]} />);
+    rerender(
+      <SpeechFeed lines={[]} wolfActive wolfLines={[{ id: 1, seat: 4, text: '第一条狼聊' }]} />,
+    );
+    expect(await screen.findByText(/第一条狼聊/)).toBeTruthy();
+  });
+
   it('白天狼队 tab 消失时自动回落到公开发言', async () => {
     const { rerender } = render(
       <SpeechFeed

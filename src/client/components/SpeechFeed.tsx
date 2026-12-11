@@ -30,16 +30,19 @@ export function SpeechFeed({
   highlightSeq?: number | null;
 }) {
   const [tab, setTab] = useState<'public' | 'wolf'>('public');
+  const manualTab = useRef(false);
 
   useEffect(() => {
     // 狼队讨论开始/结束是阶段信号：夜里自动看狼队，白天自动回到公开区。
-    // 只跟随阶段切换，不覆盖玩家在同一阶段内手动点的 tab。
-    if (wolfActive) {
-      if (wolfLines.length > 0) setTab('wolf');
-    } else {
+    // 首夜的第一条狼聊通常晚于进入阶段到达，所以也监听 wolfLines.length；
+    // 玩家在同一阶段手动点过 tab 后就不再自动覆盖。
+    if (!wolfActive) {
+      manualTab.current = false;
       setTab('public');
+      return;
     }
-  }, [wolfActive]);
+    if (!manualTab.current && wolfLines.length > 0) setTab('wolf');
+  }, [wolfActive, wolfLines.length]);
 
   // 狼队没有可见记录时，即使内部状态还停在 wolf，也必须回落到公开发言，
   // 否则页面上只剩一个公开 tab，却渲染空列表。
@@ -68,7 +71,10 @@ export function SpeechFeed({
           role="tab"
           aria-selected={effectiveTab === 'public'}
           className={`feed__tab${effectiveTab === 'public' ? ' feed__tab--active' : ''}`}
-          onClick={() => setTab('public')}
+          onClick={() => {
+            manualTab.current = true;
+            setTab('public');
+          }}
         >
           公开发言
         </button>
@@ -78,7 +84,10 @@ export function SpeechFeed({
             role="tab"
             aria-selected={effectiveTab === 'wolf'}
             className={`feed__tab${effectiveTab === 'wolf' ? ' feed__tab--active' : ''}`}
-            onClick={() => setTab('wolf')}
+            onClick={() => {
+              manualTab.current = true;
+              setTab('wolf');
+            }}
           >
             狼队讨论 <span className="feed__tag feed__tag--wolf">仅狼可见</span>
           </button>
