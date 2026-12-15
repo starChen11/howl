@@ -309,24 +309,20 @@ export function createLlmAgent(input: {
         lastFeedback = translated.reject;
       } catch (error) {
         if (controller.signal.aborted) return { action: undefined };
-        console.warn('[llm] 模型调用失败，使用脚本兜底', {
+        console.warn('[llm] 模型调用失败，标记降级', {
           seat,
           phase,
           error: error instanceof Error ? error.message : String(error),
         });
-        // 真实调用彻底失败：退回脚本动作，保证对局不冻结（发言降级由编排层处理）。
-        try {
-          return { ...(await scriptedAgent({ seat, ctx, phase })), degraded: true };
-        } catch {
-          void error;
-          return { action: undefined };
-        }
+        // 不在这里替模型选目标。返回无动作 + degraded，让编排层按该阶段的合法默认值收尾；
+        // 脚本替身有自己的偏好，不能冒充这个模型最终作下的决定。
+        return { action: undefined, degraded: true };
       }
     }
 
-    // 两次都被拒：退回脚本动作，至少让对局能继续。
-    console.warn('[llm] 动作连续被拒，使用脚本兜底', { seat, phase, reason: lastFeedback });
-    return { ...(await scriptedAgent({ seat, ctx, phase })), degraded: true };
+    // 两次都被拒：不替它选目标，交给编排层做可见降级；否则嘴上说刀 4、系统却悄悄投 8。
+    console.warn('[llm] 动作连续被拒，标记降级', { seat, phase, reason: lastFeedback });
+    return { action: undefined, degraded: true };
   };
 }
 

@@ -12,11 +12,25 @@ import { ActionSchema } from './schemas';
 
 export const seatIdNum = z.number().int().min(1).max(9);
 
+export const AI_MODES = ['model', 'scripted'] as const;
+export type AiMode = (typeof AI_MODES)[number];
+
+/** 开局前给玩家看的 AI 模式说明；不含任何密钥，只给模型名与可用性。 */
+export interface AiModesResponse {
+  defaultMode: AiMode;
+  model: string;
+  modelAvailable: boolean;
+  /** 不可用时给玩家看的原因；可用时不带。 */
+  unavailableReason?: string;
+}
+
 /** `POST /api/games` */
 export const CreateGameBodySchema = z.object({
   mode: z.enum(WIN_MODES),
   playerSeat: z.literal(SEAT_IDS).optional(),
   seed: z.number().int().optional(),
+  /** 真实大模型对战或离线演示；旧客户端省略时由服务端按可用性给默认。 */
+  aiMode: z.enum(AI_MODES).optional(),
 });
 export type CreateGameBody = z.infer<typeof CreateGameBodySchema>;
 

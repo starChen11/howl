@@ -18,6 +18,7 @@ export function phaseTimer(
   phase: string,
   timersOrEnv: PhaseTimers | NodeJS.ProcessEnv = loadPhaseTimers(),
   now = Date.now(),
+  startedAtOverride?: number,
 ): PhaseTimer | null {
   const timers =
     (timersOrEnv as PhaseTimers).wolfChatMs !== undefined
@@ -76,6 +77,10 @@ export function phaseTimer(
       }
     }
   }
+
+  // 真人回合：计时从「语音播完 + 阻塞弹窗关闭 + 输入区可操作」之后开始
+  // （CR-020 / RUL-23）。调用方给出门闸记录的起点后，事件时间不再决定这段计时。
+  if (startedAtOverride !== undefined) startedAt = startedAtOverride;
 
   const elapsed = Math.max(0, (now - startedAt) / 1000);
   return {

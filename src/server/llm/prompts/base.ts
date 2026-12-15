@@ -38,6 +38,19 @@ export function buildSystemPrompt(input: {
     );
     if (persona.quirk !== undefined) lines.push(`你说话时偶尔会带一句「${persona.quirk}」。`);
     lines.push('保持这个性格的说话方式，但不要因为性格而做出违反规则的选择。');
+    const budget =
+      style.targetSentences === 1
+        ? '40–70 字、1 句'
+        : style.targetSentences === 2
+          ? '70–110 字、2 句'
+          : '100–150 字、3 句以内';
+    lines.push(
+      `普通白天发言控制在${budget}：先讲结论，再给一条核心理由，最后说今天投谁；只引用最关键的一条证据。不要逐条复述整局时间线，也不要把“我先捋一下”当固定开场。`,
+    );
+  } else {
+    lines.push(
+      '普通白天发言控制在 80～140 字、最多 3 句：先讲结论，再给一条核心理由，最后说今天投谁；不要逐条复述整局时间线。',
+    );
   }
 
   return lines.join('\n');
@@ -239,6 +252,14 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
 
 /** 待决事项的中文提示（RFC-022 的新决策点）。 */
 const PENDING_HINTS: Readonly<Record<string, string>> = {
+  chat: '狼聊用 chat，把话写在 speech 字段',
+  'wolf-vote': '狼队投票用 kill + target 投给存活非狼席位，不要用 vote',
+  'wolf-runoff': '狼队重投用 kill + target 投给并列者，不能弃权',
+  check: '查验用 check + target',
+  witch: '用药用 heal 或 poison + target，也可以 none',
+  vote: '放逐投票用 vote + target，也可以 abstain 弃权',
+  shoot: '开枪用 shoot + target，也可以不给 target 表示不开枪',
+  speak: '普通发言用 speak（正文写 speech），也可以 skip',
   'sheriff-signup': '上警表态用 signup（上警）或 no-signup（不上警）',
   'sheriff-speech': '竞选发言用 speak 或 skip',
   'sheriff-withdraw': '退水用 withdraw，留在警上用 stay',
@@ -416,6 +437,9 @@ export function buildUserMessage(ctx: ProjectedContext): string {
   );
   lines.push(
     '可选动作：kill、check、heal、poison、none、vote、abstain、speak、skip、shoot、expose、chat、ready。',
+  );
+  lines.push(
+    '以上是动作全集；本阶段只使用「当前需要你做出」那行括号里指定的动作，其他阶段的动作名不要拿来替代。',
   );
   lines.push(
     '警长相关动作：signup（上警）、no-signup（不上警）、withdraw（退水）、stay（留在警上）、order（定发言顺序，需 target 与 direction）、tear（撕徽）；警下投票仍用 vote / abstain。',

@@ -282,6 +282,27 @@ export function hasCastSheriffVote(ctx: ProjectedContext): boolean {
   });
 }
 
+/**
+ * 自己这一轮已经提交的放逐票（`VOTE_CAST` 只对自己可见）。
+ *
+ * 唱票后 `VOTE_REVEALED` 会开启新一轮（平票重投），所以只看最近一次唱票之后的票。
+ */
+export function ownDayVote(
+  ctx: ProjectedContext,
+): { seat: number; target: number | 'abstain' } | undefined {
+  const events = [...ctx.publicEvents, ...ctx.privateEvents].sort((a, b) => a.seq - b.seq);
+  let lastReveal = 0;
+  for (const event of events) {
+    if (event.type === 'VOTE_REVEALED') lastReveal = event.seq;
+  }
+  for (const event of events) {
+    if (event.seq <= lastReveal || event.type !== 'VOTE_CAST') continue;
+    const vote = event.payload as { seat: number; target: number | 'abstain' };
+    if (vote.seat === ctx.self.seat) return vote;
+  }
+  return undefined;
+}
+
 /** 是否正轮到自己做警长专属决定（用于锁定真相视图，避免挑人时偷看身份）。 */
 export function hasPendingSheriffChoice(ctx: ProjectedContext): boolean {
   const sheriff = effectiveSheriffSeat(ctx);

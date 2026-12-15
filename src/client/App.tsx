@@ -13,13 +13,14 @@ import {
   isSheriffElectionPhase,
   lastWordsViewOf,
   maskDeathsDuringElection,
+  ownDayVote,
   ownWithdrawalDecision,
   sheriffElectionOf,
   sheriffOrderOptions,
   shouldHideDeaths,
 } from './game-state';
 import { IdCard } from './components/IdCard';
-import { VoteInput } from './components/VoteInput';
+import { VoteInput, VoteReceipt } from './components/VoteInput';
 import { ShootInput } from './components/ShootInput';
 import { SelfExposeButton } from './components/SelfExposeButton';
 import { NightAction } from './components/NightAction';
@@ -31,7 +32,7 @@ const ReplayPage = lazy(() =>
   import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })),
 );
 import type { ReplaySnapshot } from '@shared/replay';
-import { dayLabel } from '@shared/phase-labels';
+import { causeLabel, dayLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 import type { PostmortemRequest } from '@shared/postmortem';
@@ -82,6 +83,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settlementSlow, setSettlementSlow] = useState(false);
   const voiceResetPhase = useRef<string | null>(null);
   const timerPhase = useRef<string | null>(null);
 
@@ -105,7 +107,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           const server = Math.max(0, next.timer.remainingSeconds);
           // 同一阶段内以本地每秒递减为准；轮询回来的旧值只差 1 秒时
           // 覆盖会造成 100/99/100/99 式抖动。阶段切换或明显漂移才校准。
-          return phaseChanged || current === null || Math.abs(current - server) > 5
+          return phaseChanged ||
+            current === null ||
+            server === next.timer.totalSeconds ||
+            Math.abs(current - server) > 5
             ? server
             : current;
         });
@@ -119,6 +124,26 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     }
   }, [api, gameId]);
 
+  // 首夜竞选期间，投影里即使提前出现了死亡也不能进界面（RFC-022 §13.1）。
+  // 这里统一算一份「可展示」的视图，下面所有渲染都读它。
+  const safeView = useMemo(
+    () => (view === null ? null : maskDeathsDuringElection(view.view)),
+    [view],
+  );
+  const blockingKeyResult =
+    safeView === null
+      ? null
+      : (latestKeyResult(safeView.publicEvents, safeView.day) ??
+        ((safeView.phase === 'NIGHT' || safeView.phase === 'NIGHT_WOLF_CHAT') && safeView.day === 1
+          ? {
+              seq: 1,
+              title: dayLabel(safeView.day, safeView.phase),
+              body: `天黑请闭眼，${ROLE_LABELS.wolf}开始行动。`,
+              tone: 'info' as const,
+            }
+          : null));
+  const blockingOpen = blockingKeyResult !== null && blockingKeyResult.seq > dismissedResultSeq;
+
   // 还有待决定（例如出局后的开枪、死亡警长选警徽去向）时不开放真相视图：
   // 否则可以直接按身份挑人。服务端尚未为警长动作产出 `pending` 时，用相位 + 警长字段兜底。
   const deciding =
@@ -128,6 +153,20 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   useEffect(() => {
     if (deciding && truth.enabled) setTruth({ enabled: false });
   }, [deciding, truth.enabled]);
+
+  // 真人倒计时不是「视图切到你就开跑」：语音还占着画面，或「天亮了」等结果弹窗
+  // 还盖着输入区时不报 ready。blocked 每 5 秒当心跳；15 秒没心跳由服务端自动放行。
+  useEffect(() => {
+    if (!deciding) return;
+    const status = blockingOpen || voiceActive ? 'blocked' : 'ready';
+    const report = (): void => {
+      if (typeof api.turnStatus === 'function') void api.turnStatus(gameId, status);
+    };
+    report();
+    if (status === 'ready') return;
+    const timer = setInterval(report, 5_000);
+    return () => clearInterval(timer);
+  }, [api, gameId, deciding, blockingOpen, voiceActive, view?.version]);
 
   // 终局后取复盘（RFC-014）：同一个页面切换，不加路由。
   useEffect(() => {
@@ -162,6 +201,18 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     return () => clearInterval(timer);
   }, []);
 
+  // 计时归零后服务端应在短时间内用合法默认动作结算。仍无进展时给出可见状态与重试，
+  // 不再把玩家留在「时间到」的死画面里（CR-020 / RUL-22）。
+  useEffect(() => {
+    if (remaining !== 0 || view === null || view.view.phase === 'FINISHED') {
+      setSettlementSlow(false);
+      return;
+    }
+    setSettlementSlow(false);
+    const timer = setTimeout(() => setSettlementSlow(true), 3_000);
+    return () => clearTimeout(timer);
+  }, [remaining, view?.version, view?.view.phase]);
+
   // 草稿同步（RFC-011 AC-6）：超时后服务端用最后一次草稿提交，而不是丢成弃权。
   const syncDraft = useCallback(
     (text: string) => {
@@ -170,12 +221,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     [api, gameId],
   );
 
-  // 首夜竞选期间，投影里即使提前出现了死亡也不能进界面（RFC-022 §13.1）。
-  // 这里统一算一份「可展示」的视图，下面所有渲染都读它。
-  const safeView = useMemo(
-    () => (view === null ? null : maskDeathsDuringElection(view.view)),
-    [view],
-  );
   const board = useMemo(() => (safeView === null ? null : buildBoard(safeView)), [safeView]);
   const panelEntries = useMemo(
     () => (safeView === null ? [] : buildPanelEntries(safeView)),
@@ -252,6 +297,9 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         day = (event.payload as { day?: number }).day ?? day;
         current = `第 ${day} 天`;
       }
+      // 首日警长竞选发生在 DAY_STARTED 之前；它的标签属于「第 1 天」，
+      // 不能因为此前还在夜里就写成「第 1 夜 · 竞选发言」。
+      if (event.type.startsWith('SHERIFF')) current = `第 ${day} 天`;
       times.set(event.seq, current);
     }
     return times;
@@ -370,18 +418,9 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const orderMine = ctx.phase === 'DAY_SHERIFF_ORDER' && sheriffSeat === selfSeat && ctx.self.alive;
   const withdrawalDecision = ownWithdrawalDecision(ctx);
   const castSheriffVote = hasCastSheriffVote(ctx);
+  const dayVote = ownDayVote(ctx);
 
-  const keyResult =
-    latestKeyResult(display.publicEvents, display.day) ??
-    // 第一夜由 GAME_STARTED 直接进入，没有 PHASE_CHANGED 事件；这里补一条。
-    ((display.phase === 'NIGHT' || display.phase === 'NIGHT_WOLF_CHAT') && display.day === 1
-      ? {
-          seq: 1,
-          title: dayLabel(display.day, display.phase),
-          body: `天黑请闭眼，${ROLE_LABELS.wolf}开始行动。`,
-          tone: 'info' as const,
-        }
-      : null);
+  const keyResult = blockingKeyResult;
   const speaking = board.speakingSeat;
   const myTurn = speaking === selfSeat;
   const lastWords = lastWordsViewOf(display);
@@ -459,6 +498,15 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     await refresh();
   };
 
+  const retrySettlement = async () => {
+    try {
+      await api.resume(gameId);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '重新结算失败');
+    }
+  };
+
   const sheriffVote = async (target: number) => {
     await sheriffAction({ type: 'SHERIFF_VOTE', target: target < 0 ? 'abstain' : target });
   };
@@ -482,7 +530,23 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         speakingSeat={board.speakingSeat}
         sheriffSeat={sheriffSeat}
         badge={badge}
+        aiMode={view.ai?.mode}
+        aiModel={view.ai?.model}
       />
+      {remaining === 0 && view.view.phase !== 'FINISHED' ? (
+        <p className="settlement" role="status">
+          时间到，正在
+          {view.view.phase === 'DAY_VOTE' || view.view.phase === 'DAY_VOTE_RUNOFF'
+            ? '计票'
+            : '结算'}
+          …{' '}
+          {settlementSlow ? (
+            <button type="button" className="button" onClick={() => void retrySettlement()}>
+              重新结算
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
         <div className="app__side">
           <IdCard ctx={display} />
@@ -557,10 +621,23 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
                     death.day,
                     death.cause === 'wolf' || death.cause === 'poison' ? 'NIGHT' : 'DAY',
                   )}
-                  ，{death.cause}）
+                  ，{causeLabel(death.cause)}）
                 </li>
               ))}
             </ul>
+            {(truthData.degraded ?? []).length === 0 ? null : (
+              <>
+                <h3>系统补位</h3>
+                <ul>
+                  {(truthData.degraded ?? []).map((entry, index) => (
+                    <li key={`${entry.seat}-${entry.day}-${index}`}>
+                      {entry.seat} 号（第 {entry.day}{' '}
+                      天）：本轮模型未给出可用结果，已用系统默认动作补齐
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </section>
         )}
         {ctx.phase === 'DAY_SHERIFF_SIGNUP' && display.self.alive ? (
@@ -639,7 +716,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             )}
             chatSeconds={view.timer?.totalSeconds ?? 100}
             currentRemaining={remaining}
-            readyAfterSeconds={__HOWL_FAKE_AI__ ? 0 : 30}
+            readyAfterSeconds={view.ai?.mode === 'scripted' ? 0 : 30}
             readySeats={currentNightWolfEvents(ctx.privateEvents)
               .filter((event) => event.type === 'WOLF_READY_MARKED')
               .map((event) => (event.payload as { seat: number }).seat)}
@@ -723,19 +800,23 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           />
         ) : null}
         {display.self.alive && (ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF') ? (
-          <VoteInput
-            targets={ctx.legalTargets
-              .filter(
-                (target) =>
-                  typeof target === 'number' &&
-                  target !== ctx.self.seat &&
-                  // 第二道防线：即使服务端清单晚了一拍，客户端也不显示已知出局的人。
-                  ctx.aliveSeats.includes(target),
-              )
-              .map((target) => Number(target))}
-            allowAbstain={ctx.phase === 'DAY_VOTE'}
-            onVote={vote}
-          />
+          dayVote === undefined ? (
+            <VoteInput
+              targets={ctx.legalTargets
+                .filter(
+                  (target) =>
+                    typeof target === 'number' &&
+                    target !== ctx.self.seat &&
+                    // 第二道防线：即使服务端清单晚了一拍，客户端也不显示已知出局的人。
+                    ctx.aliveSeats.includes(target),
+                )
+                .map((target) => Number(target))}
+              allowAbstain={ctx.phase === 'DAY_VOTE'}
+              onVote={vote}
+            />
+          ) : (
+            <VoteReceipt target={dayVote.target} />
+          )
         ) : null}
         {display.self.alive && ctx.self.role === 'wolf' && canSelfExpose(ctx.phase) ? (
           <SelfExposeButton onExpose={() => void expose()} />

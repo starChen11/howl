@@ -9,7 +9,7 @@ import { sheriffOrderOptions } from '@engine/phases/sheriff';
 import { loadPhaseTimers, timeoutForPhase, type PhaseTimers } from './config/phase-timers';
 import { degradeSentence } from './llm/degrade';
 import { project } from './project';
-import { phaseTimer } from './project/timer';
+import { turnKey } from './channels/turn';
 import type { GameRecord, GameRegistry, SessionRecord } from './store/game-registry';
 
 /**
@@ -30,6 +30,8 @@ export interface AgentDecision {
   /** 这一轮的推理；落成 `AI_THOUGHT` 事件供复盘展示（RFC-014）。 */
   thought?: { reason: string; claim?: unknown } | undefined;
   degraded?: boolean;
+  /** 仅用于编排层：本轮的决策等待已到截止点，action 是随后的合法默认值。 */
+  timedOut?: boolean;
 }
 
 export interface OrchestratorDeps {
@@ -65,6 +67,8 @@ export interface OrchestratorDeps {
   now?: () => number;
   /** 真人回合前等待浏览器语音播报（RFC-025）；不传则不等。 */
   voiceGate?: import('./channels/voice').VoiceGate;
+  /** 语音与阻塞弹窗都结束后才允许开始真人计时（RUL-23）；不传表示没有客户端门闸。 */
+  turnGate?: import('./channels/turn').TurnGate;
 }
 
 export interface OrchestratorResult {
@@ -86,6 +90,7 @@ export interface ActorState {
   seats: { seat: number; alive: boolean; role: string }[];
   wolfChat?: { seat: number }[];
   wolfVotes?: { seat: number; confirmed?: boolean }[];
+  wolfRunoff?: number[];
   votes?: { seat: number }[];
   runoff?: number[];
   speech?: { startSeat: number; spoken: number[] };
@@ -410,6 +415,55 @@ export function defaultActionFor(
 }
 
 /**
+ * 真正到点时所需的合法默认动作。
+ *
+ * 和 `defaultActionFor` 分开：后者覆盖 RFC-022 的交互相位，也在「AI 正常返回但没有动作」
+ * 时使用。这里只在本轮决策已经越过截止点（`timedOut`）时调用，覆盖还需要到点收尾的旧相位。
+ */
+export function timeoutActionFor(
+  state: ActorState,
+  seat: number,
+  ts = Date.now(),
+): Action | undefined {
+  const existing = defaultActionFor(state, seat, ts);
+  if (existing !== undefined) return existing;
+
+  switch (state.phase) {
+    case 'DAY_SPEECH':
+    case 'DAY_PK_SPEECH':
+      return { type: 'SPEECH_SKIP', ts, seat: seat as never };
+    case 'DAY_VOTE':
+      return { type: 'VOTE', ts, seat: seat as never, target: 'abstain' };
+    case 'DAY_VOTE_RUNOFF': {
+      const tied = [...(state.runoff ?? [])].sort(bySeat);
+      const first = tied[0];
+      return first === undefined
+        ? undefined
+        : { type: 'VOTE', ts, seat: seat as never, target: first as never };
+    }
+    case 'NIGHT_SEER': {
+      const target = state.seats.find((candidate) => candidate.alive && candidate.seat !== seat);
+      return target === undefined
+        ? undefined
+        : { type: 'SEER_CHECK', ts, seat: seat as never, target: target.seat as never };
+    }
+    case 'NIGHT_WITCH':
+      return { type: 'WITCH_ACT', ts, seat: seat as never, potion: 'none' };
+    case 'NIGHT_WOLVES':
+      return { type: 'WOLF_VOTE', ts, seat: seat as never, target: 'abstain', confirmed: true };
+    case 'NIGHT_WOLF_RUNOFF': {
+      const tied = [...(state.wolfRunoff ?? [])].sort(bySeat);
+      const first = tied[0];
+      return first === undefined
+        ? undefined
+        : { type: 'WOLF_VOTE', ts, seat: seat as never, target: first as never, confirmed: true };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
  * 重读之后还要不要提交（B-R8-1）。
  *
  * **相位也要没变**：最后一位说完后相位会切到 `DAY_VOTE`，而投票的第一个行动者
@@ -469,20 +523,27 @@ async function prefetchVotes(
   state: GameState,
 ): Promise<Record<number, AgentDecision>> {
   const seats = batchVotersOf(state, record.playerSeat);
+  const timeoutMs = phaseBudgetMs(state.phase, deps);
   const pairs = await Promise.all(
     seats.map(async (seat) => {
       try {
-        const decision = await deps.decide({
-          seat,
-          ctx: project({
-            state,
-            events: record.events,
-            observer: seat as never,
-            pending: pendingForPhase(state.phase),
+        const outcome = await withDeadline(
+          deps.decide({
+            seat,
+            ctx: project({
+              state,
+              events: record.events,
+              observer: seat as never,
+              pending: pendingForPhase(state.phase),
+            }),
+            phase: state.phase,
           }),
-          phase: state.phase,
-        });
-        return [seat, decision] as const;
+          timeoutMs,
+        );
+        return [
+          seat,
+          outcome.timedOut ? { action: undefined, timedOut: true } : outcome.value,
+        ] as const;
       } catch {
         return [seat, { action: undefined }] as const;
       }
@@ -491,6 +552,50 @@ async function prefetchVotes(
   const batch: Record<number, AgentDecision> = {};
   for (const [seat, decision] of pairs) batch[seat] = decision;
   return batch;
+}
+
+/**
+ * 一轮决策最多能等多久。零时长（自动阶段）返回 Infinity。
+ *
+ * 不用事件时间戳反推：测试和导入的旧事件可能用合成时间戳（`ts: 1`），那时
+ * `phaseTimer` 会看起来早已归零。决策预算从真正开始等待的这一刻起算，阶段进入与
+ * 开始决策在编排循环里是同一拍；玩家的输入超时仍沿用 `phaseTimer` 的权威余量。
+ */
+function phaseBudgetMs(phase: string, deps: OrchestratorDeps): number {
+  return timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? Number.POSITIVE_INFINITY;
+}
+
+type DeadlineResult<T> = { timedOut: true } | { timedOut: false; value: T };
+
+/** 等一个决策，但绝不越过本阶段的剩余时间；超时返回 timedOut（迟到结果被忽略）。 */
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<DeadlineResult<T>> {
+  if (!Number.isFinite(ms)) return work.then((value) => ({ timedOut: false, value }));
+  if (ms <= 0) {
+    void work.catch(() => undefined);
+    return { timedOut: true };
+  }
+  return new Promise<DeadlineResult<T>>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ timedOut: true });
+    }, ms);
+    work.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ timedOut: false, value });
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResult> {
@@ -626,31 +731,47 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       deps.output.thinking?.(seat as never, (record.events?.length ?? 0) + 1);
     }
     let degraded = false;
+    let timedOut = false;
     let action: AgentDecision;
     if (!isAi && playerPhase) {
-      action = await playerAction(seat, state.phase, deps, ctxFor(seat), record.gameId);
+      const playerResult = await playerAction(seat, state.phase, deps, ctxFor(seat), record.gameId);
+      // 路由可能已经收下了玩家的动作并唤醒了等待；轮询（stale）先看到状态变化时，
+      // 这不是「没有动作」，而是「这一回合已经由服务端处理」。不能落入下面的 break。
+      if (playerResult === null) {
+        steps += 1;
+        continue;
+      }
+      action = playerResult;
     } else {
       try {
         const cached = voteBatch?.[seat];
         if (cached !== undefined) delete voteBatch?.[seat];
-        action =
-          cached ??
-          (await decide({
-            seat,
-            ctx: ctxFor(seat),
-            phase: state.phase,
-            ...(speechPhase
-              ? {
-                  onSpeechDelta: (text: string) =>
-                    deps.output.emit({
-                      seat: seat as never,
-                      id: (record.events?.length ?? 0) + 1,
-                      text,
-                      final: false,
-                    }),
-                }
-              : {}),
-          }));
+        if (cached !== undefined) {
+          action = cached;
+          timedOut = cached.timedOut === true;
+        } else {
+          const outcome = await withDeadline(
+            decide({
+              seat,
+              ctx: ctxFor(seat),
+              phase: state.phase,
+              ...(speechPhase
+                ? {
+                    onSpeechDelta: (text: string) =>
+                      deps.output.emit({
+                        seat: seat as never,
+                        id: (record.events?.length ?? 0) + 1,
+                        text,
+                        final: false,
+                      }),
+                  }
+                : {}),
+            }),
+            phaseBudgetMs(state.phase, deps),
+          );
+          timedOut = outcome.timedOut;
+          action = outcome.timedOut ? { action: undefined } : outcome.value;
+        }
       } catch {
         if (speechPhase) {
           degraded = true;
@@ -671,9 +792,13 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     // 警下投票=弃权、重投=第一个并列者、定序=第一个合法选项、归票=跳过、移交=撕徽）。
     // 玩家超时/跳过已经在 `playerAction` 里翻译成同一个默认动作。
     if (action.action === undefined) {
-      const fallback = defaultActionFor(state, seat);
-      if (fallback !== undefined) action = { action: fallback };
+      const fallback =
+        timedOut || action.degraded === true
+          ? timeoutActionFor(state, seat)
+          : defaultActionFor(state, seat);
+      if (fallback !== undefined) action = { ...action, action: fallback };
     }
+    if (timedOut) degraded = true;
     if (action.action === undefined) {
       // 玩家已被路由抢先确认/投票：重读后继续，不要停在旧回合上。
       if (state.phase === 'NIGHT_WOLVES' || state.phase === 'NIGHT_WOLF_RUNOFF') {
@@ -923,8 +1048,8 @@ async function playerAction(
   deps: OrchestratorDeps,
   ctx: ProjectedContext,
   gameId: string,
-): Promise<AgentDecision> {
-  const voiceWaited = (await deps.voiceGate?.waitForPlayback()) ?? false;
+): Promise<AgentDecision | null> {
+  await deps.voiceGate?.waitForPlayback();
   const now = deps.now ?? Date.now;
   // 玩家可能在「不是自己行动」的瞬间通过路由确认/投票；如果此时编排层正阻塞在
   // 等输入上，会一直等到超时。这里同时轮询「是否已经轮不到我 / 相位是否已变」。
@@ -945,15 +1070,12 @@ async function playerAction(
   // 同步投票（放逐/警长）是全体共用一次截止时间；发言阶段则由 phaseTimer 按当前
   // 发言人重置。玩家轮到自己时，只能使用阶段/发言人剩余的时间，不能重新拿满。
   const timerRecord = await deps.registry.getGame(gameId);
-  const liveTimer =
-    timerRecord === undefined
-      ? null
-      : phaseTimer(timerRecord, phase, deps.phaseTimers ?? loadPhaseTimers());
-  const timeoutMs = voiceWaited
-    ? (timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? 120_000)
-    : liveTimer === null
-      ? (timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? 120_000)
-      : Math.max(0, liveTimer.remainingSeconds * 1000);
+  if (deps.turnGate !== undefined && timerRecord !== undefined) {
+    const timerState = deps.registry.stateOf(timerRecord);
+    await deps.turnGate.waitForReady(turnKey(phase, timerState.seq, seat));
+  }
+  // 语音播完且阻塞弹窗关闭（客户端报 ready）之后，才算本轮开始。服务端从这里给整轮时长。
+  const timeoutMs = timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? 120_000;
 
   const input = await Promise.race([
     deps.input.read({
@@ -976,7 +1098,7 @@ async function playerAction(
     stale,
   ]);
   settled = true;
-  if (input.kind === 'stale') return { action: undefined };
+  if (input.kind === 'stale') return null;
 
   /** 夜间目标：取玩家给的座位；没有/不合法就退化到投影里的第一个合法目标。 */
   const nightTarget = (): number | undefined => {

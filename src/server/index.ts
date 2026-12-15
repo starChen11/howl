@@ -7,7 +7,7 @@ import { buildApp } from './app';
 import { ChannelRegistry } from './channels/session';
 import { GameLoop } from './game-loop';
 import { agentFor } from './ai/agent';
-import { API_KEY_ENV, loadLlmConfig } from './llm/config';
+import { aiModesResponse } from './ai-mode';
 import { GameRegistry } from './store/game-registry';
 import { InMemoryMetaStore } from './store/meta-store';
 import { StreamBus } from './stream/bus';
@@ -29,42 +29,22 @@ const store = new InMemoryMetaStore();
 const bus = new StreamBus();
 const channels = new ChannelRegistry(bus);
 const registry = new GameRegistry(store);
-const agentKind = process.env.HOWL_FAKE_AI === '1' ? 'scripted' : 'llm';
-
-// 没有 key 时不要「起得来但打不了」：第一轮 AI 动作会抛错、对局卡住，而原因只在日志里。
-if (agentKind === 'llm') {
-  try {
-    loadLlmConfig(process.env);
-  } catch {
-    console.error(
-      [
-        `缺少 ${API_KEY_ENV} —— 现在可以用两种方式启动：`,
-        '',
-        `  1) 接真实模型：  ${API_KEY_ENV}=sk-... pnpm dev`,
-        '  2) 先随便玩玩：  HOWL_FAKE_AI=1 pnpm dev   （AI 由脚本代替，不花钱）',
-        '',
-        '真实模型会产生 API 费用；脚本替身只跑固定台词，不会推理。',
-      ].join('\n'),
-    );
-    process.exit(1);
-  }
+const modes = aiModesResponse();
+if (!modes.modelAvailable) {
+  // 没有真实模型也可启动：首页只提供「离线演示」，不会把失败伪装成正常模型调用。
+  console.warn(`真实大模型暂不可用：${modes.unavailableReason ?? '未配置'}；仍可进入离线演示。`);
 }
 
 const loop = new GameLoop({
   registry,
   channels,
-  makeDecider: (gameId) =>
-    agentFor(agentKind, {
+  makeDecider: (gameId, aiMode) =>
+    agentFor(aiMode === 'model' ? 'llm' : 'scripted', {
       gameId,
       seq: () => 0,
       mode: 'slaughter-side',
     }),
 });
-
-// 脚本替身没有思考时间：进入讨论即准备；真实模型保留 5 秒节奏。
-process.env['HOWL_WOLF_READY_MS'] ??= process.env['HOWL_FAKE_AI'] === '1' ? '0' : '5000';
-// 真实模型自己决定「准备完成」；脚本替身固定 5 秒后自动准备。
-process.env['HOWL_WOLF_AI_READY'] ??= process.env['HOWL_FAKE_AI'] === '1' ? 'auto' : 'model';
 
 const app = buildApp({
   logger: true,

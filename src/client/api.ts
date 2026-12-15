@@ -5,6 +5,7 @@ import { TruthViewSchema, type TruthView } from '@shared/truth';
 import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { ReplaySnapshot } from '@shared/replay';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
+import type { AiMode } from '@shared/api';
 
 /**
  * 浏览器侧的 HTTP 客户端（RFC-011 §3）。
@@ -20,6 +21,8 @@ export interface ApiClientOptions {
 export interface GameViewResponse {
   version: number;
   view: ProjectedContext;
+  /** 本局的 AI 来源与模型名；旧响应没有这个字段时按未知显示。 */
+  ai?: { mode: AiMode; model: string | null };
   /** 本阶段最长等待时间；自动结算相位没有。 */
   timer?: { phase: string; totalSeconds: number; remainingSeconds: number } | null;
 }
@@ -76,6 +79,25 @@ export class ApiClient {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status, seq }),
     });
+  }
+
+  /** 真人回合可操作门闸：ready 表示语音已停、弹窗已关、输入区可用。 */
+  async turnStatus(gameId: string, status: 'ready' | 'blocked'): Promise<void> {
+    await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/turn`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  /** 到点仍未推进时的恢复入口；与开局入口同一接口，服务端保证幂等。 */
+  async resume(gameId: string): Promise<boolean> {
+    const response = await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/play`, {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    return response.ok;
   }
 
   /** 赛后拷问/甩锅（RFC-023）。 */

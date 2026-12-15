@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test';
 
+/** 从首页走到一局：先读模式卡，选择离线演示（e2e 服务不接真实模型），主动确认。 */
+export async function startFromHome(page: Page): Promise<void> {
+  await page.getByRole('button', { name: '开始一局' }).click();
+  const offline = page.locator('input[name="ai-mode"][value="scripted"]');
+  await offline.waitFor();
+  await offline.check();
+  await page.getByRole('button', { name: '确认用「离线演示」开局' }).click();
+}
+
 /**
  * 把夜间行动点掉（e2e 用）。
  *

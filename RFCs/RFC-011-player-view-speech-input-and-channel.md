@@ -305,3 +305,10 @@ $ pnpm test → 75 files / 643 tests
 ### CHANGE-REQUEST-016 / RFC-022
 
 CHANGE-REQUEST-016 / RFC-022：新增竞选输入与警徽移交输入通道。
+
+### CR-020（2026-12-15）
+
+`playerAction` 的 `stale` 结果与「AI 没给动作」曾共用 `{ action: undefined }`：路由先收下
+玩家投票、轮询先看见状态变化时，`runGame` 误以为本回合无动作而退出。现在 `playerAction`
+返回 `null` 表示本回合已由服务端处理，编排循环重读后继续；玩家回合计时由 `TurnGate`
+在「语音结束、阻塞弹窗关闭、输入区可操作」后放行，并从此起算完整时长。

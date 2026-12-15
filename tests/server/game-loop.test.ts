@@ -54,6 +54,13 @@ describe('AC-15 · 一局能从开局跑到 FINISHED', () => {
     const answer = async () => {
       const record = await registry.getGame(gameId);
       if (record === undefined) return;
+      // 这个测试模拟一个“无界面客户端”：它要在能操作时上报 ready，服务端才开始计时。
+      await app.inject({
+        method: 'POST',
+        url: `/api/games/${gameId}/turn`,
+        headers: { cookie },
+        payload: { status: 'ready' },
+      });
       const state = registry.stateOf(record);
       const playerSeat = state.seats.find((seat) => seat.isPlayer)?.seat;
       const isSheriffPhase =

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 
+import type { AiMode, AiModesResponse } from '@shared/api';
+
 /**
  * 首页（RFC-016 §2.2 / AC-8）。
  *
@@ -9,8 +11,26 @@ import { useState } from 'react';
 export function Home({ seed }: { seed: number | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modes, setModes] = useState<AiModesResponse | null>(null);
+  const [loadingModes, setLoadingModes] = useState(false);
+  const [selected, setSelected] = useState<AiMode | null>(null);
+
+  const openModes = async (): Promise<void> => {
+    setLoadingModes(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/ai-modes', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`读取模式失败：${response.status}`);
+      setModes((await response.json()) as AiModesResponse);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '读取模式失败');
+    } finally {
+      setLoadingModes(false);
+    }
+  };
 
   const start = async (): Promise<void> => {
+    if (selected === null) return;
     setBusy(true);
     setError(null);
     try {
@@ -22,6 +42,7 @@ export function Home({ seed }: { seed: number | null }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           mode: 'slaughter-side',
+          aiMode: selected,
           ...(seed === null ? {} : { seed }),
         }),
       });
@@ -51,14 +72,74 @@ export function Home({ seed }: { seed: number | null }) {
         <li>你出局后可以继续观战，也可以打开真相视图</li>
         <li>打完能看完整复盘：谁是谁，谁当时在想什么</li>
       </ul>
-      <button
-        type="button"
-        className="button button--primary home__start"
-        onClick={() => void start()}
-        disabled={busy}
-      >
-        {busy ? '正在开局…' : '开始一局'}
-      </button>
+      {modes === null ? (
+        <button
+          type="button"
+          className="button button--primary home__start"
+          onClick={() => void openModes()}
+          disabled={busy || loadingModes}
+        >
+          {loadingModes ? '正在读取模式…' : '开始一局'}
+        </button>
+      ) : (
+        <section className="mode-picker" aria-label="选择本局 AI 模式">
+          <h2>先确认这局的对手</h2>
+          <fieldset className="mode-picker__options">
+            <legend className="sr-only">AI 模式</legend>
+            <label className={`mode-card${selected === 'model' ? ' mode-card--selected' : ''}`}>
+              <input
+                type="radio"
+                name="ai-mode"
+                value="model"
+                checked={selected === 'model'}
+                disabled={!modes.modelAvailable}
+                onChange={() => setSelected('model')}
+              />
+              <strong>真实大模型对战</strong>
+              <span className="mode-card__detail">{modes.model}</span>
+              <span className="mode-card__status">
+                {modes.modelAvailable ? '可用 · 会调用真实模型' : modes.unavailableReason}
+              </span>
+            </label>
+            <label className={`mode-card${selected === 'scripted' ? ' mode-card--selected' : ''}`}>
+              <input
+                type="radio"
+                name="ai-mode"
+                value="scripted"
+                checked={selected === 'scripted'}
+                onChange={() => setSelected('scripted')}
+              />
+              <strong>离线演示</strong>
+              <span className="mode-card__detail">固定脚本</span>
+              <span className="mode-card__status">不调用模型，不代表真实 AI 水平</span>
+            </label>
+          </fieldset>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => void start()}
+            disabled={busy || selected === null}
+          >
+            {busy
+              ? '正在开局…'
+              : selected === null
+                ? '请先选择一种模式'
+                : `确认用「${selected === 'model' ? '真实大模型对战' : '离线演示'}」开局`}
+          </button>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              setModes(null);
+              setSelected(null);
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            返回
+          </button>
+        </section>
+      )}
       {error === null ? null : (
         <p className="home__error" role="alert">
           {error}

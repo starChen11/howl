@@ -49,3 +49,10 @@
 ### CHANGE-REQUEST-016 / RFC-022
 
 CHANGE-REQUEST-016 / RFC-022：新增 9 个竞选/移交相位的倒计时配置。
+
+### CR-020（2026-12-15）
+
+计时不再只是一条显示值：`prefetchVotes` 与单次 AI 决策都带 `withDeadline`，到点用
+`timeoutActionFor` 的合法默认动作结算，迟到结果不再提交；真人输入超时改为门闸放行后
+重新按完整阶段时长起算（不扣语音/阻塞弹窗时间）。`GET /api/games/:id` 的 timer 在
+玩家尚未 ready 时返回整轮时长，放行后用 `phaseTimer(..., startedAtOverride)` 计算。

@@ -323,3 +323,13 @@ RUL-13 之后，模型在 `NIGHT_WOLVES` 的 `kill` 决策翻译为 `WOLF_VOTE`�
 ### CHANGE-REQUEST-016 / RFC-022
 
 CHANGE-REQUEST-016 / RFC-022：新增上警/退水/警下投票/发言顺序/警徽移交决策。
+
+### CR-020（2026-12-15）
+
+体验报告第 4 条：`NIGHT_WOLVES` 的 `pending=wolf-vote` 没有阶段动作提示，模型两次输出白天的
+`vote` 被拒后，旧实现静默走 `scriptedAgent` 并选了另一个目标。现在：
+
+- 每个 `PendingDecision` 都有明确的动作提示，`wolf-vote`/`wolf-runoff` 明确使用 `kill`；
+- 连续被拒或调用失败返回 `degraded: true, action: undefined`，由编排层按合法默认值补齐，
+  不再替模型选目标；
+- 降级补位写 `DEGRADED`，真相视图显示「系统补位」。

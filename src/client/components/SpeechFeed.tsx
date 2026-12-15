@@ -50,17 +50,28 @@ export function SpeechFeed({
   const shown = effectiveTab === 'wolf' ? wolfLines : lines;
   const endRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLOListElement>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [newCount, setNewCount] = useState(0);
+  const previousCount = useRef(shown.length);
 
   useEffect(() => {
     const container = containerRef.current;
     if (container === null) return;
-    const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 40;
-    if (!atBottom) return;
-    // jsdom（测试环境）没有实现 scrollIntoView；浏览器里才有。
-    const target = endRef.current as
-      (HTMLElement & { scrollIntoView?: (options?: unknown) => void }) | null;
-    target?.scrollIntoView?.({ block: 'end' });
-  }, [shown.length]);
+    const grown = Math.max(0, shown.length - previousCount.current);
+    previousCount.current = shown.length;
+    if (atBottom) {
+      // 用「新内容到达前用户已经在底部」这个 state，而不是内容已经插入后的距离。
+      // 后者会被一条长发言直接判成「不在底部」，新发言永远不跟。
+      // jsdom（测试环境）没有实现 scrollIntoView；浏览器里才有。
+      const target = endRef.current as
+        (HTMLElement & { scrollIntoView?: (options?: unknown) => void }) | null;
+      target?.scrollIntoView?.({ block: 'end' });
+      container.scrollTop = container.scrollHeight;
+      setNewCount(0);
+      return;
+    }
+    if (grown > 0) setNewCount((count) => count + grown);
+  }, [shown, atBottom]);
 
   return (
     <section className="feed" aria-label="讨论内容">
@@ -93,7 +104,17 @@ export function SpeechFeed({
           </button>
         ) : null}
       </div>
-      <ol className="feed__list" ref={containerRef} aria-live="polite">
+      <ol
+        className="feed__list"
+        ref={containerRef}
+        aria-live="polite"
+        onScroll={(event) => {
+          const container = event.currentTarget;
+          const bottom = container.scrollHeight - container.scrollTop - container.clientHeight < 40;
+          setAtBottom(bottom);
+          if (bottom) setNewCount(0);
+        }}
+      >
         {shown.map((line) => (
           <li
             key={line.id}
@@ -117,6 +138,20 @@ export function SpeechFeed({
           <li className="feed__empty">{tab === 'wolf' ? '狼队还没有讨论。' : '还没有人发言。'}</li>
         ) : null}
       </ol>
+      {atBottom || shown.length === 0 || newCount === 0 ? null : (
+        <button
+          type="button"
+          className="feed__new"
+          onClick={() => {
+            setAtBottom(true);
+            setNewCount(0);
+            const container = containerRef.current;
+            if (container !== null) container.scrollTop = container.scrollHeight;
+          }}
+        >
+          {newCount > 0 ? `有新发言 · ${newCount} 条` : '有新发言'} ↓
+        </button>
+      )}
       <div ref={endRef} />
     </section>
   );

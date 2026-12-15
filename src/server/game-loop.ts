@@ -1,4 +1,5 @@
 import type { InputChannel, OutputChannel } from '@shared/channels';
+import type { AiMode } from '@shared/api';
 
 import type { Decider } from './ai/agent';
 import { loadPhaseTimers } from './config/phase-timers';
@@ -20,8 +21,8 @@ import type { ChannelRegistry } from './channels/session';
 export interface GameLoopOptions {
   registry: GameRegistry;
   channels: ChannelRegistry;
-  /** 按对局构造 decider（模型需要 gameId 与 seq）。 */
-  makeDecider: (gameId: string) => Decider;
+  /** 按对局与它选择的 AI 来源构造 decider（模型需要 gameId 与 seq）。 */
+  makeDecider: (gameId: string, aiMode: AiMode) => Decider;
   /** 测试可注入更短的步数上限。 */
   maxSteps?: number;
 }
@@ -51,7 +52,9 @@ export class GameLoop {
 
   private async run(session: SessionRecord, gameId: string): Promise<void> {
     const { registry, channels } = this.options;
-    const decide = this.options.makeDecider(gameId);
+    const record = await registry.getGame(gameId);
+    const aiMode: AiMode = record?.aiMode ?? 'scripted';
+    const decide = this.options.makeDecider(gameId, aiMode);
     const channel = channels.forGame(gameId);
     const output: OutputChannel = channel.output;
     const input: InputChannel = channel.input;
@@ -65,14 +68,17 @@ export class GameLoop {
         input,
         output,
         voiceGate: channels.voiceFor(gameId),
+        turnGate: channels.turnFor(gameId),
         decide,
         // RUL-14 的时限：生产读环境变量（e2e 用极短时限），引擎本身不读时钟。
         wolfChatMs: phaseTimers.wolfChatMs,
-        wolfReadyMs: Number(process.env['HOWL_WOLF_READY_MS'] ?? 0),
+        // 脚本替身立即准备；真实模型保留思考与准备的时间。按本局来源决定，而不是
+        // 由进程级环境开关一刀切，否则同一服务里选择了离线演练仍会装成真人节奏。
+        wolfReadyMs: aiMode === 'scripted' ? 0 : Number(process.env['HOWL_WOLF_READY_MS'] ?? 5_000),
         wolfVoteMs: phaseTimers.wolfVoteMs,
         phaseTimers,
         wolfVoteDelayMs: Number(process.env['HOWL_WOLF_VOTE_DELAY_MS'] ?? 0),
-        wolfAiReady: process.env['HOWL_WOLF_AI_READY'] === 'model' ? 'model' : 'auto',
+        wolfAiReady: aiMode === 'scripted' ? 'auto' : 'model',
         ...(this.options.maxSteps === undefined ? {} : { maxSteps: this.options.maxSteps }),
       });
     } catch (error) {

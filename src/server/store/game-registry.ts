@@ -4,6 +4,7 @@ import type { Action } from '@shared/actions';
 import type { WinMode, SeatId } from '@shared/domain';
 import type { EventEnvelope } from '@shared/events';
 import type { CreateGameBody, GameSummary } from '@shared/api';
+import type { AiMode } from '@shared/api';
 
 import { applyEvent } from '@engine/apply';
 import { createEmptyState, createInitialState } from '@engine/init';
@@ -11,6 +12,7 @@ import { replay } from '@engine/replay';
 import { createEngine } from '@engine/step';
 import { isVisibleTo } from '@shared/visibility';
 import { logGame } from '../diagnostics';
+import { aiModesResponse } from '../ai-mode';
 import { buildReplaySnapshot } from '../replay/snapshot';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
@@ -28,6 +30,10 @@ export interface GameRecord {
   gameId: string;
   seed: number;
   mode: WinMode;
+  /** 本局的 AI 来源：真实模型或离线脚本。开局后不改。 */
+  aiMode: AiMode;
+  /** 真实模型对战时给玩家显示的具体模型名；离线演示不带。 */
+  modelName?: string;
   playerSeat: SeatId;
   status: 'active' | 'finished';
   events: EventEnvelope[];
@@ -111,6 +117,8 @@ export class GameRegistry {
       gameId: initial.gameId,
       seed,
       mode: body.mode,
+      aiMode: body.aiMode ?? 'scripted',
+      ...(body.aiMode === 'model' ? { modelName: aiModesResponse().model } : {}),
       playerSeat,
       status: start.state.phase === 'FINISHED' ? 'finished' : 'active',
       events: start.events,

@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.22 · 来源 `PRD.md` v0.6 / `FEATURES.md` v1.1 / `RULES.md` v1.10 / `RFCS.md` v2.165 · 最后更新 2026-12-04
+> 版本 v1.23 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 / `RFCS.md` v2.167 · 最后更新 2026-12-15
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -645,3 +645,22 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 10 | `tests/e2e/voice.spec.ts`：真人回合前播放门闸与 Galgame 推进的完整流程 | e2e | planned | Must |
 
 测试数据：使用脚本化 decider + 可控 InputChannel 到达真人回合；VoiceGate 用注入时钟/心跳避免真实 15 秒等待；客户端用假 `speechSynthesis`/音频队列，不依赖真实声卡。
+
+## CR-020: 2026-12-15 体验修复回归计划
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/server/playtest-regressions.test.ts`：路由已接受玩家票而轮询先看到状态变化时，循环必须继续，AI 票提交并产生 `VOTE_REVEALED`；整局走到 `FINISHED` | server | existing | Must |
+| 2 | 同上：玩家自曝后循环自动推进到下一夜，直到终局 | server | existing | Must |
+| 3 | `tests/server/playtest-regressions.test.ts`：永不返回的 `decide` 到点仍按合法默认动作结算 | server | existing | Must |
+| 4 | 倒计时归零显示计票中/结算中与重试（客户端组件未做假时钟集成测试；由 UI 语法/typecheck 与真实对局手工验收） | client | gap | Should |
+| 5 | `tests/server/ai-mode.test.ts` + `tests/e2e/browsers.spec.ts` / `game.spec.ts`：模式卡显示模型名与离线演示、确认后开局、顶栏持续显示 | server + e2e | existing | Must |
+| 6 | 不泄露：模式 API 不含 key；真实模型失败不得静默切换脚本 | server | planned | Must |
+| 7 | `tests/server/playtest-regressions.test.ts` + `tests/server/llm/prompts.test.ts`：`wolf-vote` 只提示 `kill`；两次被拒后不得用随机脚本目标 | server | existing | Must |
+| 8 | `tests/server/playtest-regressions.test.ts`：到点降级产生 `DEGRADED`；truth 的 `degraded` 由事件流生成 | server | existing | Must |
+| 9 | `tests/server/turn-gate.test.ts`：阻塞后需 ready 才放行；连续 blocked 超时放行；下个 key 的 ready 不抹掉上一个；刷新不复位 | server | existing | Must |
+| 10 | `tests/client/playtest-ui.test.tsx`：投票成功后显示已投给谁的回执，无按钮；`ownDayVote` 按最近唱票判断 | client | existing | Must |
+| 11 | `tests/client/playtest-ui.test.tsx`：第 1 天竞选发言标「第 1 天·竞选发言」；上翻不抢滚动并出现「有新发言」；点后回到底部 | client | existing | Must |
+| 12 | `tests/server/llm/prompts.test.ts`：普通发言有结论—理由—投票结构与分人格长度预算；真实模型效果需手工复测 | unit + manual | partially | Should |
+| 13 | `tests/client/spectator.test.tsx` 已断言死因显为中文；`causeLabel` 覆盖 5 种枚举 | client | existing | Must |
+| 14 | `pnpm typecheck && pnpm lint && pnpm test` + 本轮已跑 Chromium e2e；真实模型手工复测列为后续 | 门禁 + 手工 | partially | Must |

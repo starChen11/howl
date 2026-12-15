@@ -86,6 +86,30 @@ describe('RFC-009 · 人格进入提示且只约束风格', () => {
   });
 });
 
+describe('CR-020 · 狼队投票的动作说明不得把 vote 与 kill 混在一起', () => {
+  it('wolf-vote 的当前决策提示明确要求 kill，并明确不要用 vote', () => {
+    const wolfVote: ProjectedContext = {
+      ...CTX,
+      self: { seat: 3, role: 'wolf', alive: true, personaId: null },
+      phase: 'NIGHT',
+      pending: 'wolf-vote',
+      knowledge: { ...CTX.knowledge, teammates: [6, 8] },
+      legalTargets: [4, 5, 'abstain'],
+    };
+    const message = buildUserMessage(wolfVote);
+    expect(message).toMatch(/wolf-vote 决策（[^）]*kill[^）]*不要用 vote/);
+  });
+
+  it('普通发言给出结论—理由—投票的结构和分人格长度预算', () => {
+    const short = buildSystemPrompt({ personaId: 'blunt', mode: 'slaughter-side' });
+    const long = buildSystemPrompt({ personaId: 'careful', mode: 'slaughter-side' });
+    expect(short).toContain('40–70 字、1 句');
+    expect(long).toContain('100–150 字、3 句以内');
+    expect(short).toContain('先讲结论');
+    expect(short).toContain('最后说今天投谁');
+  });
+});
+
 describe('B3 · 用户消息要带上对局内容，而不只是事件类型', () => {
   it('发言原文、票型、死者都出现在消息里，且发言经封装', () => {
     const ctx: ProjectedContext = {

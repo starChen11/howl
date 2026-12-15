@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { dismissResultModal, waitForMyTurn } from './helpers';
+import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
 /**
  * RFC-016 §5 AC-1 / AC-2 / AC-3 / AC-8：跨浏览器主路径、能力兜底与首屏请求。
@@ -21,7 +21,7 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   const apiBeforeStart = requests.filter((url) => url.includes('/api/'));
   expect(apiBeforeStart).toEqual([]);
 
-  await page.getByRole('button', { name: '开始一局' }).click();
+  await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
 
   // 轮到自己时发言（夜间行动先点掉）
@@ -37,6 +37,8 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   await voteButton.click();
 
   // 这一票真的进了票型（公开事件面板），而不是等按钮消失靠时序碰运气
+  await page.getByRole('button', { name: /菜单/ }).click();
+  await page.getByRole('tab', { name: '公开事件' }).click();
   await expect(page.getByText(/1 号投 \d+ 号|1 号弃权/).first()).toBeVisible({
     timeout: 30_000,
   });

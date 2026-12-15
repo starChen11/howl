@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { dismissResultModal, passSheriffElection, waitForMyTurn } from './helpers';
+import { dismissResultModal, passSheriffElection, startFromHome, waitForMyTurn } from './helpers';
 
 /**
  * RFC-012 §5 AC-1 / AC-8 / AC-9 / AC-10 / AC-11。
@@ -16,8 +16,8 @@ test.describe('整局界面', () => {
     await expect(page.locator('.app')).toBeVisible();
 
     await expect(page.getByRole('heading', { name: 'Howl' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '席位' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '发言记录' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '讨论内容' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /菜单/ })).toBeVisible();
     await expect(page.getByRole('timer')).toBeVisible();
   });
 
@@ -37,7 +37,7 @@ test.describe('整局界面', () => {
   test('1024px 视口用桌面布局（席位在侧栏）', async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     await page.goto('/?seed=13');
-    await expect(page.getByRole('heading', { name: '席位' })).toBeVisible();
+    await expect(page.locator('.app')).toBeVisible();
 
     const columns = await page.evaluate(() => {
       const main = document.querySelector('.app__main');
@@ -277,6 +277,8 @@ test.describe('复盘（RFC-014）', () => {
         };
       };
       if (body.view.phase === 'FINISHED') break;
+      // 这是用 API 模拟「客户端已可操作」；与浏览器界面发送的是同一个门闸信号。
+      await page.request.post(`/api/games/${gameId}/turn`, { data: { status: 'ready' } });
 
       const seat = body.view.self.seat;
       const target = body.view.legalTargets.find(
@@ -368,10 +370,16 @@ test.describe('复盘（RFC-014）', () => {
     await page.goto(`/?game=${gameId}`);
 
     await expect(page.getByRole('heading', { name: '复盘' })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: '身份', exact: true }).click();
     for (const seat of [1, 5, 9]) {
       await expect(page.getByText(new RegExp(`${seat} 号：`)).first()).toBeVisible();
     }
-    await expect(page.getByRole('heading', { name: '时间线' })).toBeVisible();
+    await page.getByRole('button', { name: '关闭' }).click();
+    await page.getByRole('button', { name: '时间线' }).click();
+    await expect(
+      page.getByRole('region', { name: '复盘时间线' }).getByRole('heading', { name: '时间线' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: '关闭' }).click();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -398,7 +406,7 @@ test.describe('首页入口（RFC-016）', () => {
     await expect(page.getByRole('button', { name: '开始一局' })).toBeEnabled();
     expect(apiCalls).toEqual([]);
 
-    await page.getByRole('button', { name: '开始一局' }).click();
+    await startFromHome(page);
     // 先确认导航真的发生了（比直接等 .app 更容易定位「点了没反应」）
     await expect(page).toHaveURL(/game=/, { timeout: 30_000 });
     // 随机身份下玩家可能第一夜就出局，整局会被脚本 AI 一口气跑完直接进复盘，
@@ -417,7 +425,7 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
     await dismissResultModal(page);
 
     // 首夜死讯公布前先过警长竞选；之后进入遗言，再进入猎人开枪。
-    for (let guard = 0; guard < 60; guard += 1) {
+    for (let guard = 0; guard < 300; guard += 1) {
       await dismissResultModal(page);
       if ((await page.getByRole('button', { name: '不开枪' }).count()) > 0) break;
       if ((await page.getByRole('textbox', { name: '遗言' }).count()) > 0) break;

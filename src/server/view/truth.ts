@@ -178,6 +178,30 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
 
   const actions = actionsBySeat(state, events);
 
+  // 哪些轮次是系统用合法默认值兜底的：只认事件流里的 DEGRADED，不猜测模型语气。
+  // 天/夜按与该文件上方死亡记录相同的口径（第 N 夜属于第 N 天）。
+  const degraded: { seat: number; day: number }[] = [];
+  let degradedDay = 0;
+  let degradedNight = false;
+  for (const event of events) {
+    if (event.type === 'DAY_STARTED') {
+      degradedDay = (event.payload as { day: number }).day;
+      degradedNight = false;
+      continue;
+    }
+    if (event.type === 'PHASE_CHANGED') {
+      const to = (event.payload as { to: string }).to;
+      if (to.startsWith('NIGHT')) degradedNight = true;
+      continue;
+    }
+    if (event.type === 'DEGRADED') {
+      degraded.push({
+        seat: (event.payload as { seat: number }).seat,
+        day: degradedNight ? Math.max(degradedDay, 0) + 1 : Math.max(degradedDay, 1),
+      });
+    }
+  }
+
   // 每一夜的狼队票型（复盘/真相里展示「他们当时怎么定的刀」）。
   let voteDay = 0;
   const wolfVotes: { day: number; votes: { seat: number; target: number }[]; tied?: number[] }[] =
@@ -271,5 +295,6 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
       actions: actions.get(seat.seat) ?? [],
     })),
     deaths,
+    degraded,
   };
 }

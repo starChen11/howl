@@ -68,6 +68,15 @@ export const TruthViewSchema = z.object({
       cause: z.string(),
     }),
   ),
+  /** 被合法默认动作兜底的轮次（模型失败 / 超时 / 连续被拒），只来自事件流。 */
+  degraded: z
+    .array(
+      z.object({
+        seat: z.number().int().min(1).max(9),
+        day: z.number().int().min(0),
+      }),
+    )
+    .optional(),
   /** RFC-022：警长竞选、定序与警徽流转。 */
   sheriff: TruthSheriffSchema.optional(),
 });

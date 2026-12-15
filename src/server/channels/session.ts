@@ -1,5 +1,6 @@
 import { HttpInputChannel } from './http';
 import { SseOutputChannel } from './sse';
+import { TurnGate } from './turn';
 import { VoiceGate } from './voice';
 import type { StreamBus } from '../stream/bus';
 
@@ -20,6 +21,7 @@ export interface GameChannels {
 export class ChannelRegistry {
   private readonly byGame = new Map<string, GameChannels>();
   private readonly voiceGates = new Map<string, VoiceGate>();
+  private readonly turnGates = new Map<string, TurnGate>();
   private readonly bus: StreamBus;
 
   constructor(bus: StreamBus) {
@@ -43,6 +45,15 @@ export class ChannelRegistry {
     if (existing !== undefined) return existing;
     const created = new VoiceGate();
     this.voiceGates.set(gameId, created);
+    return created;
+  }
+
+  /** 真人回合计时的「可操作」门闸；只为需要它的对局创建。 */
+  turnFor(gameId: string): TurnGate {
+    const existing = this.turnGates.get(gameId);
+    if (existing !== undefined) return existing;
+    const created = new TurnGate();
+    this.turnGates.set(gameId, created);
     return created;
   }
 

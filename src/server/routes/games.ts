@@ -4,6 +4,7 @@ import {
   CreateGameBodySchema,
   PendingQuerySchema,
   SubmitActionBodySchema,
+  type AiModesResponse,
   type ApiError,
   type CreateGameResponse,
   type SessionResponse,
@@ -23,9 +24,11 @@ import { nextActor, pendingForPhase, seatToSpeak } from '../orchestrator';
 import { isWithinLimit, remainingSeconds } from '../speech';
 import { answerPostmortem, PostmortemRequestSchema } from '../postmortem';
 import { resolveSession } from '../session';
+import { aiModesResponse, defaultAiMode } from '../ai-mode';
 import type { GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
+import { turnKey } from '../channels/turn';
 
 /**
  * 对局与会话的路由（RFC-008 §2.2）。
@@ -65,6 +68,8 @@ const SHERIFF_TIMED_PHASES: ReadonlySet<string> = new Set([
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {
   const { registry, production, channels, loop } = options;
 
+  app.get('/api/ai-modes', async () => aiModesResponse() satisfies AiModesResponse);
+
   app.post('/api/games', async (request, reply) => {
     const parsed = CreateGameBodySchema.safeParse(request.body);
     if (!parsed.success) {
@@ -75,7 +80,12 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     }
 
     const { session } = await resolveSession(registry, request, reply, production);
-    const record = await registry.createGame(session, parsed.data);
+    const modes = aiModesResponse();
+    const aiMode = parsed.data.aiMode ?? defaultAiMode();
+    if (aiMode === 'model' && !modes.modelAvailable) {
+      return reply.code(400).send(validationError(modes.unavailableReason ?? '真实模型当前不可用'));
+    }
+    const record = await registry.createGame(session, { ...parsed.data, aiMode });
 
     const response: CreateGameResponse = {
       gameId: record.gameId,
@@ -143,10 +153,26 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         pending,
       });
 
+      let timer = phaseTimer(record, state.phase, loadPhaseTimers());
+      if (timer !== null && actor === record.playerSeat && state.phase !== 'NIGHT_WOLF_CHAT') {
+        const startedAt = channels
+          .turnFor(record.gameId)
+          .startedAtFor(turnKey(state.phase, state.seq, record.playerSeat));
+        // 真人回合尚未「可操作」时返回整轮时长，不预扣语音/弹窗的时间（RUL-23）。
+        timer = phaseTimer(
+          record,
+          state.phase,
+          loadPhaseTimers(),
+          Date.now(),
+          startedAt ?? Date.now(),
+        );
+      }
+
       return reply.send({
         version: state.seq,
         view,
-        timer: phaseTimer(record, state.phase, loadPhaseTimers()),
+        ai: { mode: record.aiMode, model: record.modelName ?? null },
+        timer,
       });
     },
   );
@@ -320,6 +346,25 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         body.status,
         typeof body.seq === 'number' && Number.isInteger(body.seq) ? body.seq : 0,
       );
+    return reply.send({ ok: true });
+  });
+
+  // 真人回合的「现在能不能操作」门闸：语音结束了不能立刻开始扣时，还要等阻塞弹窗
+  // 关闭且输入区真的可用。blocked 同时是心跳；15 秒无心跳由 TurnGate 自动放行。
+  app.post<{ Params: { id: string } }>('/api/games/:id/turn', async (request, reply) => {
+    const body = request.body as { status?: unknown };
+    if (body.status !== 'ready' && body.status !== 'blocked') {
+      return reply.code(400).send(validationError('status 只能是 ready / blocked'));
+    }
+    const { session } = await resolveSession(registry, request, reply, production);
+    const record = await registry.getGame(request.params.id);
+    if (record === undefined || !session.gameIds.includes(record.gameId)) {
+      return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
+    }
+    const state = registry.stateOf(record);
+    channels
+      .turnFor(record.gameId)
+      .report(turnKey(state.phase, state.seq, record.playerSeat), body.status);
     return reply.send({ ok: true });
   });
 

@@ -222,6 +222,18 @@ body {
   color: var(--danger);
 }
 
+.feed__new {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
 /* 输入区 */
 .app__footer {
   position: static;
@@ -606,6 +618,71 @@ body {
 .home__error {
   margin: 0;
   color: var(--danger);
+}
+
+.mode-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.mode-picker h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.mode-picker__options {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mode-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--surface-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.mode-card input {
+  grid-row: span 3;
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.mode-card--selected {
+  border-color: var(--accent);
+}
+
+.mode-card:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.mode-card__detail {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.mode-card__status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.settlement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px;
+  color: var(--muted);
 }
 
 /* 打不开时的兜底：绝不白屏 */

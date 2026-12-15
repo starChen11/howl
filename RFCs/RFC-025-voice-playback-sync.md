@@ -117,3 +117,10 @@ POST /api/games/:id/voice
 - `TEST-STRATEGY.md` 中部分 planned 测试（e2e、完整 UI 队列）尚未落；
 - 浏览器真人流程需要手工验收；
 - 因此状态保持 `In progress`，不标 `Implemented`。
+
+### CR-020（2026-12-15）
+
+把「语音播完才计时」扩展为完整的真人回合门闸：新增 `TurnGate` 与
+`POST /api/games/:id/turn`（`ready` / `blocked`，blocked 兼心跳）；`playerAction`
+在语音播完后等客户端确认阻塞弹窗关闭、输入区可操作，再开始本轮倒计时。连续 15 秒无
+心跳按失联放行；刷新不重置已开始的回合。
