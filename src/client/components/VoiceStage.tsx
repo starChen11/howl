@@ -16,6 +16,7 @@ export function VoiceStage({
   announcements,
   phaseHint,
   autoAdvance = true,
+  ttsEnabled = false,
   onActiveChange,
   onCurrentChange,
 }: {
@@ -25,6 +26,8 @@ export function VoiceStage({
   phaseHint?: string;
   /** 默认播完自动去下一条；设置里可以关掉。 */
   autoAdvance?: boolean;
+  /** 服务端已配置本地 TTS；旧服务端/测试默认走浏览器 speechSynthesis。 */
+  ttsEnabled?: boolean;
   onActiveChange: (active: boolean) => void;
   onCurrentChange: (current: Announcement | null) => void;
 }) {
@@ -34,6 +37,9 @@ export function VoiceStage({
   };
   const [queue, setQueue] = useState<Announcement[]>([]);
   const [current, setCurrent] = useState<Announcement | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [playbackKind, setPlaybackKind] = useState<'browser' | 'audio' | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const seen = useRef(0);
   const initialized = useRef(false);
   const token = useRef(0);
@@ -82,42 +88,92 @@ export function VoiceStage({
   useEffect(() => {
     if (current === null) return;
     report('playing', current.seq);
+    if (ttsEnabled) {
+      setPreparing(false);
+      setPlaybackKind(null);
+    }
     const heartbeat = setInterval(() => {
       report('playing', current.seq);
     }, 5_000);
     const local = ++token.current;
+    let cancelled = false;
+    let audio: HTMLAudioElement | null = null;
+    let objectUrl: string | null = null;
+    let utterance: SpeechSynthesisUtterance | null = null;
     // 浏览器语音在后台标签/无声卡/某些系统上可能永远不触发 onend；
     // 用文本长度估一个兜底时长，超时自动推进，避免和服务端一起卡住。
     const watchdog = setTimeout(
       () => {
         if (local === token.current && autoAdvanceRef.current) setCurrent(null);
       },
-      Math.min(60_000, Math.max(8_000, current.text.length * 300)),
+      ttsEnabled
+        ? Math.min(120_000, Math.max(15_000, current.text.length * 300))
+        : Math.min(60_000, Math.max(8_000, current.text.length * 300)),
     );
-    const utterance = speakAnnouncement(
-      current.text,
-      current.seat,
-      window.speechSynthesis?.getVoices() ?? [],
-      () => {
-        if (local === token.current && autoAdvanceRef.current) setCurrent(null);
-      },
-    );
+    const finish = () => {
+      if (local === token.current && autoAdvanceRef.current) setCurrent(null);
+    };
+    const useBrowserSpeech = () => {
+      if (cancelled || local !== token.current) return;
+      if (ttsEnabled) {
+        setPreparing(false);
+        setPlaybackKind('browser');
+      }
+      utterance = speakAnnouncement(
+        current.text,
+        current.seat,
+        window.speechSynthesis?.getVoices() ?? [],
+        finish,
+      );
+    };
+    if (ttsEnabled && typeof api.voiceAudio === 'function') {
+      setPreparing(true);
+      void api
+        .voiceAudio(gameId, current.seq)
+        .then((blob) => {
+          if (cancelled || local !== token.current) return;
+          if (blob === null) {
+            useBrowserSpeech();
+            return;
+          }
+          objectUrl = URL.createObjectURL(blob);
+          audio = new Audio(objectUrl);
+          audioRef.current = audio;
+          audio.onended = finish;
+          audio.onerror = () => useBrowserSpeech();
+          setPreparing(false);
+          setPlaybackKind('audio');
+          void audio.play().catch(() => useBrowserSpeech());
+        })
+        .catch(() => useBrowserSpeech());
+    } else {
+      useBrowserSpeech();
+    }
     return () => {
+      cancelled = true;
       clearInterval(heartbeat);
       clearTimeout(watchdog);
       if (utterance !== null) window.speechSynthesis?.cancel();
+      if (audio !== null) {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+      }
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+      if (audioRef.current === audio) audioRef.current = null;
     };
-  }, [api, current, gameId]);
+  }, [api, current, gameId, ttsEnabled]);
 
   useEffect(() => {
     if (!autoAdvance || current === null) return;
+    if (ttsEnabled && playbackKind !== 'browser') return;
     // 浏览器 TTS 在部分窗口/语音包下不触发 onend。不要按文本长度硬切语音：
     // 轮询 speechSynthesis.speaking，真正说完（或浏览器明确未在播）才自动下一条。
     const timer = setInterval(() => {
       if (window.speechSynthesis?.speaking !== true) setCurrent(null);
     }, 500);
     return () => clearInterval(timer);
-  }, [autoAdvance, current]);
+  }, [autoAdvance, current, playbackKind, ttsEnabled]);
 
   useEffect(() => {
     return () => {
@@ -127,6 +183,8 @@ export function VoiceStage({
 
   const advance = () => {
     token.current += 1;
+    audioRef.current?.pause();
+    audioRef.current = null;
     window.speechSynthesis?.cancel();
     if (queue.length > 0) {
       const [next, ...rest] = queue;
@@ -162,7 +220,10 @@ export function VoiceStage({
     >
       <div className="voice-stage__speaker">{current.seat} 号</div>
       <p className="voice-stage__text">{current.text}</p>
-      <p className="voice-stage__hint">播放中 · 还有 {queue.length} 条 · 点击 / Enter 继续</p>
+      <p className="voice-stage__hint">
+        {preparing ? '正在准备声音… · ' : '播放中 · '}
+        还有 {queue.length} 条 · 点击 / Enter 继续
+      </p>
       <button
         type="button"
         className="button"

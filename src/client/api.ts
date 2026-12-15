@@ -25,6 +25,8 @@ export interface GameViewResponse {
   ai?: { mode: AiMode; model: string | null };
   /** 本阶段最长等待时间；自动结算相位没有。 */
   timer?: { phase: string; totalSeconds: number; remainingSeconds: number } | null;
+  /** RFC-027：服务端已配置本地 TTS sidecar；旧响应无该字段时按浏览器语音处理。 */
+  voiceTts?: boolean;
 }
 
 export class ApiClient {
@@ -79,6 +81,25 @@ export class ApiClient {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status, seq }),
     });
+  }
+
+  /** RFC-027：按玩家可见的发言 seq 取一段声音；老服务端或失败返回 null，调用方回退浏览器语音。 */
+  async voiceAudio(gameId: string, seq: number): Promise<Blob | null> {
+    try {
+      const response = await this.fetchImpl(
+        `${this.baseUrl}/api/games/${gameId}/voice/synthesize`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ seq }),
+        },
+      );
+      if (!response.ok) return null;
+      return await response.blob();
+    } catch {
+      return null;
+    }
   }
 
   /** 真人回合可操作门闸：ready 表示语音已停、弹窗已关、输入区可用。 */

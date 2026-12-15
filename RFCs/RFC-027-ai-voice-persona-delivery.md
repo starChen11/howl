@@ -103,3 +103,18 @@
   新增 `tests/server/voice-profiles.test.ts`，3 tests 通过，typecheck 通过。
 - 尚未完成：CosyVoice 3 sidecar 安装与模型下载（本机磁盘空间不足）、服务端合成路由、
   客户端 `<audio>` 队列、回退和 e2e；因此 RFC-027 仍为 `In progress`，不能宣称验收。
+
+### 2026-12-15 声线链路接通
+
+- 模型已选择性下载（5.1GB，跳过 ONNX/RL 副本）；Python 3.12 + CosyVoice 3 本地环境、
+  12 个参考声样、`services/voice/server.py` 就绪；`/api/games/:id` 在配置
+  `HOWL_TTS_URL` 时返回 `voiceTts: true`。
+- 新增 `src/server/voice/tts.ts`（sidecar HTTP client，超时/错误码）、
+  `src/server/voice/request.ts`（按 seq 校验可见性、构造 voiceId+instruction）、
+  `POST /api/games/:id/voice/synthesize`、`ApiClient.voiceAudio` 与 `VoiceStage` 的
+  `<audio>` 播放/失败回退（`ttsEnabled`）。
+- 真实链路实测：seed=1/playerSeat=1 用 API 推进到 `SPEECH` 事件 32（2 号「我上警，请把票给我。」），
+  `POST /api/games/:id/voice/synthesize` 返回 `200 audio/wav` 97,964 bytes（2.04s）。
+  冷启动含模型加载 33.5s；模型已加载后一条 3.4s 音频用 16.2s（RTF 4.38，M2 CPU）。
+- 尚未解决：**合成速度 > 实时**（当前不能自然跟播）；尚未做真实浏览器语音试听、e2e 与
+  独立评审；`TEST-STRATEGY` 尚有 planned 验收。`HOWL_TTS_URL` 目前只在 gitignored `.env`。

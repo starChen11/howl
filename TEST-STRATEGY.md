@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.25 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 / `RFCS.md` v2.173 · 最后更新 2026-12-15
+> 版本 v1.26 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 / `RFCS.md` v2.176 · 最后更新 2026-12-15
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -685,12 +685,12 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/server/voice.test.ts` + `tests/client/voice-stage.test.tsx`：TTS 就绪时 AI 发言走 audio/WAV，不走 speechSynthesis | server + client | planned | Must |
+| 1 | `tests/client/voice-stage.test.tsx`：ttsEnabled 时请求 `voiceAudio` 并用 `<audio>` 播放，不走 speechSynthesis；实际 sidecar WAV 路由已手工链接（无自动 server 路由测试） | server + client | partially | Must |
 | 2 | `tests/server/voice-profiles.test.ts`：12 个人格各有唯一、非空的声线档案，同一人格映射稳定（座位分配接线待实现） | server | partially | Must |
 | 3 | `tests/server/voice-profiles.test.ts`：同一人格在遗言/夜聊/普通发言得到不同演绎指令；结构化 claim 的查杀/指认会改变指令 | server | existing | Must |
-| 4 | `tests/client/voice-stage.test.tsx`：sidecar 401/500/超时/离线自动回退旧语音或文字；VoiceGate 门闸不受影响 | client | planned | Must |
-| 5 | `tests/server/voice.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；不信任客户端文本 | server | planned | Must |
+| 4 | `tests/client/voice-stage.test.tsx`：voiceAudio 返回 null 时回退浏览器 speech；401/500/超时的整数链路尚未自动 | client | partially | Must |
+| 5 | `tests/server/voice-tts.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；玩家自己的发言被拒 | server | existing | Must |
 | 6 | `tests/security/voice-isolation.test.ts`：事件流无音频/参考样本；LLM prompt 无音频；client build 无 TTS 地址/密钥 | security | planned | Must |
 | 7 | 既有 `voice-gate.test.ts`、`voice-stage.test.tsx`、`turn-gate.test.ts` 与 e2e 回归全绿 | 回归 | planned | Must |
 | 8 | `tests/e2e/voice-tts.spec.ts`：用 fake TTS 走「发言 → 合成 → 播放 → 下一条」 | e2e | planned | Should |
-| 9 | 真实 CosyVoice 3 benchmark：同句首包延迟、音频质量、M2 内存；手工记录（非硬门槛） | manual | planned | Should |
+| 9 | 真实 CosyVoice 3 benchmark：M2 CPU 冷启动 33.5s；加载后 3.4s 音频/16.2s，RTF 4.38；**慢于实时，待优化** | manual | partially | Should |

@@ -30,6 +30,8 @@ import type { GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
+import { isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
+import { voiceSynthesisRequest } from '../voice/request';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
 export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
@@ -201,6 +203,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         view,
         ai: { mode: record.aiMode, model: record.modelName ?? null },
         timer,
+        voiceTts: isVoiceTtsConfigured(),
       });
     },
   );
@@ -376,6 +379,47 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       );
     return reply.send({ ok: true });
   });
+
+  // RFC-027：服务端按 seq 校验可见性后，向本地 CosyVoice sidecar 要一段 WAV。
+  // 客户端只能传 seq，不能自己带文本；声线只跟人格走，玩家自己的发言不合成。
+  app.post<{ Params: { id: string }; Body: { seq?: unknown } }>(
+    '/api/games/:id/voice/synthesize',
+    async (request, reply) => {
+      const seq = request.body?.seq;
+      if (typeof seq !== 'number' || !Number.isInteger(seq) || seq <= 0) {
+        return reply.code(400).send(validationError('seq 必须是正整数'));
+      }
+      const { session } = await resolveSession(registry, request, reply, production);
+      const record = await registry.getGame(request.params.id);
+      if (record === undefined || !session.gameIds.includes(record.gameId)) {
+        return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
+      }
+      const state = registry.stateOf(record);
+      const built = voiceSynthesisRequest(record, state, seq);
+      if (!built.ok) {
+        return reply.code(built.status).send({
+          error: 'VOICE_NOT_AVAILABLE',
+          message: built.message,
+        });
+      }
+      if (!isVoiceTtsConfigured()) {
+        return reply.code(503).send({
+          error: 'TTS_UNAVAILABLE',
+          message: '语音引擎未配置，已回退文字',
+        });
+      }
+      const result = await synthesizeVoice(built.request);
+      if (!result.ok) {
+        return reply
+          .code(result.code === 'TTS_TIMEOUT' ? 504 : 503)
+          .send({ error: result.code, message: result.message });
+      }
+      return reply
+        .header('content-type', result.contentType)
+        .header('cache-control', 'no-store')
+        .send(Buffer.from(result.audio));
+    },
+  );
 
   // 真人回合的「现在能不能操作」门闸：语音结束了不能立刻开始扣时，还要等阻塞弹窗
   // 关闭且输入区真的可用。blocked 同时是心跳；15 秒无心跳由 TurnGate 自动放行。

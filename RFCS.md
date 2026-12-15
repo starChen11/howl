@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.175 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-15
+> 版本 v2.176 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-15
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -1340,6 +1340,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-15 | v2.176 | RFC-027 接通本地 CosyVoice 3 sidecar 与 `voiceAudio` 路由/客户端音频路径；首句真实 WAV 已验证，M2 CPU 合成 RTF≈4.4，待性能与评审收尾 |
 | 2026-12-15 | v2.175 | RFC-027 开始实现（Status → In progress）：声线档案与语境演绎指令模块已落地，TTS sidecar/路由/客户端音频队列待做 |
 | 2026-12-15 | v2.174 | CR-022：新增 RFC-027（F65，Large，Planned）——本地 CosyVoice 3 sidecar、8 个内置声线、人格/语境 instruction、`<audio>` 队列；参考音频为里程碑 B |
 | 2026-12-15 | v2.173 | RFC-026 Round 3 窄复核（**Status → `Reviewed`**）：B1 关闭分支回归锁有效，默认自动推进改 `speaking` 轮询，B4 的 GET 路由锁与设置菜单锁经反向探针验证；Round 1/2 阻塞全部关闭。详见 [`reviews/REVIEW-RFC-026.md`](reviews/REVIEW-RFC-026.md) Round 3 |

@@ -631,6 +631,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             announcements={announcementsFrom(safeView, safeView.self.seat)}
             phaseHint={phaseHintOf(safeView, board)}
             autoAdvance={autoAdvance}
+            ttsEnabled={view.voiceTts === true}
             onActiveChange={setVoiceActive}
             onCurrentChange={setVoiceCurrent}
           />
