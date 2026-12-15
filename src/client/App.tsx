@@ -516,7 +516,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       );
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '重新结算失败');
+      setError(cause instanceof Error ? cause.message : '刷新状态失败');
     }
   };
 
@@ -555,7 +555,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           …{' '}
           {settlementSlow ? (
             <button type="button" className="button" onClick={() => void retrySettlement()}>
-              重新结算
+              刷新状态
             </button>
           ) : null}
           {retryNote === null ? null : <span role="status">{retryNote}</span>}

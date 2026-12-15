@@ -653,7 +653,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 1 | `tests/server/playtest-regressions.test.ts`：路由已接受玩家票而轮询先看到状态变化时，循环必须继续，AI 票提交并产生 `VOTE_REVEALED`；整局走到 `FINISHED` | server | existing | Must |
 | 2 | 同上：玩家自曝后循环自动推进到下一夜，直到终局 | server | existing | Must |
 | 3 | `tests/server/playtest-regressions.test.ts`：永不返回的 `decide` 到点仍按合法默认动作结算 | server | existing | Must |
-| 4 | 倒计时归零显示计票中/结算中与重试（客户端组件未做假时钟集成测试；由 UI 语法/typecheck 与真实对局手工验收） | client | gap | Should |
+| 4 | 倒计时归零显示计票中/结算中与「刷新状态」；不承诺强制重启（产品负责人 2026-12-15 接受现状；无独立计时集成测试） | client | accepted | Should |
 | 5 | `tests/server/ai-mode.test.ts` + `tests/e2e/browsers.spec.ts` / `game.spec.ts`：模式卡显示模型名与离线演示、确认后开局、顶栏持续显示 | server + e2e | existing | Must |
 | 6 | 不泄露：模式 API 不含 key；真实模型失败不得静默切换脚本 | server | planned | Must |
 | 7 | `tests/server/playtest-regressions.test.ts` + `tests/server/llm/prompts.test.ts`：`wolf-vote` 只提示 `kill`；两次被拒后不得用随机脚本目标 | server | existing | Must |
