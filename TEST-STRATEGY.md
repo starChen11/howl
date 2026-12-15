@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.24 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 / `RFCS.md` v2.170 · 最后更新 2026-12-15
+> 版本 v1.25 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 / `RFCS.md` v2.173 · 最后更新 2026-12-15
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -35,7 +35,7 @@ $ pnpm test
 $ pnpm typecheck   ⇒ 0    $ pnpm lint ⇒ 0    $ pnpm format:check ⇒ 0    $ pnpm build ⇒ 0
 ```
 
-覆盖统计：**16 个 RFC、222 条验收标准；RFC-001 ~ 016 的用例已全部落地（`existing`）。**
+覆盖统计（初版）：16 个 RFC、222 条验收标准，RFC-001 ~ 016 的用例已落地；后续 RFC / CR 的验证见各小节。
 
 ### 0.3 RFC-024 实施后的基线（2026-12-04）
 
@@ -670,13 +670,13 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/playtest-ui.test.tsx`：女巫刀口是自己时无自救按钮、说明不能自救，毒药与不用药仍可用 | client | existing | Must |
-| 2 | `tests/server/day-vote-visibility.test.ts`：玩家 3/7 号、前面玩家未投票时仍有 DAY_VOTE 投票权；已投/非投票阶段为 false（路线调用点接线只做类型检查） | server | partially | Must |
+| 2 | `tests/server/day-vote-visibility.test.ts`：玩家 3/7 号、前面玩家未投票时仍有 DAY_VOTE 投票权；已投/非投票阶段为 false；`buildApp` 的真实 GET 路由在 `nextActor=1` 时返回 `pending=vote` 和候选 | server | existing | Must |
 | 3 | `tests/client/shoot.test.tsx`：自曝提交用确认前重新抓取的最新版本；被拒后刷新仍显示错误（完整 SELF_EXPOSE 走完白天的 e2e 未新增） | client | partially | Must |
 | 4 | `tests/client/replay-i18n.test.tsx`：视角无裸英文事件枚举，未知事件中文兜底 | client | existing | Should |
 | 5 | 同上：推理角色/方向为中文，「第 N 步」显示为天数/阶段 | client | existing | Should |
-| 6 | `tests/client/replay-i18n.test.tsx`：降级白话原因与可展开说明（未改 DEGRADED payload） | client | existing | Should |
+| 6 | `tests/server/replay.test.ts` + `tests/client/replay-i18n.test.tsx`：DEGRADED 的 reason/phase/fallbackText 可选字段进入 schema，时间线展示白话原因和替代发言，可展开说明 | server + client | existing | Should |
 | 7 | `tests/server/llm/prompts.test.ts`：警徽流是验人计划、引用原话、去模板化约束 | server | existing | Should |
 | 8 | `tests/client/voice-stage.test.tsx`：语音播完自动下一条；关闭开关后需手动 | client | existing | Should |
-| 9 | `tests/e2e/game.spec.ts`：确认模式后立即显示「正在发牌…」（延迟 GET 制造窗口），不白屏 | e2e | existing | Should |
+| 9 | `tests/e2e/game.spec.ts`：确认模式后立即显示「正在发牌…」（延迟 GET 制造窗口）；延迟 App chunk 单独验证 `?game=` 首次载入的 main 初始占位，不白屏 | e2e | existing | Should |
 | 10 | `tests/client/shoot.test.tsx`：猎人开枪第一次点击只弹确认，确认才提交，取消不提交 | client | existing | Should |
 | 11 | `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm test:e2e`；真实模型人工观察 | 门禁 + 手工 | existing | Must |

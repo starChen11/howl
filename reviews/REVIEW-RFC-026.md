@@ -268,3 +268,56 @@ Round 1 的 B1 就包含这一点，本轮只修了关闭开关的分支；AC8 �
 - **Overall Risk Level：High**（B1 的默认语音截断仍在；B4 的回归锁仍不完整）。
 - **B2、B3 闭合；B5 行为闭合但无永久测试；B1、B4 仍阻塞。** 虽然 `typecheck` / `lint` / `format:check` / `test` / `e2e` 全绿，仍不能置 `Reviewed`；`RFCS.md` 状态为 `Changes requested`。
 - 主要修复方向：默认语音等待 `onend`（不要把会先于 TTS 完成的长度估算 timer 当作提前清空的理由）；把 manual 测试改成两条队列；给实际 GET 路由补一条 `pending/legalTargets` 回归；补 GameMenu/autoAdvance 与自曝成功路径的回归测试及 B5 的永久测试。
+
+---
+
+## Round 3 -- 2026-12-15
+
+**复核对象**：`4c434ad`（父提交 `e7ec005`）对 Round 2 剩余 B1、B4 的修复。**只做窄复核**，未重审无关 AC。**结论：Reviewed（无阻塞）。** Round 2 两项阻塞行为均已修复；剩余的是不影响本轮通过的非阻塞测试补强建议。
+
+### 1. 实跑
+
+```text
+$ pnpm typecheck        exit 0
+$ pnpm lint             exit 0
+$ pnpm format:check     All matched files use Prettier code style!（exit 0）
+$ pnpm test
+ Test Files  111 passed (111)
+      Tests  1051 passed (1051)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e
+  18 passed (4.0m)
+```
+
+- HEAD `4c434ad`，开工时 `git status --porcelain` 为空；未做 `git commit`。
+- 探针全部从 `/tmp/howl-rfc026-review-r3/backup/` 恢复；4 个文件 SHA-256 全 OK，临时探针测试已删除，工作树恢复为空。恢复后重跑 `pnpm test` 111 files / 1051 tests + meta 35 tests，重跑 `pnpm test:e2e` 18 passed（4.0m）。
+
+### 2. Round 2 阻塞闭合
+
+- **B1 默认自动推进 — 闭合。** `VoiceStage.tsx:112-120` 删掉了按文本长度的 4–20 秒 timer，改成每 500ms 轮询 `window.speechSynthesis.speaking`；`speaking === true` 时不推进，变假后才 `setCurrent(null)`。审查者临时探针把 fake `speechSynthesis.speaking` 设为 true，推进 4s 仍只有「第一句」；切成 false 再推进 600ms 才出现「第二句」（1 passed）。旧的关闭分支回归锁现在带 `[first, second]`（`tests/client/voice-stage.test.tsx:108-123`）；实跑 R3-M1 删掉 `:93,102` 两处 `&& autoAdvanceRef.current` 后，该测试 1 failed / 1 passed，确实会红。
+- **B4 实际路由 GET 锁 — 闭合。** `tests/server/day-vote-visibility.test.ts:30-82` 现在用真实 `buildApp`、真实 `runGame`（停在 `DAY_VOTE` 的 decide）和 HTTP GET `/api/games/:id`，断言 `pending='vote'` 且 `legalTargets` 含弃权和候选。实跑 R3-M3 把 `src/server/routes/games.ts:175` 绕过 `defaultPendingForViewer`（换回旧 actor-only 逻辑），该测试 1 failed / 1 passed。
+- **B4 设置菜单锁 — 闭合。** `tests/client/playtest-ui.test.tsx:179-214` 渲染真实 `App`，打开「设置」tab，断言 checkbox 默认勾选、点击后变未勾选。实跑 R3-M4 把 `App.tsx` 的 `onAutoAdvanceChange={setAutoAdvance}` 断线后，该用例 1 failed。
+- **B2 / B3 / B5** 上一轮已闭合的代码未回退，本轮全量测试保持通过。
+
+### 3. Round 3 探针（均已恢复）
+
+| 探针 | 注入（断言目标存在后替换） | 定向测试 | 结果 |
+|---|---|---|---|
+| R3-M1 | `VoiceStage.tsx:93,102` 删掉两处 `&& autoAdvanceRef.current` | `client/voice-stage.test.tsx` | **1 failed / 1 passed** → manual 回归锁有效 |
+| R3-M2 | `VoiceStage.tsx:117` 改 `if (true) setCurrent(null)`（忽略 `speaking`） | `client/voice-stage.test.tsx` | **2 passed** → 新 `speaking` 行为未被测试锁住（非阻塞） |
+| R3-M3 | `routes/games.ts:175` 绕过 `defaultPendingForViewer` | `unit/day-vote-visibility.test.ts` | **1 failed / 1 passed** → GET 路由锁有效 |
+| R3-M4 | `App.tsx` 的 `onAutoAdvanceChange={setAutoAdvance}` 断线 | `client/playtest-ui.test.tsx -t 自动推进设置` | **1 failed / 6 skipped** → 设置锁有效 |
+
+行为探针（未留仓库）：`speechSynthesis.speaking=true` 时推进 4s 仍停第一句；改为 false 后 600ms 播第二句（1 passed）。
+
+### 4. Final Conclusion
+
+- **Overall Risk Level：Medium**（无确认的行为阻塞；下列为测试补强建议）。
+- **Blocking Issues：无。** B1、B4 的 Round 2 阻塞闭合；B2、B3、B5 保持闭合。RFC-026 状态置 `Reviewed`。
+- **非阻塞建议**：
+  1. `tests/client/voice-stage.test.tsx` 的默认分支仍没有把 `speechSynthesis.speaking` 设为 true 的断言；R3-M2 表明忽略 `speaking` 的回归仍能 2/2 绿。建议补「true 4s 不推进 → false 500ms 推进」用例。
+  2. `tests/server/day-vote-visibility.test.ts:30` 的标题说「nextActor 尚未轮到玩家 3 号」，但断言没有显式验证 `nextActor !== 3`；当前 seed 1 / playerSeat 3 下该条件成立，建议直接锁定。
+  3. Round 2 曾提到的 AC3 自曝成功端到端用例、B5 的 3 秒清错永久测试仍可补；前者的各层行为已分别有引擎/编排/客户端断言，后者的行为已由本轮审查者探针验证，不阻塞。
+  4. `TEST-STRATEGY.md:673-679` 的 RFC-026 计划表尚未同步本轮：AC2 仍写「路线调用点接线只做类型检查」、AC6 仍写「未改 DEGRADED payload」，且没有列出新增的设置菜单/路由测试；建议下一轮文档顺手回填 `Exists?` 与测试描述。

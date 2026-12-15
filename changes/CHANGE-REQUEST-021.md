@@ -67,3 +67,7 @@
 ## 6. 决策记录
 
 2026-12-15 第二轮体验报告提交 `fdbc75b`。用户选择「全部接受」CR-021 的 11 条建议；新增 RFC-026 并按 P0 → P1 → P2 实施。
+
+2026-12-15 实施提交 `5c7dda5`，随后按 RFC-026 独立评审 Round 1 / 2 的阻塞修复提交
+`e7ec005`、`4c434ad`；Round 3 复核通过（无阻塞），RFC-026 → Reviewed（RFCS v2.173）。
+验证：`pnpm test` 111 files / 1051 tests + meta 35，`pnpm test:e2e` 18 passed，typecheck / lint / format:check 通过。
