@@ -308,3 +308,164 @@ $ git diff --check 64888a4^ 64888a4
 ## 9. 结论
 
 **Changes requested.** 在 B-1 至 B-7 修复并重新实跑全量门禁前，不应当作为“CR-020 已验收”。按委托只写本评审文件，未改动 `RFCS.md` 的状态；请 lead 按仓库流程处置。
+
+---
+
+## Round 2 -- 2026-12-15
+
+**复审对象**：`ca92ce6`（父 `24a252e`）相对父提交的修复。diff 为 9 个文件、+291 / -73；改动集中在 `App.tsx`、`api.ts`、`main.tsx`、`channels/http.ts`、`channels/turn.ts`、`orchestrator.ts`、`routes/games.ts`，以及两条新测试。按原 `docs/process/REVIEW-PROMPT.md` 在全新上下文复核；只增加本 Round 2 记录，未改 `src/`、测试或需求文档。
+
+**最终结论：仍为 Changes requested。** B-2、B-4 已关闭；B-1、B-3、B-5 还有可复现缺口。本轮修复又引入两个阻塞：狼聊 `markDegraded` 会用旧 record 覆盖并发玩家发言；计时开始后暂停的回合在客户端失联后永不恢复。
+
+### R2.1 对前轮 B-1～B-7 的复核结论
+
+| 前轮项 | 复核结果 | 结论 |
+|---|---|---|
+| B-1 硬截止漏狼聊/重试 | 四处狼聊 `decide` 已进 `withDeadline`；重试也已包住；前轮两个挂起脚本本轮都不再挂起，狼聊超时还写了 `DEGRADED`。但“重试返回 `degraded:true` 而不是 timeout”仍直接抛错；重试预算又从整轮时长重新起算，可越过权威截止；新 `markDegraded` 有丢更新。 | **未关闭** |
+| B-2 狼聊未入门闸 / timer | `driveWolfChat` 在开局 AI 发言前 `waitForReady`；`GET` 不再排除 `NIGHT_WOLF_CHAT`；`turnKey` 的调用处改传 `state.day`。实跑未发 `/turn` 时 timer 100→100。 | **关闭** |
+| B-3 开始后 blocked 不能暂停 | `TurnGate` 支持 `pausedAt` 和起点平移，`HttpInputChannel` 有 pause/resume，`playerAction` 100ms 轮询接线；新增单测通过；本轮 e2e 16/16。但 started→blocked 后没有任何心跳超时：客户端消失会永久停在暂停态（见 R2.3）。 | **部分关闭，仍有阻塞** |
+| B-4 turnKey 含 seq | 已改为 `phase|day|seat`；调用点全部改用 `state.day`；用 seed=3 完整脚本局 200 events 检查了状态转换，未看到同 `(phase,day,seat)` 重复。没有“seq 变化不换 key”的回归测试。 | **关闭（无自动守卫）** |
+| B-5 重新结算无恢复 | `api.resume` 现在读 `{started}`，但 `/play` 对 `running` 中的 GameLoop 仍是 `started:false`，没有任何打断/重建；`retrySettlement` 刚 `setError(...)` 又被 `await refresh()` 的 `setError(null)`（以及 150ms 轮询）清掉，连错误也留不住。 | **未关闭** |
+| B-6 模式确认绕过 | `restart` 现在显式传当前 `view.ai.mode`；`?seed=` 显式传 `scripted`；真实模型可用时缺 `aiMode` 返回 400 且新增测试。**残余**：模型不可用时缺 `aiMode` 仍 201 并落为 `scripted`（见 R2.4）。 | **基本关闭** |
+| B-7 e2e 门禁/竞态 | 本轮 `pnpm test:e2e` 16/16 passed (4.0m)，之后猎人用例单跑连续 3 次全过。前轮失败的页面行为本轮未复现。但 `tests/e2e` 没有改动，原来的 break-on-input 竞态逻辑仍在，不能证明彻底消失。 | **本轮通过；残余风险** |
+
+### R2.2 本轮实跑门禁
+
+```text
+$ pnpm typecheck   # exit 0（无诊断）
+$ pnpm lint        # exit 0（无诊断）
+$ pnpm format:check
+All matched files use Prettier code style!  # exit 0
+
+$ pnpm test
+ Test Files  109 passed (109)
+      Tests  1036 passed (1036)      # 比首轮 +2 条单测
+ Test Files  7 passed (7)
+      Tests  35 passed (35)          # meta
+（exit 0）
+
+$ pnpm build
+✓ 154 modules transformed.           # client
+✓ 77 modules transformed.            # server
+（exit 0）
+
+$ pnpm test:e2e
+  16 passed (4.0m)                    # exit 0
+
+$ pnpm exec playwright test tests/e2e/game.spec.ts -g '猎人出局' --project=chromium   # 连续 3 次
+1 passed (34.1s) × 3
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=2 --seed=1
+跑完 2 局：成 2 / 败 0；狼人胜率 50.0%；平均 120.5 条事件、0.1 秒
+
+$ git diff --check ca92ce6^ ca92ce6  # 无输出，exit 0
+```
+
+`dist/client` 中 `DEEPSEEK_API_KEY`、`LLM_API_KEY`、`OPENAI_API_KEY`、`HOWL_FAKE_AI` 均无命中。`src/engine/` 本轮无改动。
+
+### R2.3 仍未关闭/新引入的阻塞
+
+#### R2-B1 · 拒绝重试返回 `degraded` 时仍抛错，不降级也不写 DEGRADED
+
+**位置**：`src/server/orchestrator.ts:885-922,941`。
+
+`retryOutcome.timedOut` 有 `timeoutActionFor(retryState, seat)` 兜底并补 `DEGRADED`；但 `retryOutcome.value` 仍可能是 `{ action: undefined, degraded: true }`（`createLlmAgent` 在调用失败或反馈后仍被拒时会返回）。这时 `retry.action === undefined`，跳过 897 的提交块，落到 941 的 `throw new Error('动作被拒绝：…')`，既不尝试 `timeoutActionFor`，也不写 `DEGRADED`。GameLoop 捕获后循环结束，对局停在原相位。
+
+实跑临时脚本（seed=1，playerSeat=1；seat 7 的 NIGHT_SEER 先提交一个引擎不接受的动作，引擎写 REJECTED；随后重试返回 `{action:undefined,degraded:true}`）：
+
+```text
+{
+  outcome: 'rejected:动作被拒绝：PHASE_MISMATCH：阶段 NIGHT_SEER 不接受 SPEECH_SKIP',
+  injected: true,
+  retryCalls: 1,
+  phase: 'NIGHT_SEER',
+  degradedEvents: 0,
+  lastEventTypes: [ 'WOLF_VOTE_REVEALED', 'WOLF_KILL_CHOSEN', 'PHASE_CHANGED', 'REJECTED' ]
+}
+```
+
+这是 B-1 的残余 Must 缺口：模型失败仍可让对局中断，且“系统补位”不可见。应把 `retryOutcome.value.degraded === true` 与 timeout 一样接入 `timeoutActionFor` 并补 `DEGRADED`；同时补测试。
+
+同处还有**截止预算仍不是权威截止**：`885-893` 第二次 `withDeadline` 仍传 `phaseBudgetMs(state.phase, deps)`（`564-566` 返回完整阶段时长），没有扣掉首次决策/拒绝已耗的时间。例如 120 秒阶段第一次调用在 119 秒被拒，重试还能再等 120 秒。RUL-22 的“到达服务端权威截止点后不得继续等待”并未真正由一段绝对截止保证；应传递同一截止时刻的剩余预算。
+
+#### R2-B2 · 狼聊 `markDegraded` 用旧 `record` 覆盖并发玩家发言（本轮新引入）
+
+**位置**：`src/server/orchestrator.ts:1449-1461`（`markDegraded`），调用点在 `1474-1488`、`1529-1546`、`1564-1578`、`1647-1664`；同文件 `1463-1468` 的正常 `submit` 会先 `getGame` 重读，`markDegraded` 没有。
+
+`driveWolfChat` 在 `await decideWithinChat(...)` 期间，玩家可以经 `/actions`（底层走 `registry.submit`）提交 `WOLF_CHAT` 并改变存储。决策超时/`degraded` 返回后，`markDegraded(seat)` 用等待前的旧 `record` 调 `registry.appendEvents`；`appendEvents` 直接 `store.set({...record, events:[...record.events, ...]})`，会把等待期间新增的玩家狼聊事件覆盖掉。无论 timeout 还是模型自己返回 `degraded:true` 都走这里。
+
+实跑临时脚本（seed=3，playerSeat=1 是狼，NIGHT_WOLF_CHAT；在首个 AI 狼 `decide` 的 80ms 等待里直接调用 `registry.submit` 模拟 `/actions` 写入玩家 1 号的 `WOLF_CHAT_POSTED`，随后该决策返回 `degraded:true`）：
+
+```text
+{
+  submittedPlayerChat: true,
+  playerChatSurvived: false,
+  playerChatEvents: [ { seat: 8, text: '今晚刀他', round: 'night-chat' } ],
+  degradedEvents: 1,
+  phase: 'DAY_SPEECH'
+}
+```
+
+玩家发言已成功写入（`submittedPlayerChat: true`），但随后从事件流消失，对局继续。这是数据丢失/并发写覆盖，和 Round 1 C-113 的“双写丢更新”同类，必须阻塞；修法应是 `markDegraded` 先重读最新 record 并以最新 seq 追加（或提供原子 append API），再加并发测试。
+
+#### R2-B3 · 暂停后客户端失联会永久停表，违反 RUL-23
+
+**位置**：`src/server/channels/turn.ts:36-44`（started 后的报告只改 `pausedAt`，不更新心跳）、`:59-80`（超时只覆盖 started 之前）、`src/server/channels/http.ts:83-97`（`pause()` 清掉 timer，`resume()` 只能由调用方触发）、`src/server/orchestrator.ts:1117-1135`（只在 `playerAction` 的 Promise 尚未结束时每 100ms 看 `isBlocked`）。
+
+`TurnGate` 在 started 之后进入 `pausedAt !== null` 就再没有任何“无心跳自动恢复”路径；`HttpInputChannel.pause()` 清掉 setTimeout 后，如果不收到 `ready` 就永远不会触发超时。客户端在阻塞弹窗打开时关闭页面/断网，会停在暂停态无限挂起。前轮 RUL-23 明确要求“客户端失联时按 15 秒语音门闸规则自动放行，不能无限挂起”。
+
+临时脚本（`TurnGate timeoutMs=30`；started 后 `report(blocked)`；`HttpInputChannel` 的 40ms read 被 pause；期间无任何 ready）：
+
+```text
+{
+  gateStillBlockedAfter300msWithoutReady: true,
+  inputOutcomeAfter300msWithoutReady: 'pending',
+  timeoutMsWas: 40
+}
+```
+
+300ms 已超过 `timeoutMs=30` 与输入 `timeoutMs=40` 的 7 倍以上，期间无任何 ready，仍冻结。需要给 paused 状态加心跳/超时自动 resume 的路径，并补“blocked 后失联自动放行”的测试。
+
+另一个较小但同源的缺口：`driveWolfChat` 的 `decideWithinChat` 用 `chatElapsed()` 调 `withDeadline`，但 `withDeadline` 自己的 wall-clock timer 不会随 TurnGate 暂停而暂停；若 AI 决策在途时出现 voice/弹窗阻塞，聊天时钟被暂停但这次调用的 30/120 秒截止仍继续走，可能提前判超时。该路径未做定向实跑，列为 B-3 的残余风险。
+
+#### R2-B4 · “重新结算”仍不是恢复入口，本轮新增的回执也会被清掉
+
+**位置**：`src/client/App.tsx:507-517`（设置错误后立刻 `await refresh()`）、`App.tsx:118`（refresh 成功 `setError(null)`，且 `App.tsx:189` 每 150ms 轮询一次 refresh）、`src/client/api.ts:95-103`、`src/server/routes/games.ts:196-197`、`src/server/game-loop.ts:45-51`。
+
+- `/api/games/:id/play` 对 `running.has(gameId)` 的循环依然只回 200 `{started:false}`；`GameLoop.start` 依然无法打断/重建在跑循环。按钮文案叫“重新结算”，实际没有恢复能力。
+- 本轮加的 `resumed.started` 回执即使瞬间显示，也会被紧接着的 `refresh()` 成功分支 `setError(null)` 以及 150ms 轮询清掉；用户看不到任何说明。`started:true` 的升级也没改变真正卡住的循环。
+
+前轮 B-5 因此不能关闭；需要真正的取消/重建机制，或明确显示“服务端仍处理中/刷新后查看”的稳定状态并使其确实可恢复。
+
+### R2.4 残余但未单独定为阻塞的口径
+
+- **缺 `aiMode` 只在模型可用时拒绝**：`src/server/routes/games.ts:84-89`。实跑 `HOWL_FAKE_AI=1`（无 key）下不带 `aiMode` 的 `POST /api/games` 仍返回 201，GET 得到 `ai:{mode:'scripted',model:null}`。如果“server 缺 aiMode 拒绝”按字面要求无条件拒绝，这条还未满足；当前不会静默花真实模型的钱，且正常 UI 路径都显式传值，故列为残余口径，不单独阻塞。
+- **`restart` 失败无提示**：`App.tsx:243-246` 当 `api.restart` 返回 null（如本局模式目前不可用）只把 `restarting` 置 false，没有错误提示。
+- **前轮测试计划/实际不一致未更新**：本轮 `TEST-STRATEGY.md` 未改；Round 1 指出的“模式卡模型名/顶栏 existing”、“causeLabel 5 枚举 existing”、“本轮已跑 e2e”仍成立。此外本轮关键新逻辑的测试覆盖不足（见下）。
+
+### R2.5 变异探针（本轮新增）
+
+每个探针修改前断言目标字符串存在且唯一；跑定向测试后 `git checkout -- <file>` 恢复，之后 `git status --porcelain` 为空。
+
+| 编号 | 注入的退化 | 结果 |
+|---|---|---|
+| M1 | `decideWithinChat` 去掉 `withDeadline`，直接 `return deps.decide(input)` | `pnpm exec vitest run --project unit --project client --maxWorkers=2` **109 files / 1036 tests 全 passed**。狼聊新截止没有测试守卫。 |
+| M2 | 重试 `withDeadline` 的第二参数改成 `Number.POSITIVE_INFINITY`（取消重试截止） | 同一全量 unit/client 仍 **109 / 1036 全 passed**。重试新截止也没有测试守卫。 |
+| M3 | `TurnGate.report` 在 started+blocked 时不再设置 `pausedAt` | `tests/server/turn-gate.test.ts` **1 failed / 5 passed**；新暂停单测会红。 |
+| M4 | `routes/games.ts` 的 `aiMode === undefined && modes.modelAvailable` 加 `&& false` | `tests/server/ai-mode.test.ts` **1 failed / 3 passed**；新增缺模式测试会红。 |
+
+探针恢复后复跑 `pnpm test`：109 files / 1036；meta 7 / 35；exit 0。另做旧复现回归：
+
+- 首轮 `NIGHT_WOLF_CHAT` 悬挂脚本：本轮不再挂起（runGame 返回，`phase:'DAY_SPEECH'`，`hungCalls:4`，`degradedEvents:4`）。
+- 首轮 `REJECTED` 重试悬挂脚本：本轮返回并有 `phase:'FINISHED'`、`outcome:'finished'`（87ms）；但把重试结果改成 `degraded:true` 就会重现 R2-B1 的抛错。
+- 首轮未发 `/turn ready` 的狼聊 timer 脚本：本轮 `remainingSeconds:100 → 100`（不再是 100→99）。
+
+### R2.6 仍未验证
+
+- 真实模型一局/真实网络挂起：仍未验证（只用注入 `decide`/`decideFn` 与测试 key）。
+- 本轮 e2e 通过，但上一轮 `tests/e2e` 的 break-on-input 实现未修改；没有连续多次全量跑的统计证明它不再竞态（仅做了全量 1 次 + 单条 3 次）。
+- `pnpm test:perf`、WebKit 未跑；B-3 的“在途 AI deadline 不随暂停冻结”为代码推导，未做计时实跑。
+
+### R2.7 Round 2 结论
+
+**Changes requested。** B-2、B-4 可视为关闭；B-1、B-3、B-5 未关闭（R2-B1 是 B-1 的残余），且本轮新增 R2-B2（并发丢狼聊）与 R2-B3（暂停后失联永久挂起）为阻塞。修完这些并重新实跑全量门禁后再复审。

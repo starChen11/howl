@@ -732,6 +732,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     }
     let degraded = false;
     let timedOut = false;
+    let decisionDeadlineAt: number | null = null;
     let action: AgentDecision;
     if (!isAi && playerPhase) {
       const playerResult = await playerAction(seat, state.phase, deps, ctxFor(seat), record.gameId);
@@ -750,6 +751,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           action = cached;
           timedOut = cached.timedOut === true;
         } else {
+          decisionDeadlineAt = Date.now() + phaseBudgetMs(state.phase, deps);
           const outcome = await withDeadline(
             decide({
               seat,
@@ -767,7 +769,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
                   }
                 : {}),
             }),
-            phaseBudgetMs(state.phase, deps),
+            Math.max(0, decisionDeadlineAt - Date.now()),
           );
           timedOut = outcome.timedOut;
           action = outcome.timedOut ? { action: undefined } : outcome.value;
@@ -889,11 +891,18 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
             phase: state.phase,
             feedback: detail,
           }),
-          phaseBudgetMs(state.phase, deps),
+          Math.max(
+            0,
+            (decisionDeadlineAt ?? Date.now() + phaseBudgetMs(state.phase, deps)) - Date.now(),
+          ),
         );
-        const retry = retryOutcome.timedOut
-          ? { action: timeoutActionFor(retryState, seat) }
+        let retry = retryOutcome.timedOut
+          ? { action: timeoutActionFor(retryState, seat), degraded: true }
           : retryOutcome.value;
+        if (retry.action === undefined && retry.degraded === true) {
+          retry = { ...retry, action: timeoutActionFor(retryState, seat) };
+        }
+        const retryDegraded = retryOutcome.timedOut || retry.degraded === true;
         if (retry.action !== undefined) {
           const retryResult = await registry.submit(
             session,
@@ -904,7 +913,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           const retryRejected =
             retryResult.ok && retryResult.events.some((event) => event.type === 'REJECTED');
           if (retryResult.ok && !retryRejected) {
-            record = retryOutcome.timedOut
+            record = retryDegraded
               ? await registry.appendEvents(retryResult.record, [
                   {
                     gameId: retryResult.record.gameId,
@@ -1447,11 +1456,14 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     return outcome.timedOut ? undefined : outcome.value;
   };
   const markDegraded = async (seat: number): Promise<void> => {
-    if (registry.stateOf(record).phase !== 'NIGHT_WOLF_CHAT') return;
-    record = await registry.appendEvents(record, [
+    // 等模型时玩家可能经路由写入 WOLF_CHAT；必须重读最新事件流再追加，
+    // 不能用等待前的 record（否则会把并发发言覆盖掉）。
+    const latest = (await registry.getGame(record.gameId)) ?? record;
+    if (registry.stateOf(latest).phase !== 'NIGHT_WOLF_CHAT') return;
+    record = await registry.appendEvents(latest, [
       {
-        gameId: record.gameId,
-        seq: record.events.length + 1,
+        gameId: latest.gameId,
+        seq: latest.events.length + 1,
         ts: Date.now(),
         type: 'DEGRADED',
         visibleTo: 'public',

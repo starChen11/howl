@@ -17,6 +17,7 @@ export class TurnGate {
   /** 已经报过 ready 的 key；下个 key 的上报不能把前一个 ready 抹掉。 */
   private readonly readyKeys: string[] = [];
   private started: { key: string; at: number; pausedAt: number | null } | null = null;
+  private heartbeatAt = 0;
 
   constructor(
     options: {
@@ -34,6 +35,7 @@ export class TurnGate {
 
   /** 客户端上报当前回合是否可操作。ready 后可重复上报；blocked 兼作心跳。 */
   report(key: string, status: 'ready' | 'blocked'): void {
+    this.heartbeatAt = this.now();
     if (this.started?.key === key) {
       if (status === 'blocked') {
         this.started.pausedAt ??= this.now();
@@ -64,6 +66,7 @@ export class TurnGate {
       const now = this.now();
       if (this.readyKeys.includes(key)) {
         this.started = { key, at: now, pausedAt: null };
+        this.heartbeatAt = now;
         this.readyKeys.splice(this.readyKeys.indexOf(key), 1);
         return now;
       }
@@ -72,6 +75,7 @@ export class TurnGate {
       const waitLimit = report === undefined ? this.initialTimeoutMs : this.timeoutMs;
       if (now - seenAt >= waitLimit) {
         this.started = { key, at: now, pausedAt: null };
+        this.heartbeatAt = now;
         const index = this.readyKeys.indexOf(key);
         if (index !== -1) this.readyKeys.splice(index, 1);
         return now;
@@ -83,6 +87,7 @@ export class TurnGate {
   /** 当前 key 的正式起点；尚未 ready 时是 null（路由据此返回整轮时长，不预扣时间）。 */
   startedAtFor(key: string, now = this.now()): number | null {
     if (this.started?.key !== key) return null;
+    this.unfreezeAfterLostHeartbeat(now);
     // pausedAt 非空时把起点向后推「暂停了多久」，于是 now - 起点保持冻结。
     return this.started.pausedAt === null
       ? this.started.at
@@ -90,7 +95,17 @@ export class TurnGate {
   }
 
   isBlocked(key: string): boolean {
-    return this.started?.key === key && this.started.pausedAt !== null;
+    if (this.started?.key !== key) return false;
+    this.unfreezeAfterLostHeartbeat(this.now());
+    return this.started.pausedAt !== null;
+  }
+
+  private unfreezeAfterLostHeartbeat(now: number): void {
+    if (this.started?.pausedAt === null || this.started === null) return;
+    if (now - this.heartbeatAt < this.timeoutMs) return;
+    // 暂停期间 blocked 心跳断了：按失联放行，把已经暂停的这段时间记入起点。
+    this.started.at += now - this.started.pausedAt;
+    this.started.pausedAt = null;
   }
 }
 

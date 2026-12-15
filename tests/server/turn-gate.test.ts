@@ -77,4 +77,15 @@ describe('CR-020 · 真人回合可操作门闸', () => {
     expect(gate.isBlocked(key)).toBe(false);
     expect(Date.now() - (gate.startedAtFor(key) ?? 0)).toBeLessThanOrEqual(remainingAtPause);
   });
+
+  it('暂停后没有 blocked 心跳超时就自动解冻，不永久停表', async () => {
+    const gate = new TurnGate({ timeoutMs: 20, pollMs: 5 });
+    const key = turnKey('DAY_VOTE', 70, 1);
+    gate.report(key, 'ready');
+    await gate.waitForReady(key);
+    gate.report(key, 'blocked');
+    expect(gate.isBlocked(key)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(gate.isBlocked(key)).toBe(false);
+  });
 });

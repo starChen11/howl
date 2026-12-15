@@ -84,6 +84,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settlementSlow, setSettlementSlow] = useState(false);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const voiceResetPhase = useRef<string | null>(null);
   const timerPhase = useRef<string | null>(null);
 
@@ -207,6 +208,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   useEffect(() => {
     if (remaining !== 0 || view === null || view.view.phase === 'FINISHED') {
       setSettlementSlow(false);
+      setRetryNote(null);
       return;
     }
     setSettlementSlow(false);
@@ -507,8 +509,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const retrySettlement = async () => {
     try {
       const resumed = await api.resume(gameId);
-      setError(
-        resumed.started ? null : '服务端还在处理上一轮结算；若卡住，请刷新页面后查看对局状态。',
+      setRetryNote(
+        resumed.started
+          ? '已重新启动结算。'
+          : '服务端仍在处理上一轮，不会重复开循环；请稍后刷新查看。',
       );
       await refresh();
     } catch (cause) {
@@ -554,6 +558,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
               重新结算
             </button>
           ) : null}
+          {retryNote === null ? null : <span role="status">{retryNote}</span>}
         </p>
       ) : null}
       <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
