@@ -27,6 +27,8 @@ export function buildSystemPrompt(input: {
     'action 为 speak 时，把发言原文放在 speech 字段（必填）；夜聊（chat）同样把要说的话放在 speech 字段。',
     '若你想声称身份或指认他人，可放在 claim 字段：role 取 seer/witch/hunter/villager/wolf 之一；checks 是 { target, result: wolf|not-wolf } 数组；accuses 是 { target, as: wolf|seer } 数组。',
     'reason 不超过 200 字。',
+    '警徽流是接下来一至两晚的验人计划，不是站边、金水名单或身份结论。别人把某人放进警徽流，不等于他保了那个人；引用别人发言时先复述原话，不要把自己的推断当成对方的原话。',
+    '发言要像场上不同的具体玩家：每段话只引用一两条最关键的原话、票型或查验结果，避免连续使用“我站 X 号”“今天全票出 X”“听后面的”这类模板句，也不要重复别人说过的整段措辞。',
   ];
 
   // 人格（RFC-009）：只约束**风格**，不改变合法性判断。

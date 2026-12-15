@@ -36,6 +36,14 @@ export function Timeline({
               <span className="replay-timeline__degraded">降级</span>
             ) : null}
             <span className="replay-timeline__text">{entry.text}</span>
+            {degradedSet.has(entry.seq) ? (
+              <details className="replay-timeline__explain">
+                <summary>为什么降级？</summary>
+                <p>
+                  模型超时或调用失败，系统用一句短话补位；不是 AI 的原话。对局继续，结果不受影响。
+                </p>
+              </details>
+            ) : null}
           </li>
         ))}
       </ol>

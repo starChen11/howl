@@ -117,13 +117,19 @@ export function NightAction({
   }
 
   if (pending === 'witch') {
+    const canHeal = potions.heal === 'available' && killTarget !== null && killTarget !== selfSeat;
     return (
       <section className="night" aria-label={`${ROLE_LABELS.witch}用药`}>
         <p className="night__hint">
           今晚的刀口是 {killTarget === null ? '没人' : `${killTarget} 号`}。
         </p>
+        {potions.heal === 'available' && killTarget === selfSeat ? (
+          <p className="night__hint" role="note">
+            {ROLE_LABELS.witch}不能自救。你可以毒一名玩家，或不用药。
+          </p>
+        ) : null}
         <div className="night__buttons">
-          {potions.heal === 'available' && killTarget !== null ? (
+          {canHeal ? (
             <button type="button" className="button" onClick={() => onWitch(`heal:${killTarget}`)}>
               用解药救 {killTarget} 号
             </button>

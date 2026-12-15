@@ -12,6 +12,8 @@ export function GameMenu({
   phaseHint,
   voiceOn,
   onVoiceChange,
+  autoAdvance,
+  onAutoAdvanceChange,
   seatsPanel,
   eventsPanel,
   notesPanel,
@@ -22,6 +24,8 @@ export function GameMenu({
   phaseHint: string;
   voiceOn: boolean;
   onVoiceChange: (enabled: boolean) => void;
+  autoAdvance: boolean;
+  onAutoAdvanceChange: (enabled: boolean) => void;
   seatsPanel?: ReactNode;
   eventsPanel?: ReactNode;
   notesPanel?: ReactNode;
@@ -93,6 +97,14 @@ export function GameMenu({
                 onChange={(event) => onVoiceChange(event.target.checked)}
               />
               语音播报
+            </label>
+            <label className="menu__setting">
+              <input
+                type="checkbox"
+                checked={autoAdvance}
+                onChange={(event) => onAutoAdvanceChange(event.target.checked)}
+              />
+              语音播完后自动下一条
             </label>
             <p className="menu__hint">关闭后 AI 发言、狼队讨论和赛后拷问都不再播放语音。</p>
           </div>

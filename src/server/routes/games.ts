@@ -11,6 +11,7 @@ import {
 } from '@shared/api';
 import type { ProjectedContext } from '@shared/project';
 import type { PendingDecision } from '@shared/project';
+import type { GameState } from '@shared/domain';
 
 import { project } from '../project';
 import { loadPhaseTimers } from '../config/phase-timers';
@@ -29,6 +30,16 @@ import type { GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
+
+/** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
+export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
+  const player = state.seats.find((seat) => seat.seat === playerSeat);
+  return (
+    (state.phase === 'DAY_VOTE' || state.phase === 'DAY_VOTE_RUNOFF') &&
+    player?.alive === true &&
+    !(state.votes ?? []).some((vote) => vote.seat === playerSeat)
+  );
+}
 
 /**
  * 对局与会话的路由（RFC-008 §2.2）。
@@ -149,7 +160,11 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         (state.phase === 'NIGHT_WOLF_CHAT' || wolfVoting) && playerIsWolf
           ? record.playerSeat
           : (seatToSpeak(state) ?? nextActor(state));
-      const defaultPending = actor === record.playerSeat ? pendingForPhase(state.phase) : null;
+      // 白天投票权属于所有存活玩家，不按座位先后排队：不能在 nextActor 轮到自己
+      // 之前只给「弃权」。拿到回执的人仍由客户端显示已投票，不再可改票。
+      const canVoteNow = playerCanCastDayVote(state, record.playerSeat);
+      const defaultPending =
+        actor === record.playerSeat || canVoteNow ? pendingForPhase(state.phase) : null;
       const pending = (pendingParsed.data.pending ?? defaultPending) as PendingDecision | null;
       const view: ProjectedContext = project({
         state,

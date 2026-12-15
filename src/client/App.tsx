@@ -80,6 +80,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [replay, setReplay] = useState<ReplaySnapshot | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
+  const [autoAdvance, setAutoAdvance] = useState(true);
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -116,7 +117,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             : current;
         });
       }
-      setError(null);
     } catch (cause) {
       // 对局已被释放（GET 410）时仍然可以看复盘：这里退到复盘接口。
       setError(cause instanceof Error ? cause.message : '读取对局失败');
@@ -394,7 +394,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         </Suspense>
       );
     }
-    return <p role="status">正在载入对局…</p>;
+    return <p role="status">正在发牌…</p>;
   }
 
   if (view.view.phase === 'FINISHED' && replay !== null) {
@@ -436,12 +436,23 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const speechCopy = speechCopyFor(ctx.phase);
 
   const expose = async () => {
-    const result = await api.submit(gameId, {
-      action: { type: 'SELF_EXPOSE', ts: Date.now(), seat: ctx.self.seat },
-      expectedVersion: view.version,
-    });
-    if (!result.ok) setError(result.error.message);
-    await refresh();
+    try {
+      // 玩家可能开着确认条过了几个轮询；提交前取最新版本，避免一次 409 后就静默。
+      const latest = await api.game(gameId);
+      const result = await api.submit(gameId, {
+        action: { type: 'SELF_EXPOSE', ts: Date.now(), seat: latest.view.self.seat },
+        expectedVersion: latest.version,
+      });
+      if (!result.ok) {
+        setError(result.error.message);
+        await refresh();
+        return;
+      }
+      setError(null);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '自曝失败，请重试');
+    }
   };
 
   /** 警长类动作共用的提交路径（座位、时间戳、版本号都只有一处）。 */
@@ -591,6 +602,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             api={api}
             announcements={announcementsFrom(safeView, safeView.self.seat)}
             phaseHint={phaseHintOf(safeView, board)}
+            autoAdvance={autoAdvance}
             onActiveChange={setVoiceActive}
             onCurrentChange={setVoiceCurrent}
           />
@@ -847,6 +859,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         }
         voiceOn={voiceOn}
         onVoiceChange={setVoiceOn}
+        autoAdvance={autoAdvance}
+        onAutoAdvanceChange={setAutoAdvance}
         seatsPanel={<SeatGrid seats={board.seats} />}
         eventsPanel={<EventPanel entries={panelEntries} onJump={jumpTo} />}
         notesPanel={<Notepad gameId={gameId} />}

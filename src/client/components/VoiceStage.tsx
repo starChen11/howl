@@ -15,6 +15,7 @@ export function VoiceStage({
   api,
   announcements,
   phaseHint,
+  autoAdvance = true,
   onActiveChange,
   onCurrentChange,
 }: {
@@ -22,6 +23,8 @@ export function VoiceStage({
   api: ApiClient;
   announcements: Announcement[];
   phaseHint?: string;
+  /** 默认播完自动去下一条；设置里可以关掉。 */
+  autoAdvance?: boolean;
   onActiveChange: (active: boolean) => void;
   onCurrentChange: (current: Announcement | null) => void;
 }) {
@@ -103,6 +106,18 @@ export function VoiceStage({
       if (utterance !== null) window.speechSynthesis?.cancel();
     };
   }, [api, current, gameId]);
+
+  useEffect(() => {
+    if (!autoAdvance || current === null) return;
+    const local = token.current;
+    // 浏览器 TTS 在部分窗口/语音包下不触发 onend，也不能让读了十几秒的玩家
+    // 一直等语音状态。按文本长度给一个自动推进兜底，设置可关。
+    const delay = Math.min(20_000, Math.max(4_000, 2_000 + current.text.length * 60));
+    const timer = setTimeout(() => {
+      if (local === token.current) setCurrent(null);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [autoAdvance, current]);
 
   useEffect(() => {
     return () => {

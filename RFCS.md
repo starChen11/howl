@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.167 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 · 最后更新 2026-12-15
+> 版本 v2.168 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 · 最后更新 2026-12-15
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -62,6 +62,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | In progress |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
 
@@ -96,6 +97,7 @@
 | RFC-023 | 014, 022 | — |
 | RFC-024 | 004, 022 | — |
 | RFC-025 | 011, 012, 018 | — |
+| RFC-026 | — | — |
 
 **可并行分支**（顺序实现时无意义，多人协作有用）：
 
@@ -1336,6 +1338,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-15 | v2.168 | CR-021 / RFC-026：第二轮真实体验的 11 条修复，涉及女巫自救、白天投票候选、狼人自曝回执、复盘本地化、降级说明、提示词与交互打磨 |
 | 2026-12-15 | v2.167 | CR-020：体验报告后的阻断修复与模式透明。FR-46/47/48、F62/63/64、RUL-22/23；相关 RFC 的 Implementation Notes 记入本轮，不改既有规则语义 |
 | 2026-12-09 | v2.166 | CR-019：新增 RFC-025（F60/F61，Large，Planned）；语音从 v1 Won't 调整为后续 Should |
 | 2026-12-04 | v2.165 | CHANGE-REQUEST-018 / RFC-024：首夜与放逐遗言（RUL-19）。新增 RFC-024（F59，Medium）；PRD FR-43 / FEATURES F59 / TEST-STRATEGY / 代码同步 |

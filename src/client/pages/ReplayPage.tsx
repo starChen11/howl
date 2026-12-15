@@ -11,6 +11,7 @@ import { PerspectiveFilter } from '../components/PerspectiveFilter';
 import { ThoughtCard } from '../components/ThoughtCard';
 import { Timeline } from '../components/Timeline';
 import { PostmortemPanel, type PostmortemEntry } from '../components/PostmortemPanel';
+import { eventTypeLabel } from '../replay-labels';
 
 type Panel = 'seats' | 'perspective' | 'timeline' | 'thoughts' | 'postmortem' | null;
 
@@ -25,6 +26,16 @@ export interface ReplayPageProps {
   postmortem?: (body: PostmortemRequest) => Promise<PostmortemResponse>;
   playerSeat?: number;
   voiceEnabled?: boolean;
+}
+
+function whenLabel(seq: number, timeline: ReplaySnapshot['timeline']): string {
+  let latest = timeline[0];
+  for (const entry of timeline) {
+    if (entry.seq <= seq) latest = entry;
+    else break;
+  }
+  if (latest === undefined) return '开局';
+  return latest.day === 0 ? '开局' : dayLabel(latest.day, latest.phase);
 }
 
 /**
@@ -258,10 +269,10 @@ export function ReplayPage({
                       <h3>{perspective.seat} 号当时知道什么</h3>
                       <ul>
                         {perspective.view.publicEvents.map((event) => (
-                          <li key={`pub-${event.seq}`}>公开：{event.type}</li>
+                          <li key={`pub-${event.seq}`}>公开：{eventTypeLabel(event.type)}</li>
                         ))}
                         {perspective.view.privateEvents.map((event) => (
-                          <li key={`priv-${event.seq}`}>私有：{event.type}</li>
+                          <li key={`priv-${event.seq}`}>私有：{eventTypeLabel(event.type)}</li>
                         ))}
                       </ul>
                     </section>
@@ -294,7 +305,10 @@ export function ReplayPage({
                         );
                       }}
                     >
-                      <ThoughtCard thought={thought} />
+                      <ThoughtCard
+                        thought={thought}
+                        when={whenLabel(thought.seq, snapshot.timeline)}
+                      />
                     </button>
                   ))}
                 </section>

@@ -343,7 +343,12 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
         });
         break;
       case 'DEGRADED':
-        entries.push({ seq: event.seq, day, phase, text: `${String(payload['seat'])} 号发言降级` });
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${String(payload['seat'])} 号发言降级：模型超时或调用失败，系统已用短句替代`,
+        });
         break;
       case 'GAME_ENDED':
         entries.push({

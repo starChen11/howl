@@ -7,6 +7,7 @@ import { ownDayVote } from '@client/game-state';
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
 import type { ProjectedContext } from '@shared/project';
+import { NightAction } from '@client/components/NightAction';
 
 afterEach(cleanup);
 
@@ -128,5 +129,28 @@ describe('CR-020 · 竞选时间标签', () => {
     const tag = await screen.findByText('竞选发言');
     expect(tag.closest('li')?.textContent).toContain('第 1 天');
     expect(tag.closest('li')?.textContent).not.toContain('第 1 夜');
+  });
+});
+
+describe('RFC-026 · 女巫自救入口', () => {
+  it('刀口是自己时不显示可点的解药按钮，给出不能自救的说明', () => {
+    render(
+      <NightAction
+        pending="witch"
+        targets={[2]}
+        potions={{ heal: 'available', poison: 'available' }}
+        killTarget={1}
+        selfSeat={1}
+        wolfVotes={[]}
+        onChat={() => undefined}
+        onTarget={() => undefined}
+        onWitch={() => undefined}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /用解药救/ })).toBeNull();
+    expect(screen.getByText(/女巫不能自救/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '用毒药毒 2 号' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '不用药' })).toBeTruthy();
   });
 });

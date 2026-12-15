@@ -135,6 +135,7 @@ describe('AC-7 / AC-14 · 降级标注与再来一局', () => {
   it('推理卡展示 reason 与 claim', () => {
     render(
       <ThoughtCard
+        when="第 1 天 · 发言"
         thought={{
           seq: 4,
           seat: 1,

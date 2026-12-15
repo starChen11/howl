@@ -80,6 +80,20 @@ if (!capabilities.ok) {
   );
 } else {
   const seedParam = new URLSearchParams(window.location.search).get('seed');
+  const loadingParams = new URLSearchParams(window.location.search);
+  const starting =
+    loadingParams.get('home') !== '1' && (loadingParams.has('game') || loadingParams.has('seed'));
+  // 进入 `?game=` / `?seed=` 后，boot() 还要等 session / 建局 / /play；
+  // 这段时间不能留白屏（体验报告：确认模式后 2–5 秒看不到任何反馈）。
+  if (starting) {
+    root.render(
+      <StrictMode>
+        <main className="fallback" role="status">
+          <p>正在发牌…</p>
+        </main>
+      </StrictMode>,
+    );
+  }
 
   void boot()
     .then(async (entry) => {

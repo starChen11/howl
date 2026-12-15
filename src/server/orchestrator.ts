@@ -1007,7 +1007,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
             : decided.type === 'BADGE_TRANSFER' && decided.target === 'tear'
               ? '撕毁警徽'
               : decided.type === 'SHERIFF_ORDER'
-                ? `方向：${decided.direction}`
+                ? `方向：${decided.direction === 'clockwise' ? '顺时针' : '逆时针'}`
                 : undefined;
       record = await registry.appendEvents(record, [
         {

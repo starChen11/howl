@@ -664,3 +664,19 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 12 | `tests/server/llm/prompts.test.ts`：普通发言有结论—理由—投票结构与分人格长度预算；真实模型效果需手工复测 | unit + manual | partially | Should |
 | 13 | `tests/client/spectator.test.tsx` 已断言死因显为中文；`causeLabel` 覆盖 5 种枚举 | client | existing | Must |
 | 14 | `pnpm typecheck && pnpm lint && pnpm test` + 本轮已跑 Chromium e2e；真实模型手工复测列为后续 | 门禁 + 手工 | partially | Must |
+
+## RFC-026: 第二轮体验报告后的修复
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/client/playtest-ui.test.tsx`：女巫刀口是自己时无自救按钮、说明不能自救，毒药与不用药仍可用 | client | existing | Must |
+| 2 | `tests/server/day-vote-visibility.test.ts`：玩家 3/7 号、前面玩家未投票时仍有 DAY_VOTE 投票权；已投/非投票阶段为 false（路线调用点接线只做类型检查） | server | partially | Must |
+| 3 | `tests/client/shoot.test.tsx`：自曝提交用确认前重新抓取的最新版本；被拒后刷新仍显示错误（完整 SELF_EXPOSE 走完白天的 e2e 未新增） | client | partially | Must |
+| 4 | `tests/client/replay-i18n.test.tsx`：视角无裸英文事件枚举，未知事件中文兜底 | client | existing | Should |
+| 5 | 同上：推理角色/方向为中文，「第 N 步」显示为天数/阶段 | client | existing | Should |
+| 6 | `tests/client/replay-i18n.test.tsx`：降级白话原因与可展开说明（未改 DEGRADED payload） | client | existing | Should |
+| 7 | `tests/server/llm/prompts.test.ts`：警徽流是验人计划、引用原话、去模板化约束 | server | existing | Should |
+| 8 | `tests/client/voice-stage.test.tsx`：语音播完自动下一条；关闭开关后需手动 | client | existing | Should |
+| 9 | `tests/e2e/game.spec.ts`：确认模式后立即显示「正在发牌…」（延迟 GET 制造窗口），不白屏 | e2e | existing | Should |
+| 10 | `tests/client/shoot.test.tsx`：猎人开枪第一次点击只弹确认，确认才提交，取消不提交 | client | existing | Should |
+| 11 | `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm test:e2e`；真实模型人工观察 | 门禁 + 手工 | existing | Must |

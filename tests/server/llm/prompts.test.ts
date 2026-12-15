@@ -487,3 +487,19 @@ describe('RFC-022 · 警长/竞选上下文进入提示', () => {
     expect(prompt).toContain('自曝跳过发言');
   });
 });
+
+describe('RFC-026 · 警徽流语义与去模板化提示', () => {
+  it('明确警徽流是验人计划，不是站边或身份结论', () => {
+    const prompt = buildSystemPrompt({ personaId: null, mode: 'slaughter-side' });
+    expect(prompt).toContain('警徽流是接下来一至两晚的验人计划');
+    expect(prompt).toContain('不是站边、金水名单或身份结论');
+    expect(prompt).toContain('引用别人发言时先复述原话');
+  });
+
+  it('要求引用具体证据并降低重复模板句', () => {
+    const prompt = buildSystemPrompt({ personaId: null, mode: 'slaughter-side' });
+    expect(prompt).toContain('引用一两条最关键的原话、票型或查验结果');
+    expect(prompt).toContain('避免连续使用');
+    expect(prompt).toContain('听后面的');
+  });
+});

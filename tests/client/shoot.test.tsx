@@ -18,14 +18,20 @@ import type { ProjectedContext } from '@shared/project';
 afterEach(cleanup);
 
 describe('ShootInput', () => {
-  it('列出目标并可选择不开枪', async () => {
+  it('开枪目标先确认；取消不提交，确认才提交', async () => {
     const user = userEvent.setup();
     const picked: (number | null)[] = [];
     render(<ShootInput targets={[2]} onShoot={(target) => picked.push(target)} />);
 
     await user.click(screen.getByRole('button', { name: '开枪带走 2 号' }));
-    await user.click(screen.getByRole('button', { name: '不开枪' }));
+    expect(picked).toEqual([]);
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(picked).toEqual([]);
 
+    await user.click(screen.getByRole('button', { name: '开枪带走 2 号' }));
+    await user.click(screen.getByRole('button', { name: '确认开枪' }));
+    expect(picked).toEqual([2]);
+    await user.click(screen.getByRole('button', { name: '不开枪' }));
     expect(picked).toEqual([2, null]);
   });
 });
@@ -71,6 +77,7 @@ describe('出局后的猎人界面', () => {
 
     await screen.findByRole('button', { name: '开枪带走 3 号' });
     await user.click(screen.getByRole('button', { name: '开枪带走 3 号' }));
+    await user.click(screen.getByRole('button', { name: '确认开枪' }));
 
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]).toMatchObject({
@@ -390,8 +397,9 @@ describe('狼人自曝入口', () => {
       pending: null,
       legalTargets: [],
     };
+    let version = 5;
     const client = {
-      game: async () => ({ version: 5, view }),
+      game: async () => ({ version, view }),
       openStream: () => () => undefined,
       draft: async () => undefined,
       submit: async (_gameId: string, body: unknown) => {
@@ -404,11 +412,46 @@ describe('狼人自曝入口', () => {
 
     render(<App gameId="g" client={client} />);
 
+    await screen.findByRole('button', { name: /自曝身份/ });
+    version = 8;
     await user.click(await screen.findByRole('button', { name: /自曝身份/ }));
     await user.click(screen.getByRole('button', { name: '确认自曝' }));
 
     await waitFor(() => expect(submitted).toHaveLength(1));
-    expect(submitted[0]).toMatchObject({ action: { type: 'SELF_EXPOSE', seat: 1 } });
+    expect(submitted[0]).toMatchObject({
+      action: { type: 'SELF_EXPOSE', seat: 1 },
+      expectedVersion: 8,
+    });
+  });
+
+  it('自曝被服务端拒绝时，刷新后仍能看到错误，不静默消失', async () => {
+    const user = userEvent.setup();
+    const view = {
+      ...hunterView(),
+      self: { seat: 1, role: 'wolf', alive: true, personaId: null },
+      phase: 'DAY_SPEECH',
+      aliveSeats: [1, 2, 3],
+      deadSeats: [],
+      pending: null,
+      legalTargets: [],
+    };
+    const client = {
+      game: async () => ({ version: 5, view }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({
+        ok: false as const,
+        error: { code: 'VERSION_CONFLICT' as const, message: '版本不匹配' },
+      }),
+      truth: async () => null,
+      replay: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+    await user.click(await screen.findByRole('button', { name: /自曝身份/ }));
+    await user.click(screen.getByRole('button', { name: '确认自曝' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('版本不匹配');
   });
 
   it('非狼看不到自曝按钮', async () => {

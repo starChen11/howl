@@ -415,6 +415,23 @@ test.describe('首页入口（RFC-016）', () => {
       timeout: 60_000,
     });
   });
+
+  test('确认模式后显示「正在发牌…」，不出现白屏', async ({ page }) => {
+    await page.goto('/?home=1');
+    await page.getByRole('button', { name: '开始一局' }).click();
+    await page.locator('input[name="ai-mode"][value="scripted"]').check();
+    await page.route('**/api/games/*', async (route) => {
+      if (route.request().method() === 'GET') {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+      await route.continue();
+    });
+    await page.getByRole('button', { name: '确认用「离线演示」开局' }).click();
+    await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('.app').or(page.getByRole('heading', { name: '复盘' }))).toBeVisible({
+      timeout: 60_000,
+    });
+  });
 });
 
 test.describe('猎人出局（回归：曾经卡死）', () => {
@@ -450,6 +467,7 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
     const shoot = page.getByRole('button', { name: /开枪带走 \d+ 号/ }).first();
     await expect(shoot).toBeVisible();
     await shoot.click();
+    await page.getByRole('button', { name: '确认开枪' }).click();
 
     // 交枪之后才恢复观战条与真相入口；这局也可能直接结束（seed=2 常在第一晚就终局）
     await expect(

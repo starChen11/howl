@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { VoiceStage } from '@client/components/VoiceStage';
@@ -80,5 +80,39 @@ describe('RFC-025 · VoiceStage 队列', () => {
       </StrictMode>,
     );
     expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+  });
+
+  it('RFC-026：默认自动推进下一条，关闭后同时间内仍停在本句', () => {
+    vi.useFakeTimers();
+    try {
+      const { spoken, api } = setup();
+      const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+      const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
+      const props = {
+        gameId: 'g',
+        api,
+        onCurrentChange: () => undefined,
+        onActiveChange: () => undefined,
+      };
+      const view = render(<VoiceStage {...props} announcements={[]} />);
+      view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
+      expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句']);
+      view.unmount();
+
+      spoken.length = 0;
+      const manual = render(<VoiceStage {...props} autoAdvance={false} announcements={[]} />);
+      manual.rerender(<VoiceStage {...props} autoAdvance={false} announcements={[first]} />);
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

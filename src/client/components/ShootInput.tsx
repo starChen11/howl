@@ -11,19 +11,42 @@ export function ShootInput({
   targets: number[];
   onShoot: (target: number | null) => void;
 }) {
+  const [confirming, setConfirming] = useState<number | null>(null);
+
   return (
     <section className="shoot" aria-label="开枪">
       <p className="shoot__hint">你出局了，但可以开枪带走一个人。</p>
-      <div className="shoot__buttons">
-        {targets.map((seat) => (
-          <button key={seat} type="button" className="button" onClick={() => onShoot(seat)}>
-            开枪带走 {seat} 号
+      {confirming === null ? (
+        <div className="shoot__buttons">
+          {targets.map((seat) => (
+            <button key={seat} type="button" className="button" onClick={() => setConfirming(seat)}>
+              开枪带走 {seat} 号
+            </button>
+          ))}
+          <button type="button" className="button" onClick={() => onShoot(null)}>
+            不开枪
           </button>
-        ))}
-        <button type="button" className="button" onClick={() => onShoot(null)}>
-          不开枪
-        </button>
-      </div>
+        </div>
+      ) : (
+        <div className="shoot__buttons" role="group" aria-label="确认开枪">
+          <p>确认开枪带走 {confirming} 号？</p>
+          <button
+            type="button"
+            className="button button--danger"
+            onClick={() => {
+              const seat = confirming;
+              setConfirming(null);
+              onShoot(seat);
+            }}
+          >
+            确认开枪
+          </button>
+          <button type="button" className="button" onClick={() => setConfirming(null)}>
+            取消
+          </button>
+        </div>
+      )}
     </section>
   );
 }
+import { useState } from 'react';
