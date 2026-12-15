@@ -185,3 +185,86 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=2 --seed=1
 - AC2/4/5/6/9 至少各加一条走真实组件/路由的集成测试，并把 `TEST-STRATEGY.md` 的 `Exists?` 从 `existing` 按实际回填；设置菜单和自曝成功路径建议加 Playwright 冒烟。
 - `TEST-STRATEGY.md:3` 的 `RFCS.md` 版本仍为 v2.167（登记本评审后 RFCS 为 v2.169），基线「16 个 RFC、222 条验收标准」也未随新增 RFC 更新。
 - `ShootInput.tsx` 的 `useState` import 放到文件顶部；`whenLabel` 可补无更早 timeline 的边界用例。
+
+---
+
+## Round 2 -- 2026-12-15
+
+**复核对象**：`e7ec005`（父提交 `5c7dda5`）对 Round 1 B1–B5 的修复。**只做窄复核**：只检查 B1–B5 及其回归锁，未重新全量审阅 11 条 AC。**结论：Changes requested（B1、B4 仍未完全闭合；B2、B3、B5 行为闭合）。**
+
+### 1. 实跑
+
+```text
+$ pnpm typecheck        exit 0
+$ pnpm lint             exit 0
+$ pnpm format:check     All matched files use Prettier code style!（exit 0）
+$ pnpm test
+ Test Files  111 passed (111)
+      Tests  1049 passed (1049)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e
+  18 passed (4.1m)
+```
+
+- HEAD `e7ec005`，开工时 `git status --porcelain` 为空；未做 `git commit`。
+- 探针全部从 `/tmp/howl-rfc026-review-r2/backup/` 文件备份恢复；7 个文件的 SHA-256 与备份一致，临时探针文件已删除，`git status --porcelain` 为空。恢复后重跑 `pnpm test` 为 111 files / 1049 tests + meta 35 tests。
+- 恢复后的一次 `pnpm test:e2e` 出现 Firefox 主路径 `waitForMyTurn` 超时（1 failed / 17 passed）；该用例单独重试 1 passed，随后重跑全量 18 passed（4.1m）。这是一次不可复现的波动，不作为本轮代码阻塞。
+
+### 2. B1–B5 闭合结论
+
+| 项 | 状态 | 复核结论 |
+|---|---|---|
+| **B1 / AC8 关闭自动推进** | **部分闭合（阻塞）** | `autoAdvance=false` 时 `onend`/watchdog 的行为已修（带两条播报的临时探针 2/2 passed），但新增测试没有真的锁住它，且 Round 1 同一条中的默认 timer 提前截断语音仍原样存在。 |
+| **B2 / AC9 加载错误** | **闭合** | `App.tsx:410-418` 在 `view === null` 的分支也渲染 `role=alert`；`refresh` 的 `api.replay` 异常被内层 catch（`:132-137`）；`Home.tsx:123-124` 等待态为「正在发牌…」；`tests/e2e/game.spec.ts:436-448` 的延迟 App chunk e2e 能打红 `main.tsx:88-96` 的删除。 |
+| **B3 / AC6 DEGRADED 字段** | **闭合（行为/契约）** | 可选 `reason` / `phase` / `fallbackText` 已进 `GameEventMap`（`src/shared/events.ts:301-307`）与 Zod schema（`src/shared/schemas.ts:388-393`）；`orchestrator`、`speak`、`turn` 的主要降级发射点带上字段；`snapshot` 展示 `fallbackText`（`snapshot.ts:345-356`），新测试 `tests/server/replay.test.ts:126-142` 会红。非阻塞观察：`snapshot` 不消费 `reason`/`phase`，白话理由仍是通用句；旧事件用通用说明的兜底仍保留。 |
+| **B4 / AC11 + TEST-1 回归锁** | **部分闭合（阻塞）** | ReplayPage DOM 锁、buildTimeline 文案锁、main 初始占位 e2e 锁已成立（M4/M4b/M6/M7 均打红）；但 AC2 的路由接线锁、AC8 设置菜单锁、AC3 自曝成功路径锁仍不存在，B1 的新 onend/watchdog 断言是空断言，B5 也没有永久回归测试。 |
+| **B5 / 错误状态清理** | **行为闭合** | `errorAt` + `reportError`（`App.tsx:92-96`）使成功轮询 3 秒后清错（`:102-104`），各成功动作也 `setError(null)`。临时 fake-timer 探针：初始 GET 失败后恢复成功、推进 3.5s，`role=alert` 消失且射击界面出现（1 passed）。**但没有新增永久测试**。 |
+
+### 3. 仍未闭合的阻塞项
+
+#### R2-B1a · AC8：默认自动推进仍在真实语音结束前触发，且未获用户接受
+
+`VoiceStage.tsx:112-122` 的 4–20 秒定时器仍是「按文本长度」在 `autoAdvance` 为真时直接 `setCurrent(null)`，不看 utterance 的 `onend`；随后播报 effect 的 cleanup 在 `:105-108` 调用 `speechSynthesis.cancel()`，会取消尚未播完的 utterance。默认测试 `tests/client/voice-stage.test.tsx:101-104` 在**没有触发 onend** 的情况下推进 4,000ms 就断言第二条开始，正是该行为。普通发言预算 40–150 字（`prompts/base.ts:44-48`）换算的 timer 只有约 4.4–11 秒，长句会被提前截断。RFC-026:65 的 Implementation Notes 仍自认「如果语音播放慢于该预算会提前取消当前语音」。
+
+Round 1 的 B1 就包含这一点，本轮只修了关闭开关的分支；AC8 的「默认语音播完自动推进」仍不成立，也没有用户对该缩减的同意。**关闭 B1 需改为以真实播放结束为主、仅在没有可用 TTS 时兜底，或拿到明确的产品接受并记录。**
+
+#### R2-B1b · 新加的关闭分支回归断言是空断言
+
+`tests/client/voice-stage.test.tsx:108-121` 的 manual 分支只传 `announcements={[first]}`（`first` 是仅有的一条），所以无论 `onend`、8 秒 watchdog 或 60 秒定时器是否被 `autoAdvance` 把关，之后都没有第二条可播，`expect(spoken).toEqual(['第一句'])` 永远成立。实跑 R2-M1：同时删掉 `VoiceStage.tsx:93,102` 两处 `&& autoAdvanceRef.current`，`voice-stage.test.tsx` 仍 2/2 passed。
+
+行为探针则确认源码修复本身有效：带 `[first, second]` 的 manual `autoAdvance=false` 临时测试，`onend` 后与推进 60s 后均只有「第一句」（2/2 passed）。但回归锁必须把 manual 分支改成 `announcements={[first, second]}`（或断言 `spoken` 无第二条）才有牙。
+
+#### R2-B4a · AC2 的路由调用点仍未被测试锁住
+
+`defaultPendingForViewer`（`src/server/routes/games.ts:44-52`）本身已有单测，但 `tests/server/day-vote-visibility.test.ts:7-21` 只调用这个 helper，不调用 `GET /api/games/:id`。实跑 R2-M5：把 `src/server/routes/games.ts:175` 的接线换回旧式 `actor === record.playerSeat ? pendingForPhase(state.phase) : null`，该测试仍 1/1 passed。Round 1 要求的「实际 GET 路由响应」仍缺；按 TEST-1，「玩家 3/7 号首帧有候选」这一接线回归不会变红。
+
+#### R2-B4b · 其余 Round 1 B4 子项未补，B5 无永久测试
+
+- AC8 设置入口：全仓 `grep autoAdvance` 仍只命中 `tests/client/voice-stage.test.tsx` 的 `VoiceStage` prop；没有渲染 `GameMenu`、没有测 checkbox 可见/可切换、没有测 `App` 的默认值 true 与 `onAutoAdvanceChange` 接线。改坏设置菜单不会红。
+- AC3 成功路径：`tests/client/shoot.test.tsx` 仍是「提交最新版本」和「失败错误保留」两个单测；没有断言成功点击后留下 `SELF_EXPOSE`、白天结束或出现轮转。RFC-026:63 仍承认「原有 e2e 无自曝成功路径的完整回归」。
+- B5 的 3 秒自动清除与动作成功清错没有留在仓库的测试；只有审查者临时探针验证。
+
+### 4. Round 2 变异探针（均已恢复）
+
+| 探针 | 注入（断言目标存在后替换） | 定向测试 | 结果 |
+|---|---|---|---|
+| R2-M1 | `VoiceStage.tsx:93,102` 删掉两处 `&& autoAdvanceRef.current` | `client/voice-stage.test.tsx` | **2 passed** → 新断言无牙 |
+| R2-M2 | `App.tsx:410-418` 删除加载错误块，回旧 `<p>正在发牌…</p>` | `client/playtest-ui.test.tsx` | **1 failed / 5 passed** → B2 锁有效 |
+| R2-M4 | `ReplayPage.tsx` 改回裸 `event.type` +「第 N 步」 | `client/replay.test.tsx` | **1 failed / 9 passed** → 集成锁有效 |
+| R2-M4b | 只把 `when` 改回「第 N 步」 | `client/replay.test.tsx` | **1 failed / 9 passed** → `when` 锁有效 |
+| R2-M5 | `routes/games.ts:175` 绕过 `defaultPendingForViewer` | `unit/day-vote-visibility.test.ts` | **1 passed** → 路由接线未锁 |
+| R2-M6 | `snapshot.ts:350` 降级文案改回旧「N 号发言降级」 | `unit/replay.test.ts` | **1 failed / 19 passed** → B3 文案锁有效 |
+| R2-M7 | 删除 `main.tsx:88-96` 初始占位 | `e2e -g 首次载入在 App 脚本未到` | **1 failed** → 新 e2e 锁有效 |
+
+行为探针（未留仓库）：
+
+- manual `autoAdvance=false` + `[first, second]`：`onend` 与推进 60s 均不播第二条（2/2 passed）——B1 的关闭分支行为已修。
+- 初始 GET 失败、恢复成功并推进 3.5s：alert 清空、射击按钮出现（1 passed）——B5 行为已修。
+
+### 5. 最终结论
+
+- **Overall Risk Level：High**（B1 的默认语音截断仍在；B4 的回归锁仍不完整）。
+- **B2、B3 闭合；B5 行为闭合但无永久测试；B1、B4 仍阻塞。** 虽然 `typecheck` / `lint` / `format:check` / `test` / `e2e` 全绿，仍不能置 `Reviewed`；`RFCS.md` 状态为 `Changes requested`。
+- 主要修复方向：默认语音等待 `onend`（不要把会先于 TTS 完成的长度估算 timer 当作提前清空的理由）；把 manual 测试改成两条队列；给实际 GET 路由补一条 `pending/legalTargets` 回归；补 GameMenu/autoAdvance 与自曝成功路径的回归测试及 B5 的永久测试。

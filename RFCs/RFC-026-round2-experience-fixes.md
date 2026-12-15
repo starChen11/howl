@@ -54,15 +54,15 @@
 - 自曝：`App.tsx` 的 `expose` 先 `api.game` 重新取最新版本再提交，捕获异常并保留错误；`refresh()` 不再在每次成功轮询时清掉 `error`。这是本轮根据「确认无反应」最先能复现的错误通道：旧实现 `setError` 后立刻 `refresh()`，而 `refresh()` 无条件 `setError(null)`。
 - 复盘：新增 `replay-labels.ts`（全事件中文化、未知类型「其他事件」、方向本地化）；`ReplayPage` 视角改用中文标签；`ThoughtCard` 用「第 X 天 · 阶段」替代「第 N 步」；服务端 `AI_THOUGHT.detail` 的方向也改中文；降级时间线改为白话「模型超时或调用失败，系统已用短句替代」并加可展开说明。
 - 提示词：`buildSystemPrompt` 增加警徽流语义（是验人计划，不是站边/金水/身份结论）、引用原话、去模板化约束。
-- 交互：`ShootInput` 两步确认；`main.tsx` 在 `?game=` / `?seed=` 启动期间先渲染「正在发牌…」，`App` 数据加载占位也改为同一句话，`Home` 的等待按钮同样是「正在发牌…」；`VoiceStage` 默认按文本长度自动下一条，`GameMenu` 设置可关；`autoAdvance=false` 时 `onend` 和 watchdog 也不会自动切下一条。
-- 验证（2026-12-15）：`pnpm typecheck`、`pnpm lint`、`pnpm format:check` 通过；`pnpm test` 111 files / 1049 tests + meta 35 tests；`pnpm test:e2e` 18 passed；`pnpm build` 通过（meta 内）。
+- 交互：`ShootInput` 两步确认；`main.tsx` 在 `?game=` / `?seed=` 启动期间先渲染「正在发牌…」，`App` 数据加载占位也改为同一句话，`Home` 的等待按钮同样是「正在发牌…」；`VoiceStage` 默认在 `speechSynthesis.speaking` 不为 true 时自动下一条，`GameMenu` 设置可关；`autoAdvance=false` 时 `onend` 和 watchdog 也不会自动切下一条。
+- 验证（2026-12-15）：`pnpm typecheck`、`pnpm lint`、`pnpm format:check` 通过；`pnpm test` 111 files / 1051 tests + meta 35 tests；`pnpm test:e2e` 18 passed；`pnpm build` 通过（meta 内）。
 - 文件：`src/client/App.tsx`、`src/client/main.tsx`、`src/client/replay-labels.ts`、`src/client/components/{GameMenu,NightAction,ShootInput,ThoughtCard,Timeline,VoiceStage}.tsx`、`src/client/pages/ReplayPage.tsx`、`src/server/{orchestrator,llm/prompts/base,replay/snapshot,routes/games}.ts`、对应测试与文档。
 - 偏差/未完全验证：
   1. `DEGRADED` 已扩展可选 `reason`、`phase`、`fallbackText`，主要发射点带原因/省略式替代短句；旧事件没有这些字段时仍显示通用说明。不是每条降级路径都有可读原因。
   2. 白天投票的自动化测 `playerCanCastDayVote`、`defaultPendingForViewer`（actor 不是玩家时仍给 vote）和投影条件；没有真实浏览器中玩家 3/7 号首帧的 e2e。
   3. 自曝的根因按最可能路径（旧版本号 409 + 被 refresh 清掉错误）修复；未在真实 CUA 重放 G7，新增单测覆盖了「提交前取最新版本」和「错误刷新后不消失」，原有 e2e 无自曝成功路径的完整回归。
   4. 「模板化」和「警徽流误读」属于模型质量，只能保证提示词约束存在并做真实模型人工抽测；本轮没有重新跑真实模型。
-  5. `autoAdvance` 的语音兜底按文本长度 2s + 60ms/字（4–20 秒）自动推进；这是为了处理 TTS 的 onend 不触发，但如果语音播放慢于该预算会提前取消当前语音。关闭开关后 onend/watchdog 也不会自动走。
+  5. `autoAdvance` 用 500ms 轮询 `speechSynthesis.speaking` 兜底，不按文本长度硬切语音；关闭开关后 onend/watchdog 也不会自动走。
 
 ### Round 1 评审后的修复（2026-12-15）
 
@@ -71,3 +71,4 @@
 - `DEGRADED` 加可选字段 `reason` / `phase` / `fallbackText`，schema 同步；`buildTimeline` 展示原因和替代发言。
 - 增加 `defaultPendingForViewer` 路由级 helper 测试、ReplayPage DOM 测试（视角枚举、第 N 步）、buildTimeline 降级文案测试。
 - `refresh` 用 `errorAt` 保留新错误至少 3 秒后清掉旧错误，所有成功动作清 `error`；不再永久残留，也仍能看见服务端拒绝。
+- Round 2 复核后：自动推进改为轮询 `speechSynthesis.speaking`；路由级 GET 测试实际跑过 `buildApp` + 停在 DAY_VOTE 的 runGame；新增设置菜单默认值/关闭的同页测试；`autoAdvance=false` 的测试现在带第二条发言，能抓住 onend/watchdog 绕过开关的回归。

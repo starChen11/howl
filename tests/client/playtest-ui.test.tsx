@@ -175,3 +175,41 @@ describe('RFC-026 · 对局加载失败', () => {
     expect(screen.getByText('正在发牌…')).toBeTruthy();
   });
 });
+
+describe('RFC-026 · 自动推进设置', () => {
+  it('设置菜单的「语音播完后自动下一条」默认勾选，并可关闭', async () => {
+    const ctx = {
+      self: { seat: 1, role: 'villager', alive: true, personaId: null },
+      phase: 'DAY_SPEECH',
+      day: 1,
+      aliveSeats: [1],
+      deadSeats: [],
+      publicEvents: [],
+      privateEvents: [],
+      knowledge: {
+        teammates: [],
+        checks: [],
+        potions: { heal: 'available', poison: 'available' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+      legalTargets: [],
+      pending: null,
+    } as unknown as ProjectedContext;
+    const client = {
+      game: async () => ({ version: 1, view: ctx }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      voiceStatus: async () => undefined,
+      turnStatus: async () => undefined,
+    } as unknown as ApiClient;
+    render(<App gameId="g" client={client} />);
+    fireEvent.click(await screen.findByRole('button', { name: /菜单/ }));
+    fireEvent.click(screen.getByRole('tab', { name: '设置' }));
+    const checkbox = screen.getByRole('checkbox', { name: '语音播完后自动下一条' });
+    expect((checkbox as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(checkbox);
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+  });
+});

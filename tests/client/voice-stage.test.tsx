@@ -106,7 +106,9 @@ describe('RFC-025 · VoiceStage 队列', () => {
 
       spoken.length = 0;
       const manual = render(<VoiceStage {...props} autoAdvance={false} announcements={[]} />);
-      manual.rerender(<VoiceStage {...props} autoAdvance={false} announcements={[first]} />);
+      manual.rerender(
+        <VoiceStage {...props} autoAdvance={false} announcements={[first, second]} />,
+      );
       act(() => {
         vi.advanceTimersByTime(4_000);
       });

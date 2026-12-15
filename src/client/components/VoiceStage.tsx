@@ -111,14 +111,12 @@ export function VoiceStage({
 
   useEffect(() => {
     if (!autoAdvance || current === null) return;
-    const local = token.current;
-    // 浏览器 TTS 在部分窗口/语音包下不触发 onend，也不能让读了十几秒的玩家
-    // 一直等语音状态。按文本长度给一个自动推进兜底，设置可关。
-    const delay = Math.min(20_000, Math.max(4_000, 2_000 + current.text.length * 60));
-    const timer = setTimeout(() => {
-      if (local === token.current) setCurrent(null);
-    }, delay);
-    return () => clearTimeout(timer);
+    // 浏览器 TTS 在部分窗口/语音包下不触发 onend。不要按文本长度硬切语音：
+    // 轮询 speechSynthesis.speaking，真正说完（或浏览器明确未在播）才自动下一条。
+    const timer = setInterval(() => {
+      if (window.speechSynthesis?.speaking !== true) setCurrent(null);
+    }, 500);
+    return () => clearInterval(timer);
   }, [autoAdvance, current]);
 
   useEffect(() => {
