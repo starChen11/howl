@@ -194,12 +194,13 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   }, [api, gameId, refresh]);
 
   useEffect(() => {
+    if (deciding && (blockingOpen || voiceActive)) return;
     const timer = setInterval(
       () => setRemaining((value) => (value === null ? null : Math.max(0, value - 1))),
       1_000,
     );
     return () => clearInterval(timer);
-  }, []);
+  }, [blockingOpen, voiceActive, deciding]);
 
   // 计时归零后服务端应在短时间内用合法默认动作结算。仍无进展时给出可见状态与重试，
   // 不再把玩家留在「时间到」的死画面里（CR-020 / RUL-22）。
@@ -233,12 +234,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   );
 
   const restart = useCallback(() => {
+    const aiMode = view?.ai?.mode;
+    if (aiMode === undefined) {
+      setError('缺少本局 AI 模式，无法确认再来一局');
+      return;
+    }
     setRestarting(true);
-    void api.restart().then((nextGameId) => {
+    void api.restart(aiMode).then((nextGameId) => {
       if (nextGameId !== null) window.location.search = `?game=${nextGameId}`;
       else setRestarting(false);
     });
-  }, [api]);
+  }, [api, view?.ai?.mode]);
 
   const jumpTo = useCallback((seq: number) => {
     setHighlight(seq);
@@ -500,7 +506,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   const retrySettlement = async () => {
     try {
-      await api.resume(gameId);
+      const resumed = await api.resume(gameId);
+      setError(
+        resumed.started ? null : '服务端还在处理上一轮结算；若卡住，请刷新页面后查看对局状态。',
+      );
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '重新结算失败');

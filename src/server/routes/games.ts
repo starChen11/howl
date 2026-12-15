@@ -81,6 +81,11 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
 
     const { session } = await resolveSession(registry, request, reply, production);
     const modes = aiModesResponse();
+    if (parsed.data.aiMode === undefined && modes.modelAvailable) {
+      return reply
+        .code(400)
+        .send(validationError('真实模型可用时必须明确选择 AI 模式，不能由服务端默认代替确认'));
+    }
     const aiMode = parsed.data.aiMode ?? defaultAiMode();
     if (aiMode === 'model' && !modes.modelAvailable) {
       return reply.code(400).send(validationError(modes.unavailableReason ?? '真实模型当前不可用'));
@@ -154,10 +159,10 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       });
 
       let timer = phaseTimer(record, state.phase, loadPhaseTimers());
-      if (timer !== null && actor === record.playerSeat && state.phase !== 'NIGHT_WOLF_CHAT') {
+      if (timer !== null && actor === record.playerSeat) {
         const startedAt = channels
           .turnFor(record.gameId)
-          .startedAtFor(turnKey(state.phase, state.seq, record.playerSeat));
+          .startedAtFor(turnKey(state.phase, state.day, record.playerSeat));
         // 真人回合尚未「可操作」时返回整轮时长，不预扣语音/弹窗的时间（RUL-23）。
         timer = phaseTimer(
           record,
@@ -364,7 +369,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     const state = registry.stateOf(record);
     channels
       .turnFor(record.gameId)
-      .report(turnKey(state.phase, state.seq, record.playerSeat), body.status);
+      .report(turnKey(state.phase, state.day, record.playerSeat), body.status);
     return reply.send({ ok: true });
   });
 

@@ -63,4 +63,26 @@ describe('CR-020 · 开局 AI 模式透明', () => {
       else process.env.HOWL_FAKE_AI = previous;
     }
   });
+
+  it('真实模型可用时缺少 aiMode 不会替玩家默认确认，必须显式提交', async () => {
+    const prevKey = process.env.DEEPSEEK_API_KEY;
+    const prevFake = process.env.HOWL_FAKE_AI;
+    process.env.DEEPSEEK_API_KEY = 'test-key';
+    delete process.env.HOWL_FAKE_AI;
+    try {
+      const app = buildApp();
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/games',
+        payload: { mode: 'slaughter-side' },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: 'VALIDATION_FAILED' });
+    } finally {
+      if (prevKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = prevKey;
+      if (prevFake === undefined) delete process.env.HOWL_FAKE_AI;
+      else process.env.HOWL_FAKE_AI = prevFake;
+    }
+  });
 });

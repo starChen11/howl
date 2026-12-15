@@ -16,7 +16,7 @@ export class TurnGate {
   private readonly seenAt: { key: string; at: number }[] = [];
   /** 已经报过 ready 的 key；下个 key 的上报不能把前一个 ready 抹掉。 */
   private readonly readyKeys: string[] = [];
-  private started: { key: string; at: number } | null = null;
+  private started: { key: string; at: number; pausedAt: number | null } | null = null;
 
   constructor(
     options: {
@@ -34,7 +34,15 @@ export class TurnGate {
 
   /** 客户端上报当前回合是否可操作。ready 后可重复上报；blocked 兼作心跳。 */
   report(key: string, status: 'ready' | 'blocked'): void {
-    if (this.started?.key === key) return;
+    if (this.started?.key === key) {
+      if (status === 'blocked') {
+        this.started.pausedAt ??= this.now();
+      } else if (this.started.pausedAt !== null) {
+        this.started.at += this.now() - this.started.pausedAt;
+        this.started.pausedAt = null;
+      }
+      return;
+    }
     const seen = this.seenAt.find((entry) => entry.key === key);
     if (seen === undefined) this.seenAt.push({ key, at: this.now() });
     else seen.at = this.now();
@@ -55,7 +63,7 @@ export class TurnGate {
     for (;;) {
       const now = this.now();
       if (this.readyKeys.includes(key)) {
-        this.started = { key, at: now };
+        this.started = { key, at: now, pausedAt: null };
         this.readyKeys.splice(this.readyKeys.indexOf(key), 1);
         return now;
       }
@@ -63,7 +71,7 @@ export class TurnGate {
       const seenAt = report?.at ?? waitStartedAt;
       const waitLimit = report === undefined ? this.initialTimeoutMs : this.timeoutMs;
       if (now - seenAt >= waitLimit) {
-        this.started = { key, at: now };
+        this.started = { key, at: now, pausedAt: null };
         const index = this.readyKeys.indexOf(key);
         if (index !== -1) this.readyKeys.splice(index, 1);
         return now;
@@ -73,12 +81,26 @@ export class TurnGate {
   }
 
   /** 当前 key 的正式起点；尚未 ready 时是 null（路由据此返回整轮时长，不预扣时间）。 */
-  startedAtFor(key: string): number | null {
-    return this.started?.key === key ? this.started.at : null;
+  startedAtFor(key: string, now = this.now()): number | null {
+    if (this.started?.key !== key) return null;
+    // pausedAt 非空时把起点向后推「暂停了多久」，于是 now - 起点保持冻结。
+    return this.started.pausedAt === null
+      ? this.started.at
+      : this.started.at + (now - this.started.pausedAt);
+  }
+
+  isBlocked(key: string): boolean {
+    return this.started?.key === key && this.started.pausedAt !== null;
   }
 }
 
-/** 门闸 key：同一局的同一回合。seq 变了就是另一个回合。 */
-export function turnKey(phase: string, seq: number, seat: number): string {
-  return `${phase}|${seq}|${seat}`;
+/**
+ * 门闸 key：同一局、同一天、同一阶段的同一席位。
+ *
+ * 不能用 `state.seq`：玩家当狼时「选目标但未确认」是合法非终结动作，会改 seq；
+ * 同一次等待却仍在继续，key 变了就会把显示计时重置回满格。用 day + phase + seat
+ * 就既不会在选目标时变，也不会跨天/跨阶段撞车。
+ */
+export function turnKey(phase: string, day: number, seat: number): string {
+  return `${phase}|${day}|${seat}`;
 }

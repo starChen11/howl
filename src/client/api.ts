@@ -92,12 +92,14 @@ export class ApiClient {
   }
 
   /** 到点仍未推进时的恢复入口；与开局入口同一接口，服务端保证幂等。 */
-  async resume(gameId: string): Promise<boolean> {
+  async resume(gameId: string): Promise<{ started: boolean }> {
     const response = await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/play`, {
       method: 'POST',
       credentials: 'same-origin',
     });
-    return response.ok;
+    if (!response.ok) return { started: false };
+    const body = (await response.json()) as { started?: boolean };
+    return { started: body.started === true };
   }
 
   /** 赛后拷问/甩锅（RFC-023）。 */
@@ -124,6 +126,7 @@ export class ApiClient {
 
   /** 新建一局并启动（「再来一局」）。 */
   async restart(
+    aiMode: AiMode,
     mode: 'slaughter-side' | 'slaughter-all' = 'slaughter-side',
   ): Promise<string | null> {
     const created = await this.fetchImpl(`${this.baseUrl}/api/games`, {
@@ -131,7 +134,11 @@ export class ApiClient {
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       // 再来一局换一个玩家座位，避免每次都是 1 号。
-      body: JSON.stringify({ mode, playerSeat: Math.floor(Math.random() * 9) + 1 }),
+      body: JSON.stringify({
+        mode,
+        aiMode,
+        playerSeat: Math.floor(Math.random() * 9) + 1,
+      }),
     });
     if (!created.ok) return null;
     const body = (await created.json()) as { gameId?: string };

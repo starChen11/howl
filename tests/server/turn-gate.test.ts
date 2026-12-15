@@ -60,4 +60,21 @@ describe('CR-020 · 真人回合可操作门闸', () => {
     const at = await gate.waitForReady(turnKey('DAY_SPEECH', 50, 1));
     expect(at).toBeGreaterThan(0);
   });
+
+  it('计时开始后 blocked 会冻结起点，ready 后只补回暂停的那段', async () => {
+    const gate = new TurnGate({ timeoutMs: 500, pollMs: 5 });
+    const key = turnKey('DAY_SPEECH', 60, 1);
+    gate.report(key, 'ready');
+    await gate.waitForReady(key);
+    gate.report(key, 'blocked');
+    expect(gate.isBlocked(key)).toBe(true);
+    const atPause = Date.now();
+    const remainingAtPause = atPause - (gate.startedAtFor(key, atPause) ?? atPause);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const later = Date.now();
+    expect(later - (gate.startedAtFor(key, later) ?? later)).toBe(remainingAtPause);
+    gate.report(key, 'ready');
+    expect(gate.isBlocked(key)).toBe(false);
+    expect(Date.now() - (gate.startedAtFor(key) ?? 0)).toBeLessThanOrEqual(remainingAtPause);
+  });
 });

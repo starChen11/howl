@@ -20,13 +20,17 @@ export interface HttpInputChannelOptions {
 
 interface Pending {
   resolve: (input: PlayerInput) => void;
-  timer: ReturnType<typeof setTimeout>;
+  promptKind: InputPrompt['kind'];
 }
 
 export class HttpInputChannel implements InputChannel {
   private readonly now: () => number;
   private readonly timeoutMs: number;
   private pending: Pending | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private remainingMs = 0;
+  private armedAt = 0;
+  private paused = false;
   /** 当前这一轮的草稿（客户端每敲几个字同步一次）。 */
   private draft = '';
 
@@ -43,25 +47,53 @@ export class HttpInputChannel implements InputChannel {
   read(prompt: InputPrompt): Promise<PlayerInput> {
     this.close();
     this.draft = '';
+    this.remainingMs = prompt.timeoutMs;
+    this.paused = false;
 
     return new Promise<PlayerInput>((resolve) => {
-      const timer = setTimeout(() => {
-        this.pending = undefined;
-        // 超时：交出**已输入的内容**（AC-6）。草稿由 `setDraft` 同步上来；
-        // 没同步过就是空 → 弃权。
-        const text = this.draft;
-        this.draft = '';
-        // 行动类轮询（狼队聊天室每 200ms 读一次）不能用“空超时=skip”，
-        // 否则玩家会被轮询本身自动当成点了准备。
-        resolve(
-          prompt.kind === 'action' && text.trim() === ''
-            ? { kind: 'timeout', text: '' }
-            : normalizeInput({ text, timedOut: true }),
-        );
-      }, prompt.timeoutMs);
-
-      this.pending = { resolve, timer };
+      this.pending = { resolve, promptKind: prompt.kind };
+      this.armTimer();
     });
+  }
+
+  private armTimer(): void {
+    if (this.pending === undefined || this.paused) return;
+    this.armedAt = this.now();
+    this.timer = setTimeout(() => this.expire(), this.remainingMs);
+  }
+
+  private expire(): void {
+    const pending = this.pending;
+    if (pending === undefined) return;
+    this.pending = undefined;
+    this.timer = undefined;
+    // 超时：交出**已输入的内容**（AC-6）。草稿由 `setDraft` 同步上来；
+    // 没同步过就是空 → 弃权。
+    const text = this.draft;
+    this.draft = '';
+    // 行动类轮询（狼队聊天室每 200ms 读一次）不能用“空超时=skip”，
+    // 否则玩家会被轮询本身自动当成点了准备。
+    pending.resolve(
+      pending.promptKind === 'action' && text.trim() === ''
+        ? { kind: 'timeout', text: '' }
+        : normalizeInput({ text, timedOut: true }),
+    );
+  }
+
+  /** 阻塞弹窗/语音出现时冻结这一轮计时；已输入的草稿保留。 */
+  pause(): void {
+    if (this.pending === undefined || this.paused) return;
+    this.remainingMs = Math.max(0, this.remainingMs - (this.now() - this.armedAt));
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.paused = true;
+  }
+
+  /** 阻塞结束后继续用剩下的时间，不把等待时间扣回玩家。 */
+  resume(): void {
+    if (this.pending === undefined || !this.paused) return;
+    this.paused = false;
+    this.armTimer();
   }
 
   /** 客户端同步草稿；超时与 `submit` 都用它。 */
@@ -74,7 +106,8 @@ export class HttpInputChannel implements InputChannel {
     const pending = this.pending;
     if (pending === undefined) return false;
 
-    clearTimeout(pending.timer);
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
     this.pending = undefined;
     this.draft = '';
     pending.resolve(normalizeInput({ text, timedOut: false }));
@@ -84,7 +117,8 @@ export class HttpInputChannel implements InputChannel {
   close(): void {
     const pending = this.pending;
     if (pending === undefined) return;
-    clearTimeout(pending.timer);
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
     this.pending = undefined;
     this.draft = '';
   }

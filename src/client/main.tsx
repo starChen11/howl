@@ -43,6 +43,8 @@ async function boot(): Promise<
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       mode: 'slaughter-side',
+      // `?seed=` 是 e2e / 调试直达入口，没有模式卡；绝不能因此默认选真实模型。
+      aiMode: 'scripted',
       seed: Number(seedParam),
       ...(seat === null ? {} : { playerSeat: Number(seat) }),
     }),
