@@ -680,3 +680,17 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 9 | `tests/e2e/game.spec.ts`：确认模式后立即显示「正在发牌…」（延迟 GET 制造窗口）；延迟 App chunk 单独验证 `?game=` 首次载入的 main 初始占位，不白屏 | e2e | existing | Should |
 | 10 | `tests/client/shoot.test.tsx`：猎人开枪第一次点击只弹确认，确认才提交，取消不提交 | client | existing | Should |
 | 11 | `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm test:e2e`；真实模型人工观察 | 门禁 + 手工 | existing | Must |
+
+## RFC-027: AI 发言真人声线与人格语境演绎
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/server/voice.test.ts` + `tests/client/voice-stage.test.tsx`：TTS 就绪时 AI 发言走 audio/WAV，不走 speechSynthesis | server + client | planned | Must |
+| 2 | `tests/server/voice-profiles.test.ts`：12 个人格各有唯一、非空的声线档案，同一人格映射稳定（座位分配接线待实现） | server | partially | Must |
+| 3 | `tests/server/voice-profiles.test.ts`：同一人格在遗言/夜聊/普通发言得到不同演绎指令；结构化 claim 的查杀/指认会改变指令 | server | existing | Must |
+| 4 | `tests/client/voice-stage.test.tsx`：sidecar 401/500/超时/离线自动回退旧语音或文字；VoiceGate 门闸不受影响 | client | planned | Must |
+| 5 | `tests/server/voice.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；不信任客户端文本 | server | planned | Must |
+| 6 | `tests/security/voice-isolation.test.ts`：事件流无音频/参考样本；LLM prompt 无音频；client build 无 TTS 地址/密钥 | security | planned | Must |
+| 7 | 既有 `voice-gate.test.ts`、`voice-stage.test.tsx`、`turn-gate.test.ts` 与 e2e 回归全绿 | 回归 | planned | Must |
+| 8 | `tests/e2e/voice-tts.spec.ts`：用 fake TTS 走「发言 → 合成 → 播放 → 下一条」 | e2e | planned | Should |
+| 9 | 真实 CosyVoice 3 benchmark：同句首包延迟、音频质量、M2 内存；手工记录（非硬门槛） | manual | planned | Should |
