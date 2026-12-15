@@ -469,3 +469,59 @@ $ git diff --check ca92ce6^ ca92ce6  # 无输出，exit 0
 ### R2.7 Round 2 结论
 
 **Changes requested。** B-2、B-4 可视为关闭；B-1、B-3、B-5 未关闭（R2-B1 是 B-1 的残余），且本轮新增 R2-B2（并发丢狼聊）与 R2-B3（暂停后失联永久挂起）为阻塞。修完这些并重新实跑全量门禁后再复审。
+
+---
+
+## Round 3 -- 2026-12-15
+
+**复审对象**：`c2e6c9a`（父 `ca92ce6`），只做窄复核。diff 涉及 `App.tsx`、`server/channels/turn.ts`、`server/orchestrator.ts` 与一条新单测（含 Round 2 评审记录）；按委托只追加本 Round 3 记录，未改 `src/`、测试或需求文档。
+
+**最终结论：仍为 Changes requested。** R2-B1、R2-B2、R2-B3 的已报路径已关闭；**B-5 只有稳定回执，仍没有恢复能力**，按委托如实保留为阻塞。另有一条 cached 截止共享的残余和测试缺口，见下。
+
+### R3.1 逐项复核
+
+| 项目 | 复核结果 | 结论 |
+|---|---|---|
+| R2-B1 retry `degraded` + 共享首次截止 | `retry.degraded === true` 且 `action === undefined` 现在走 `timeoutActionFor(retryState, seat)`；成功后补 `DEGRADED`。重跑 Round 2 的 `retry-degraded` 脚本：`outcome:'resolved'`、`retryCalls:1`、`phase:'FINISHED'`、`degradedEvents:1`。| **关闭（所报路径）** |
+| R2-B1 共享首次截止 | 新增 `decisionDeadlineAt`。计时脚本：`seerMs=100`，第一次 `decide` 等 83ms 后返回一个引擎不接受的动作，重试 `decide` 永不返回；在 `firstAt+135ms` 时对局已 `FINISHED` 且 `degradedEvents:1`（若重试重新拿满 100ms，此刻应仍在 `NIGHT_SEER`）。| **关闭（非 cached 路径）** |
+| R2-B2 `markDegraded` 重读最新 record | 现在先 `getGame` 取 `latest`，以 `latest.events.length+1` 追加。重跑 Round 2 丢更新脚本：`submittedPlayerChat:true`、`playerChatSurvived:true`，玩家的 `WOLF_CHAT_POSTED` 与 AI 的均在，`degradedEvents:1`。| **关闭** |
+| R2-B3 暂停后 15 秒无心跳自动解冻 | 新增 `heartbeatAt` 与 `unfreezeAfterLostHeartbeat(now)`；`isBlocked` / `startedAtFor` 会触发。新单测通过（7 条）；旧脚本 300ms 后 `gateStillBlockedAfter300msWithoutReady:false`。按 orchestrator 的 100ms watcher 组合（`TurnGate` + `HttpInputChannel` pause/resume）实跑：约 60ms 超时后输入拿到 timeout 结果 `{kind:'skip'}`，`seenFalse:true`。| **关闭** |
+| B-5 重新结算 | `retryNote` 状态不会被 `refresh()` 的 `setError(null)` 清掉；只有 `remaining !== 0`、视角为 null 或 FINISHED 时清空，所以它确实是稳定的可见回执。但 `/api/games/:id/play` 对 `running` 循环仍回 200 `{started:false}`，`GameLoop.start` 仍不打断/重建正在运行的循环；消息内容本身写着“服务端仍在处理上一轮，不会重复开循环；请稍后刷新查看。”这只是告知，不是重试/恢复。| **未关闭（稳定回执已修）** |
+
+### R3.2 本轮实跑
+
+```text
+$ pnpm typecheck && pnpm lint && pnpm format:check   # exit 0
+All matched files use Prettier code style!
+
+$ pnpm exec vitest run --project unit \
+    tests/server/turn-gate.test.ts tests/server/playtest-regressions.test.ts tests/server/ai-mode.test.ts
+ Test Files  3 passed (3)
+      Tests  15 passed (15)          # turn-gate 7 / ai-mode 4 / playtest 4
+
+$ pnpm test
+ Test Files  109 passed (109)
+      Tests  1037 passed (1037)      # Round 2 的 1036 + 本轮心跳单测 1
+ Test Files  7 passed (7)
+      Tests  35 passed (35)          # meta
+（exit 0）
+
+$ pnpm build                         # client 154 / server 77 modules; exit 0
+$ pnpm test:e2e                      # 16 passed (4.0m); exit 0
+```
+
+### R3.3 仍保留的阻塞与残余
+
+1. **B-5（阻塞，未关闭）**：见 R3.1。`retryNote` 的文案与持久性已通过代码复核确认（`App.tsx:208-217` 只在 remaining 非 0/FINISHED 时清空；`:512-516` 设置；`:561` 渲染），不再被 150ms 的 refresh 吞掉。但没有中断/重建 `running` 的机制，`GameLoop.start` 仍立即返回 false。当前需求“超过宽限可重试 / 异常停滞时提供恢复入口”仍未满足；若产品决定接受“仅告知仍在处理中”代替恢复，这是需求降级，需要用户确认，不应由评审静默放过。
+2. **共享首次截止的 cached 分支仍有小缺口（代码可见，未实跑触发）**：`decisionDeadlineAt` 只在非 cached 分支设置（`orchestrator.ts:748-754`）。如果 `voteBatch` 中的 cached 决策被引擎拒绝，进入 `879-898` 的 retry 时 `decisionDeadlineAt` 仍为 `null`，`896` 的 `?? Date.now() + phaseBudgetMs(...)` 又给完整一轮预算。被拒的 cached 决策很少见，但这是同一 RUL-22 的残余；建议在 prefetch/cached 路径也记录该批的绝对截止。
+3. **本轮没有为 R2-B1/B2/B5 添加回归测试**：新增的只有 `turn-gate.test.ts` 的心跳解冻一条。为此我做了 1 个探针：把 `unfreezeAfterLostHeartbeat` 的阈值判断强制为 return（永不自动解冻），`tests/server/turn-gate.test.ts` **1 failed / 6 passed**；随后 `git checkout -- src/server/channels/turn.ts` 恢复，复跑 7 passed。Round 2 的 M1/M2（删除狼聊/重试 withDeadline 仍全绿）所揭示的“新截止无测试守卫”仍未改变。该测试缺口不单独阻塞，但建议补上。
+
+### R3.4 未验证/未重跑
+
+- 本轮未重跑 selfplay、`test:perf`、WebKit；未做真实模型手工一局。
+- 用临时脚本重跑的是 Round 2 的注入复现（不是仓库测试）；临时脚本均在 `/tmp`，未改仓库。
+- 本轮只在恢复探针后复跑了 `tests/server/turn-gate.test.ts`，此前已跑完整 `pnpm test` 与 `pnpm test:e2e`。
+
+### R3.5 Round 3 结论
+
+**Changes requested。** R2-B1、R2-B2、R2-B3 关闭；B-5 仍未提供真正的恢复入口，只补了稳定回执；cached 截断共享为小残余。没有新的 Must 回归，但在 B-5 被处理（或需求方明确接受回执代替恢复）前，CR-020 仍不能标为 Reviewed。
