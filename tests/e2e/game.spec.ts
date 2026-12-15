@@ -432,6 +432,20 @@ test.describe('首页入口（RFC-016）', () => {
       timeout: 60_000,
     });
   });
+
+  test('?game= 首次载入在 App 脚本未到时也先显示「正在发牌…」', async ({ page }) => {
+    const created = await page.request.post('/api/games', {
+      data: { mode: 'slaughter-side', seed: 13, aiMode: 'scripted' },
+    });
+    const { gameId } = (await created.json()) as { gameId: string };
+    await page.route(/\/assets\/App-.*\.js$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await route.continue();
+    });
+    await page.goto(`/?game=${gameId}`);
+    await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
+  });
 });
 
 test.describe('猎人出局（回归：曾经卡死）', () => {

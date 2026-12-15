@@ -142,7 +142,7 @@ export function degradeEvents(input: {
     ts: input.ts,
     type: 'DEGRADED',
     visibleTo: 'public',
-    payload: { seat: input.seat },
+    payload: { seat: input.seat, reason: 'model-error', fallbackText: input.text },
   };
   const speech: EventEnvelope = {
     gameId: input.gameId,

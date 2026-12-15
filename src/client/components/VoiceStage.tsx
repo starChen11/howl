@@ -37,6 +37,8 @@ export function VoiceStage({
   const seen = useRef(0);
   const initialized = useRef(false);
   const token = useRef(0);
+  const autoAdvanceRef = useRef(autoAdvance);
+  autoAdvanceRef.current = autoAdvance;
 
   useEffect(() => {
     const last = announcements.at(-1)?.seq ?? 0;
@@ -88,7 +90,7 @@ export function VoiceStage({
     // 用文本长度估一个兜底时长，超时自动推进，避免和服务端一起卡住。
     const watchdog = setTimeout(
       () => {
-        if (local === token.current) setCurrent(null);
+        if (local === token.current && autoAdvanceRef.current) setCurrent(null);
       },
       Math.min(60_000, Math.max(8_000, current.text.length * 300)),
     );
@@ -97,7 +99,7 @@ export function VoiceStage({
       current.seat,
       window.speechSynthesis?.getVoices() ?? [],
       () => {
-        if (local === token.current) setCurrent(null);
+        if (local === token.current && autoAdvanceRef.current) setCurrent(null);
       },
     );
     return () => {

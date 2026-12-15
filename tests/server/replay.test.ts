@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildReplaySnapshot, buildThoughts } from '@server/replay/snapshot';
+import { buildReplaySnapshot, buildThoughts, buildTimeline } from '@server/replay/snapshot';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { scriptedAgent } from '@server/ai/agent';
@@ -121,6 +121,24 @@ describe('AC-7 · degraded 与事件一一对应', () => {
     expect(
       buildReplaySnapshot(state, events, { gameId: 'g', seed: 1, finishedAt: 0 }).degraded,
     ).toEqual([4, 9]);
+  });
+
+  it('RFC-026：降级时间线写明白话原因并可带替代发言', () => {
+    const timeline = buildTimeline(
+      { seats: [] } as never,
+      [
+        {
+          gameId: 'g',
+          seq: 1,
+          ts: 0,
+          type: 'DEGRADED',
+          visibleTo: 'public',
+          payload: { seat: 5, reason: 'timeout', fallbackText: '我先过。' },
+        },
+      ] as never,
+    );
+    expect(timeline[0]?.text).toContain('模型超时或调用失败');
+    expect(timeline[0]?.text).toContain('替代发言：我先过。');
   });
 });
 

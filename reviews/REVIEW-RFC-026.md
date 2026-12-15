@@ -1,0 +1,187 @@
+# REVIEW-RFC-026 · RFC-026 Round 1 独立评审
+
+- **评审日期**：2026-12-15
+- **评审对象**：`5c7dda5`（父提交 `f6c1107`）相对父提交的实现；以 `changes/CHANGE-REQUEST-021.md`、`RFCs/RFC-026-round2-experience-fixes.md` 为准
+- **评审方式**：全新上下文；只读仓库并实跑；未使用实现者的推理作为证据
+- **最终结论**：**Changes requested**
+
+## Round 1 -- 2026-12-15
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，`node v22.22.2`，`pnpm 10.33.0`，工作目录 `/Users/chenxin/Desktop/project/dsh-project/howl`，HEAD `5c7dda5`；开始及探针恢复后 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+（无诊断，exit 0）
+
+$ pnpm lint
+> eslint .
+（无诊断，exit 0）
+
+$ pnpm format:check
+Checking formatting...
+All matched files use Prettier code style!
+（exit 0）
+
+$ pnpm test
+ Test Files  111 passed (111)
+      Tests  1046 passed (1046)
+（unit + client，exit 0）
+
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（meta，exit 0）
+
+$ pnpm build
+vite v8.3.8 building client environment for production...
+✓ 155 modules transformed.
+✓ built in 123ms
+vite v8.3.8 building ssr environment for production...
+✓ 77 modules transformed.
+✓ built in 32ms
+（exit 0）
+
+$ pnpm test:e2e
+  17 passed (4.1m)
+（Chromium 15 + Firefox 2，exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=2 --seed=1
+跑完 2 局：成 2 / 败 0；狼人胜率 50.0%；平均 120.5 条事件、0.1 秒
+（exit 0；selfplay 不是本 RFC 的验收项，只作冒烟）
+```
+
+- 单元、客户端、meta 用例均通过；`tests/meta/coverage.test.ts` 的引擎覆盖率门禁也通过，当前总覆盖为行 1104/1151（95.91%）、分支 852/972（87.65%）。
+- 本 RFC 没有性能验收项，`pnpm test:perf` 未跑。
+- 审查开始时工作树 clean，未做 `git commit`。没有 `src/engine/` 改动。
+- 探针后恢复证据见第 5 节；恢复后重新跑 `pnpm test`（111 files / 1046 tests + meta 7 files / 35 tests）与 `pnpm test:e2e`（17 passed）均通过。
+
+### 2. Product Type 与检查范围
+
+`PRD.md` 的 Product Type 是 **game（主）+ web app（交付形态）**。本轮按这两类检查玩家可见行为、测试证据、安全性与浏览器/无障碍主路径；没有 mobile app、library/SDK、CLI、service/API、data pipeline 的独立交付检查，故这些维度 N/A。真实模型质量不自动化（RFC-026 Implementation Notes 第 4 条）；本轮没有使用真实 API key 复跑模型。
+
+### 3. 逐条验收标准矩阵
+
+| AC | 结论 | 行为与“会红”的证据 |
+|---|---|---|
+| 1 女巫自救 | **PASS** | `tests/client/playtest-ui.test.tsx` 断言无解药按钮、有「女巫不能自救」、毒药与不用药仍在。M1 去掉 `killTarget !== selfSeat` 后 1 failed / 4 passed（AC1 用例变红）。 |
+| 2 白天投票候选 | **PARTIAL（行为通过，回归锁不足）** | 审查者临时路由探针（未留文件）用玩家 3 号：进入 `DAY_VOTE` 时 `nextActor(state)=1`，`GET /api/games/:id` 仍返回 `pending='vote'`、`legalTargets=[1,2,4,5,6,'abstain']`。但新增的 `tests/server/day-vote-visibility.test.ts` 只调用 helper；M2 删掉 `routes/games.ts:167` 的 `canVoteNow` 接线后该测试仍 1/1 green。 |
+| 3 狼人自曝 | **PARTIAL** | M3 把 `expectedVersion` 改回旧 `view.version` → 用例 1 failed（期望 8，收到 5）；M4 在 `refresh()` 加回 `setError(null)` → 「自曝被拒绝」用例 1 failed（找不到 alert）。这两点有锁。但成功路径没有断言 `SELF_EXPOSE` 留下、白天结束的真实 UI 回归（RFC-026:63 自己承认）；现有测试只断言提交载荷与错误保留。 |
+| 4 复盘视角本地化 | **PARTIAL（行为通过，集成锁不足）** | `replay-labels.ts` 覆盖 `GAME_EVENT_TYPES` 全部 39 个类型，并有未知类型「其他事件」直接单测。M5 把 `ReplayPage.tsx:271-275` 改回裸 `event.type` 后，`replay-i18n` + `replay` 共 12/12 仍 green——测试只调用 helper，没有渲染「视角」面板。 |
+| 5 推理中文化 | **PARTIAL（行为通过，集成锁不足）** | `ThoughtCard` 单测能拦住角色和目标方向英文；`ReplayPage.tsx:31-39,308-310` 的 `whenLabel` 接线未被测试覆盖。M5 同时把这里改回「第 N 步」仍 12/12 green。 |
+| 6 降级可解释 | **NEEDS WORK / 规范退化** | `Timeline.tsx:39-45` 的 `<details>` 与白话文案有单测；但 `DEGRADED` 仍是 `{ seat }`（`src/shared/events.ts:301`），没有 RFC §2 与 CR-021 要求的可选原因/阶段/替代短句，所有降级都只显示同一条通用句。M8 把服务端 `snapshot.ts:350` 的说明改回旧文案后相关 31 个测试仍 green。 |
+| 7 提示词约束 | **PASS** | `prompts.test.ts` 的新断言；M6 删掉两条新增约束后 RFC-026 两个用例 2 failed。 |
+| 8 自动推进 | **FAIL** | 关闭开关后仍会经 TTS `onend` 与旧 watchdog 自动下一条；默认的新定时器还可能在真实语音播完前截断。详见 B1。 |
+| 9 发牌等待与错误 | **FAIL** | 初始 GET 失败时 `App` 永远停在「正在发牌…」，错误不显示；「确认模式后立即」的文案只在导航后出现。详见 B2。 |
+| 10 猎人二次确认 | **PASS** | `shoot.test.tsx` 的取消/确认断言；M7 首次点击直接提交后用例 1 failed；e2e 也点击了确认按钮。 |
+| 11 回归测试与门禁 | **FAIL** | 五条门禁确实全绿，但「上述回归全部补测试」未成立：多个新增行为可在测试全绿时被改回（B4）。 |
+
+### 4. Review Dimensions
+
+#### 4.1 RFC Adherence — **FAIL**
+
+**B1 · AC8 直接失败：关闭自动推进仍会自动下一条，并可能截断正在播的语音**
+
+- `VoiceStage.tsx:89-101` 的 watchdog 和 `speakAnnouncement` 的 `onend` 回调都无条件 `setCurrent(null)`，完全没有看 `autoAdvance`。`VoiceStage.tsx:110-120` 只控制新增的计时器。
+- 审查者临时测试（`autoAdvance={false}`，两条 announcements）实跑：调用 `spoken[0].onend()` 后 spoken 变成 `['第一句','第二句']`；推进 8 秒后 watchdog 也把第二条播出来。两条期望「仍需手动」的断言 2/2 failed。
+- 现有 `voice-stage.test.tsx:85-113` 的关闭分支只推进 4 秒，低于 watchdog 最小值 8 秒；它把「4 秒内未推进」误当作「关闭自动推进」。
+- 默认分支同样不是「语音播完」：`VoiceStage.tsx:115-118` 在 4–20 秒后无条件 `setCurrent(null)`，随后 cleanup 的 `speechSynthesis.cancel()`（`:103-107`）会取消还没播完的 utterance。现有测试在未触发 `onend` 的情况下推进 4000ms 就断言已经播第二条，本身就是这个行为的证据。普通发言预算 40–150 字（`prompts/base.ts:44-48`），按该公式约 4.4–11 秒，长句很容易先被计时器截断。
+- Implementation Notes:65 自认「非严格等待语音 onend……关闭开关时仍保留旧 watchdog」，但没有用户同意；这不是批准的偏差。修法：让 `onend` 与 watchdog 都受 `autoAdvance` 控制；默认路径不要在语音实际结束前抢跑（若保留兜底，应只在无 TTS/失败时使用）；测试覆盖关闭后 `onend`、≥8 秒与默认长句未播完的场景。
+
+**B2 · AC9 失败：加载失败没有错误；「立即出现正在发牌…」也只是导航之后**
+
+- `App.tsx:120-125` 的 `refresh` 捕获 GET 错误后 `setError(...)`，再去 `await api.replay(gameId)`；但 `App.tsx:389-397` 在 `view === null || board === null` 且没有 replay 时只返回 `<p role="status">正在发牌…</p>`，永远走不到 `App.tsx:868-871` 的错误渲染。临时组件探针让 `client.game` 抛「读取对局失败：500」、`replay` 返回 null，结果 DOM 只有「正在发牌…」，找不到 `role=alert`。
+- 该 catch 里 `api.replay` 自身抛错也没有再捕获，`void refresh()` 会产生未处理的拒绝。
+- RFC-026:45 要求「直到对局首屏或错误」；`changes/CHANGE-REQUEST-021.md` 也写「开局失败也继续显示错误」。失败路径未满足。
+- 另外，点确认按钮后的等待期 `Home.tsx:34,59,123-124` 显示的是按钮上的「正在开局…」，`main.tsx:84-96` 的「正在发牌…」只在跳转后出现；新增 e2e（`tests/e2e/game.spec.ts:419-434`）只延迟导航后的 GET，没有测量或断言点确认后的即时态。若坚持 AC9 的原文，还需要把这段等待期的文案改成「正在发牌…」或补上对应断言。
+
+**B3 · AC6 / DOC-1：降级的“实际原因”字段被缩掉，且没有用户同意记录**
+
+- RFC-026:26-27、42 与 CR-021 第 5 条要求 `DEGRADED` 允许携带可选的原因/阶段/替代短句；旧事件无字段时才用通用说明。
+- 实现只保留 `DEGRADED: { seat: SeatId }`（`src/shared/events.ts:301`），`orchestrator.ts` 与 payload schema 都没有新增字段；`Timeline.tsx:39-45` 和 `snapshot.ts:345-351` 对每一次降级都显示同一句通用解释。这样「旧事件无原因」和「新事件有原因」的区分不存在。
+- RFC-026:61 承认「没有改 `DEGRADED` event payload……原始短句仍无法还原」，但未写用户是否同意（`RULES.md` DOC-1 要求写清）。按当前提交这属于未经批准的规格缩减：要么补 schema + 编排层写入原因/阶段 + 复盘展示，要么拿到用户对缩减的明确接受并把它写进 Implementation Notes（涉及规格变更走 `/manage-changes`）。若只按 AC6 的字面读，可展开的通用说明已经存在；但相较于已接受的 CR-021，这仍是需要决策的偏差。
+
+**B4 · AC11 / TEST-1：多条“回归锁”并不锁真实接线，门禁全绿掩盖可逆回归**
+
+除上文 M1/M3/M4/M6/M7 这些有效的红锁外，以下改动在同一条（或最相关的）新增测试下仍全绿：
+
+- **AC2**：M2 删除 `src/server/routes/games.ts:167` 的 `|| canVoteNow` → `tests/server/day-vote-visibility.test.ts` 1/1 passed。该测试仅调用 `playerCanCastDayVote` helper（`:11-17`），不调用路由、不检查 `view.pending`/`view.legalTargets`；本轮审查者的临时路由探针确实能返回正确值，但它不在仓库里。
+- **AC4/5**：M5 把 `ReplayPage.tsx:271-275` 改回裸 `event.type`，并把 `:308-310` 改回「第 N 步」→ `tests/client/replay-i18n.test.tsx` + `tests/client/replay.test.tsx` 12/12 passed。两个文件只直接调用 `eventTypeLabel` / `ThoughtCard`，从未渲染「视角」面板或 `whenLabel`。
+- **AC6**：M8 把 `src/server/replay/snapshot.ts:350` 的新文案改回旧的「N 号发言降级」→ server replay + 两份 client replay 共 31/31 passed。`replay-i18n` 的时间线用例自己传入文案，不检查服务端快照。
+- **AC8 的设置入口**：全仓找不到渲染 `GameMenu` 的测试，也没有对 `App` 的 `autoAdvance` 默认值、`onAutoAdvanceChange` 接线、设置 checkbox 可见性的断言；只直接测 `VoiceStage` 的 prop，改坏设置菜单测试不会红。
+- **AC9 的加载占位**：M9 删除 `main.tsx:88-96` 的整段发牌占位后，新增 e2e 仍 1/1 passed（`App.tsx:397` 的旧占位掩盖了它）；同时没有任何错误路径 e2e。
+- **AC3 的成功路径**：新增的两个单测只验证「带最新版本号提交」与「拒绝后错误保留」，没有断言真正留下 `SELF_EXPOSE`、白天结束，更没有覆盖成功点击后的界面；RFC-026:63 说明「原有 e2e 无自曝成功路径的完整回归」。
+
+这些缺口违反 `RULES.md` TEST-1（每条 AC 必须有会随行为退化而变红的自动化测试；不可自动化要写明理由）以及本 RFC AC11。至少补：一条实际 GET 路由响应测试（player 3、actor ≠ 3、`pending/legalTargets` 断言）；渲染 ReplayPage 视角/推理的集成测试；服务端 DEGRADED 快照文案断言；设置菜单开关/默认值测试；加载失败 alert 测试；自曝成功路径的 e2e 或等价集成测试。完成后回填 `TEST-STRATEGY.md` 的 `Exists?`。
+
+**B5 · 新回归：`refresh()` 不再清错误后，普通动作失败的错误永远留在屏幕上**
+
+- 旧实现 `refresh()` 每秒轮询都会 `setError(null)`；本轮为了保留自曝错误把这一行删了（`App.tsx:92-126`），但只有 `expose` 成功分支新增了 `setError(null)`（`:451`）。
+- 其他所有错误写入点（`:464` 起的 `sheriffAction` / `nightAction` / `shoot` / `submit` / `vote` 等）在后续成功轮询或下一次成功提交时都不再清错误。一次 409 或瞬时网络失败后，即使界面已更新、后续动作成功，`role=alert` 的旧错误仍会挂着，直到刷新页面或碰巧成功自曝。
+- 建议用独立的自曝错误状态，或在新动作提交/成功后清除；不要以「永远不清错误」来修复 150ms 轮询清空错误的问题。需要补一条「失败 → 下一次成功刷新/动作后 alert 消失」的测试。
+
+#### 4.2 RULES Compliance — **NEEDS WORK**
+
+- **DOC-1**：RFC-026:61 与 :65 记录了未实现/缩小的范围，但没有记录用户同意；B1 的 `autoAdvance` 偏差和 B3 的 `DEGRADED` schema 缩减不能按“已批准偏差”放行。
+- **TEST-1**：B4 列出的多条 AC 没有会变红的回归测试。
+- **ARCH/SEC/SEC-5/DATA**：未改 `src/engine/`；没有新依赖；新增的 `pending='vote'` 与 `legalTargets` 都由 `state.phase`/存活/已投票这类公开状态派生，未新增越权字段；未触碰 API key、日志或原始状态序列化。此部分 PASS。
+- **STYLE-6**：变更没有触及超过 400 行的新增文件；`ShootInput.tsx` 的 `import { useState }` 放在文件末尾属可读性小问题，lint 通过。
+
+#### 4.3 Security — **PASS**
+
+本轮没有新增身份、死因、夜间行动或其他私有信息进入客户端。`playerCanCastDayVote` 只读公共的 phase/alive/votes；`legalTargetsOf` 仍用 `project()` 既有路径生成。没有新增外部请求、密钥读取或日志正文；未引入 raw state 响应。跳过 mobile/native 和独立服务渗透测试，因为本轮没有这类改动。
+
+#### 4.4 Performance — **PASS**
+
+新增的 `api.game` 只在玩家主动点「确认自曝」时多一次 GET，不在轮询热路径；`whenLabel` 对每条推理线性扫一次时间线，量级很小（thoughts × timeline，一局几十到几百条），无明显 N+1 或额外渲染爆炸。没有性能验收项，`test:perf` 不适用。
+
+#### 4.5 Maintainability — **NEEDS WORK**
+
+- 全局错误状态回归（B5）增加后续维护风险。
+- 新增多个直接测 helper 的测试，却没有测真正接线（B4）；测试名/`Exists?` 的 `existing` 容易让后来者误以为行为已锁。
+- `TEST-STRATEGY.md:3` 仍写 `RFCS.md` v2.167，而本轮评审时为 v2.168（登记本评审后为 v2.169）；头部“16 个 RFC、222 条验收标准”的基线也已旧。这是非阻塞文档漂移。
+- 建议将 `ShootInput.tsx` 的 `useState` import 移回文件头（只影响可读性），并给 `whenLabel` 加「无更早 timeline」的用例或明确 `timeline[0]` 的约定。
+
+### 5. 变异探针与恢复
+
+所有源码改动都在注入前断言目标字符串存在；运行后从 `/tmp/howl-rfc026-review/backup/` 文件备份恢复（未用 `git checkout` / `git restore`，没有 commit）。恢复后 9 个文件的 SHA-256 全部与备份一致，临时探针测试已删除，`git status --porcelain` 为空；随后重跑全量 `pnpm test` 与 `pnpm test:e2e` 均通过。
+
+| 探针 | 注入（已断言目标存在） | 定向测试 | 结果 |
+|---|---|---|---|
+| M1（AC1） | `NightAction.tsx` 去掉 `&& killTarget !== selfSeat` | `client/playtest-ui.test.tsx` | **1 failed / 4 passed**（有效红锁） |
+| M2（AC2） | `routes/games.ts:167` 去掉 `|| canVoteNow` | `unit/day-vote-visibility.test.ts` | **1 passed**（未设防） |
+| M3（AC3） | `App.tsx:444` `expectedVersion: latest.version` → `view.version` | `client/shoot.test.tsx -t 狼人自曝入口` | **1 failed**（expected 8 received 5；有效红锁） |
+| M4（AC3） | 在 `refresh` 成功路径加回 `setError(null)` | `client/shoot.test.tsx -t 自曝被服务端拒绝` | **1 failed**（找不到 alert；有效红锁） |
+| M5（AC4/5） | `ReplayPage.tsx` 改回裸 `event.type` 与「第 N 步」 | `client/replay-i18n.test.tsx` + `client/replay.test.tsx` | **12 passed**（未锁集成） |
+| M6（AC7） | 从 `prompts/base.ts` 删掉两条新增约束 | `unit/prompts.test.ts -t RFC-026` | **2 failed**（有效红锁） |
+| M7（AC10） | `ShootInput.tsx` 首次点击改为直接 `onShoot(seat)` | `client/shoot.test.tsx -t 开枪目标先确认` | **1 failed**（有效红锁） |
+| M8（AC6） | `snapshot.ts:350` 改回「N 号发言降级」 | server `replay.test.ts` + client replay 两份 | **31 passed**（未锁） |
+| M9（AC9） | 删除 `main.tsx:88-96` 发牌占位 block | `e2e/game.spec.ts -g 确认模式后显示` | **1 passed**（未锁） |
+
+行为探针（未留仓库）：
+
+- `autoAdvance={false}` + 调用 `spoken[0].onend()` → 第二条被朗读；advance 8000ms 同样推进到第二条（2/2 期望失败）。
+- 初始 `client.game` 抛错、`replay:null` → 只有 `role=status`「正在发牌…」，`getByRole('alert')` 失败。
+- 临时 `DAY_VOTE` 路由探针：player 3，`nextActor(state)=1`，GET 200，`pending='vote'`，`legalTargets=[1,2,4,5,6,'abstain']`；证明 AC2 的接线行为本身成立，但该测试未入库。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: High**
+
+**Summary（2–3 句）**：构建、类型、lint、格式、单元/客户端/meta 与 17 条 e2e 全绿，女巫自救、白天投票、自曝最新版本、复盘中文化、提示词与猎人确认的主路径大多成立；但 AC8 的「关闭自动推进仍需手动」实际不成立，AC9 的加载失败路径会把错误吞掉，`DEGRADED` 的实际原因字段被未经批准地删减，且多条 AC 的测试只锁 helper 而不锁接线。本轮不能宣告 `Reviewed`，状态应为 `Changes requested`。
+
+**Blocking Issues**：
+
+1. **B1 / AC8** — `autoAdvance=false` 仍被 `onend` 与 8 秒 watchdog 自动推进；默认 timer 也会在语音未播完时取消当前语音。`VoiceStage.tsx:89-120`；临时测试 2/2 failed。
+2. **B2 / AC9** — 初始 GET 失败时 `App` 只显示「正在发牌…」、不显示错误；`api.replay` 抛错未处理；点确认后的等待态文案是「正在开局…」且新增 e2e 只延迟导航后的 GET。`App.tsx:120-125,389-397`、`Home.tsx:123-124`、`main.tsx:84-96`。
+3. **B3 / AC6 + DOC-1** — `DEGRADED` 仍是 `{ seat }`，没有可选原因/阶段/替代短句；统一通用说明不满足已接受的 CR-021，第 61 行的偏差没有用户同意。`src/shared/events.ts:301`、`RFCs/RFC-026-round2-experience-fixes.md:26-27,42,61`。
+4. **B4 / AC11 + TEST-1** — M2/M5/M8/M9 均证明门禁全绿可回退相关接线/文案；设置入口与自曝成功路径也没有回归锁。`tests/server/day-vote-visibility.test.ts`、`tests/client/replay-i18n.test.tsx`、`tests/client/voice-stage.test.tsx:85-113` 等。
+5. **B5 / 新回归** — `refresh()` 删掉 `setError(null)` 后，除自曝成功外所有动作错误都不会被后续成功轮询/动作清除。`App.tsx:92-126,451,464-543,868-871`。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 修 B1 后补「关闭 autoAdvance + `onend`」、「关闭 autoAdvance + 超过 8 秒」、「默认长句未触发 onend 前不推进」三组测试。
+- AC2/4/5/6/9 至少各加一条走真实组件/路由的集成测试，并把 `TEST-STRATEGY.md` 的 `Exists?` 从 `existing` 按实际回填；设置菜单和自曝成功路径建议加 Playwright 冒烟。
+- `TEST-STRATEGY.md:3` 的 `RFCS.md` 版本仍为 v2.167（登记本评审后 RFCS 为 v2.169），基线「16 个 RFC、222 条验收标准」也未随新增 RFC 更新。
+- `ShootInput.tsx` 的 `useState` import 放到文件顶部；`whenLabel` 可补无更早 timeline 的边界用例。

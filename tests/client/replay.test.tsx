@@ -97,6 +97,41 @@ describe('AC-9 ~ AC-11 · 视角筛选', () => {
     expect(screen.getByText(/我要悍跳预言家/)).toBeTruthy();
     expect(screen.getByText(/3 号发言太急/)).toBeTruthy();
   });
+
+  it('RFC-026：视角事件名中文化，推理卡不再显示「第 N 步」', async () => {
+    const user = userEvent.setup();
+    render(
+      <ReplayPage
+        snapshot={snapshot}
+        onRestart={() => undefined}
+        loadPerspective={async (seat) => ({
+          seat,
+          seq: 3,
+          view: {
+            publicEvents: [
+              {
+                seq: 4,
+                type: 'SHERIFF_ELECTION_STARTED',
+                visibleTo: 'public',
+                payload: {},
+              },
+            ],
+            privateEvents: [],
+          } as never,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '视角' }));
+    await user.click(screen.getByRole('button', { name: '1 号' }));
+    expect(await screen.findByText('公开：警长竞选开始')).toBeTruthy();
+    expect(screen.queryByText(/SHERIFF_ELECTION_STARTED/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    await user.click(screen.getByRole('button', { name: '推理' }));
+    expect(screen.queryByText(/第 2 步/)).toBeNull();
+    expect(screen.getAllByText(/第 1 天/).length).toBeGreaterThan(0);
+  });
 });
 
 describe('AC-7 / AC-14 · 降级标注与再来一局', () => {

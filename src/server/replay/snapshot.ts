@@ -342,14 +342,20 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
           }发言`,
         });
         break;
-      case 'DEGRADED':
+      case 'DEGRADED': {
+        const fallbackText = payload['fallbackText'];
         entries.push({
           seq: event.seq,
           day,
           phase,
-          text: `${String(payload['seat'])} 号发言降级：模型超时或调用失败，系统已用短句替代`,
+          text: `${String(payload['seat'])} 号发言降级：模型超时或调用失败，系统已用短句替代${
+            typeof fallbackText === 'string' && fallbackText !== ''
+              ? `（替代发言：${fallbackText}）`
+              : ''
+          }`,
         });
         break;
+      }
       case 'GAME_ENDED':
         entries.push({
           seq: event.seq,

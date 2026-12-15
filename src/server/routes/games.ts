@@ -41,6 +41,16 @@ export function playerCanCastDayVote(state: GameState, playerSeat: number): bool
   );
 }
 
+export function defaultPendingForViewer(
+  state: GameState,
+  playerSeat: number,
+  actor: number | undefined,
+): PendingDecision | null {
+  return actor === playerSeat || playerCanCastDayVote(state, playerSeat)
+    ? pendingForPhase(state.phase)
+    : null;
+}
+
 /**
  * 对局与会话的路由（RFC-008 §2.2）。
  *
@@ -162,9 +172,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
           : (seatToSpeak(state) ?? nextActor(state));
       // 白天投票权属于所有存活玩家，不按座位先后排队：不能在 nextActor 轮到自己
       // 之前只给「弃权」。拿到回执的人仍由客户端显示已投票，不再可改票。
-      const canVoteNow = playerCanCastDayVote(state, record.playerSeat);
-      const defaultPending =
-        actor === record.playerSeat || canVoteNow ? pendingForPhase(state.phase) : null;
+      const defaultPending = defaultPendingForViewer(state, record.playerSeat, actor);
       const pending = (pendingParsed.data.pending ?? defaultPending) as PendingDecision | null;
       const view: ProjectedContext = project({
         state,

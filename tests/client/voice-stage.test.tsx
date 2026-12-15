@@ -111,6 +111,14 @@ describe('RFC-025 · VoiceStage 队列', () => {
         vi.advanceTimersByTime(4_000);
       });
       expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+      act(() => {
+        spoken[0]?.onend?.();
+      });
+      expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(spoken.map((item) => item.text)).toEqual(['第一句']);
     } finally {
       vi.useRealTimers();
     }

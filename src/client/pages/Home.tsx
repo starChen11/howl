@@ -121,7 +121,7 @@ export function Home({ seed }: { seed: number | null }) {
             disabled={busy || selected === null}
           >
             {busy
-              ? '正在开局…'
+              ? '正在发牌…'
               : selected === null
                 ? '请先选择一种模式'
                 : `确认用「${selected === 'model' ? '真实大模型对战' : '离线演示'}」开局`}

@@ -921,7 +921,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
                     ts: Date.now(),
                     type: 'DEGRADED',
                     visibleTo: 'public',
-                    payload: { seat },
+                    payload: { seat, reason: 'retry-fallback', phase: state.phase },
                   },
                 ])
               : retryResult.record;
@@ -977,7 +977,12 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           ts: Date.now(),
           type: 'DEGRADED',
           visibleTo: 'public',
-          payload: { seat },
+          payload: {
+            seat,
+            reason: timedOut ? 'timeout' : 'model-error',
+            phase: state.phase,
+            ...(action.action?.type === 'SPEECH' ? { fallbackText: action.action.text } : {}),
+          },
         },
       ]);
     }
@@ -1467,7 +1472,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         ts: Date.now(),
         type: 'DEGRADED',
         visibleTo: 'public',
-        payload: { seat },
+        payload: { seat, reason: 'chat-timeout-or-error', phase: 'NIGHT_WOLF_CHAT' },
       },
     ]);
   };

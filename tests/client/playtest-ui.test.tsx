@@ -154,3 +154,24 @@ describe('RFC-026 · 女巫自救入口', () => {
     expect(screen.getByRole('button', { name: '不用药' })).toBeTruthy();
   });
 });
+
+describe('RFC-026 · 对局加载失败', () => {
+  it('首次 GET 失败时仍在加载占位旁显示错误，不只剩「正在发牌…」', async () => {
+    const client = {
+      game: async () => {
+        throw new Error('网络失败');
+      },
+      replay: async () => {
+        throw new Error('复盘也不可用');
+      },
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      truth: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('网络失败');
+    expect(screen.getByText('正在发牌…')).toBeTruthy();
+  });
+});

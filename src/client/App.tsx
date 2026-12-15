@@ -89,10 +89,19 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const voiceResetPhase = useRef<string | null>(null);
   const timerPhase = useRef<string | null>(null);
 
+  const errorAt = useRef(0);
+  const reportError = useCallback((message: string) => {
+    errorAt.current = Date.now();
+    setError(message);
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
       const next = await api.game(gameId);
       setView(next);
+      setError((current) =>
+        current !== null && Date.now() - errorAt.current > 3_000 ? null : current,
+      );
       // 不能只看 view.phase：夜间会从狼聊切到狼票/查验/用药，阶段名仍是 NIGHT。
       // 把 timer 自己的 phase 和总时长也纳入 key，才能在新计时开始时校准。
       const timerKey =
@@ -119,9 +128,13 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       }
     } catch (cause) {
       // 对局已被释放（GET 410）时仍然可以看复盘：这里退到复盘接口。
-      setError(cause instanceof Error ? cause.message : '读取对局失败');
-      const snapshot = await api.replay(gameId);
-      if (snapshot !== null) setReplay(snapshot);
+      reportError(cause instanceof Error ? cause.message : '读取对局失败');
+      try {
+        const snapshot = await api.replay(gameId);
+        if (snapshot !== null) setReplay(snapshot);
+      } catch {
+        // 对局读不到时保留原错误并让下面的加载/错误分支显示出来。
+      }
     }
   }, [api, gameId]);
 
@@ -238,7 +251,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const restart = useCallback(() => {
     const aiMode = view?.ai?.mode;
     if (aiMode === undefined) {
-      setError('缺少本局 AI 模式，无法确认再来一局');
+      reportError('缺少本局 AI 模式，无法确认再来一局');
       return;
     }
     setRestarting(true);
@@ -394,7 +407,16 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         </Suspense>
       );
     }
-    return <p role="status">正在发牌…</p>;
+    return (
+      <>
+        <p role="status">正在发牌…</p>
+        {error === null ? null : (
+          <p className="app__error" role="alert">
+            {error}
+          </p>
+        )}
+      </>
+    );
   }
 
   if (view.view.phase === 'FINISHED' && replay !== null) {
@@ -444,14 +466,14 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         expectedVersion: latest.version,
       });
       if (!result.ok) {
-        setError(result.error.message);
+        reportError(result.error.message);
         await refresh();
         return;
       }
       setError(null);
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '自曝失败，请重试');
+      reportError(cause instanceof Error ? cause.message : '自曝失败，请重试');
     }
   };
 
@@ -461,7 +483,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       action: { ...action, ts: Date.now(), seat: selfSeat } as never,
       expectedVersion: view.version,
     });
-    if (!result.ok) setError(result.error.message);
+    if (!result.ok) reportError(result.error.message);
+    else setError(null);
     await refresh();
   };
 
@@ -476,7 +499,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       action: { ...action, ts: Date.now(), seat: ctx.self.seat } as never,
       expectedVersion: view.version,
     });
-    if (!result.ok) setError(result.error.message);
+    if (!result.ok) reportError(result.error.message);
+    else setError(null);
     await refresh();
   };
 
@@ -490,7 +514,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       },
       expectedVersion: view.version,
     });
-    if (!result.ok) setError(result.error.message);
+    if (!result.ok) reportError(result.error.message);
+    else setError(null);
     await refresh();
   };
 
@@ -499,7 +524,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       action: { type: 'SPEECH', ts: Date.now(), seat: ctx.self.seat, text },
       expectedVersion: view.version,
     });
-    if (!result.ok) setError(result.error.message);
+    if (!result.ok) reportError(result.error.message);
+    else setError(null);
     await refresh();
   };
 
@@ -513,7 +539,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       },
       expectedVersion: view.version,
     });
-    if (!result.ok) setError(result.error.message);
+    if (!result.ok) reportError(result.error.message);
+    else setError(null);
     await refresh();
   };
 
@@ -527,7 +554,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       );
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '刷新状态失败');
+      reportError(cause instanceof Error ? cause.message : '刷新状态失败');
     }
   };
 
@@ -540,7 +567,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       action: { type: 'SPEECH_SKIP', ts: Date.now(), seat: ctx.self.seat },
       expectedVersion: view.version,
     });
-    if (!result.ok) setError(result.error.message);
+    if (!result.ok) reportError(result.error.message);
+    else setError(null);
     await refresh();
   };
 

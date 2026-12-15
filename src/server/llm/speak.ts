@@ -95,7 +95,7 @@ export async function speak(input: SpeakInput): Promise<SpeakResult> {
         ts: now(),
         type: 'DEGRADED',
         visibleTo: 'public',
-        payload: { seat: input.seat },
+        payload: { seat: input.seat, reason: 'model-error', fallbackText: turn.text },
       },
     ]);
 

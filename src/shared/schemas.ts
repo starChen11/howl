@@ -387,6 +387,9 @@ export const AiThoughtPayloadSchema = z.object({
 /** 降级标记（RFC-010）：被降级的席位。 */
 export const DegradedPayloadSchema = z.object({
   seat: z.number().int().min(1).max(9),
+  reason: z.string().optional(),
+  phase: z.string().optional(),
+  fallbackText: z.string().optional(),
 });
 
 /** 狼队投票（RUL-13）。 */

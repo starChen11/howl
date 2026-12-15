@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.168 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 · 最后更新 2026-12-15
+> 版本 v2.170 · 来源 `PRD.md` v0.8 / `FEATURES.md` v1.3 / `RULES.md` v1.12 · 最后更新 2026-12-15
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -1338,6 +1338,8 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-15 | v2.170 | RFC-026 Round 1 的 B1–B5 修复后重新进入 `Implemented` 等待复核：autoAdvance、加载错误与占位、DEGRADED 解释字段、回归锁、错误状态逐项处理；见 `reviews/REVIEW-RFC-026.md` |
+| 2026-12-15 | v2.169 | RFC-026 Round 1 评审（Status → `Changes requested`）：门禁全绿，但 B1 关闭自动推进仍经 `onend`/watchdog 自动下一条、B2 初始加载失败被「正在发牌…」吞掉、B3 `DEGRADED` 缺具体原因字段、B4 AC2/4/5/6/8/9 回归锁不足、B5 全局错误状态不再被清；详见 [`reviews/REVIEW-RFC-026.md`](reviews/REVIEW-RFC-026.md) |
 | 2026-12-15 | v2.168 | CR-021 / RFC-026：第二轮真实体验的 11 条修复，涉及女巫自救、白天投票候选、狼人自曝回执、复盘本地化、降级说明、提示词与交互打磨 |
 | 2026-12-15 | v2.167 | CR-020：体验报告后的阻断修复与模式透明。FR-46/47/48、F62/63/64、RUL-22/23；相关 RFC 的 Implementation Notes 记入本轮，不改既有规则语义 |
 | 2026-12-09 | v2.166 | CR-019：新增 RFC-025（F60/F61，Large，Planned）；语音从 v1 Won't 调整为后续 Should |

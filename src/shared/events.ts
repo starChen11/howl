@@ -298,7 +298,13 @@ export interface GameEventMap {
     detail?: string;
   };
   GAME_ENDED: { result: 'wolf' | 'good'; condition: string };
-  DEGRADED: { seat: SeatId };
+  DEGRADED: {
+    seat: SeatId;
+    /** 可选的降级原因类别；旧事件只有 seat。 */
+    reason?: string;
+    phase?: string;
+    fallbackText?: string;
+  };
 }
 
 export type GameEventType = keyof GameEventMap;
