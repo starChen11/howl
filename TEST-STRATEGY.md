@@ -687,12 +687,12 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/voice-stage.test.tsx`：ttsEnabled 时请求 `voiceAudio` 并用 `<audio>` 播放，不走 speechSynthesis；当前句未完成时就预取队列前两条且去重；实际 sidecar WAV 路由已手工链接（无自动 server 路由测试） | server + client | partially | Must |
+| 1 | `tests/client/voice-stage.test.tsx` + `tests/client/api.test.ts` + `tests/server/voice-synth-route.test.ts`：voiceAudio 真实返回 Blob、预取去重；路由返回 WAV；voiceTts 开关接线 | server + client | existing | Must |
 | 2 | `tests/server/voice-profiles.test.ts`：12 个人格各有唯一、非空的声线档案，同一人格映射稳定（座位分配接线待实现） | server | partially | Must |
 | 3 | `tests/server/voice-profiles.test.ts`：同一人格在遗言/夜聊/普通发言得到不同演绎指令；结构化 claim 的查杀/指认会改变指令 | server | existing | Must |
-| 4 | `tests/client/voice-stage.test.tsx`：voiceAudio 返回 null 时回退浏览器 speech；`NotAllowedError` 时保留当前句、点击后重试；401/500/超时的整数链路尚未自动 | client | partially | Must |
+| 4 | `tests/client/voice-stage.test.tsx`：voiceAudio 返回 null 回退浏览器 speech；`NotAllowedError` 保留当前句、点击后重试；`tests/server/voice-synth-route.test.ts`：503 超时/离线；`voice-tts.test.ts`：缓存 | client + server | existing | Must |
 | 5 | `tests/server/voice-tts.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；玩家自己的发言被拒 | server | existing | Must |
 | 6 | `tests/security/voice-isolation.test.ts`：事件定义无 voiceId/声线档案；AI 决策/prompt 无 voice 引用；client 源码无 TTS 地址/环境变量 | security | existing | Must |
 | 7 | 既有 `voice-gate.test.ts`、`voice-stage.test.tsx`、`turn-gate.test.ts` 与 e2e 回归全绿（Chromium 16 + Firefox 2 通过；已补装缺失的 Firefox binary） | 回归 | existing | Must |
-| 8 | `tests/e2e/voice-tts.spec.ts`：用 fake TTS 走「发言 → 合成 → 播放 → 下一条」 | e2e | planned | Should |
+| 8 | `tests/e2e/voice-tts.spec.ts`：fake TTS 走「发言 → synthesize → <audio> 播放 → 下一条」 | e2e | existing | Should |
 | 9 | 真实 CosyVoice 3 benchmark：MLX 8-bit 稳定后 3.6s 音频/3.8–4.0s，RTF≈1.05（首次 11.5s）；RSS 2.4GB；4-bit 跑飞、OOM 已排除 | manual | partially | Should |
