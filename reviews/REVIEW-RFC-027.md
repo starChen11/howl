@@ -374,3 +374,99 @@ Round 2 时为 118 files / 1089 tests（1 failed）+ meta 35（3 failed）+ e2e 
 - 路由级再补 403（别人的狼聊）、跨会话 404、伪造 `text` 字段被忽略三条。
 - 缓存：并发同句 single-flight；FIFO → LRU 或 TTL；补 64 条上限依据。
 - 文档：`TEST-STRATEGY.md:692` AC3 行、RFC-027 Implementation Notes Round 3 记录、C-242（12 vs 8）。
+
+## Round 4 -- 2026-12-16
+
+- **评审对象**：HEAD `9c27523`；Round 3 之后的两笔实现修复 `0a7c5ef`（AC-12 app 作用域缓存）、`00a60f2`（otherClaims 当前阶段近期），以及重提评审的 `9c27523`
+- **复核范围**：按 lead 指令只逐条复核 Round 3 仅剩的两个阻塞；已闭合项（AC8 e2e ended→下一条、otherClaims 生产接线、缓存命中锁等）不重开，只确认全量回归
+- **评审方式**：全新上下文；只读仓库 + 全量门禁 + 变异探针；未改实现、未 commit
+- **最终结论**：**Changes requested**
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS。开始、全部探针恢复后 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck    → exit 0（无诊断）
+$ pnpm lint         → exit 0（无诊断）
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test
+ Test Files  118 passed (118)
+      Tests  1091 passed (1091)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e → 20 passed (4.5m)（Chromium 18 + Firefox 2，exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+（exit 0）
+```
+
+Round 3 为 118 files / 1090 tests；本轮新增 `voice-tts.test.ts` 的旧 phase 断言（+1 test），meta 35 与 e2e 20 不变。
+
+### 2. Round 3 的两个阻塞逐条复核
+
+| Round 3 阻塞 | 本轮结论 |
+|---|---|
+| AC-12 缓存改为 app 作用域注入 | **CLOSED** |
+| otherClaims 改为当前阶段近期 | **部分闭合（残项仍阻塞）**——当前 phase 与近期窗口已加；仍读别席不可见的 `AI_THOUGHT`，「最近公开结果」口径未满足，且「近期」窗口无测试锁 |
+
+**B4-R3 / AC-12 —— CLOSED。**
+
+`src/server/voice/tts.ts:25-35` 新导出 `createVoiceTtsCache()` 工厂：`entries` 在每个工厂返回对象的闭包里，不再是模块级变量；`VoiceTtsCache` 接口 `:19-22` 暴露 `get/set`。`synthesizeVoice` 的 options 新增 `cache?: VoiceTtsCache`（`:44-51`），只在传入时 `get`（`:59`）/`set`（`:81`），缓存键仍是 `base+voiceId+instruction+text`（`:58`），未传 cache 的调用直接不缓存。`src/server/routes/games.ts:95` 在 `registerGameRoutes` 内 `createVoiceTtsCache()`，每条 Fastify 实例（`src/server/app.ts:34-50` 调一次 `registerGameRoutes`）各一份，经 `games.ts:410` 以 `{ cache: ttsCache }` 注入 `synthesizeVoice`。`clearVoiceTtsCache` 与模块级 `audioCache` 已删（grep 无残留）；`tests/server/store.test.ts` 的 AC-12 静态门禁通过（6 tests）。这符合 Round 2 给的第一条路径「按 app/实例创建并释放依赖」，不再需要 allowlist。
+
+探针 **P-R4-1**：`tts.ts:60` `if (cached !== undefined)` → `if (false && cached !== undefined)` → `voice-tts` + `voice-synth-route` **2 failed / 10 passed**（unit 缓存命中 `called===1`、route `fetchMock` 调用次数 1 各一条打红）→ 缓存命中锁仍有效。恢复后 `sha256sum` 一致。
+
+非阻塞缺口：现有测试没有任何一条能区分「app 实例缓存」与「模块级共享缓存」——**P-R4-4**：把 `ttsCache` 提为 `games.ts` 模块级 `sharedTtsCache` 后，`voice-tts + voice-synth-route + store` 仍 **18 passed**，`store.test.ts:74` 只匹配 `/new Map</`。实现本身正确，建议补「两个 buildApp 不共享缓存」的行为锁。
+
+**B2-R3 / otherClaims —— 部分闭合，仍阻塞。**
+
+- 本轮已改对的部分：`request.ts:40-62` 新增 `phase` 参数，`:54` 只收 `payload.phase === phase` 的 `AI_THOUGHT`，`:61` `claims.slice(-8)`。live 写入端 `src/server/orchestrator.ts:1016-1027` 确实写入 `phase: state.phase`（`:1022`），生产路径能按当前 phase 过滤。新测试 `tests/server/voice-tts.test.ts:80-97` 覆盖「旧阶段 claim 不进入 otherClaims」。探针 **P-R4-2**：删掉 `request.ts:54` 的 `payload.phase !== phase` 条件 → `voice-tts` **1 failed / 9 passed**（旧 phase 断言打红）→ phase 门有锁。
+- 「近期」窗口无测试锁：探针 **P-R4-3**：`request.ts:61` 的 `return claims.slice(-8)` → `return claims` → `voice-tts` **10 passed**。建议补一条同 phase ≥9 条 claim 只保留最近 8 条的断言。
+- **仍阻塞**：`:47-58` 的循环没有调用 `isVisibleTo`，按 `event.type === 'AI_THOUGHT'` 和 `payload.seat !== speakerSeat` 就收别席声明。这些事件由 `orchestrator.ts:1017` 写成 `visibleTo: self:<seat>`——`playerSeat: 1` 的玩家看不到 3 号的 `AI_THOUGHT`。`tests/server/voice-tts.test.ts:61-78` 仍用 `visibleTo:'self:3'` 的隐藏声明生成 2 号（playerSeat 1）的「被查杀后的反驳」语气，把 Round 3 指出的行为继续固化成测试期望。RFC §3.3（`RFCs/RFC-027-ai-voice-persona-delivery.md:46-47`）的输入是「该席 `AI_THOUGHT.claim`、当轮阶段与**最近公开结果**」，不是别席私有想法；`RULES.md:246` RUL-21 明确「声音是另一条输出通道，不能成为信息泄漏面」。本轮没有 `/manage-changes`（changes/ 下无 RFC-027 新单），RFC §3.3 也未改。
+- 结论：Round 3 要求的「从公开/玩家可见事件取当轮/近期语境」或「按 `/manage-changes` 改口径」二选一都未做；只修了 phase/近期，未修可见性来源。
+
+### 3. 本轮变异探针与恢复
+
+备份 `/tmp/rfc027-review-r4/backup/{tts.ts,request.ts,games.ts}`；每次用 `assert count==1` 注入，跑完 `cp` 恢复并 `sha256sum -c` 全部 OK；最终 `git status --porcelain` 为空，无 commit。
+
+| 探针 | 注入 | 定向测试 | 结果 |
+|---|---|---|---|
+| P-R4-1（缓存命中） | `tts.ts:60` `if (cached !== undefined)` → `if (false && cached !== undefined)` | vitest unit `voice-tts` + `voice-synth-route` | **2 failed / 10 passed**（有效） |
+| P-R4-2（phase 过滤） | `request.ts:54` 删去 `payload.phase !== phase` | vitest unit `voice-tts` | **1 failed / 9 passed**（有效） |
+| P-R4-3（近期窗口） | `request.ts:61` `claims.slice(-8)` → `claims` | vitest unit `voice-tts` | **10 passed**（无锁） |
+| P-R4-4（app 作用域） | `games.ts` 提为模块级 `sharedTtsCache` | `voice-tts` + `voice-synth-route` + `store` | **18 passed**（无锁） |
+
+（P-R4-4 第一次注错因 `sharedTtsCache` 未定义得 ReferenceError，已丢弃并重做为在 `games.ts` 模块作用域定义；不计入结论。）
+
+### 4. 回归检查
+
+- 全量门禁全绿：typecheck / lint / format:check / build exit 0；unit+client 118 files / 1091 tests；meta 7 files / 35 tests；e2e 20 passed；selfplay 1 局 exit 0。
+- Round 4 的两次实现提交（`0a7c5ef`、`00a60f2`）只改 `src/server/voice/tts.ts`、`src/server/routes/games.ts`、`src/server/voice/request.ts`、`tests/server/voice-tts.test.ts`、`tests/server/voice-synth-route.test.ts`；`9c27523` 只把 RFC-027 / `RFCS.md` 的 Status 改回 Implemented。没有碰 engine/shared 契约。已闭合的 AC8 e2e ended→下一条在 20 passed 中；路由 400/404/503、voiceTts、ENABLED 等仍通过。
+- 旧事件兼容提示（非阻塞）：`AI_THOUGHT.phase` 是可选字段（`src/shared/events.ts:291`），`toThought`（`src/server/llm/thought.ts:24-39`）不写 phase；live 编排写入 phase，但若今后从 `toThought` 产事件或读取无 phase 的旧记录，otherClaims 会全部为空。应把 phase 作为统一字段或在缺省时有明确 fallback。
+- 文档漂移（非阻塞）：RFC-027 Implementation Notes 未记 Round 4 两笔修复；TEST-STRATEGY 未提本轮。C-242（12 vs 8）仍 Open，未重开。
+
+### 5. 评审维度
+
+- **RFC Adherence — FAIL**：AC-12 已按 app 作用域注入闭合；但 otherClaims 仍从别席 `self:` 私有 `AI_THOUGHT` 取语境，不是 §3.3 的「最近公开结果」，且「近期」窗口无测试锁。
+- **RULES Compliance — FAIL**：AC-12 的实质已修（静态门禁通过）；仍违反 RUL-21（语音是输出通道，不能用玩家看不到的私有声明影响其可感知的声音语气）。
+- **Security — NEEDS WORK**：不是文本内容泄漏（instruction 不回客户端），但玩家可听出的语气由别席 `self:` 私有 `AI_THOUGHT` 决定。
+- **Performance — PASS**：缓存与 Round 3 同（64 条 FIFO，app 作用域），无新问题；single-flight/TTL 仍为可选改进。
+- **Maintainability — NEEDS WORK**：phase 过滤有锁；「近期」窗口和 app 作用域无行为锁；旧 AI_THOUGHT 无 phase 的兼容口径未说明；Implementation Notes / TEST-STRATEGY 未同步。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: High**
+
+**Summary**：全量门禁全绿（118 files / 1091 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）。Round 3 的 AC-12 已真正闭合：`createVoiceTtsCache()` 在 `registerGameRoutes` 内按 app 实例创建并经参数注入 `synthesizeVoice`，模块级缓存已删，缓存命中锁仍经 P-R4-1 打红。otherClaims 已按当前 phase 过滤（P-R4-2 打红）并 `slice(-8)`，但循环仍未按 `isVisibleTo` 过滤，继续用别席 `visibleTo:'self:3'` 的私有 `AI_THOUGHT` 生成玩家可听出的反驳语气，且测试仍固化该行为，「近期」窗口也无测试锁 → 仍为阻塞，Status 应为 `Changes requested`。
+
+**Blocking Issues**：
+
+1. **B2-R3 残项 / RFC §3.3 + RUL-21** — `src/server/voice/request.ts:47-58` 的 `otherClaimsNear` 仍不过 `isVisibleTo`，只按 phase + seat 收别席私有 `AI_THOUGHT`（`orchestrator.ts:1017` `visibleTo: self:<seat>`）；`tests/server/voice-tts.test.ts:61-78` 仍以 `visibleTo:'self:3'` 生成 playerSeat 1 的「被查杀后的反驳」语气。请改为从公开/玩家可见事件取近期语境，或按 `/manage-changes` 改 RFC §3.3 的输入口径并说明不构成泄漏。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 为「近期」窗口与 app 作用域缓存各补一条会打红的测试（P-R4-3 / P-R4-4 现在均无锁）。
+- 说明 `AI_THOUGHT.phase` 缺失（旧事件 / `toThought`）时的口径，或统一由 `toThought` 补 phase。
+- 同步 RFC-027 Implementation Notes 的 Round 4 记录与 TEST-STRATEGY。
