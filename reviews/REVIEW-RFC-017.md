@@ -645,9 +645,178 @@ b660799aece5794e6754d0eedc30efa9dc52be4ab3e180098cf1a880635e0f4f  src/engine/tra
 
 ---
 
+## Round 3 -- 2026-12-16
+
+> **评审会话**：Round 3 独立 subagent（`reviewer-rfc-017-r3`），全新上下文；没有参与 RFC-017 / RFC-019 的 RFC、文档、测试或代码写作。
+> **评审时 HEAD**：`b363d41`（`docs(review): RFC-019 first review changes requested`）；`git status --porcelain` 为空。
+> **复核范围**：按 lead 指令，只核对 CR-013 / RFC-019 与 RFC-018 引出的狼队投票规格变更（RUL-15 自由选择 + 确认；RUL-14 聊天室；RUL-17 数值覆盖）是否已经与 **RFC-017 正文、RULES、代码、测试** 一致，以及能否把 RFC-017 从 `Spec changed` 恢复为 `Reviewed`。Round 1 / Round 2 已关闭项不重查，旧非阻塞项不重开。
+> **结论**：**`Changes requested`**；**不能恢复 `Reviewed`**。
+> **Overall Risk Level**：**High**。
+
+Product Type 沿用 Round 1：**game（主）+ web app（交付形态）**。本轮只看规格变更涉及的契约与回归锁，不重开已关闭的界面、性能、浏览器等旧面。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `b363d41`，开工与收工 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!
+（exit 0）
+
+$ pnpm build
+vite v8.3.8 building client environment for production...
+✓ 155 modules transformed.
+vite v8.3.8 building ssr environment for production...
+✓ 81 modules transformed.
+（exit 0）
+
+$ pnpm test
+ Test Files  118 passed (118)
+      Tests  1089 passed (1089)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  20 passed (4.5m)
+（exit 0）
+
+$ pnpm exec vitest run --project unit --coverage
+ Test Files  98 passed (98)
+      Tests  889 passed (889)
+All files        |   94.85 |    87.75 |   97.22 |   95.91 |
+（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+（exit 0）
+```
+
+门禁全绿；但“全绿”不代表新规格被锁住，见 §3 的 M-R3-1 ~ M-R3-3。
+
+### 1. 现行规格（以 RULES 为准）
+
+| 规则 / 来源 | 当前要求 |
+|---|---|
+| **RUL-15**（`RULES.md:254`） | 任何存活狼可随时选目标；其他人能看到「未确认」意向；确认后不可改；只统计已确认票；全员确认立即结算；超时未确认者**自动确认当前选择**（没有选择则弃权）；重投不能弃权 |
+| **RUL-14**（`RULES.md:255`） | 夜聊限时聊天室（讨论 / 准备）；但同条仍写「投票阶段……超时按**弃权**处理」——与 RUL-15 冲突，见 B-R3-2 |
+| **RUL-17**（`RULES.md:252`） | 阶段时长默认翻倍（狼聊 100 秒、狼票 20 秒）；「RUL-14/15 中的 50/10 秒等具体数字由本条替代，流程与超时语义不变」 |
+| **RUL-13**（`RULES.md:256`） | 每名存活狼各一票、只能投存活非狼席位、平票重投、僵持取最小席位、票型只对狼可见（仍有效） |
+| **CR-013**（`changes/CHANGE-REQUEST-013.md:79-84,90-93`） | 用户选择自由投票 + 确认（超时自动确认当前选择）；§5 明确要求「**并更新 RFC-017 的契约**」 |
+
+代码已经出现新契约的部件：`WOLF_VOTE` 加 `confirmed?: boolean`、新增 `WOLF_VOTE_CONFIRM`（`src/shared/actions.ts:57-58`）；`WOLF_VOTE_CAST` payload 加 `confirmed`、新增 `WOLF_VOTE_CONFIRMED`（`src/shared/events.ts:235-236`）；`wolfVotes` 加 `confirmed?`（`src/shared/domain.ts:198`）；引擎有 `allWolvesConfirmed`、`WOLF_VOTE_LOCKED`、`WOLF_VOTE_CONFIRMED`（`src/engine/phases/night.ts:211-217,327-334,359-404`）。**改的是代码契约；RFC-017 正文还没改。**
+
+### 2. 一致性核对
+
+| 面 | 判定 | 一句话 |
+|---|---|---|
+| RFC-017 正文 | **FAIL** | 仍是 RUL-13 的旧「每名狼一次、无确认」契约（B-R3-1） |
+| RULES | **FAIL** | RUL-14 与 RUL-15 对超时结果的表述相反，未 `/manage-changes` 收口（B-R3-2 / C-250） |
+| 代码 | **FAIL** | 实测超时自动确认在真实等待时序下把已选目标覆盖成弃权（B-R3-3） |
+| 测试 | **FAIL** | 「只统计确认票」用例无牙、确认事件可见性与超时自动确认无锁（B-R3-4） |
+| TEST-STRATEGY | 漂移 | RFC-017 小节仍写 `WOLF_VOTE_DUPLICATE` / 「被问」等旧口径（N-R3-1） |
+
+#### B-R3-1（阻塞）RFC-017 正文仍是旧规格，未同步 RUL-15 / RFC-018 / RUL-17
+
+- `RFCs/RFC-017-wolf-team-vote.md:22-26` 的 §2.1 仍写「每名存活狼**各投一票**，只能投存活且非狼的席位」「全员**投完**后唱票」；没有 RUL-15 的**自由选择 / 未确认可改 / 确认锁定 / 只统计确认票 / 超时自动确认 / 无选择则弃权**，也完全没有 `'abstain'`。
+- `:39-40` 行动表仍写 `WOLF_VOTE {seat, target}`、「每名狼一次」；没有 `confirmed?`、没有 `WOLF_VOTE_CONFIRM`。实际契约是 `src/shared/actions.ts:57-58`。
+- `:46-51` 事件表的 `WOLF_VOTE_CAST` 缺 `confirmed`，没有 `WOLF_VOTE_CONFIRMED`；`wolfVotes` 仍是无 `confirmed` 的 `{seat,target}[]`。实际是 `src/shared/events.ts:235-236`、`src/shared/domain.ts:198`。
+- `:55-56` 的 `nextActor` 仍是逐狼表态的旧描述；没有 RUL-15 的并发/随时表态、`confirmed` 状态与 `wolfVoteOpen` / `wolfCandidates` 投影说明。
+- `:76` AC-5 仍写「重复投票返回 `WOLF_VOTE_DUPLICATE`」：全仓 `src/`、`tests/` 已无这个错误码（`grep` 只命中本 RFC）。按现行实现，未确认时重复选择合法、可改；已确认后再改返回 `WOLF_VOTE_LOCKED`（`src/engine/phases/night.ts:327-334`）；无选择确认返回 `NO_WOLF_VOTE`（`:372-380`）。
+- `:78` AC-7「被逐票询问」与 RUL-15「随时可选」不符。
+- `:84` §5 仍写「讨论仍为每人每晚一句，RFC-005 的规则」；RFC-018 已改为限时聊天室（`RFCs/RFC-018-wolf-night-chat-room.md:16-22,31-43`）。
+- `:5` 的 Rules 头只有 RUL-13（缺 RUL-14 / RUL-15 / RUL-17）；`:92-99` 的 §8 Implementation Notes 仍只记 RUL-13 与 RFC-001/003/010 的旧契约变更，没有 `confirmed` / `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED` / 超时语义；`:112-115` 验证块还是 92 files / 800 tests 的旧数字。
+- `git log -- RFCs/RFC-017-wolf-team-vote.md` 最后一笔仍是 `e88ca23`（2026-11-23 10:24 的「先手每夜轮换」），早于 CR-013 的 `0ac3468`（10:59）。CR-013 §5 要求「并更新 RFC-017 的契约」；实际只把 Status 改成 `Spec changed`，**正文一字未改**。
+- 恢复 Reviewed 之前，至少需要：同步 §2.1 ~ §2.4、AC-5/7/8、§5、Rules 头与 §8（含本次规格变更记录）。
+
+#### B-R3-2（阻塞；新增冲突 **C-250**）RUL-14 与 RUL-15 对投票超时的规定相反
+
+- `RULES.md:255` **RUL-14**：「投票阶段默认 10 秒，超时按**弃权**处理（弃权票不计入最高票；全员弃权则当夜不刀）」。
+- `RULES.md:254` **RUL-15**：「10 秒到未确认者由服务端**自动确认当前选择**（没有选择则弃权）」。
+- 两条在「超时且已选未确认」这一合法路径上给出相反结果；`RULES.md:252` 的 RUL-17 只替换数字，自己重复写「流程与超时语义不变」。
+- 实现按 RUL-15 走：`src/server/orchestrator.ts:1191-1203` 找到自己的 `WOLF_VOTE_CAST` 就返回 `WOLF_VOTE_CONFIRM`。`CHANGE-REQUEST-013.md:79` 的用户选择也是自动确认。但就文本而言 RULES 仍自相矛盾，且 `RFCS.md` 的 Open conflicts 没有登记；`RFC-018` 也与 RUL-15 相反（`:18,43,71,90,114`），它仍是 `Reviewed`。
+- 按硬规则 7 不能静默选一条：需要 `/manage-changes` 修订 RUL-14（和 RFC-018 的对应句），或登记权威裁定。本轮没有改 RULES / RFC-018。
+
+#### B-R3-3（阻塞）超时自动确认在真实等待时序下仍是弃权（P-TIMEOUT）
+
+- 路径：`src/server/orchestrator.ts:738` 用**进入等待前**的 `ctxFor(seat)` 调 `playerAction`；超时/skip 分支 `:1184-1212` 在旧的 `ctx.privateEvents` 里找自己的 `WOLF_VOTE_CAST`。玩家在等待开始后才经路由提交未确认选择时，这个快照里没有它；`stale` 轮询（`:1075-1088`）只在相位/行动者变化时返回；路由对 `WOLF_VOTE` 选择也不唤醒等待（`src/server/routes/games.ts:548`）。于是 `own === undefined`，走 `target: 'abstain', confirmed: true`，**覆盖掉玩家刚选的目标**。这直接违反 RUL-15「超时自动确认当前选择」。
+- **P-TIMEOUT 实测**（临时测试，seed 3、玩家 1 号是狼；进入 `NIGHT_WOLVES` 等待后提交 `WOLF_VOTE {seat:1,target:2,confirmed:false}`，再返回 timeout）：
+  `PLAYER_CASTS = [{"seat":1,"target":2,"confirmed":false},{"seat":1,"target":"abstain","confirmed":true},{"seat":1,"target":"abstain","confirmed":true}]`；断言「不应出现 abstain」失败。临时测试已删除。
+- 与 `reviews/REVIEW-RFC-019.md` Round 1 的 B1 是同一处；`1cceccc..b363d41` 只有 docs 改动，所以该 B1 在本 HEAD 仍成立，本轮没有重开其它 RFC-019 旧项。
+
+#### B-R3-4（阻塞）新规格的关键回归锁缺失（M-R3）
+
+| 探针 | 注入 | 结果 | 说明 |
+|---|---|---|---|
+| **M-R3-1** | `src/engine/phases/night.ts:179` 的 `if (vote.confirmed === false) continue;` → `if (false) continue;`（把未确认票也算进票数） | `tests/engine/wolf-vote.test.ts` **12 passed (12)** | `tests/engine/wolf-vote.test.ts:260-294` 叫「只统计确认票：未确认的票不算」，但 b、c 两次 `WOLF_VOTE`（`:281-290`）**都没写 `confirmed:false`**，按 `night.ts:341` 的缺省 true 本来就是确认票。删掉「只算确认票」检查也全绿 → 这条 AC 没有回归锁 |
+| **M-R3-2** | `src/engine/phases/night.ts:401` 的 `WOLF_VOTE_CONFIRMED` 的 `visibleTo: 'wolves'` → `'public'` | `wolf-vote.test.ts` + `tests/server/wolf-vote-visibility.test.ts` **14 passed (14)** | 新事件 `WOLF_VOTE_CONFIRMED` 的可见性没有永久断言；当前代码是 `wolves`，没有既有泄漏，但安全不变量可静默回归 |
+| **M-R3-3** | `src/server/orchestrator.ts:1197` 的 `if (own !== undefined)` → `if (false)`（拿掉超时自动确认分支） | `tests/server/wolf-chat-room.test.ts` + `tests/server/orchestrator.test.ts` **19 passed (19)** | AC4「超时自动确认当前选择」没有任何测试会因它消失而红；现有超时用例只覆盖 `abstain` 和重投兜底 |
+
+其它 RFC-019 Round 1 阻塞在未变的 HEAD 上同样仍未闭合（本轮未重做它们的探针）：B2（本表 M-R3-1）、B3（App 的确认载荷 / 「玩家确认后不再被询问」规划测试不存在）、B4（AI 重复结论抑制）、B5（重投没有继承未确认选择：`src/engine/apply.ts:84-91` 的 tied 分支把 `wolfVotes` 清成 `[]`）、B7（脚本准备 0 秒 vs RUL-14 / AC7 的 5 秒，C-248）。完整证据在 [`reviews/REVIEW-RFC-019.md`](REVIEW-RFC-019.md) Round 1。它们使“规格变化已与代码和测试一致”的结论不成立。
+
+### 3. 探针与恢复
+
+探针前备份在 `/tmp/howl-rfc017-r3/backup/`（`night.ts` / `orchestrator.ts`），**没有使用 `git checkout` / `git restore`**，没有 `git commit`。探针后逐个 `cp` 回备份并比对 SHA-256：
+
+```text
+1327f63d7976b0c42216bcab136f77654e3107662a69237061c58fbf9ce4f2ec  src/engine/phases/night.ts
+8308d501e4db3dd3453e03d7334458b6409b7ed96f52991e2b134729c4c15262  src/server/orchestrator.ts
+```
+
+恢复后与探针前完全一致。临时探针 `tests/server/_review-rfc017-r3-probe.test.ts` 已删除；`git status --porcelain` 为空。
+
+### 4. 各维度结论
+
+#### 4.1 RFC adherence — **FAIL**
+
+B-R3-1（RFC-017 正文未同步）+ B-R3-3（超时自动确认违反 RUL-15 / RFC-019 AC4，P-TIMEOUT）。旧 AC 是旧规格的文字，无法逐条按旧口径判 PASS；必须先更新正文再逐条核对。
+
+#### 4.2 RULES compliance — **FAIL**
+
+B-R3-2（RUL-14 vs RUL-15，C-250）；B-R3-3 违反 RUL-15；B-R3-4 的回归锁缺口使 TEST-2 的「验收有牙」不成立。ARCH-1（引擎没引入 UI/网络依赖）与旧 RUL-13 的平票/重投逻辑未被本轮重开。
+
+#### 4.3 Security — **NEEDS WORK**
+
+当前代码里两个狼队事件仍是 `visibleTo: 'wolves'`，没有发现实际泄漏；但 `WOLF_VOTE_CONFIRMED` 的可见性把 `wolves` 改 `public` 后 14/14 仍绿（M-R3-2），新规格的安全不变量没有永久回归锁。建议用真实 `step` 产出的事件对狼 / 民 / 死者做投影矩阵。
+
+#### 4.4 Performance — **N/A（不构成结论）**
+
+本轮 scope 是规格一致性，不重审性能；没有新增性能相关变更。门禁 build / e2e 通过。
+
+#### 4.5 Maintainability — **NEEDS WORK**
+
+- TEST-STRATEGY 的 RFC-017 小节仍是旧语义：`:518` 行 5 写「重复票拒绝码」、`:520` 行 7 写「玩家是狼时被问」、`:522` 行 8 没有未确认/已确认状态；RFC-019 的 AC4 仍标 `partial`。需按新规格回填。
+- 文档残留：`RFC-018` 正文仍写超时弃权（同 C-250）；`RFC-017` §8 验证数字仍是 92/800（旧）。
+
+### 5. Blocking Issues
+
+1. **B-R3-1**：RFC-017 正文（§2.1–§2.4、AC-5/7/8、§5、Rules 头、§8）全部还是旧规格，CR-013 要求更新的契约没有落字。
+2. **B-R3-2 / C-250**：RULES 的 RUL-14 与 RUL-15 对超时结果的文本相反，未 `/manage-changes` 收口；RFC-018 也仍写超时弃权。
+3. **B-R3-3**：真实等待时序下超时把已选未确认目标覆盖成弃权（P-TIMEOUT 实测），违反 RUL-15。
+4. **B-R3-4**：只统计确认票的用例无牙（M-R3-1 12/12 绿）、确认事件可见性无锁（M-R3-2 14/14 绿）、超时自动确认无永久测试（M-R3-3 19/19 绿）；RFC-019 Round 1 的 B3/B4/B5/B7 在未变 HEAD 仍未闭合。
+
+### 6. Improvement Suggestions（非阻塞）
+
+1. 同步 RFC-017 时，把 `Rules:` 头补上 RUL-14 / RUL-15 / RUL-17，并在 §8 写明本轮 Spec changed 的来源（CR-013 / RFC-019）与新旧差异；顺手把 §8 的验证数字更新到实际门禁。
+2. `/manage-changes` 收口 RUL-14 / RUL-15 的冲突时，连同 RFC-018 的对应句一起改，避免 `Reviewed` 的 RFC-018 继续和 RULES 相反。
+3. 修 B-R3-3 时（建议把 timeout 分支改为重新读取最新 `state.wolfVotes` 再决定 `WOLF_VOTE_CONFIRM`），补「等待开始后才写入未确认票 → 超时后 confirmed:true 且 target 不变」的永久编排用例（含重投）。
+4. 把 `tests/engine/wolf-vote.test.ts:260-294` 的 b 或 c 改成 `confirmed:false` 并断言它不计票/不结算；给 `WOLF_VOTE_CONFIRMED` 补可见性矩阵；给超时自动确认补一条会红的用例。
+
+**Suggested status**：**`Changes requested`**（从 `Spec changed`）。
+
+---
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v1.2 | RFC-017 Round 3 Spec changed 窄复核（Status → `Changes requested`）：只查 CR-013 / RFC-018 / RUL-15 规格变更。门禁 typecheck / lint / format:check / build exit 0，unit 118 files / 1089 tests + meta 7 / 35、e2e 20 passed、coverage 98 files / 889（94.85 / 87.75 / 97.22 / 95.91）、selfplay 1 局。**B-R3-1** RFC-017 正文全部还是旧规格（CR-013 只改 Status）；**B-R3-2 / C-250** RUL-14 vs RUL-15 超时语义相反；**B-R3-3** P-TIMEOUT 实测超时把已选目标覆盖成 abstain；**B-R3-4** M-R3-1（只统计确认票 12/12 绿）、M-R3-2（确认事件可见性 14/14 绿）、M-R3-3（超时自动确认 19/19 绿）回归锁缺失。探针从 `/tmp/howl-rfc017-r3/backup/` 文件备份恢复，SHA-256 一致，临时探针已删除，工作树 clean，无 commit。 |
 | 2026-11-20 | v1.0 | RFC-017 Round 1 评审：门禁 92 files / 800 tests、18/18 e2e、74 files / 669 tests 覆盖、100/100 selfplay；六条阻塞（默认 LLM 仍 `WOLF_KILL`、单狼可绕过投票、`wolfVotes` 跨夜残留、AC-6/7/8 测试缺失、AC-8 界面票型不实时、RFC-003 前置 `Spec changed`）；非阻塞 C-221 ~ C-228。探针 M1/M2/M2b/M3/M4 与 P-AI/P-PROJ/P-STATE/P-UI 全部从 `/tmp/howl-rfc017-r1/backup/` 文件备份恢复，工作树 clean，无 commit。 |
 | 2026-11-20 | v1.1 | RFC-017 Round 2 评审（Status → `Reviewed`）：门禁 **93 files / 811 tests**、18/18 e2e、75 files / 678 tests 覆盖（行 96.74% / 分支 93.21%）、100/100 selfplay。点名项 C-216 ~ C-220 / B-N1 行为全部 PASS，C-229 前置已 `Reviewed`。变异探针 M-A ~ M-I 双向验证；发现 **N-R2-1**（`WOLF_KILL_CHOSEN` 可见性断言空转，M-E 19/19 绿）、**N-R2-2 / 3**（C-220 的跨轮重置与 `wolfVoteOpen` 投影无官方回归锁，M-F 官方 98/98 绿、M-G 16+8 绿）、**N-R2-4 ~ 6**（重投 UI / 编排用例强度）；另登记 N-R2-7 ~ N-R2-14（旧 `kill` 死路径、引擎兼容口、RFC-007 投影契约、提示词渲染、文档漂移、C-221/C-224 残留）。所有探针从 `/tmp/howl-rfc017-r2/backup/` 文件备份恢复，8 个文件 SHA-256 与探针前一致；临时探针已删除；工作树 clean；无 commit。 |
