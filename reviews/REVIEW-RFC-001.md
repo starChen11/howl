@@ -1362,3 +1362,91 @@ $ pnpm test      -> Test Files 15 passed (15) · Tests 87 passed (87) · EXIT 0
 3. **RFC-002 开工前**：确认 `RFCS.md` 的前置是 `Reviewed`（是），并在第一个提交补 `tests/engine/replay-parity.test.ts` 与 `isVisibleTo` 矩阵（后者按 RFC-005 的约定，可放 RFC-005）。
 4. **RFC-011 开工前**：`ActionSchema` / `EventSchema` 的 `.strict()` 与发言长度上限。
 5. **Windows**：在真实 Windows 环境跑一遍五条门禁 + `pnpm test:e2e` + `pnpm selfplay`。
+
+---
+
+## Round 5 -- 2026-12-17（Spec changed 后窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-001-r5`，全新上下文；未参与 RFC-001 的实现或 Round 1–4 评审。
+> **评审时 HEAD**：`c78742d`（`docs(review): RFC-024 reviewed after last-words blocker fixes`）；评审开始前 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令，只核对导致 `Spec changed` 的共享契约变化（RFC-017/018/019/020/022/024 等带来的 `WOLF_VOTE` / `confirmed` / `WOLF_READY` / 警长 / 遗言 / PK 的 `Action`、`Phase`、`GameEventMap`、schema 与测试）是否与当前 RFC-001 正文、RULES、代码和测试一致，以及能否恢复 `Reviewed`。Round 1–4 已关闭旧项不重查。
+> **结论**：**`Changes requested`**，2 条阻塞（C-254 / C-255），**不能恢复 `Reviewed`**。
+> **整体风险**：**Medium**。
+
+Product Type 沿用 PRD 的 **game（主）+ web app（交付形态）**；本轮只核对共享契约与集合断言，显式跳过 UI / 性能 / 浏览器兼容检查。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`。以下为本轮实跑（不是转述）：
+
+```text
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build → exit 0
+$ pnpm test → unit+client 120 files / 1163 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm test:e2e → 21 tests；14 passed / 7 failed（6.9m；exit 1）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1 → 成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件（exit 0）
+```
+
+e2e 的 7 条失败与既有环境基线逐条相同（`browsers.spec.ts:12` chromium / firefox 各一、`game.spec.ts:51/188/222/452`、`voice-tts.spec.ts:12`），均属语音 / turnGate / 遗言框超时；比照 RFC-023 Round 2 的同一基线，失败集合未扩大。本轮没有跑 `--coverage`（窄范围、未改源码）。
+
+### 1. 逐项核对（只核 Spec changed 的共享契约）
+
+| 项 | 当前代码 / 测试 | 与 RFC-001 正文是否一致 |
+|---|---|---|
+| `Phase` | `PHASES` 27 个（`src/shared/domain.ts:48-77`），`tests/shared/domain.test.ts:44-61` 断言 27 且类型双向相等 | **否**：§2.3 `:57-66` 仍是 14 个；AC-5 `:291` 仍写「恰含 §2.3 列出的 **14** 个」；§8.5 `:385` 也仍是 14 项。缺 13 个：`NIGHT_WOLF_RUNOFF`、`DAY_SHERIFF_SIGNUP/SPEECH/WITHDRAW/VOTE/PK/RUNOFF/RESULT`、`DAY_LAST_WORDS`、`DAY_BADGE_TRANSFER`、`DAY_SHERIFF_ORDER`、`DAY_SHERIFF_FINAL_SPEECH`、`DAY_PK_SPEECH` |
+| `Action` | `ACTION_TYPES` 18 个（`src/shared/actions.ts:16-35`），union 在 `:52-77` | **否**：§2.3 `:106-118` 只有 10 种类型（11 个分支），缺 `WOLF_READY`、`WOLF_VOTE`、`WOLF_VOTE_CONFIRM`、`SHERIFF_SIGNUP`、`SHERIFF_WITHDRAW`、`SHERIFF_VOTE`、`BADGE_TRANSFER`、`SHERIFF_ORDER`；`WOLF_VOTE.confirmed?` 也不在旧块里 |
+| `GameEventMap` | 39 个类型（`src/shared/events.ts:228-307`），`GAME_EVENT_TYPES` 39（`:319-359`），`tests/shared/events.test.ts:143-148` 双向断言 | **否**：§2.3 `:157-176` 只有 17 个类型，缺 22 个（含 `WOLF_VOTE_CAST` / `WOLF_VOTE_CONFIRMED` / `WOLF_VOTE_REVEALED`、`WOLF_READY_MARKED`、13 个警长 / 警徽事件、`LAST_WORDS_*`、`PHASE_CHANGED`、`NIGHT_STARTED`） |
+| payload 扩展 | `PLAYER_DIED.cause` 多 `self-expose`（`events.ts:243`）；`VOTE_REVEALED` 多 `countedVotes?` / `sheriffSeat?`（`:216-220`）；`AI_THOUGHT` 多 `seat` / `phase?` / `decisionAction?` / `target?` / `detail?`（`:285-298`）；`DEGRADED` 多 `reason?` / `phase?` / `fallbackText?`（`:300-306`） | **否**：§2.3 `:154` 写死「各 RFC 只增加成员、**不得改写**既有成员的 payload」 |
+| payload schema 覆盖 | `PAYLOAD_SCHEMAS` 39 键（`src/shared/schemas.ts:421-461`），`tests/shared/schemas.test.ts:96-142` 锁键集合 | 与代码一致；文档未列（并入 C-254） |
+
+#### 1.1 B-R5-1 / C-254（阻塞）· RFC-001 §2.3 仍是 RFC-017 前的共享契约
+
+**事实**：`RFCs/RFC-001-project-scaffold-and-shared-contracts.md` 自 `73adac3`（2026-11-20）后没有改动，只在 §8.9 `:506-510` 追加了一段 RFC-017 的 `Spec changed` 说明。§2.3 的 `Phase` / `Action` / `GameEventMap` 三张表仍是 14 / 10 / 17；AC-5 `:291` 还在断言「恰含 §2.3 列出的 14 个取值」，§8.3 `:346` 与 §8.5 `:385` 也写「14 项且逐项等于 RFC 列表」。实际代码与测试已经是 27 / 18 / 39（`src/shared/domain.ts:41,48-77`、`actions.ts:16-35`、`events.ts:228-307`；`tests/shared/domain.test.ts:45-49`、`actions.test.ts:43-44`、`events.test.ts:146-147`）。`tests/shared/domain.test.ts:45` 的用例名仍称「与 RFC 列出的取值逐项一致」，`TEST-STRATEGY.md:153` 也还写「`PHASES` 恰 14 且逐项相等」——现在它们对不上 §2.3。
+
+这不是只差一处数字：
+
+- §2.3 是「共享契约唯一归属」的规范性正文，下游（含 `src/shared/actions.ts:42-50` 的注释）仍把它当 Action 的约定来源；现在的正文既没有 `WOLF_VOTE` / `WOLF_VOTE_CONFIRM` / `WOLF_READY`，也没有 `SHERIFF_*` / `BADGE_TRANSFER` / `LAST_WORDS_*` / `DAY_PK_SPEECH` 等。
+- §8.9 只记录了 CR-011 / RFC-017（`WOLF_VOTE`）；其后 RFC-018/019/020/022/024 追加到同一批共享类型上的契约（`WOLF_READY`、`confirmed`、警长动作 / 事件、遗言事件、`DAY_PK_SPEECH` 等）没有在 RFC-001 的 `Spec changed` 记录里出现。
+- §2.3 `:154` 的「不得改写既有成员的 payload」已被现行实现打破（4 个既有事件加字段），但既没有修订规则，也没有在 RFC-001 登记例外。C-236（`RFCS.md:1332`）已经点过「RFC-001 的共享契约……要在将来的重组里接住这个类型扩展」；本轮是那次重组必须落地的检查点。
+
+**为什么阻塞**：`/review-rfc` 的 RFC Adherence 维度要求实现与 RFC 的 API 契约一致；此时 RFC-001 是唯一声称拥有共享类型的地方，它的规范正文（连同 AC-5 的验收数字）与代码 / 测试直接相反。不能一边把 27 相位 / 18 动作 / 39 事件作为 `Reviewed` 的依据，一边让正文继续写 14 / 10 / 17。**不重开已关闭旧项**，本项只针对这次 `Spec changed` 带来的契约变化。
+
+**需要的修复**：同步 RFC-001 §2.3 的 `Phase` / `Action` / `GameEventMap`（或改成指向各拥有 RFC 的当前定义，并在正文列出完整现行集合），重述 payload 扩展规则并登记 4 处既有 payload 的扩展，更新 AC-5 / §8.3 / §8.5 / §8.9 与 `TEST-STRATEGY.md:153`；`tests/shared/domain.test.ts:45` 的用例名同步。若选择「正文只留所有权、细节由拥有 RFC 决定」，必须让 `:154` 的规则与实际做法一致，且不能留下「恰含 14」的 AC。
+
+#### 1.2 B-R5-2 / C-255（阻塞）· `WOLF_VOTE_REVEALED.votes` 的 TS 类型缺 `confirmed`
+
+- RFC-017 §2.3 `:60` 明确「每项带 `confirmed`」；Zod 的 `WolfVoteRevealedPayloadSchema`（`src/shared/schemas.ts:409-419`）已允许 `confirmed: z.boolean().optional()`；引擎真的写入了它（`src/engine/phases/night.ts:236-239` 的 `payload: { votes: [...votes] }`，`votes` 项带 `confirmed`）；`tests/server/wolf-chat-room.test.ts:394-402` 也从真实事件上断言了 `confirmed: true`。
+- 但共享类型 `src/shared/events.ts:237-240` 的 `WOLF_VOTE_REVEALED.votes` 仍是 `{ seat; target }[]`，没有 `confirmed`。临时类型探针（在 `tests/shared/zz-review-r5-probe.ts` 读取 `GameEventMap['WOLF_VOTE_REVEALED']['votes'][number]['confirmed']`，再 `pnpm exec tsc -p tsconfig.json --noEmit`）得到 `TS2339: Property 'confirmed' does not exist on type ...`；探针文件已删除。
+- 影响：契约的**类型**比 RFC / 运行时 / Zod 少一个字段，任何类型安全地读取 `confirmed` 的下游都得再 cast（现有测试正是 cast 的）。这是 RFC-017 Round 4 已经以非阻塞建议点过（`reviews/REVIEW-RFC-017.md` Round 4 Improvement Suggestion 1）但**未修**；在本轮「共享契约变化是否一致」的复核范围内，它是契约不一致，不能留到 Reviewed 之后。
+
+**需要的修复**：`src/shared/events.ts:238` 的 votes 项补 `confirmed?: boolean`（与 Zod 与 `GameState.wolfVotes` 同形）；如要让类型与运行时完全一致，可改成必填并从 `voteResolution` 保证。
+
+### 2. 探针与恢复
+
+- 本轮**未改任何 `src/` 或 `tests/` 的既有文件**，没有做行为变异。
+- 唯一临时文件 `tests/shared/zz-review-r5-probe.ts` 只用于上面 C-255 的 `tsc` 类型探针，已删除；`git status --porcelain` 在写本评审前为空。
+- Round 1–4 的旧行为探针按 lead 指令不重查（已关闭旧项）。
+
+### 3. 评审维度
+
+- **RFC ADHERENCE — FAIL**：C-254（RFC-001 正文与现行共享契约相反、AC-5 数字过期），C-255（`WOLF_VOTE_REVEALED.votes[].confirmed` 类型缺字段）。
+- **RULES COMPLIANCE — PASS（范围内）**：把这次共享契约变化涉及的 RUL-13（狼队投票）、RUL-14/15（聊天室 / 自由投票与确认）、RUL-16（PK）、RUL-18（警长）、RUL-19（遗言）与 `src/shared` 当前类型、`src/engine/phases/night.ts:179` 的 `confirmed === false` 过滤、`WOLF_VOTE_CONFIRM`（`:371-398`）及 `tests/engine/wolf-vote.test.ts` / `tests/server/wolf-chat-room.test.ts` 做了文本 ↔ 类型 / 测试对照，未发现 RULES 仍写相反规则。
+- **SECURITY — N/A（本轮）**：只核对共享类型集合与契约文本；未新增输入面或可见性变更，旧 Security 结论不重开。
+- **PERFORMANCE — N/A（本轮）**：无运行时路径变化。
+- **MAINTAINABILITY — NEEDS WORK**：C-254 的正文 + `TEST-STRATEGY.md:153` + 用例名三处仍写 14；C-255 的 TS 类型与 schema / 运行时不一致。
+
+### 4. 总体结论
+
+**Overall Risk Level：Medium**
+
+**Summary**：当前实现本身与现行共享契约自洽：`pnpm typecheck` / `lint` / `format:check` / `build` 全 0，unit+client 120 files / 1163 tests + meta 7 / 35 全绿，selfplay 1 局；27 相位 / 18 动作 / 39 事件有直接的类型与运行时等值断言。但 RFC-001 作为共享契约的唯一归属，其 §2.3、AC-5、§8.3、§8.5 仍是 14 / 10 / 17 的旧契约，§8.9 只记了 RFC-017，且 `WOLF_VOTE_REVEALED.votes[].confirmed` 的 TS 类型仍缺字段。**结论：Changes requested，不能恢复 Reviewed。**
+
+**Blocking Issues**：C-254（RFC-001 正文 / AC-5 未同步现行共享契约，含 payload 扩展规则）、C-255（`WOLF_VOTE_REVEALED.votes[].confirmed` 类型缺失）。
+
+**Improvement Suggestions**：
+
+1. 将 `TEST-STRATEGY.md:153` 的「恰 14」与 `tests/shared/domain.test.ts:45` 的「与 RFC 列出的取值逐项一致」随 C-254 一起改成现行口径。
+2. 下次同步时把共享契约的「唯一归属」声明与各拥有 RFC 的分工写清楚，避免再次出现多个 RFC 改类型而 RFC-001 不知道。
+3. 可考虑给 `GameEventMap` 加一条类型级 / 文档级自动核对，防止契约集合再次漂移（非阻塞）。

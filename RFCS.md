@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.215 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.216 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -39,7 +39,7 @@
 
 | RFC | 标题 | 功能 | 复杂度 | Status |
 |---|---|---|---|---|
-| [RFC-001](RFCs/RFC-001-project-scaffold-and-shared-contracts.md) | 工程骨架与共享契约 | F43 | Low | Spec changed |
+| [RFC-001](RFCs/RFC-001-project-scaffold-and-shared-contracts.md) | 工程骨架与共享契约 | F43 | Low | Changes requested |
 | [RFC-002](RFCs/RFC-002-engine-core-state-events-seed-effects.md) | 引擎内核：状态机、事件流、种子与效果管道 | F2, F7, F38, F44 | High | Spec changed |
 | [RFC-003](RFCs/RFC-003-roles-night-phase-and-strict-rules.md) | 板子分配、夜晚阶段与严格规则 | F1, F3, F8 | Medium | Reviewed |
 | [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Spec changed |
@@ -1538,10 +1538,20 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由 `/review-rfc 024` 执行；完整证据见 [`reviews/REVIEW-RFC-024.md`](reviews/REVIEW-RFC-024.md) Round 2。**按 lead 指令只复核 Round 1 的 B1（SeatGrid 已发言状态）与 B2（`hunterShotPending` 公开泄露 + C-253）是否闭合（重点：新契约 / 投影 / CR-023、回归锁是否有牙）以及是否引入新回归，Round 1 已通过项不重查。** 评审时 HEAD `43f23ad`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，受影响 3 files / 33 tests、meta 7 files / 35 tests；全量 unit+client 一次跑出 119 files / 1158 tests passed + `tests/client/app.test.tsx` worker 启动超时（1015.7s），单跑该文件 5/5 passed（合计 120 files / 1163 tests）；e2e 本轮未跑（Round 1 既有语音门闸基线，按 lead 指示如实记录环境限制）。**B1 Closed**：`SeatGrid` 优先级「当前 / 遗言 → 已发言 → 已出局 → 未发言」，`tests/client/last-words.test.tsx:154-171` 锁两名死者依序发言后的文案；M1 回退旧顺序 → **1 failed / 7 passed**。**B2 Closed**：公开 `LAST_WORDS_STARTED` payload / Zod / `LastWordsContext` / 折叠已删 `hunterShotPending`，`hunterShotPendingOf` 只在引擎结束时用服务端 `state.night` + 角色重推开枪去向；9 个观察者投影回归锁；M2 回加角色推导字段 → **3 failed / 22 passed**；M3 恒 `false` → **5 failed / 20 passed**；临时探针确认「竞选自曝 + 狼刀 hunter」与「hunter 被刀 / 被救」行为未回归。CR-023 为既有更高权威（PRD FR-9 / F12 AC2 / RUL-19）下的合规纠偏，RFC-024 / TEST-STRATEGY / CR-018 已同步。探针全部恢复（`SeatGrid.tsx` / `last-words.ts` 等 SHA-256 一致、`git status` clean），无 `git commit`。**0 条阻塞 → RFC-024 Status = `Reviewed`**。
 
+### 8.98 RFC-001 Round 5 窄复核（Spec changed 后，2026-12-17）
+
+> 由 `/review-rfc 001` 执行；完整证据见 [`reviews/REVIEW-RFC-001.md`](reviews/REVIEW-RFC-001.md) Round 5。**按 lead 指令只核对导致 `Spec changed` 的共享契约变化（`WOLF_VOTE` / `confirmed` / `WOLF_READY` / 警长 / 遗言 / PK 等）是否与当前 RFC-001 正文、RULES、代码和测试一致；Round 1–4 已关闭旧项不重查。** 评审时 HEAD `c78742d`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，unit+client 120 files / 1163 tests + meta 7 / 35，e2e 14 passed / 7 failed（与 RFC-023 Round 2 既有语音基线逐条相同），selfplay 1 局。**结论：`Changes requested`，不能恢复 `Reviewed`**。
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-254** | RFC-001 §2.3 仍是旧共享契约：14 相位 / 10 动作 / 17 事件；代码与测试为 27 / 18 / 39；AC-5（`:291`）与 §8.5（`:385`）仍断言 14，§8.3（`:346`）仍写 14；§2.3（`:154`）「不得改写既有 payload」与现行 4 处扩展（`PLAYER_DIED.cause`、`VOTE_REVEALED`、`AI_THOUGHT`、`DEGRADED`）相反；§8.9（`:506-510`）只记了 RFC-017 | **阻塞 RFC-001**：同步 §2.3 的 `Phase` / `Action` / `GameEventMap`、payload 扩展规则、AC-5 / §8.3 / §8.5 / §8.9 与 `TEST-STRATEGY.md:153`，用例名 `tests/shared/domain.test.ts:45` 一并改；旧已关闭项不重开 | `RFCs/RFC-001...:57-66,106-118,154,157-176,291,346,385,506-510`、`src/shared/domain.ts:48-77`、`src/shared/actions.ts:16-35`、`src/shared/events.ts:228-307`、`tests/shared/domain.test.ts:44-61`、`TEST-STRATEGY.md:153`；`reviews/REVIEW-RFC-001.md` Round 5 |
+| **C-255** | `WOLF_VOTE_REVEALED.votes` 的 TS 类型缺 `confirmed`：`src/shared/events.ts:237-240` 仍是 `{ seat, target }[]`，而 RFC-017 §2.3 `:60` 说每项带 `confirmed`、Zod `src/shared/schemas.ts:409-419` 与运行时 `src/engine/phases/night.ts:236-239` 都已带；临时 tsc 探针读取该字段报 TS2339 | **阻塞 RFC-001（共享契约类型）**：`events.ts:238` 的 votes 项补 `confirmed?: boolean`（或与运行时一致改必填）；该建议最早由 RFC-017 Round 4 提出但未修 | `src/shared/events.ts:237-240`、`src/shared/schemas.ts:409-419`、`src/engine/phases/night.ts:236-239`、`RFCs/RFC-017...:60`、`reviews/REVIEW-RFC-017.md` Round 4；`reviews/REVIEW-RFC-001.md` Round 5 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.216 | RFC-001 Round 5 窄复核（Spec changed 后，Status → `Changes requested`）：只核对共享契约变化；门禁 typecheck / lint / format:check / build exit 0，unit+client 120 files / 1163 tests + meta 7 / 35，e2e 14 passed / 7 failed（与 RFC-023 Round 2 既有语音基线逐条相同），selfplay 1 局；**C-254** RFC-001 §2.3 / AC-5 仍是 14 相位 / 10 动作 / 17 事件的旧契约（代码与测试为 27 / 18 / 39），§2.3 的 payload 不可改写规则与 4 处现行扩展相反，§8.9 只记 RFC-017；**C-255** `WOLF_VOTE_REVEALED.votes[].confirmed` TS 类型缺字段（RFC-017 §2.3 / Zod / 运行时都有，tsc 探针 TS2339）；不能恢复 `Reviewed`；详见 [`reviews/REVIEW-RFC-001.md`](reviews/REVIEW-RFC-001.md) Round 5 |
 | 2026-12-17 | v2.215 | RFC-024 Round 2 复核（Status → `Reviewed`）：B1、B2 均闭合（M1 SeatGrid 旧顺序 → 1 failed / 7；M2 回加 `hunterShotPending` → 3 failed / 22；M3 恒 false → 5 failed / 20）；公开契约 / 投影 / CR-023 与 9 观察者回归锁确认；门禁 typecheck / lint / format:check / build exit 0，受影响 3 files / 33 tests、meta 7 / 35、全量 unit+client 120 files / 1163（`app.test.tsx` worker 超时后单跑 5/5）；e2e 未跑（Round 1 既有环境基线）；探针恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-024.md`](reviews/REVIEW-RFC-024.md) Round 2 |
 | 2026-12-17 | v2.214 | RFC-024 Round 1 阻塞修复（Status → `Implemented`）：B1 死者席位 `hasSpoken` 显示「已发言」；B2 从公开 `LAST_WORDS_STARTED` / `LastWordsContext` 删除 `hunterShotPending`，引擎从服务端状态重推开枪去向，所有观察者投影无猎人标记；CR-023 同步 RFC-024 / TEST-STRATEGY / CR-018，补引擎 / 服务端 / 客户端回归锁；typecheck、lint exit 0，受影响 3 files / 33 tests、全量 unit + client 120 files / 1163 tests passed；未跑 e2e，未改 reviews；详见 §8.96 |
 | 2026-12-17 | v2.213 | RFC-024 Round 1 首次评审（Status → `Changes requested`）：B1 已完成遗言的死者席位仍显示「已出局」而非「已发言」（§6/AC-10）；B2 新增 C-253，`LAST_WORDS_STARTED` 公开 payload 的 `hunterShotPending` 泄露猎人身份（FR-9 / F12 AC2 / RUL-19）；N1 `LAST_WORDS_STARTED.seats` 顺序无锁（去 sort 后 14/14 仍绿）、N2 组合路径、N3 AI skip 测试缺口；门禁 typecheck/lint/format/build exit 0，unit+client 120 / 1158，coverage 单跑 100 / 948（94.98 / 87.99 / 97.27 / 95.95），meta coverage 单跑 3/3；全量 e2e 因既有语音「播放中」门禁超时未完成；探针恢复、工作树 clean、无 commit；详见 [`reviews/REVIEW-RFC-024.md`](reviews/REVIEW-RFC-024.md) Round 1 |
