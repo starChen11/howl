@@ -4,7 +4,7 @@
 **Depends on**: RFC-025
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-21, RUL-24
 **Complexity**: Large
-**Status**: In progress
+**Status**: Implemented
 
 ---
 
@@ -142,3 +142,6 @@
   `gameId` 变化时清空；失败统一回退浏览器语音）。大模型提前写入的事件流因此可以
   提前变成已经备好的音频；当前句播放期间的下一条不必再从零等 15.6s。
   `tests/client/voice-stage.test.tsx` 新增预取与去重断言。
+- 回归：Chromium e2e 16/16 通过；补装缺失的 Firefox binary 后 Firefox 2/2 通过。
+  新增 `tests/security/voice-isolation.test.ts`（shared 无 voiceId/HOWL_TTS、AI 路径无
+  voice 引用、client 源码无 TTS 地址）。实现完成，RFC 状态置 `Implemented`，待独立评审。
