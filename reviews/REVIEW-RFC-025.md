@@ -1031,3 +1031,92 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
 - 要么恢复第 7 行的「女巫」范围并补一条 `visibleTo: 'witch'` 的可见性断言（如 `WITCH_ACT` 结果对非女巫不可见），要么记录女巫私有事件不属于语音可合成类型、仅由可见性原语覆盖的理由，不要把计划改小当作已覆盖。
 - 第 2 条 seer 用例只直接调用 `isVisibleTo`，没有走 `voiceSynthesisRequest`；名字里的「语音请求」比断言范围宽。真正锁住语音 403 门闸的是第 1 条的 `:22`（M-R9-1 打红）。可考虑同时断言 `voiceSynthesisRequest` 对不可见 seer 事件不会返回 `ok: true`，或把用例名改成「可见性原语」。
 - 重新送审前补齐或按 `/manage-changes` 明确豁免剩余计划：`tests/server/orchestrator-voice.test.ts`、`tests/server/phase-timer.test.ts` 的 gate 后计时、`tests/e2e/voice.spec.ts`、第 8 行的引擎测试回填，以及 F61 的 `SpeechInput` / `SpeechRecognition` 行为测试。
+
+## Round 10 -- 2026-12-16
+
+**复核对象**：HEAD `74af832`（Round 9 评审提交 `6fee37c`；其后为 `a9460c5` / `4f8288a` / `722e1c3` / `74af832`）。**窄复核**：按 lead 指令逐条复核 Round 9 列出的剩余 B7 缺口，重点是新增的 orchestrator gate-count 行为测试。Round 1–8 已闭合的 B1 / B2 / B4 / B5 / B6、C-245 / C-246、Round 7 的 cancel 次数 / 心跳续期 / 剥注释源码守卫，以及 Round 9 的三条 visibility 断言均不重开。**结论：仍为 `Changes requested`**——AC1、AC8、第 7 行「女巫」已闭合；AC4、AC10、F61 与 `TEST-STRATEGY.md` 合计行仍未闭合。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `74af832`。开工时与全部探针恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+（client + server 均 built，exit 0）
+
+$ pnpm test
+ Test Files  117 passed (117)
+      Tests  1082 passed (1082)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  18 passed (4.1m)（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+```
+
+- `git diff --name-status d88dd24..HEAD` 只有 `RFCS.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-025.md`、`tests/server/orchestrator-full.test.ts`、`tests/server/voice-visibility.test.ts`；**`src` 无 diff**。相对 Round 9，测试从 117 files / 1080 tests 增至 **117 files / 1082 tests**（+2 条），meta 仍 7 files / 35 tests。
+- 恢复后定向复跑：`orchestrator-full.test.ts` 3、`voice-visibility.test.ts` 3、`voice-wait-placement.test.ts` 1 → **3 files / 7 tests 全绿**；`tests/dependency-direction.test.ts` 5 passed。未做真实声卡实听。
+
+### 2. Round 9 的 B7 剩余项逐条复核
+
+| Round 9 剩余项 | 本轮事实（HEAD `74af832`） | 判定 |
+|---|---|---|
+| AC1：orchestrator 行为测试缺失，只有可被注释绕过的 wait 源码守卫 | 新增 `tests/server/orchestrator-full.test.ts:52-90`：注入计数的 `voiceGate`，断言 `gateCalls > 0`、`inputReads > 0`、`gateCalls === inputReads`；探针打印实际跑满 **76 步、status `finished`、gateCalls 6 = inputReads 6**，顺序为 `gate1, read1, … gate6, read6`。**M-R10-1** 删除 `orchestrator.ts:1077` 的 wait → orchestrator-full **1 failed / 2 passed**（`expected 0 to be greater than 0`），源码守卫同红；**M-R10-2** 在 AI 分支加一次 wait → orchestrator-full **1 failed / 2 passed**（`expected 73 to be 6`）。第 1 行已改 `existing` | ✅ 闭合 |
+| AC4：`phase-timer.test.ts` 无 voice / gate 后计时断言，`planned` | `grep -nEi 'voice\|VoiceGate\|startedAtOverride' tests/server/phase-timer.test.ts` 仍 0 命中；无新增计时测试；`TEST-STRATEGY.md:639` 仍 `planned`，无 `/manage-changes` 豁免 | ❌ 未闭合 |
+| AC8：引擎行仍 `planned` | 第 8 行改为 `existing`：`tests/engine/**` 全量绿、`tests/dependency-direction.test.ts` 5 passed（engine 外部依赖白名单只有 `zod`，落实 ARCH-1「不 import 网络库 / UI / DOM」）、`tsconfig.server.json` 无 DOM、`tests/security/channel-isolation.test.ts` 禁 engine 引 server/client；`src/engine` 无 diff | ✅ 闭合（回填口径成立） |
+| AC10：`tests/e2e/voice.spec.ts` 缺失 | `git diff` 无 e2e 改动，`tests/e2e/` 仍只有 `browsers.spec.ts` / `game.spec.ts` / `helpers.ts`；`TEST-STRATEGY.md:645` 仍 `planned` | ❌ 未闭合 |
+| F61 / C-243：无自动化 | `grep -rn 'SpeechRecognition' tests` 仍 0 命中；`SpeechInput` 仍只出现在 `tests/client/components.test.tsx` / `a11y.test.tsx` 的渲染类断言；无新增 F61 测试，C-243 仍 Open | ❌ 未闭合 |
+| `TEST-STRATEGY.md:139` 总览数字 | RFC-025 行已从 `10 \| 6 \| 4` 改为 **`10 \| 10 \| 0`**（✅）；但 `:140` 的合计行仍是 **`310 \| 204 \| 16`**，而 25 行逐行相加为 **`310 \| 217 \| 6`**，合计仍对不上 | ⚠️ 部分：RFC-025 行已修，合计行未改 |
+| 第 7 行「女巫」被无声收窄 | 计划文本已恢复「预言家/女巫」；`tests/server/voice-visibility.test.ts:35-40` 新增女巫断言；**M-R10-3** 把 `visibility.ts` 的 `case 'witch'` 返回 `'seer'` → **1 failed / 2 passed** | ✅ 闭合 |
+
+**2/10 仍 `planned`**：第 4、10 行（`TEST-STRATEGY.md:639,645`）。
+
+### 3. 新加行为测试与女巫断言的变异验证
+
+探针前均断言目标串恰好命中 1 处；每次从 `/tmp/review-rfc025-r10-backup/` 的备份恢复并核对 SHA-256（`orchestrator.ts` `8308d501e4db3dd3453e03d7334458b6409b7ed96f52991e2b134729c4c15262`、`visibility.ts` `56ac81d31b9d37cdc85edc04a1f7a23e5997e2ec0e1a17a1aee6aa0bdd0c0417`，均 OK），`git status --porcelain` 为空，恢复后定向复跑 3 files / 7 tests 全绿。
+
+| 探针 | 注入 | 定向测试 | 结果 | 判定 |
+|---|---|---|---|---|
+| M-R10-1 | `src/server/orchestrator.ts:1077` 的 `await deps.voiceGate?.waitForPlayback();` 换成注释 | orchestrator-full + voice-wait-placement | **2 failed / 2 passed**（gate 计数 `expected 0 to be greater than 0`；源码守卫 `indexOf` 为 -1） | 删 wait 有锁 |
+| M-R10-2 | 在 `orchestrator.ts` AI 分支（`} else { try {` 前）加一次 wait | orchestrator-full | **1 failed / 2 passed**（`expected 73 to be 6`） | AI 阶段多调 gate 有锁 |
+| M-R10-3 | `src/shared/visibility.ts` 的 `case 'witch': return 'witch'` 改为 `return 'seer'` | voice-visibility | **1 failed / 2 passed**（女巫用例 `expected false to be true`） | 女巫可见性有锁 |
+
+补充：新行为测试没有接住 `runGame` 的返回值，未显式断言 `result.record.status === 'finished'`；本轮探针日志确认同 seed 实际 76 步跑到 `finished`、gate/read 交替。建议补一条状态断言，避免未来提前退出但计数仍相等的假绿（非阻塞）。
+
+### 4. 冲突、文档与结论
+
+- 本轮未发现新冲突。**C-243、C-244、C-241 仍 Open**：RFC-025 仍不能置 `Reviewed`，RFC-027 继续受前置约束。C-245 / C-246 已 Closed，本轮未重开。
+- `74af832` 只把 RFC-025 / RFCS.md 状态改回 `Implemented`，未补 Round 9/10 的 Implementation Notes；本轮按 B7 未闭合改回 `Changes requested`，`RFCS.md` 版本升至 v2.190（补 Round 10 登记与变更历史）。`TEST-STRATEGY.md` 的 AC1、AC8、AC7 与 RFC-025 总览行本轮已回填；AC4、AC10 仍 planned，合计行仍错。
+
+- **RFC Adherence**：NEEDS WORK —— Round 9 的 AC1、AC8、第 7 行「女巫」已闭合（新行为测试与女巫断言均经变异打红），但 AC4、AC10 仍 `planned`，F61 无自动化，总览合计行未同步。
+- **RULES Compliance**：NEEDS WORK —— TEST-1（B7）：AC4 / AC10 仍无计划中的自动化测试。
+- **Security**：PASS（未重开，本轮无 `src` diff）。
+- **Performance**：PASS（未重开，本轮无 `src` diff）。
+- **Maintainability**：NEEDS WORK —— 2/10 仍 `planned`，F61 / C-243 未闭环，`TEST-STRATEGY.md:140` 合计与逐行合计仍不一致。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 10 门禁全绿（typecheck / lint / format / build；117 files / 1082 tests + meta 7 / 35；e2e 18 passed；selfplay 1 局；`src` 无 diff）。新加的 orchestrator gate-count 行为测试经 M-R10-1（删 wait → 1 failed）与 M-R10-2（AI 分支加 wait → 1 failed，73 vs 6）验证有牙，AC1 闭合；第 7 行「女巫」经 M-R10-3 打红闭合；AC8 按既有引擎 / 依赖方向测试回填为 existing；RFC-025 总览行已改为 `10 | 10 | 0`。但 AC4（gate 后计时）与 AC10（e2e）仍 `planned`，F61 无自动化，`:140` 合计行仍为 `310 | 204 | 16`（逐行相加 310 / 217 / 6）。**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open。**
+
+**Blocking Issues**：
+
+1. **B7 / TEST-1（仍阻断）** —— `TEST-STRATEGY.md:639,645` 的第 4、10 行仍 `planned`：`tests/server/phase-timer.test.ts` 无 voice / gate 后计时断言，`tests/e2e/voice.spec.ts` 仍不存在；F61（C-243）仍无自动化（`SpeechRecognition` 0 命中）；`TEST-STRATEGY.md:140` 合计 `310 | 204 | 16` 与逐行合计 `310 | 217 | 6` 不符。本轮已闭合：AC1 新行为测试（M-R10-1 / 2）、AC8 回填、第 7 行女巫（M-R10-3）、RFC-025 总览行 `10 | 10 | 0`。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 给新的 gate-count 用例接住 `runGame` 返回值并断言 `result.record.status === 'finished'`，防止提前退出但计数仍相等的假绿；也可补一条「gate 在 read 之前」的顺序断言（当前由 500 字符内的源码守卫间接覆盖）。
+- 把 `TEST-STRATEGY.md:140` 合计行按逐行统计改为 `310 | 217 | 6`（RFC-025 行已经改为 `10 | 10 | 0`）。
+- 补齐或按 `/manage-changes` 明确豁免剩余计划：`tests/server/phase-timer.test.ts` 的 gate 后计时、`tests/e2e/voice.spec.ts`，以及 F61 的 `SpeechInput` / `SpeechRecognition` 行为测试。
