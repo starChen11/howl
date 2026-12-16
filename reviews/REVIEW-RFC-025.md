@@ -519,3 +519,115 @@ $ git diff 7ff6929..HEAD -- src tests TEST-STRATEGY.md
 - 补 `audio.onerror` / 非 `NotAllowedError` 的 `play()` 拒绝回退浏览器语音的常驻测试，以及「浏览器语音也失败 → off」的终态锁。
 - 按 TEST-STRATEGY 落 orchestrator 行为测试（AI 不等、`playerAction` 等待、心跳保持、15 秒放行）、phase-timer 的 gate 后计时、voice-queue 的点击/Enter/空格/队列空 `played`、voice-visibility、e2e，并把 `Exists?` 改实际。
 - 处理 Round 1 起遗留的 console.log / 未用 `lastSeq` /「第 i / n 条」/ ResultModal autoFocus / `/timer` 起点差异。
+
+## Round 5 -- 2026-12-16
+
+**复核对象**：HEAD `c0d5c06`（Round 4 复核点 `7fbc28e`；本轮为 `2d57fb4` 文档同步 + `c0d5c06` 重新送审）。**只做窄复核**：按 lead 指令逐条复核 Round 4 的 C-245 / C-246 文档同步与 B7；B1 / B2 / B4 / B5 / B6 已闭合，本轮不重开。**结论：仍为 `Changes requested`**——失败回退的正文口径已在 PRD / FEATURES / RFC-025 / RFC-027 / CR-022 对齐，但 RFCS 的 C-245 / C-246 仍标 Open，CR-022 §7 也没有用户确认记录（未形成一次完成的 `/manage-changes` 闭环）；B7 与 Round 3 / 4 完全相同。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `c0d5c06`，开工与探针全部恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+（client + server 均 built，exit 0）
+
+$ pnpm test
+ Test Files  116 passed (116)
+      Tests  1076 passed (1076)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  18 passed (4.1m)
+（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+
+$ git diff --name-only 7ff6929..HEAD -- src tests TEST-STRATEGY.md
+（无输出）
+```
+
+- `git diff --name-only 7fbc28e..HEAD` 只有 6 个文档：`PRD.md`、`FEATURES.md`、`RFCS.md`、`RFCs/RFC-025-voice-playback-sync.md`、`RFCs/RFC-027-ai-voice-persona-delivery.md`、`changes/CHANGE-REQUEST-022.md`；没有代码、测试或 TEST-STRATEGY 变更。测试数字与 Round 4 相同（116 files / 1076 tests + meta 7 / 35；e2e 18 passed；selfplay 1 局）。
+- 探针从 `/tmp/review-rfc025-r5-backup/` 恢复：`src/server/channels/voice.ts`、`src/client/components/VoiceStage.tsx`、`src/server/orchestrator.ts` 的 SHA-256 与备份逐个相等（`shasum -a 256 -c` 三个 OK）；`git status --porcelain` 只有本轮评审写入的 3 个文档；恢复后定向重跑 `voice-gate.test.ts` + `voice-wait-placement.test.ts` 5 tests、`voice-stage.test.tsx` 11 tests 全绿。未做真实声卡实听。
+
+### 2. Round 4 的 C-245 / C-246 文档同步逐条复核
+
+**结论：正文口径的实质冲突已消除；但裁决台账未按 `/manage-changes` 闭环（RFCS 仍 Open、无用户确认记录），不能记 Closed。**
+
+| 复核项 | 本轮状态（HEAD） | 判定 |
+|---|---|---|
+| `PRD.md:187` FR-44 | 已改成「语音关闭、浏览器不支持或浏览器语音失败时退回文字流程；启用本地 TTS 时合成/音频失败按 FR-49 先回退浏览器语音」 | ✅ 已同步 |
+| `PRD.md:192` FR-49 | 未改，仍只写「语音失败、超时或引擎离线时自动回退旧语音/文字，不阻塞对局、不改变规则状态」 | ⚠️ 与 FR-44 不冲突，但未写出「先浏览器语音、再失败才 off」；非阻塞残留 |
+| `FEATURES.md:106` F60 AC5 | 已改成「语音关闭/浏览器语音失败回退文字，本地 TTS 失败按 F65 先回退浏览器语音」 | ✅ 已同步 |
+| `FEATURES.md:111` F65 AC5 | 未改，仍「TTS 超时/离线回退旧语音或文字，不阻塞对局」 | ⚠️ 与 F60 AC5 不冲突，但没有同样的先后链；非阻塞残留 |
+| `RFCs/RFC-025-voice-playback-sync.md:70-71` §4.1、`:89-90` AC6 | Round 4 已改的「本地 TTS/音频失败先回退浏览器语音、浏览器语音不可用/失败才 off」仍在 | ✅ 已同步（上轮） |
+| `RFCs/RFC-025-voice-playback-sync.md:17` §2 | 仍写「语音关闭、浏览器不支持、播放失败 -> 不等待，保持纯文字流程」 | ⚠️ 与新口径字面不一致的残留；非阻塞 |
+| `RFCs/RFC-027-ai-voice-persona-delivery.md:71-72` §3.5 | 已改成「合成失败先用 `speakAnnouncement()`，浏览器语音也不可用或报错则 off」「播放失败时回退浏览器语音，浏览器语音也失败必须 off」 | ✅ 已同步 |
+| `changes/CHANGE-REQUEST-022.md:114-119` §7 | 新增「失败回退口径澄清（2026-12-16）」，写明先回退浏览器语音、再失败才 off 并列出已同步产物 | ⚠️ 只有结论，没有「用户已确认」的答复；同一文件 `:61` 仍留「保持 RFC-025 的 `off` 语义」 |
+| PRD Decisions / 变更记录 | D55 未动，文件头仍是 v0.9 / 最后更新 2026-12-15，变更记录最后一行仍为 2026-12-15 | ❌ 没有按 `/manage-changes` 把这次裁决写进 Decisions 与变更记录 |
+| `RFCS.md:1381-1382` C-245 / C-246 | 两条仍标 Open，没有 Round 5 的关闭记录 | ❌ 冲突台账未闭环 |
+
+**逐条判断**：
+
+1. **正文文本已经对齐。** Round 4 点名要同步的 PRD FR-44、FEATURES F60 AC5、RFC-027 §3.5、RFC-025 §4.1 / AC6 现在都描述同一条链：本地 TTS / 音频失败 → 先回退浏览器语音 → 浏览器语音不可用、抛错、`onerror` → `off` 并继续文字流程。C-246 的直接文本矛盾（FR-44 / F60 AC5 要求直接回文字、RFC-027 要求 audio 失败必须 off）已消除；C-245 的核心口径冲突也随之消除。代码 `VoiceStage.tsx:195-226` 的 `voiceAudio` 失败/null、`audio.onerror`、非 autoplay 的 `play()` 拒绝仍走 `useBrowserSpeech()`，与这个新口径一致。
+2. **但还不是一次完成的 `/manage-changes`。** Round 4 明确要求「逐条请用户确认 C-245 … 把 RFCS 的 C-245 记为 Closed」。本轮 §7 是新增的结论性澄清，没有任何用户答复的记录；CR 头部仍是「已接受（2026-12-15）」，PRD 的 Decisions（D55）与变更记录也没有新增这一口径。若用户确实在本轮会话里确认过，需要把答复原样记入 `changes/CHANGE-REQUEST-022.md` 与 `PRD.md` 的 Decisions / 变更记录；否则仍要走 `/manage-changes` 请用户裁决。
+3. **冲突台账仍标 Open。** `RFCS.md:1381-1382` 的 C-245 / C-246 没有关闭记录。RFCS 是冲突状态的唯一台账，文本改对不会自动把它变成 Closed；本轮不代实现方把它当已关闭。
+4. **残留措辞（非阻塞）**：`RFC-025:17` 的「播放失败 -> 保持纯文字流程」、`CHANGE-REQUEST-022:61` 的「保持 RFC-025 的 `off` 语义」仍与 §7 的新表述不一致；`PRD:192` FR-49 / `FEATURES:111` F65 AC5 仍只有「旧语音/文字」的泛称。建议随下轮文档收口一并改掉。
+5. **回归锁仍缺（归入 B7）**：`audio.onerror`、非 `NotAllowedError` 的 `play()` 拒绝的回退、以及「浏览器语音也失败 → off」的终态目前没有常驻测试（`tests/client/voice-stage.test.tsx:381` 只覆盖 `voiceAudio` 失败/null 回退）；本轮没有新增测试。
+
+### 3. Round 4 的 B7 逐条复核
+
+**未闭合；相对 Round 3 无任何变化。**
+
+- `TEST-STRATEGY.md:632-647` 仍是 10 条：只有第 9 行 `existing`，第 1–8、10 行 9 条仍是 `planned`（总览 `:139` 仍是 10 行计划 / 0 / 10）；四个计划文件仍不存在：`tests/server/orchestrator-voice.test.ts`、`tests/client/voice-queue.test.tsx`、`tests/server/voice-visibility.test.ts`、`tests/e2e/voice.spec.ts`；`tests/server/phase-timer.test.ts` 里 `grep -n "voice\|VoiceGate\|TurnGate\|startedAtOverride"` 仍无输出；`grep -rn "SpeechRecognition" tests` 仍无命中（F61 / C-243）。
+- 本轮没有新增任何测试文件或用例：`git diff 7ff6929..HEAD -- src tests TEST-STRATEGY.md` 为空；RFC-025 相关常驻用例仍只有 `voice-gate.test.ts` 4 条、`voice-http.test.ts` 2 条、`voice-stage.test.tsx` 11 条、`voice.test.ts` 2 条、`voice-wait-placement.test.ts` 1 条。
+- 变异探针（目标串均先断言存在；探针后源码哈希恢复；全量复跑见 §1）：
+
+| 探针 | 注入 | 定向测试 | 结果 |
+|---|---|---|---|
+| M-R5-1 | `src/server/channels/voice.ts:38` 的到期条件改 `if (true)`（首 tick 即放行，Round 3 / 4 同款） | `tests/server/voice-gate.test.ts` | **4 passed** → AC2「心跳期间保持等待」仍无锁 |
+| M-R5-2 | `VoiceStage.advance()` 开头 `return`（点击/Enter/空格推进全部失效） | `tests/client/voice-stage.test.tsx` | **11 passed** → 手动推进仍无锁 |
+| M-R5-3 | 注释掉 `src/server/orchestrator.ts:1077` 的 `await deps.voiceGate?.waitForPlayback();` | `tests/server/voice-wait-placement.test.ts` | **1 passed** → 源码文本守卫仍可被注释绕过，没有编排层行为测试 |
+
+- 因此 AC1 / AC2 / AC4 / AC5 / AC7 仍没有「行为退化会红」的自动化测试；AC8 仍由 `src/engine` diff 为空 + 全量套件覆盖，AC9 仍由全量套件覆盖。B7 阻塞继续。
+
+### 4. 冲突与文档
+
+- **C-245 / C-246 仍 Open**：本轮只完成正文同步，缺用户确认记录与 RFCS 的 Closed 登记（见 §2）。**C-243 仍 Open**（F61 无 AC / 测试，本轮未涉及）；**C-244** 的 §2 措辞澄清仍待做；**C-241** 仍 Open（RFC-025 未 `Reviewed`，RFC-027 继续受前置约束）。
+- 非阻塞、仍待处理（Round 1 起）：`VoiceStage.tsx:91-95` 的生产 `console.log`；`voice.ts:11,16` 只写不读的 `lastSeq`；§4.2「第 i / n 条」未实现；`ResultModal.tsx:41` 仍 `autoFocus`；`GET /api/games/:id/timer` 的 gate 后起点差异。Round 3 观察到的「`onerror` 报 `off` 后 `[current, queue.length]` effect 又补一次 `played`」仍在。
+
+### 5. 评审结论
+
+- **RFC Adherence**：NEEDS WORK —— C-245 / C-246 正文口径已统一，但裁决台账未闭环（缺用户确认、RFCS 仍 Open）；B7 回归锁仍缺。
+- **RULES Compliance**：NEEDS WORK —— TEST-1（B7）；本轮文档修改没有按 `/manage-changes` 记录用户答复。
+- **Security**：PASS（未重开，Round 1 结论不变）。
+- **Performance**：PASS（未重开）。
+- **Maintainability**：NEEDS WORK —— 9/10 planned，M-R5-1 / 2 / 3 全绿，wait 守卫只读源码。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 5 只有文档改动（`git diff 7ff6929..HEAD -- src tests TEST-STRATEGY.md` 为空），门禁全绿（116 files / 1076 tests + meta 7 / 35；e2e 18 passed；selfplay 1 局）。失败回退的正文口径已在 PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1 / AC6、RFC-027 §3.5、CR-022 §7 对齐，C-246 的文本矛盾已消除；但 RFCS 的 C-245 / C-246 仍标 Open，§7 没有用户确认记录、PRD Decisions / 变更记录未更新，未形成一次完成的 `/manage-changes` 闭环。B7 与 Round 4 完全相同：9/10 `planned`、4 个文件缺失、M-R5-1 / 2 / 3 全绿。**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open。**
+
+**Blocking Issues**：
+
+1. **C-245 / C-246 裁决未闭环** —— 正文文本已对齐（FR-44 `:187`、F60 AC5 `:106`、RFC-027 §3.5 `:71-72`、RFC-025 §4.1 / AC6、CR-022 §7 `:114-119`），但 `RFCS.md:1381-1382` 仍标 Open；CR-022 §7 没有用户确认答复，CR 头仍「已接受（2026-12-15）」，PRD Decisions / 变更记录未动。需把用户确认写入 CR-022 与 PRD Decisions（或仍走 `/manage-changes`），并把 RFCS 的 C-245 / C-246 记 Closed。
+2. **B7 / TEST-1** —— 9/10 `planned`、4 个文件不存在、phase-timer 无 voice 断言、F61 无测试；M-R5-1（gate 4 passed）、M-R5-2（advance 11 passed）、M-R5-3（comment 1 passed）全绿；无 orchestrator 行为测试，唯一 wait 守卫是源码文本扫描。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 把残留措辞一并收口：`RFCs/RFC-025-voice-playback-sync.md:17` 的「播放失败 → 保持纯文字流程」、`changes/CHANGE-REQUEST-022.md:61` 的「保持 RFC-025 的 `off` 语义」、`PRD.md:192` FR-49 / `FEATURES.md:111` F65 AC5 的「旧语音/文字」先后链。
+- 补 `audio.onerror` / 非 `NotAllowedError` 的 `play()` 拒绝回退浏览器语音的常驻测试，以及「浏览器语音也失败 → off」的终态锁。
+- 按 TEST-STRATEGY 落 orchestrator 行为测试（AI 不等、`playerAction` 等待、心跳保持、15 秒放行）、phase-timer 的 gate 后计时、voice-queue 的点击/Enter/空格/队列空 `played`、voice-visibility、e2e，并把 `Exists?` 改实际。
+- 处理 Round 1 起遗留的 console.log / 未用 `lastSeq` /「第 i / n 条」/ ResultModal autoFocus / `/timer` 起点差异。
