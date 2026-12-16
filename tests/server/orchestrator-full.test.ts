@@ -48,6 +48,46 @@ describe('AC-11 · stub 通道把一局跑完', () => {
     const seqs = result.record.events.map((event) => event.seq);
     expect(seqs).toEqual(seqs.map((_value, index) => index + 1));
   });
+
+  it('voiceGate.waitForPlayback 只在真人读输入前调用，次数与 input.read 相等', async () => {
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 20_261_117,
+      playerSeat: 1,
+    });
+
+    let gateCalls = 0;
+    let inputReads = 0;
+    const voiceGate = {
+      async waitForPlayback(): Promise<boolean> {
+        gateCalls += 1;
+        return true;
+      },
+    } as unknown as import('@server/channels/voice').VoiceGate;
+    const input: InputChannel = {
+      async read(): Promise<PlayerInput> {
+        inputReads += 1;
+        return { kind: 'speak', text: '我过关。' };
+      },
+      close() {},
+    };
+
+    await runGame({
+      registry,
+      session,
+      input,
+      output: { emit() {}, async flush() {} },
+      decide: async ({ seat, ctx, phase }) => scriptedAgent({ seat, ctx, phase }),
+      voiceGate,
+      maxSteps: 400,
+    });
+
+    expect(gateCalls).toBeGreaterThan(0);
+    expect(inputReads).toBeGreaterThan(0);
+    expect(gateCalls).toBe(inputReads);
+  });
 });
 
 describe('SEC-5 · AI 只能看到自己的投影', () => {

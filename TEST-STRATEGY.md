@@ -633,7 +633,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/server/orchestrator-voice.test.ts`：AI 阶段不等待；只有 playerAction 调用 gate | server | planned | Must |
+| 1 | `tests/server/orchestrator-full.test.ts` + `voice-wait-placement.test.ts`：AI 阶段不等待；voiceGate 调用次数等于 input.read（只拦真人） | server | existing | Must |
 | 2 | `tests/server/voice-gate.test.ts`：playing 心跳持续时等待；`played` 后放行 | server | existing | Must |
 | 3 | `tests/server/voice-gate.test.ts`：15 秒无心跳自动放行；先静默 16 秒再 wait 也立即超时 | server | existing | Must |
 | 4 | `tests/server/phase-timer.test.ts`：放行后玩家计时从头开始，不把播报时间算入 | server | planned | Must |
