@@ -37,30 +37,6 @@ function claimNear(record: VoiceEventRecord, seq: number, seat: SeatId): Claim |
   return undefined;
 }
 
-function otherClaimsNear(
-  record: VoiceEventRecord,
-  seq: number,
-  speakerSeat: SeatId,
-  phase: string,
-): { seat: number; claim: Claim }[] {
-  const claims: { seat: number; claim: Claim }[] = [];
-  for (const event of record.events) {
-    if (event.seq >= seq || event.type !== 'AI_THOUGHT') continue;
-    const payload = event.payload as { seat?: number; claim?: Claim; phase?: string };
-    if (
-      typeof payload.seat !== 'number' ||
-      payload.seat === speakerSeat ||
-      payload.claim === undefined ||
-      payload.phase !== phase
-    ) {
-      continue;
-    }
-    claims.push({ seat: payload.seat, claim: payload.claim });
-  }
-  // 只要当前阶段最近的声明，避免很久以前的对话持续改变这一句的语气。
-  return claims.slice(-8);
-}
-
 /**
  * 将「该玩家可见的某条发言事件」变成 TTS 请求。只信事件本身，不信客户端文字。
  */
@@ -96,8 +72,6 @@ export function voiceSynthesisRequest(
   const instruction = voiceDirection({
     personaId: seat.personaId,
     phase,
-    speakerSeat,
-    otherClaims: otherClaimsNear(record, seq, speakerSeat, phase),
     ...(claim === undefined ? {} : { claim }),
   });
   return {

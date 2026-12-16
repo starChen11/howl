@@ -30,16 +30,12 @@ export interface VoiceDirectionInput {
   personaId: string;
   phase: string;
   claim?: Claim;
-  /** 当前发言者；用于判断别的座位是否正在指认/对跳他。 */
-  speakerSeat?: number;
-  /** 当前发言之前，别的座位已经说过的 claim（来自 AI_THOUGHT 的结构化声明）。 */
-  otherClaims?: readonly { seat: number; claim: Claim }[];
 }
 
 /**
  * 「人格 + 当场语境」→ 给 TTS 的中文演绎指令。
  *
- * 只使用结构化的 claim/phase；otherClaims 只在服务端用于 TTS 演绎，不写进事件流或客户端。
+ * 只使用该发言者自己的结构化 claim 与当轮 phase；不读其他席位的私密思考。
  */
 export function voiceDirection(input: VoiceDirectionInput): string {
   const persona = personaOf(input.personaId);
@@ -55,30 +51,6 @@ export function voiceDirection(input: VoiceDirectionInput): string {
   }
   if ((claim?.accuses?.length ?? 0) > 0) {
     parts.push('指认时态度明确，但别吼叫');
-  }
-  const others = input.otherClaims ?? [];
-  const accusedByOther =
-    input.speakerSeat !== undefined &&
-    others.some(
-      ({ seat, claim: otherClaim }) =>
-        seat !== input.speakerSeat &&
-        (otherClaim.checks?.some(
-          (check) => check.target === input.speakerSeat && check.result === 'wolf',
-        ) ||
-          otherClaim.accuses?.some(
-            (accusation) => accusation.target === input.speakerSeat && accusation.as === 'wolf',
-          )),
-    );
-  if (accusedByOther) {
-    parts.push('被查杀后的反驳：语气克制但略提高语速，带一点压迫感');
-  }
-  const contesting =
-    claim?.role !== undefined &&
-    others.some(
-      ({ seat, claim: otherClaim }) => seat !== input.speakerSeat && otherClaim.role === claim.role,
-    );
-  if (contesting) {
-    parts.push('对跳：和对方争同一个身份，语气克制、语速略快，句尾收住');
   }
   if (persona.verbosity === 1) parts.push('句子短，少停顿');
   if (persona.verbosity === 3) parts.push('可以多说半句，但不要拖长音');

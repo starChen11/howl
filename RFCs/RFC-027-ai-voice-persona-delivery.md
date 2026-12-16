@@ -43,11 +43,10 @@
 
 ### 3.3 人格 + 语境 → 演绎指令
 
-- `voiceDirection(payload)` 为纯函数：输入发言事件、全量事件里的该席 `AI_THOUGHT.claim`、当轮阶段与
-  最近公开结果，输出中文 instruction，例如：
+- `voiceDirection(payload)` 为纯函数：输入发言事件、该发言者自己的 `AI_THOUGHT.claim` 与当轮阶段，
+  输出中文 instruction，例如：
   - 普通白天发言：人格底子 + 平稳叙述；
   - 跳预言家/报查杀：笃定、语速稳、少停顿；
-  - 被查杀后的反驳/对跳：克制地提高语速、带压迫感；
   - 警长归票：有分量、句尾收住；
   - 遗言：放慢、平静；
   - 狼队夜聊：压低声音、短句；
@@ -83,7 +82,7 @@
 
 1. 启用 TTS 且 sidecar 就绪时，AI 一句发言播放 `<audio>` 的 WAV，不走 `speechSynthesis` 系统音色。
 2. 8 个 AI 座位各有不同声线档案，整局固定；玩家自己的发言不合成不播。
-3. 同一句话在不同人格/语境（普通发言、对跳、被查杀反驳、归票、遗言）生成的 instruction 不同，且测试可直接断言。
+3. 同一句话在不同人格/语境（普通发言、归票、遗言）生成的 instruction 不同，且测试可直接断言。
 4. sidecar 超时/500/离线时自动回退旧语音或文字；游戏事件、计时门闸、下一句队列不挂。
 5. 合成仅对当前玩家可见的发言事件成功；不存在的 seq/别人的狼聊返回 404/403，不泄露内容；不信任客户端文本。
 6. 事件流中无音频、参考样本或声线内容；LLM prompt 不含这些数据；`HOWL_TTS_URL` 与任何 key 不进入 client 构建。
@@ -149,7 +148,9 @@
 
 ### 2026-12-16 Round 2 修复
 
-- `voiceDirection` 新增被查杀反驳/对跳语境并把 `otherClaims` 接入 `voiceSynthesisRequest`；`voice-tts.test.ts` 补接线锁。
+- 2026-12-16 用户选择取消「被查杀反驳/对跳」这两类特殊语气（不再读取其他席位的 AI_THOUGHT）；`voiceDirection` 只保留该发言者自己的结构化 claim 与 phase。
 - `voice-synth-route.test.ts` 覆盖 `voiceTts`、WAV、缓存、503 超时/离线、400/404；`api.test.ts` 锁 `voiceAudio` 的 Blob 返回。
 - `tests/e2e/voice-tts.spec.ts` 用真实参考 WAV 做 fake TTS，断言 `audio.ended` 后当前台词确实推进。
 - 缓存改为普通记录对象（AC-12 guard）；超时统一 503；`HOWL_TTS_ENABLED` 可用。
+
+- 2026-12-16 用户明确选择：取消「被查杀反驳/对跳」这两类特殊语气，避免读取其他席位的内部思考。AC3 语境收窄为普通发言、归票、遗言。
