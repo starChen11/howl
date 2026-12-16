@@ -318,6 +318,7 @@ describe('RFC-025 · VoiceStage 队列', () => {
       const voiceAudio = vi.fn(async () => new Blob(['wav'], { type: 'audio/wav' }));
       (api as unknown as { voiceAudio: typeof voiceAudio }).voiceAudio = voiceAudio;
       const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+      const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
       const props = {
         gameId: 'g',
         api,
@@ -326,7 +327,7 @@ describe('RFC-025 · VoiceStage 队列', () => {
         onActiveChange: () => undefined,
       };
       const view = render(<VoiceStage {...props} announcements={[]} />);
-      view.rerender(<VoiceStage {...props} announcements={[first]} />);
+      view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
       await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith('g', 1));
       await waitFor(() => expect(audios).toHaveLength(1));
       expect(audios[0]?.src).toBe('blob:mock');
@@ -334,6 +335,8 @@ describe('RFC-025 · VoiceStage 队列', () => {
       expect(screen.getByText('第一句')).toBeTruthy();
       act(() => audios[0]?.onended?.());
       await waitFor(() => expect(screen.queryByText('第一句')).toBeNull());
+      await waitFor(() => expect(audios).toHaveLength(2));
+      expect(screen.getByText('第二句')).toBeTruthy();
       expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock');
     } finally {
       Object.defineProperty(URL, 'createObjectURL', {
