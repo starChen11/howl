@@ -640,7 +640,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 5 | `tests/client/voice-stage.test.tsx`：点击/Enter/空格停当前并播下一条；队列空发 played | client | existing | Must |
 | 6 | `tests/client/voice-stage.test.tsx`：无语音能力、`speak()` 抛错、`onerror` 立即 off，并退出舞台 | client | existing | Must |
 | 7 | `tests/server/voice-visibility.test.ts`：狼聊只给狼；预言家/女巫私有信息不进入他人语音 | server | existing | Must |
-| 8 | `tests/engine/**`：引擎不 import DOM/网络，语音改动不改变引擎测试 | engine | planned | Must |
+| 8 | `tests/engine/**`：引擎不 import DOM/网络，语音改动不改变引擎测试 | engine | existing | Must |
 | 9 | `tests/server/voice-http.test.ts`：voice 接口缺 body、非法 status/seq 400，合法 200，跨会话 404；`/turn` 缺 body 400 | server | existing | Must |
 | 10 | `tests/e2e/voice.spec.ts`：真人回合前播放门闸与 Galgame 推进的完整流程 | e2e | planned | Must |
 
