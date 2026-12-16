@@ -4,7 +4,7 @@
 **Depends on**: RFC-004
 **Rules**: RUL-2, RUL-9, RUL-16
 **Complexity**: Medium
-**Status**: Implemented
+**Status**: Reviewed
 
 ---
 
@@ -76,3 +76,5 @@ pnpm test → 118 files / 1103 tests + meta 7 files / 35 tests passed
 pnpm lint → exit 0
 pnpm format:check → exit 0
 ```
+
+**Round 2 复核（2026-12-16）**：B1 闭合、无新阻塞；RFC-020 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-020.md` Round 2。

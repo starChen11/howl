@@ -236,3 +236,75 @@ unit+client 1102、meta 35、e2e 20、coverage 与 selfplay 全绿。我另用�
 但 AC5 没有任何永久测试会在 `isPlayerPhase('DAY_PK_SPEECH')` 被改掉时变红（P7 全绿），
 `TEST-STRATEGY` 标为 existing 的 AC5 测试实际绕过了玩家输入通道——按 TEST-1 记 1 条阻塞。
 当前不能置 `Reviewed`，Status 应为 **Changes requested**；另有 1 条非阻塞文档漂移（C-252）。
+
+## Round 2 -- 2026-12-16
+
+> **评审会话**：Round 2 独立 subagent（`reviewer-rfc-020-r2`），全新上下文；没有参与 RFC-020 的实现或文档写作。
+> **评审时 HEAD**：`d854ecb`（`fix(rfc-020): close Round 1 PK player input blocker`）；开工时 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 1 的唯一阻塞 **B1（AC5 runGame 集成回归锁）** 是否闭合，并确认没有回归；Round 1 已通过项不重查。
+> **结论**：**`Reviewed`**，0 条阻塞。
+> **Overall Risk Level**：**Low**。
+
+Product Type 沿用 Round 1：**game（主）+ web app（交付形态）**。
+
+### 1. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `d854ecb`。
+
+```text
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build → exit 0
+$ pnpm test → 118 files / 1103 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm exec vitest run --project unit --coverage → 98 files / 901 tests passed；All files 94.94 | 87.96 | 97.24 | 95.92（exit 0）
+$ pnpm test:e2e → 20 passed (4.4m)（exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=42 → 成 1 / 败 0；狼人胜率 100.0%；平均 158.0 条事件（exit 0）
+```
+
+`d854ecb` 只改了 `tests/server/orchestrator.test.ts` 与三份文档（RFC / TEST-STRATEGY / RFCS），**没有生产代码变更**；`git diff f561203..d854ecb -- src` 为空。
+
+### 2. 唯一阻塞 B1 逐条复核
+
+| B1 的验收点 | 判定 | 永久证据 |
+|---|---|---|
+| 平票夹具（seed 15 / 玩家 2 号 / `runoff=[2,3]`）进入 `DAY_PK_SPEECH` | **Closed** | `tests/server/orchestrator.test.ts:565` 的 `reachTiePkSpeechFixture()` 抽成共用夹具，`:695-698` 断言 `phase === 'DAY_PK_SPEECH'` 且 `runoff` 为 `[2,3]`；C-127 复用（`:704`），原断言没有削弱反而补了 phase / runoff 断言。 |
+| `runGame` 在 `DAY_PK_SPEECH` 从 `input.read` 问并列玩家 `kind='speech'` | **Closed** | `tests/server/orchestrator.test.ts:777` 新增 `RFC-020 AC5 · 玩家是并列者时亲自 PK 发言（回归锁）`；`:815` 断言 `reads[0]` 为 `{ phase: 'DAY_PK_SPEECH', seat: playerSeat, kind: 'speech' }`。 |
+| 玩家席不走 `decide` | **Closed** | `:809` 记录 `decide` 的席位，`:816-817` 断言 `decidedSeats` 不含玩家席且长度 > 0（AI 确实走 `decide`，不是整局没跑）。 |
+| 提交后进入 `DAY_VOTE_RUNOFF`，再从 `input.read` 收到 `kind='vote'` | **Closed** | `:819-827` 找到 `DAY_VOTE_RUNOFF` 的玩家读盘并断言 `{ seat: playerSeat, kind: 'vote' }`；`findIndex` 结果 `> 0` 也要求它在 PK 读盘之后。 |
+| 玩家的 PK 发言与重投票真的落盘 | **Closed** | `:831-844` 断言事件流里有玩家席的 `SPEECH`（正文为输入通道回传的 `'我是好人，别投我。'`），其后有玩家席对该并列目标的 `VOTE_CAST`（`voteIndex > speechIndex`）。 |
+| `isPlayerPhase` 相位清单补 `'DAY_PK_SPEECH'` | **Closed** | `tests/server/orchestrator.test.ts:540` 已列 `DAY_PK_SPEECH`；`src/server/orchestrator.ts:286` 的生产代码原就包含该分支，`d854ecb` 未改。 |
+| TEST-STRATEGY 的 AC5 计划不再是绕开输入通道的 `existing` | **Closed** | `TEST-STRATEGY.md:568` 的 AC5 行改为「平票夹具 → runGame 在 DAY_PK_SPEECH 对并列玩家 input.read(kind='speech')，玩家席不走 decide，随后 DAY_VOTE_RUNOFF input.read(kind='vote')」，与新增断言一致。 |
+
+### 3. 变异探针（Round 2）
+
+| 探针 | 注入（改前断言目标串只出现一次） | 结果 |
+|---|---|---|
+| **M-R2-1（B1）** | `src/server/orchestrator.ts:286` 删除 `isPlayerPhase` 的 `phase === 'DAY_PK_SPEECH' \|\|`（即 Round 1 的 P7 原样重放） | `tests/server/orchestrator.test.ts` **2 failed / 15 passed**：相位清单用例 `DAY_PK_SPEECH: expected false to be true`；AC5 回归锁 `reads[0]` 实际为 `{ phase: 'DAY_VOTE_RUNOFF', seat: 2, kind: 'vote' }` 而非 `{ phase: 'DAY_PK_SPEECH', seat: 2, kind: 'speech' }`。 |
+
+**探针恢复**：改前把 `src/server/orchestrator.ts` 备份到 `/tmp/rfc020-r2-probe/orchestrator.ts.bak`，改完用 `cp` 回备（未用 `git checkout` / `git restore`，没有 `git commit`）。恢复后 SHA-256 与探针前一致：
+
+```text
+58cfeea97a2d951a08d57b60ef78f2f35a83eff7826096498cc72a6d6ce2d406  src/server/orchestrator.ts
+b3a5a3ed26475ba9281bf0b59c7912aadd56a1d769544c309e005000290950ee  tests/server/orchestrator.test.ts
+```
+
+恢复后重跑 `tests/server/orchestrator.test.ts` **17 passed**；此时（评审写入前）`git status --porcelain` 为空、`git diff --exit-code` 为 0。本轮评审只写入 3 个文档（`reviews/REVIEW-RFC-020.md`、`RFCS.md`、`RFCs/RFC-020-tie-pk-speech.md`），未改代码、未 `git commit`。
+
+### 4. 各维度结论（仅本轮复核范围）
+
+- **RFC adherence — PASS**：B1 的唯一缺口（AC5 无永久 `runGame` 集成回归锁）已用永久用例闭合；Round 1 的 AC1–AC4 已通过项按指令不重查。
+- **RULES compliance — PASS**：`TEST-1` 的缺口已补；`d854ecb` 无生产代码变更。
+- **Security — N/A**：本轮只改测试与文档，没有新增或改变安全面；Round 1 的 PASS 结论不重开。
+- **Performance — N/A**：本轮没有生产代码或运行时路径变化。
+- **Maintainability — PASS**：夹具抽成 `reachTiePkSpeechFixture()` 并被 C-127 复用，C-127 原有断言保留并收紧（多了 phase / runoff 断言）；新增回归锁与 TEST-STRATEGY 描述一致。Round 1 的 N1–N7 非阻塞项本轮未动，未重开。
+
+### 5. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level：Low**
+
+**Summary**：Round 2 门禁全绿（typecheck / lint / format:check / build exit 0；unit 98 files / 901 tests、coverage 94.94 / 87.96 / 97.24 / 95.92、full 118 files / 1103 tests + meta 7 / 35、e2e 20 passed、selfplay 1 局）。唯一阻塞 B1 已闭合：新增 AC5 永久集成锁在 `isPlayerPhase` 的 PK 分支被去掉时两条测试变红（2 failed / 15 passed），探针恢复后 SHA-256 一致、17 passed、工作树 clean；无新回归。**Status = `Reviewed`**；Round 1 非阻塞 N1–N7 与 C-252 仍是未动的非阻塞项。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions**：无新增（Round 1 的 N1–N7 / C-252 非阻塞、本轮未重查）。
