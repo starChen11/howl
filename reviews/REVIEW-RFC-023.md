@@ -168,3 +168,69 @@ cd873a5c71e135ab003a5936c607b38db724cab7e64ffe83cd541848e596971e  src/client/com
 **Overall Risk Level: High。**
 
 **Summary**：RFC-023 的常规主路径代码基本可用：9 人状态机、提问/回答、投票、最高票与 AI 感想都能在代码中走通，`typecheck / lint / format:check / build` 与 unit+client 118 files / 1136、meta 7 / 35 为绿（e2e 13 passed / 7 failed 是 RFC-022 Round 2 已记录的既有语音基线，不是本 RFC 引入）。但验收测试只有 8 条、没有 F58 的 Playwright 冒烟，5 个变异探针证明 AC1/3/4/5 的核心行为失去回归保护；AC9 的 AI 感想失败会 unhandled rejection 且没有可见错误，AI 提问失败后无法重试；此外存在两套并行赛后状态机会丢历史，以及新增 LLM 调用绕过 RULES 的配置/重试/日志/提示词契约。存在需要先修的阻塞项，**RFC-023 不应置 `Reviewed`，本轮置 `Changes requested`**。
+
+## Round 2 -- 2026-12-17
+
+> **评审会话**：Round 2 独立 subagent（`reviewer-rfc-023-r2`），全新上下文；没有参与 RFC-023 的实现。按 lead 指令只复核 Round 1 的 B1–B5 是否闭合（重点：失败重试、新增回归锁是否真的会红、`completeText` 的配置 / 日志 / 提示词、`ReplayPage` 单实例状态）以及是否引入新回归；Round 1 已通过项未重查。评审时 HEAD `cf8041d`（`fix(rfc-023): close Round 1 postmortem review blockers`），开始前工作树 clean；本轮未 `git commit`。
+
+### 1. STEP 0 · 门禁实跑
+
+环境：macOS；Node `v22.22.2`；pnpm `10.33.0`。
+
+```text
+$ pnpm typecheck       → exit 0
+$ pnpm lint            → exit 0
+$ pnpm format:check    → All matched files use Prettier code style!（exit 0）
+$ pnpm build           → client 157 modules / server 83 modules；dist/server/index.js 328.19 kB（exit 0）
+$ pnpm test            → unit+client 120 files / 1158 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm exec playwright test tests/e2e/postmortem.spec.ts --project=chromium → 1 passed（15.3s）
+$ pnpm test:e2e        → 21 tests；14 passed / 7 failed（6.9m；exit 1）
+```
+
+- 全量 e2e 的 7 条失败与 Round 1 记录的既有基线逐条相同：`browsers.spec.ts:12`（chromium、firefox 各一）、`game.spec.ts:51` / `:188` / `:222` / `:452`、`voice-tts.spec.ts:12`；失败的仍全部是语音 / turnGate / 遗言框超时相关用例，新增的 `postmortem.spec.ts` 通过。Round 1 已在父提交上确认这 7 条是既有环境基线、不是 RFC-023 回归；本轮失败集合没有扩大（21 tests = Round 1 的 20 + 新增 1）。
+- 本轮没有重跑引擎 `--coverage`（同 Round 1：RFC-023 不改 `src/engine/`）；`pnpm test` 内 meta coverage 门禁照常通过。
+- 探针恢复后（写本评审文档前）`git status --porcelain` 为空；工作树改动只有本评审 Round 2 记录与 `RFCS.md` 的 Reviewed 状态。
+
+### 2. B1–B5 逐条复核（含永久回归锁）
+
+| 阻塞 | 判定 | 修复点与永久证据 | 变异探针 |
+|---|---|---|---|
+| **B1** | **Closed** | `src/client/components/PostmortemPanel.tsx:246-271` 的 `runSpeeches` 改为 `try / catch / finally`，失败时 `setError` + `setRetry`；错误渲染在 `:320-329`（`role="alert"` + 单一「重试」按钮，`:324`）。玩家最大责任人输入框有 `<label>最大责任人感想</label>`（`PostmortemStages.tsx:72-83`）。`tests/client/postmortem.test.tsx:166-183` 锁「报错 → 点重试 → 补到感想」，断言 `speechAttempts === 2`，不再永远停在「正在酝酿感想…」。 | **M6**：删掉 `runSpeeches` catch 里的 `setError` → 该文件 **1 failed / 10 passed**（B1 用例）。 |
+| **B2** | **Closed** | `runAiQuestioning` 的 catch 清 `aiTurn` 锁并「重试」同一座位（`PostmortemPanel.tsx:132-138`，锁清理在 `:134`）；`continueAiQuestions` 在失败时记 `failedAt`，catch 的 retry 从失败下标续（`:78-109`，retry 在 `:107-109`），不跳座位；玩家提问 `askTarget` 的 catch 保留输入与上下文（`:171-176`），`castVote` 的 catch 保留 `mine`（`:238-243`）。投票期补了「正在收集投票…」（`PostmortemStages.tsx:18`）。`tests/client/postmortem.test.tsx:185-291` 五条分别覆 `questions` / AI `answer` / 玩家提问 / `vote` 的「失败 → 重试成功」与 `speech`（B1）。 | **M7**：删 `aiTurn.current = ''` → **1 failed / 10 passed**（questions 重试用例）；**M12 / M13 / M14**：分别把 AI answer / 玩家提问 / vote 的 catch 重试设成 `null` → 各 **1 failed / 10 passed**（各自用例）。 |
+| **B3** | **Closed** | 永久回归锁已落地：`tests/client/postmortem.test.tsx` 11 条（AC1 座位顺序 `:44-59`、AC2 同回合连问两目标 `:61-94`、AC4 9 票含自投 `:96-121`、AC5 4:4 平票 + 两个 AI 都发言 `:123-142`、AC6 玩家输入框 `:144-162`、5 条失败路径 `:166-291`、B5 `:295-334`）；`tests/server/postmortem.test.ts` 9 条（0 / 2 / 3 目标上限 `:146-202`、身份提示、blame pool、CallMeta 上下文）；新增 `tests/server/postmortem-route.test.ts` 5 条（AC8 的 409 / 404 / 400 / 脱敏 503 `:87-157`；AC7 成功前后 `GameRecord` 深度相等 `:159-188`）；新增 `tests/server/llm/complete-text.test.ts` 5 条；新增 e2e `tests/e2e/postmortem.spec.ts:12-58`。`TEST-STRATEGY.md:609-621` 的 AC1–AC9 行已改成具体用例名，与真实测试（含 AC8）对齐。 | **M1–M5 复征**：AI 回合 `+2` 跳号 → **2 failed / 9 passed**；丢 8 张 AI 票 → **4 failed / 7 passed**；截断并列 winner → **1 failed / 10 passed**；`slice(0,2)`→`slice(0,3)` → **1 failed / 8 passed**；移除自投按钮 → **1 failed / 10 passed**。**M10**：首次提问后强制结束玩家回合 → **2 failed / 9 passed**（AC2 用例失败）。**M11**：让玩家感想输入框不可达 → **1 failed / 10 passed**（AC6 用例）。**M15**：未终局 409 改成 400 → route **1 failed / 4 passed**。 |
+| **B4** | **Closed** | `src/server/llm/complete-text.ts:36-111` 从 `LlmConfig` 取 `temperature` / `maxOutputTokens` / `timeoutMs` / `maxRetries`（请求在 `:71-79`，`AbortSignal.timeout` 在 `:67-70`，重试循环在 `:58`），`maxRetries: 0` 的 SDK 客户端 + 自有循环；每次尝试经 `metaLog`（默认 `usageMetaLog`，`:47`）记录 `model` / `thinking` / `attempt` / `latencyMs` / `inputTokens` / `outputTokens` / `cachedTokens` / `phase: 'POSTMORTEM'`；空正文记 `INVALID_OUTPUT` 并按配置重试，最终抛错由路由变成 503（`:87-110`）；`logGame` 记 prompt（`:55`）。所有赛后提示词已迁至 `src/server/llm/prompts/postmortem.ts`（`blameRule` 的 `${ROLE_LABELS.wolf}` 占位修复在 `:66-72`），`parseQuestions` 改为 Zod（`src/server/postmortem.ts:71-103`）；`client.ts` 374 行、`PostmortemPanel.tsx` 380 行，其余拆分文件 < 130 行，STYLE-6 恢复。`tests/server/llm/complete-text.test.ts:48-184` 锁 config → 请求体 / CallMeta 字段 / 空正文 / 重试次数 / 5xx 脱敏 / 超时；route 成功用例断言 `usageOf(gameId).calls === 1`（`:179-180`），503 用例断言响应体不含模型原始文本。 | **M9**：`temperature: config.temperature` → `0.8` → **1 failed / 4 passed**；**M16**：删成功路径 `metaLog.record` → **2 failed / 3 passed**。 |
+| **B5** | **Closed** | `src/client/pages/ReplayPage.tsx` 移除了 `'postmortem'` 抽屉状态；菜单「赛后拷问」与「开始拷问」「继续拷问」都只切同一份页面状态（`:109-120`、`:184-207`、`:222-238`），页面只有 **一个** `<PostmortemPanel>`（`:210-219`），外层 `<div hidden={!postmortemVisible}>`（`:209`）折叠时只是隐藏、不卸载，`onEntries` 仍接到消息记录（`:216-218`）。`tests/client/postmortem.test.tsx:295-334` 锁：1 个 `region 赛后拷问`、1 组目标按钮，提问后收起 → `queryByRole` 为 null → 从菜单重开 → 历史问题与回答仍在。 | **M8**：把 `hidden` 改成 `{postmortemVisible ? (...) : null}`（等价于 Round 1 的「收起丢历史」）→ **1 failed / 10 passed**（B5 用例）。 |
+
+### 3. 变异探针与恢复
+
+全部探针在 `cf8041d` 上注入；注入前 assert 目标文字恰好出现 1 次（M8 另校验闭合括号 1 次）。跑完立即从 `/tmp/howl-rfc023-r2-review/orig/` 的备份 `cp` 恢复（未用 `git checkout` / `git restore`，没有 `git commit`）。逐文件 SHA-256 探针前后一致：
+
+```text
+7e33ec4135f4707cc51b197519c33e3f8c1329caf1d12ec6c93978617933e71d  src/client/components/PostmortemPanel.tsx
+43ddd6c4da948cfa95b3d0fbcb38b1ac57b83b8b0fc4b4c55609daa805fd1d83  src/client/components/PostmortemTurn.tsx
+d4c3c78e5b3657f4ee477b13b2b2e715865a72d26978afa9c746c5366e652e51  src/client/components/PostmortemStages.tsx
+18325f00e788fe90dfd5d35bbb2f208b0c910e65dc88b37814d9c675c711e3dd  src/client/pages/ReplayPage.tsx
+8ab8f1ebda77291fbeb438168f722d79ea51137a7b3796371255aba21e5b31c9  src/server/postmortem.ts
+e2635a4b092bc3982ab5c8cd98f627c728414e66c55d39124deadf058190d0f8  src/server/llm/complete-text.ts
+6c8f52779b6b8bbdb555e841250058dab0ea65ad7261f4c015daf6d69aad3bc8  src/server/routes/games.ts
+```
+
+恢复后重跑 4 个受影响测试文件：client `postmortem.test.tsx` **11 passed**；unit `postmortem.test.ts` + `postmortem-route.test.ts` + `complete-text.test.ts` **19 passed**；`git status --porcelain` 为空。临时探针脚本只放在 `/tmp`，未进仓库。
+
+### 4. 各维度结论（仅本轮复核范围）
+
+- **RFC Adherence — PASS**：B1–B5 五条全部闭合；`runSpeeches` / AI 问答 / 玩家提问 / `vote` 的失败都有可见错误与可用重试，failing path 不再卡住流程；AC1–AC8 的永久测试与 e2e 冒烟已落地；`ReplayPage` 只剩单一赛后面板状态且折叠保留历史。未做超出 RFC-023 范围的产品行为改动；Round 1 已通过项未重查。
+- **RULES Compliance — PASS**：Round 1 的 TEST-1 / TEST-6 / AI-2 / AI-3 / AI-6 / AI-7 / STYLE-6 违规点都已消除；`completeText` 的配置、超时、重试、CallMeta 与提示词文件与 `decide` 同一纪律；`TEST-STRATEGY` 的 `Exists?` 与真实测试一致（AC8 → existing）；新增文件的 STYLE-6 行数均在限内。
+- **Security — PASS**（本轮范围）：没有新开客户端数据面；赛后接口仍先校验会话归属并只读快照，错误响应仍为脱敏 503；`completeText` 只在服务端 `logGame` 记录提示，不向响应泄漏模型原始文本或 `reasoning_content`。
+- **Performance — PASS**（本轮范围）：`completeText` 的客户端构造/重试结构与既有 `decide` 相同，无新增无限等待或 N+1；没有改变 9 票并发或历史上限。
+- **Maintainability — PASS**：大文件已拆分（380 / 374 行，新文件 ≤ 125 行）；测试数从 Round 1 的 client 3 / server 5 增至 client 11 / server 9 / route 5 / completeText 5 / e2e 1，全量 120 files / 1158 tests。Round 1 非阻塞建议（共享 schema / API-1 等）未逐条复核，不构成本轮阻塞。
+
+### 5. Blocking Issues, Overall Risk Level, Summary
+
+**Blocking Issues**：无。
+
+**Overall Risk Level：Low**。
+
+**Summary**：Round 2 只复核 Round 1 的 B1–B5。五条全部闭合且都有会红的永久回归锁：B1 感想失败改为可见错误 + 重试（M6 打红）；B2 四类失败路径均可重试、AI 提问失败释放锁（M7 / M12 / M13 / M14 打红）；B3 AC1–AC8 的 client / server / route / e2e 测试补齐，M1–M5 复征全部打红；B4 `completeText` 已走集中 config / 超时 / 重试 / CallMeta 并迁出提示词（M9 / M16 打红）；B5 `ReplayPage` 单实例与 `hidden` 保留历史（M8 打红）。门禁 typecheck / lint / format:check / build exit 0，unit+client 120 files / 1158 tests + meta 7 / 35 passed，postmortem e2e 1 passed；全量 e2e 14 passed / 7 failed 与 Round 1 既有语音基线逐条相同（21 tests，无新增失败）。**无剩余阻塞，RFC-023 Status → `Reviewed`**。
+
+**Improvement Suggestions**（非阻塞，新提出）：（1）`finishTurn` 不清理 `error` / `retry`，玩家提问失败后若直接「结束我的拷问」，旧「重试」按钮会带着旧 `turnSeat` 的闭包留在下一回合；建议回合切换或新动作时清掉 pending retry，并让 retry 读当前输入（点重试前改过输入时现在仍发旧文本）。（2）Implementation Notes 的「AI 问到真人玩家时暂停、由玩家自己输入回答」路径仍没有永久测试（e2e 的 route 对所有 `questions` 都返回 `[]`）；建议补一条让 AI 返回 `target = playerSeat` 的 client 锁。（3）`TEST-STRATEGY.md` AC4 行「e2e 点自己的对手票」措辞可写得更精确（实际 e2e 是投 2 号），不影响 `Exists?` 结论。

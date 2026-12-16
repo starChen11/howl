@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.211 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
+> 版本 v2.212 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -61,7 +61,7 @@
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
-| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
+| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Reviewed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
@@ -1514,10 +1514,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 按 lead 指令修复 `reviews/REVIEW-RFC-023.md` Round 1 的 5 条阻塞，不改评审结论。**B1** 最大责任人 `speech` 失败原先裸 `Promise.all(...).then` 无 catch（unhandled rejection、无可见错误、永远「正在酝酿感想…」）；改 `runSpeeches` 带 catch / finally、可见 `role="alert"` 错误与「重试」，且玩家感想输入框补可访问 label。**B2** 首个 AI `questions` 失败后 `aiTurn` 锁不清且无重试；现失败释放锁并给「重试」，`answer` / 玩家提问 / `vote` 失败也保留上下文可重试，投票期补「正在收集投票…」。**B3** 新增 AC1/2/4/5/6 与五类失败路径的永久客户端锁（`tests/client/postmortem.test.tsx`）、0/2/3 目标上限（`tests/server/postmortem.test.ts`）、AC7/AC8 HTTP 路由集成（`tests/server/postmortem-route.test.ts`：409/404/400/503 与 events/snapshot/result 不变）、`completeText` 配置/日志/空正文（`tests/server/llm/complete-text.test.ts`）与 F58 e2e 冒烟（`tests/e2e/postmortem.spec.ts`）。M1–M5 变异复验分别 failed 2 / 4 / 1 / 1 / 1。**B4** `completeText` 改从 config 取 temperature / maxOutputTokens / timeoutMs / maxRetries，逐次记 `CallMeta`（`phase: 'POSTMORTEM'`，默认 `usageMetaLog`），空正文 `INVALID_OUTPUT` 并重试 / 503；提示词迁到 `src/server/llm/prompts/postmortem.ts`，修复 `blameRule` 单引号占位，`parseQuestions` 改 Zod；`CallMetaPhase` 增 `'POSTMORTEM'` 并抽 `CallMetaSink`。**B5** `ReplayPage` 去掉抽屉内第二个 `PostmortemPanel`，菜单与「开始拷问」共用同一页面状态 / 单一实例；收起只 `hidden` 保留历史，重开不丢；拆出 `PostmortemTurn` / `PostmortemStages`（主文件 380 行）。**RFC-023 Status** 由 `Changes requested` 改为 **`Implemented`**（待 Round 2 复核）。门禁：typecheck / lint / format:check exit 0；`pnpm test` unit+client 120 files / 1158 tests + meta 7 / 35 passed；新增 e2e Chromium 1 passed。未改 `reviews/`。
 
+### 8.94 RFC-023 Round 2 复核（2026-12-17）
+
+> 由 `/review-rfc 023` 执行；完整证据见 [`reviews/REVIEW-RFC-023.md`](reviews/REVIEW-RFC-023.md) Round 2。**按 lead 指令只复核 Round 1 的 B1–B5 是否闭合（含失败重试、永久回归锁的牙、completeText 配置/日志、ReplayPage 单实例状态）以及是否引入新回归，Round 1 已通过项不重查。** 评审时 HEAD `cf8041d`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，unit+client 120 files / 1158 tests + meta 7 / 35，postmortem e2e Chromium 1 passed；全量 e2e 14 passed / 7 failed，失败集合与 Round 1 既有语音 / turnGate 基线逐条相同（21 tests，无新增失败）。**B1–B5 全部闭合**：M6 删 speech catch 的 `setError` → 1 failed / 10；M7 删 `aiTurn` 锁清理 → 1 failed / 10；M12–M14 去掉 answer / 玩家提问 / vote 重试 → 各 1 failed / 10；M1–M5 复征 → 2 / 4 / 1 / 1 / 1 failed；M8 把 hidden 改条件卸载 → 1 failed / 10；M9 `temperature` 写死 0.8 → 1 failed / 4；M16 删成功 CallMeta → 2 failed / 3；M10 AC2 → 2 failed / 9；M11 AC6 → 1 failed / 10；M15 409→400 → 1 failed / 4。`completeText` 改走 config / timeout / retry / CallMeta、提示词独立文件、空正文报错，`ReplayPage` 单实例与 hidden 保留历史均已确认。探针全部恢复（7 个文件 SHA-256 一致、`git status` clean），无 `git commit`。**0 条阻塞 → RFC-023 Status = `Reviewed`**。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.212 | RFC-023 Round 2 复核（Status → `Reviewed`）：B1–B5 全部闭合（M6 / M7 / M8 与 M12–M14 重试探针分别打红 1 failed；M1–M5 复征 2 / 4 / 1 / 1 / 1 failed；M9 / M16 config 与日志 → 1 / 2 failed；M10 / M11 / M15 → 2 / 1 / 1 failed）；门禁 typecheck / lint / format / build exit 0，unit+client 120 files / 1158 tests + meta 7 / 35，postmortem e2e 1 passed；全量 e2e 14 passed / 7 failed 与 Round 1 既有语音基线一致；探针恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-023.md`](reviews/REVIEW-RFC-023.md) Round 2 |
 | 2026-12-16 | v2.211 | RFC-023 Round 1 五条阻塞修复（Status → `Implemented`）：B1 最大责任人 speech 失败可见错误/重试；B2 AI 提问/回答/投票失败可重试；B3 补 AC1/2/4/5/6、AC7/AC8 路由、completeText 与 F58 e2e 永久锁（M1–M5 变异打红）；B4 completeText 走 config + 超时/重试 + CallMeta + 空正文报错，提示词独立文件；B5 ReplayPage 唯一面板状态、收起保留历史；typecheck/lint/format exit 0，unit+client 120 files / 1158 tests + meta 7 / 35 passed，Chromium 新 e2e 1 passed |
 | 2026-12-16 | v2.210 | RFC-022 Round 2 复核（Status → `Reviewed`）：B1–B5 全部闭合（B1 filter → 1 failed / 47；B2 批量审计 → 2 failed / 8；B3 `HOWL_SHERIFF_SIGNUP_MS` → 2 failed / 52；B4 `deathsToday` 读取 / 追加 → 各 1 failed / 47；B5 自曝转移交 → 2 failed / 46），新增 `deathsToday` 状态字段与回归锁经变异打红；门禁 typecheck / lint / format / build exit 0，unit+client 118 files / 1136 tests + meta 7 / 35、coverage 98 / 934（94.98 / 87.99 / 97.27 / 95.95）、selfplay 1 局；e2e 13 passed / 7 failed 经父提交 `6b7c7a7` 同用例复现属既有环境基线问题、非本轮回归；探针恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-022.md`](reviews/REVIEW-RFC-022.md) Round 2 |
 | 2026-12-16 | v2.209 | RFC-022 Round 1 五条阻塞修复（Status → `Implemented`）：B1 首夜被毒的狼竞选期自曝不再重复 `PLAYER_DIED`；B2 AI 上警 / 退水批量提交写入 `AI_THOUGHT`（`decisionSeq` / `detail`）；B3 9 个 `HOWL_*_MS` 警长倒计时永久覆盖 + 非法值；B4 `deathsToday` 让 hunter 枪杀后定序按 ≥2 人以警长为基准；B5 狼警长自曝立即进入 `DAY_BADGE_TRANSFER`，移交 / 撕徽后入夜；新增 `tests/engine/sheriff.test.ts`、`tests/server/sheriff-integration.test.ts`、`tests/server/phase-timer.test.ts` 回归锁；typecheck / lint / format 通过，受影响 unit 14 files / 217 tests、全量 unit+client 118 files / 1136 tests passed |

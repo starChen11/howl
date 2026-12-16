@@ -106,7 +106,7 @@ tests/client/postmortem.test.tsx
 
 ## 8. Implementation Notes（2026-12-16 · Round 1 阻塞修复）
 
-**Status**: Implemented（等待 /review-rfc）
+**Status**: Reviewed（Round 2 复核通过）
 
 按 lead 指令修复 `reviews/REVIEW-RFC-023.md` Round 1 的 5 条阻塞；未改评审结论。
 
@@ -139,3 +139,5 @@ tests/client/postmortem.test.tsx
 - `TEST-STRATEGY.md`、`RFCs/RFC-023-postmortem-interrogation.md`、`RFCS.md`
 
 以上改动在 `main` 的本轮修复提交（`fix(rfc-023): close Round 1 postmortem review blockers`）。
+
+**Round 2 复核（2026-12-17）**：B1–B5 全部闭合、无新阻塞；RFC-023 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-023.md` Round 2。
