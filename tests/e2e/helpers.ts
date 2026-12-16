@@ -178,3 +178,127 @@ export async function waitForMyTurn(page: Page, timeoutMs = 45_000): Promise<voi
   }
   throw new Error('等到超时也没轮到我发言');
 }
+
+/**
+ * 用 API 把一局打完（玩家每次都用合法动作过掉），返回终局 gameId。
+ * 赛后拷问的 e2e 只需要一个真实的终局快照，不需要再在浏览器里打完整一局。
+ */
+export async function finishGameByApi(page: Page, seed = 13): Promise<string> {
+  const created = await page.request.post('/api/games', {
+    data: { mode: 'slaughter-side', seed, playerSeat: 1, aiMode: 'scripted' },
+  });
+  if (!created.ok()) throw new Error(`创建对局失败：${created.status()}`);
+  const { gameId } = (await created.json()) as { gameId: string };
+  await page.request.post(`/api/games/${gameId}/play`);
+
+  const act = async (version: number, action: unknown) => {
+    await page.request.post(`/api/games/${gameId}/actions`, {
+      data: { action, expectedVersion: version },
+    });
+  };
+
+  for (let step = 0; step < 4000; step += 1) {
+    const res = await page.request.get(`/api/games/${gameId}`);
+    const body = (await res.json()) as {
+      version: number;
+      view: {
+        phase: string;
+        pending: string | null;
+        self: { seat: number };
+        legalTargets: (number | string)[];
+        sheriffOrderOptions?: {
+          startSeat: number;
+          direction: 'clockwise' | 'counterclockwise';
+        }[];
+      };
+    };
+    if (body.view.phase === 'FINISHED') return gameId;
+    await page.request.post(`/api/games/${gameId}/turn`, { data: { status: 'ready' } });
+
+    const seat = body.view.self.seat;
+    const target = body.view.legalTargets.find(
+      (candidate) => typeof candidate === 'number' && candidate !== seat,
+    );
+    const ts = 0;
+
+    switch (body.view.pending) {
+      case 'speak':
+        await act(body.version, { type: 'SPEECH_SKIP', ts, seat });
+        break;
+      case 'vote':
+        await act(body.version, {
+          type: 'VOTE',
+          ts,
+          seat,
+          target: typeof target === 'number' ? target : 'abstain',
+        });
+        break;
+      case 'chat':
+        await act(body.version, { type: 'WOLF_CHAT', ts, seat, text: '过' });
+        break;
+      case 'wolf-vote':
+      case 'wolf-runoff':
+        if (typeof target === 'number') {
+          await act(body.version, { type: 'WOLF_VOTE', ts, seat, target });
+        }
+        break;
+      case 'check':
+        if (typeof target === 'number') {
+          await act(body.version, { type: 'SEER_CHECK', ts, seat, target });
+        }
+        break;
+      case 'witch':
+        await act(body.version, { type: 'WITCH_ACT', ts, seat, potion: 'none' });
+        break;
+      case 'shoot':
+        await act(body.version, { type: 'HUNTER_SHOOT', ts, seat });
+        break;
+      case 'last-words':
+        await act(body.version, { type: 'SPEECH_SKIP', ts, seat });
+        break;
+      case 'sheriff-signup':
+        await act(body.version, { type: 'SHERIFF_SIGNUP', ts, seat, run: false });
+        break;
+      case 'sheriff-speech':
+      case 'sheriff-pk':
+      case 'sheriff-final-speech':
+        await act(body.version, { type: 'SPEECH_SKIP', ts, seat });
+        break;
+      case 'sheriff-withdraw':
+        await act(body.version, { type: 'SHERIFF_WITHDRAW', ts, seat, withdraw: false });
+        break;
+      case 'sheriff-vote':
+        await act(body.version, {
+          type: 'SHERIFF_VOTE',
+          ts,
+          seat,
+          target: typeof target === 'number' ? target : 'abstain',
+        });
+        break;
+      case 'sheriff-runoff':
+        if (typeof target === 'number') {
+          await act(body.version, { type: 'SHERIFF_VOTE', ts, seat, target });
+        }
+        break;
+      case 'sheriff-order': {
+        const option = body.view.sheriffOrderOptions?.[0];
+        if (option !== undefined) {
+          await act(body.version, {
+            type: 'SHERIFF_ORDER',
+            ts,
+            seat,
+            startSeat: option.startSeat,
+            direction: option.direction,
+          });
+        }
+        break;
+      }
+      case 'badge-transfer':
+        await act(body.version, { type: 'BADGE_TRANSFER', ts, seat, target: 'tear' });
+        break;
+      default:
+        await page.waitForTimeout(50);
+    }
+  }
+  throw new Error('API 对局在 4000 步内没有终局');
+}

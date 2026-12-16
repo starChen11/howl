@@ -5,11 +5,13 @@ import type { ProjectedContext } from '@shared/project';
 import type { LlmConfig } from './config';
 import { styleOf } from '@engine/personas';
 import { DecisionLog, type DecisionKey } from './decision-log';
-import { CallMetaLog, type CallMeta } from './meta';
+import type { CallMeta, CallMetaSink } from './meta';
 import { DecisionSchema, type Decision } from './schema';
 import { buildSystemPrompt, buildUserMessage } from './prompts/base';
 import { logGame } from '../diagnostics';
+import { extractSpeechIncrement } from './speech-increment';
 
+export { extractSpeechIncrement } from './speech-increment';
 /**
  * 模型客户端（RFC-006 §2.1 / §4）。
  *
@@ -23,7 +25,7 @@ import { logGame } from '../diagnostics';
  */
 
 /** **唯一**出现模型端点的地方（AC-1）。 */
-const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+export const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 
 export class LlmError extends Error {
   readonly code: string;
@@ -36,13 +38,19 @@ export class LlmError extends Error {
 }
 
 /** 可重试的错误码。 */
-const RETRYABLE = new Set(['TIMEOUT', 'NETWORK', 'RATE_LIMITED', 'SERVER_ERROR', 'INVALID_OUTPUT']);
+export const RETRYABLE = new Set([
+  'TIMEOUT',
+  'NETWORK',
+  'RATE_LIMITED',
+  'SERVER_ERROR',
+  'INVALID_OUTPUT',
+]);
 
 export interface LlmDeps {
   config: LlmConfig;
   /** 测试注入假 fetch；生产不传，走全局。 */
   fetchImpl?: typeof fetch;
-  metaLog?: CallMetaLog;
+  metaLog?: CallMetaSink;
   /** 决策轮次去重（AC-6）：同一 `(gameId, seq, seat)` 至多一条 action。 */
   decisionLog?: DecisionLog;
 }
@@ -265,23 +273,6 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   throw lastError ?? new LlmError('UNKNOWN', '调用失败且没有错误信息');
 }
 
-/** 赛后复盘用的纯文本调用（不参与对局决策，不写事件流）。 */
-export async function completeText(
-  config: LlmConfig,
-  messages: { role: 'system' | 'user'; content: string }[],
-): Promise<string> {
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    baseURL: DEEPSEEK_BASE_URL,
-    maxRetries: 0,
-  });
-  const response = await client.chat.completions.create(
-    { model: config.model, messages, temperature: 0.8, max_tokens: 800 },
-    { signal: AbortSignal.timeout(config.timeoutMs) },
-  );
-  return response.choices[0]?.message.content?.trim() ?? '';
-}
-
 /**
  * 输出上限：以配置为基线，按人格的 `verbosity` 缩放。
  *
@@ -295,59 +286,6 @@ function maxTokensFor(config: LlmConfig, personaId: string | null): number {
   // 结果只剩空正文，最终降级成「我先过」这类脚本发言。
   const floor = config.maxOutputTokens >= 4096 ? 4096 : 120;
   return Math.max(floor, Math.round(config.maxOutputTokens * factor));
-}
-
-/**
- * 从**尚未完成的 JSON**里提取 `speech` 字段的增量。
- *
- * 模型是一边生成 JSON、一边被消费的；`speech` 可能只写到一半。
- * 这里只解码已经完整的转义序列，返回相对上次新增的文本。
- */
-export function extractSpeechIncrement(content: string, state: { emitted: number }): string {
-  const key = content.indexOf('"speech"');
-  if (key < 0) return '';
-  const colon = content.indexOf(':', key + 8);
-  if (colon < 0) return '';
-  let start = colon + 1;
-  while (start < content.length && /\s/.test(content[start] ?? '')) start += 1;
-  if (content[start] !== '"') return '';
-  start += 1;
-
-  let raw = '';
-  let escaped = false;
-  for (let index = start; index < content.length; index += 1) {
-    const char = content[index] ?? '';
-    if (escaped) {
-      if (char === 'u') {
-        const hex = content.slice(index + 1, index + 5);
-        if (hex.length < 4 || !/^[0-9a-fA-F]{4}$/.test(hex)) break;
-        raw += `\\u${hex}`;
-        index += 4;
-        escaped = false;
-        continue;
-      }
-      raw += `\\${char}`;
-      escaped = false;
-      continue;
-    }
-    if (char === '\\') {
-      escaped = true;
-      continue;
-    }
-    if (char === '"') break;
-    raw += char;
-  }
-
-  let decoded: string;
-  try {
-    decoded = JSON.parse(`"${raw}"`) as string;
-  } catch {
-    return '';
-  }
-  if (decoded.length <= state.emitted) return '';
-  const addition = decoded.slice(state.emitted);
-  state.emitted = decoded.length;
-  return addition;
 }
 
 /** 归一化模型常见的 null / 字符串数字 / 大写动作，避免整条决策作废。 */
@@ -401,7 +339,7 @@ function safeJson(content: string): unknown {
  *
  * 只保留状态码与错误类别：响应体原文可能包含提示词全文、甚至密钥回显（SEC-7）。
  */
-function mapError(error: unknown): LlmError {
+export function mapError(error: unknown): LlmError {
   if (error instanceof LlmError) return error;
 
   // 顺序有讲究：SDK 把「超时」包成 `APIConnectionTimeoutError`（属于连接错误的一种），

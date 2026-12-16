@@ -13,7 +13,7 @@ import { Timeline } from '../components/Timeline';
 import { PostmortemPanel, type PostmortemEntry } from '../components/PostmortemPanel';
 import { eventTypeLabel } from '../replay-labels';
 
-type Panel = 'seats' | 'perspective' | 'timeline' | 'thoughts' | 'postmortem' | null;
+type Panel = 'seats' | 'perspective' | 'timeline' | 'thoughts' | null;
 
 export interface ReplayPageProps {
   snapshot: ReplaySnapshot;
@@ -53,6 +53,7 @@ export function ReplayPage({
 }: ReplayPageProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [postmortemStarted, setPostmortemStarted] = useState(false);
+  const [postmortemVisible, setPostmortemVisible] = useState(false);
   const [postmortemEntries, setPostmortemEntries] = useState<PostmortemEntry[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
@@ -106,7 +107,14 @@ export function ReplayPage({
             推理
           </button>
           {postmortem === undefined || playerSeat === undefined ? null : (
-            <button type="button" className="button" onClick={() => setPanel('postmortem')}>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setPostmortemStarted(true);
+                setPostmortemVisible(true);
+              }}
+            >
               赛后拷问
             </button>
           )}
@@ -172,14 +180,45 @@ export function ReplayPage({
           aria-label="当前复盘台词"
         >
           {postmortemStarted && postmortem !== undefined && playerSeat !== undefined ? (
-            <PostmortemPanel
-              snapshot={snapshot}
-              playerSeat={playerSeat}
-              ask={postmortem}
-              voiceEnabled={voiceEnabled}
-              embedded
-              onEntries={(entries) => setPostmortemEntries((previous) => [...previous, ...entries])}
-            />
+            <>
+              {postmortemVisible ? (
+                <div className="postmortem__actions">
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => setPostmortemVisible(false)}
+                  >
+                    收起赛后拷问
+                  </button>
+                </div>
+              ) : (
+                <div className="replay-voice__ask">
+                  <span className="voice-stage__speaker">赛后拷问</span>
+                  <p className="voice-stage__text">赛后拷问已开始，历史仍保留在页面上。</p>
+                  <div className="postmortem__actions">
+                    <button
+                      type="button"
+                      className="button button--primary"
+                      onClick={() => setPostmortemVisible(true)}
+                    >
+                      继续拷问
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div hidden={!postmortemVisible}>
+                <PostmortemPanel
+                  snapshot={snapshot}
+                  playerSeat={playerSeat}
+                  ask={postmortem}
+                  voiceEnabled={voiceEnabled}
+                  embedded
+                  onEntries={(entries) =>
+                    setPostmortemEntries((previous) => [...previous, ...entries])
+                  }
+                />
+              </div>
+            </>
           ) : postmortem !== undefined && playerSeat !== undefined ? (
             <div className="replay-voice__ask">
               <span className="voice-stage__speaker">赛后拷问</span>
@@ -188,7 +227,10 @@ export function ReplayPage({
                 <button
                   type="button"
                   className="button button--primary"
-                  onClick={() => setPostmortemStarted(true)}
+                  onClick={() => {
+                    setPostmortemStarted(true);
+                    setPostmortemVisible(true);
+                  }}
                 >
                   开始拷问
                 </button>
@@ -237,9 +279,7 @@ export function ReplayPage({
                     ? '视角'
                     : panel === 'timeline'
                       ? '时间线'
-                      : panel === 'thoughts'
-                        ? '推理'
-                        : '赛后拷问'}
+                      : '推理'}
               </h2>
               <button type="button" className="button" onClick={() => setPanel(null)}>
                 关闭
@@ -312,14 +352,6 @@ export function ReplayPage({
                     </button>
                   ))}
                 </section>
-              ) : null}
-              {panel === 'postmortem' && postmortem !== undefined && playerSeat !== undefined ? (
-                <PostmortemPanel
-                  snapshot={snapshot}
-                  playerSeat={playerSeat}
-                  ask={postmortem}
-                  voiceEnabled={voiceEnabled}
-                />
               ) : null}
             </div>
           </section>

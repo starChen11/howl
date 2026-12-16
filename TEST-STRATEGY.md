@@ -608,15 +608,17 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | 9 人按顺序拷问 | client | existing | Must |
-| 2 | 玩家多目标/提前结束 | client | existing | Must |
-| 3 | AI 问题与回答由模型接口返回 | server | existing | Must |
-| 4 | 9 人投票，可投自己 | client | existing | Must |
-| 5 | 最高票/并列共同承担 | client | existing | Must |
-| 6 | 最大责任人感想 | client | existing | Must |
-| 7 | 不影响原对局结果 | integration | existing | Must |
-| 8 | 非终局/无权限错误 | server | planned | Should |
-| 9 | 模型失败不破坏复盘 | client | existing | Must |
+| 1 | `tests/client/postmortem.test.tsx`「AC1 · 9 个座位按 1→9 顺序进行，AI 回合不跳号」断言 `questions.seat` 严格为 2→9；`tests/e2e/postmortem.spec.ts` 走开始拷问→提问→AI 回合→投票→感想 | client + e2e | existing | Must |
+| 2 | `tests/client/postmortem.test.tsx`「AC2 · 玩家同一回合可连续向多个目标提问，然后才结束回合」两次 `answer` 的 target = [2,3]，且结束后进入投票；「结束我的拷问」提前结束路径也保留 | client | existing | Must |
+| 3 | `tests/server/postmortem.test.ts`「AI 一轮最多问 2 个目标（0～2）」三条：0 个为空数组、2 个全保留、3 个只留前 2 个；answer / vote / speech 的身份与模型调用断言；`tests/server/llm/complete-text.test.ts` 锁模型调用配置 | server | existing | Must |
+| 4 | `tests/client/postmortem.test.tsx`「AC4 · 9 人各投一票，玩家可以投自己」断言 9 个投票按钮、8 个 AI `vote` 请求座位 2→9 且 candidates = 1→9、总票数 9、玩家票计入；e2e 点自己的对手票走全流程 | client + e2e | existing | Must |
+| 5 | `tests/client/postmortem.test.tsx`「AC5 / AC6 · 并列最高票者共同承担并各自发表感想」造 2/3 号 4:4 平票，断言两个 winner 同列且都发 `speech` | client | existing | Must |
+| 6 | 同上：并列 AI 的 `speech` 各发一次；「AC6 · 玩家是最大责任人时用输入框发表感想」断言 `最大责任人感想` label 可填并提交、不调模型 | client | existing | Must |
+| 7 | `tests/server/postmortem-route.test.ts`「成功调用后 events / snapshot / result 与调用前深度相等」经真实 HTTP 路由注入成功模型响应，前后 `GameRecord` 深度相等 | integration | existing | Must |
+| 8 | `tests/server/postmortem-route.test.ts`：未结束 409、不存在 / 别的会话 404、非法 body 400、模型失败脱敏 503 | server/integration | existing | Should |
+| 9 | `tests/client/postmortem.test.tsx` B1/B2 五条：最大责任人 `speech` 失败（可见错误 + 重试 + 无 unhandled）、AI `questions` 失败重试、AI `answer` 失败重试、玩家提问失败重试、`vote` 失败重试；`tests/server/llm/complete-text.test.ts` 锁空正文 `INVALID_OUTPUT` 与重试 | client + server | existing | Must |
+
+> 2026-12-16 Round 1 阻塞修复补锁：M1–M5 对应的 AC1 / AC3 / AC4 / AC5 已由 `tests/client/postmortem.test.tsx` 与 `tests/server/postmortem.test.ts` 打红（`+2` 跳号、过滤 AI 票、截断并列 winner、3 目标、去掉自投）。AC2 / AC6 / AC7 / AC8 / AC9 的缺失锁补齐；新增 `tests/server/postmortem-route.test.ts`（AC7 / AC8）、`tests/server/llm/complete-text.test.ts`（AI-2 / AI-3 / AI-7 与空正文重试）、`tests/e2e/postmortem.spec.ts`（F58 冒烟，Playwright route 注入确定性模型响应）。`TEST-STRATEGY.md:611-619` 的 `Exists?` 已与真实测试对齐（AC8 为 existing）。
 
 ## RFC-024: 首夜与放逐遗言
 

@@ -262,7 +262,7 @@ export function createLlmAgent(input: {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const outcome = await runDecide(
-          { config, metaLog: usageMetaLog as never },
+          { config, metaLog: usageMetaLog },
           {
             gameId: input.gameId,
             seq: input.seq(),

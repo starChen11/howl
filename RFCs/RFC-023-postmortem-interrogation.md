@@ -77,7 +77,7 @@
 - 每类请求都把「当前座位 + 身份」和被问者身份单独写进 system prompt，避免模型只从全局身份表里猜自己是谁；
 - 回答请求明确「你正在扮演被问者，不要用提问者身份回答」。
 
-### 验证
+### 验证（2026-11-26 历史快照，最新见 §8）
 
 - `typecheck / lint / format / build`：exit 0
 - unit + client：99 文件 / 970 用例通过
@@ -102,3 +102,40 @@ RFCs/RFC-023-postmortem-interrogation.md
 tests/server/postmortem.test.ts
 tests/client/postmortem.test.tsx
 ```
+
+
+## 8. Implementation Notes（2026-12-16 · Round 1 阻塞修复）
+
+**Status**: Implemented（等待 /review-rfc）
+
+按 lead 指令修复 `reviews/REVIEW-RFC-023.md` Round 1 的 5 条阻塞；未改评审结论。
+
+- **B1（AC9）**：`PostmortemPanel` 的 AI 最大责任人 `speech` 请求不再是裸 `Promise.all(...).then`；`runSpeeches` 用 try / catch / finally 包住，失败时设置可见错误（`role="alert"`）与单一「重试」按钮，不再产生 unhandled rejection，也不会永远停在「正在酝酿感想…」。玩家最大责任人的输入框补 `<label>最大责任人感想</label>`。
+- **B2（AC9）**：AI 首次 `questions` 失败时清除 `aiTurn` 锁（不自动重发，避免失败风暴），可由「重试」重新请求同一座位；`answer` 失败从失败的问题下标继续，不跳座位；玩家提问（`answer`）和 `vote` 失败也保留上下文并可重试。投票期间补「正在收集投票…」可见状态。
+- **B3（TEST-1 / TEST-6）**：新增永久回归锁——`tests/client/postmortem.test.tsx` AC1 顺序、AC2 同回合多目标 / 持续提问、AC4 9 人与自投、AC5 平票并列、AC6 玩家 / 并列 AI 感想，以及 B1/B2 五条失败路径（`questions` / `answer` / 玩家提问 / `vote` / `speech`）；`tests/server/postmortem.test.ts` 补 0 / 2 / 3 目标上限与身份提示断言；新增 `tests/server/postmortem-route.test.ts` 覆盖 409 / 404 / 400 / 503 与成功调用前后 `events` / `snapshot` / `result` 深度相等（AC7 / AC8）；新增 `tests/server/llm/complete-text.test.ts`；新增 e2e 冒烟 `tests/e2e/postmortem.spec.ts`（开始拷问 → 玩家提问 → AI 回合 → 投票 → 感想；e2e server 不接真实模型，用 Playwright route 注入确定性响应）。M1–M5 变异探针复验均打红对应测试。
+- **B4（AI-2 / AI-3 / AI-6 / AI-7）**：`completeText` 从 `LlmConfig` 读取 `temperature` / `maxOutputTokens` / `timeoutMs` / `maxRetries`，带与 `decide` 一致的超时、可重试分类与每次尝试的 `CallMeta` 记录（`phase: 'POSTMORTEM'`，默认写入 `usageMetaLog`，测试可注入 `CallMetaLog`）；空正文按 `INVALID_OUTPUT` 失败并按配置重试，最终由路由返回 503，不再静默成空字符串。`CallMeta` 的 phase 扩展 `CallMetaPhase = ProjectedPhase | 'POSTMORTEM'`，并抽出 `CallMetaSink` 供 `usageMetaLog` / `CallMetaLog` 共用。所有赛后提示词移到 `src/server/llm/prompts/postmortem.ts`，修复好人方 `blameRule` 的单引号占位（现在实际插入「狼人悍跳」）；`parseQuestions` 改为 Zod 校验后过滤。
+  为遵守 STYLE-6，纯文本调用独立到 `src/server/llm/complete-text.ts`，`extractSpeechIncrement` 独立到 `src/server/llm/speech-increment.ts`，`client.ts` 回到 374 行。
+- **B5（§4 唯一入口）**：`ReplayPage` 移除抽屉中的第二个 `PostmortemPanel` 与 `'postmortem'` drawer 状态；菜单「赛后拷问」与「开始拷问」共用同一个页面状态和同一个嵌入面板实例。收起只切换 `hidden`，不卸载面板，历史保留；从菜单重新打开后继续显示同一份历史，不会同时出现两个面板。为满足 STYLE-6，把回合 UI、投票 / 感想 / 历史拆到 `PostmortemTurn.tsx` 与 `PostmortemStages.tsx`（主文件 380 行）。
+
+### 验证（2026-12-16）
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm typecheck` | exit 0 |
+| `pnpm lint` | exit 0 |
+| `pnpm format:check` | exit 0 |
+| `pnpm test` | unit + client 120 files / 1158 tests passed；meta 7 files / 35 tests passed |
+| `pnpm exec playwright test tests/e2e/postmortem.spec.ts --project=chromium` | 1 passed |
+| M1 / M2 / M3 / M4 / M5 变异 | 分别 failed 2 / 4 / 1 / 1 / 1 条，均被永久测试打红；恢复后哈希一致 |
+
+### 改动文件
+
+- `src/client/components/PostmortemPanel.tsx`、`src/client/components/PostmortemStages.tsx`（新）、`src/client/components/PostmortemTurn.tsx`（新）
+- `src/client/pages/ReplayPage.tsx`
+- `src/server/llm/client.ts`、`src/server/llm/complete-text.ts`（新）、`src/server/llm/speech-increment.ts`（新）、`src/server/llm/meta.ts`、`src/server/llm/prompts/postmortem.ts`（新）
+- `src/server/postmortem.ts`、`src/server/ai/agent.ts`
+- `tests/client/postmortem.test.tsx`、`tests/server/postmortem.test.ts`、`tests/server/postmortem-route.test.ts`（新）
+- `tests/server/llm/complete-text.test.ts`（新）、`tests/e2e/postmortem.spec.ts`（新）、`tests/e2e/helpers.ts`
+- `TEST-STRATEGY.md`、`RFCs/RFC-023-postmortem-interrogation.md`、`RFCS.md`
+
+以上改动在 `main` 的本轮修复提交（`fix(rfc-023): close Round 1 postmortem review blockers`）。
