@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.196 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.197 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -65,7 +65,7 @@
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
-| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Implemented |
+| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
@@ -1440,10 +1440,19 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由第四轮 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 4。**按 lead 指令只逐条复核 Round 3 剩余的两个阻塞；已闭合项不重开。门禁全绿（118 files / 1091 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；AC-12 闭合——`createVoiceTtsCache()` 在 `registerGameRoutes` 内按 app 实例创建并经 `{ cache }` 注入 `synthesizeVoice`，模块级缓存已删，缓存命中经 P-R4-1 打红（2 failed / 10 passed）；`otherClaims` 已按当前 phase 过滤（P-R4-2：1 failed / 9 passed）并 `slice(-8)`，但未按 `isVisibleTo` 过滤，仍用别席 `self:` 私有 `AI_THOUGHT` 生成玩家可听出的语气（测试仍以 `visibleTo:'self:3'` 固化），且「近期」窗口经 P-R4-3 无锁、app 作用域经 P-R4-4 无锁 → 残项仍阻塞，Status 保持 `Changes requested`。**
 
+### 8.82 RFC-027 Round 5 复核（2026-12-16）
+
+> 由第五轮 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 5。**按 lead 指令只复核用户裁决与 RFC/代码/测试一致性、Round 4 的 otherClaims 来源及 AC-12 缓存；已闭合项不重开。门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）。`otherClaims` 按用户裁决移除：§3.3/AC3 收窄为普通发言、归票、遗言，`voiceDirection` 只留本人 claim + phase，旧测试删去、归票测试经 P-R5-2 打红 → Round 4 私有来源阻塞闭合；AC-12 未回退（app 作用域注入不变），P-R5-1 缓存命中打红（2 failed / 14 passed）→ 保持闭合。但用户裁决只写入 RFC Implementation Notes（151/156），PRD FR-49:192 与 CR-022:15,77-78,100 仍列「对跳、被查杀」语气，PRD Decisions/变更记录与 `/manage-changes` 均无记录 → 按 PRD > RFC 判为未同步，新增 C-247 阻塞，Status → `Changes requested`。**
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-247** | 用户 2026-12-16 裁决取消「被查杀反驳/对跳」两类语气并从 RFC-027 AC3 移除，但只改 RFC §3.3:46-54、AC3:85、Implementation Notes:151,156；`PRD.md:192` FR-49 仍要求按「阶段、对跳、被查杀、归票、遗言等」调整语气，`changes/CHANGE-REQUEST-022.md:15,77-78,100` 也仍要求这两类语境；无 `/manage-changes` 记录，PRD Decisions（`:373`）与变更记录未更新 | **阻塞 RFC-027**：按权威顺序 PRD > RFC 与 AGENTS 硬规则 6 / WORKFLOW 阶段 9，请 `/manage-changes` 同步 PRD FR-49（及 Decisions/变更记录）与 CR-022（或新增 CR 记录该裁决），并同步 TEST-STRATEGY 的 AC3 计划；完成前 RFC-027 不能 `Reviewed` | `PRD.md:192,373`、`changes/CHANGE-REQUEST-022.md:15,77-78,100`、`RFCs/RFC-027-ai-voice-persona-delivery.md:46-54,85,151,156`、`reviews/REVIEW-RFC-027.md` Round 5 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.197 | RFC-027 Round 5 复核（Status → `Changes requested`）：按用户裁决移除 otherClaims/被查杀反驳/对跳 → Round 4 唯一阻塞闭合；AC-12 缓存保持闭合（P-R5-1 打红 2 failed / 14 passed）；门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；但用户裁决未走 /manage-changes 同步 PRD FR-49 与 CR-022 → 新增 C-247 阻塞；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 5 |
 | 2026-12-16 | v2.196 | RFC-027 Round 4 复核（Status → `Changes requested`）：门禁全绿（118 files / 1091 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；AC-12 经 app 作用域 `createVoiceTtsCache()` + `{cache}` 注入闭合（P-R4-1 打红 2 failed / 10 passed）；otherClaims 的当前 phase 过滤经 P-R4-2 打红（1 failed / 9 passed），但 `otherClaimsNear` 仍不过 `isVisibleTo`、用别席 `self:` 私有 `AI_THOUGHT`（测试仍以 `visibleTo:'self:3'` 固化），且「近期」`slice(-8)` 经 P-R4-3 无锁、app 作用域经 P-R4-4 无锁 → 仍阻塞；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 4 |
 | 2026-12-16 | v2.195 | RFC-027 Round 3 复核（Status → `Changes requested`）：门禁全绿（118 files / 1090 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；AC8 e2e ended 锁经 P-R3-1 打红闭合，otherClaims 生产接线经 P-R3-2 打红闭合，缓存命中经 P-R3-3 仍打红；但 AC-12 的「修复」只是模块级 Map→Record 换皮规避 `/new Map</` 扫描（未走实例化依赖或 documented allowlist），otherClaimsNear 仍读别席 `self:` 全历史 AI_THOUGHT 非「最近公开结果」→ 两项残项阻塞；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 3 |
 | 2026-12-16 | v2.194 | RFC-027 Round 2 复核（Status → `Changes requested`）：B1 闭合（RFC-025 Reviewed）；B2 纯函数补被查杀反驳/对跳但 `otherClaims` 生产接线对 M-R2-6 无锁（全量 unit+client 仍绿）且读其他席位 `self:` 全历史 claim 非「最近公开结果」；B3 路由/API 锁成立（M-R2-4 / M-R2-5 打红）但 M-R2-7 去 `audio.onended` 后 fake TTS e2e 仍 1 passed；B4 缓存 / ENABLED / 503 经 M-R2-1/2/3 打红，但 `tts.ts:18` 模块级 Map 使 `tests/server/store.test.ts` AC-12 失败，`pnpm test` exit 1（118 files：1 failed / 117 passed，1089 tests：1 failed / 1088 passed），meta 3 failed；e2e 20 passed；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 2 |

@@ -470,3 +470,83 @@ Round 3 为 118 files / 1090 tests；本轮新增 `voice-tts.test.ts` 的旧 pha
 - 为「近期」窗口与 app 作用域缓存各补一条会打红的测试（P-R4-3 / P-R4-4 现在均无锁）。
 - 说明 `AI_THOUGHT.phase` 缺失（旧事件 / `toThought`）时的口径，或统一由 `toThought` 补 phase。
 - 同步 RFC-027 Implementation Notes 的 Round 4 记录与 TEST-STRATEGY。
+
+## Round 5 -- 2026-12-16
+
+- **评审对象**：HEAD `6e051ce`；Round 4（`9c27523`）之后为 `447058c`（按用户裁决移除「被查杀反驳/对跳」）与 `6e051ce`（重提评审）
+- **复核范围**：按 lead 指令只复核用户裁决与 RFC/代码/测试的一致性、Round 4 的唯一阻塞 `otherClaims` 来源是否消除，以及 AC-12 缓存是否保持闭合；已闭合项不重开，只确认全量回归
+- **评审方式**：全新上下文；只读仓库 + 全量门禁 + 变异探针；未改实现、未 commit
+- **最终结论**：**Changes requested**（行为已按用户裁决收窄；用户裁决尚未同步 PRD / CR-022，按 PRD > RFC 判为阻塞）
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS。开始、探针恢复后 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck    → exit 0（无诊断）
+$ pnpm lint         → exit 0（无诊断）
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test
+ Test Files  118 passed (118)
+      Tests  1089 passed (1089)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e → 首跑 19 passed / 1 failed（tests/e2e/voice-tts.spec.ts:20 `apiResponse.json: Response has been disposed`）；单跑该用例 1 passed (9.7s)，随后全量重跑 20 passed (4.5m)（Chromium 18 + Firefox 2，exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒（exit 0）
+```
+
+`pnpm test` 由 Round 4 的 118 files / 1091 tests 变为 118 files / 1089 tests：删去 `voice-tts.test.ts` 两条 `otherClaims` 用例与 `voice-profiles.test.ts` 一条「被查杀反驳/对跳」用例，补回一条「警长归票阶段有独立语境指令」——净 -2，与 diff 相符。e2e 首跑失败在未改动的 `tests/e2e/voice-tts.spec.ts:20`（`route.fetch()` 后 Response 被 dispose）；单跑与全量重跑均绿，记为既有偶发，不构成阻塞。
+
+### 2. 用户裁决 / Round 4 唯一阻塞复核 — CLOSED
+
+- **用户裁决已写入 RFC**：`RFCs/RFC-027-ai-voice-persona-delivery.md:46-54` 的 §3.3 输入改为「发言事件、该发言者自己的 `AI_THOUGHT.claim` 与当轮阶段」，删掉「最近公开结果」与被查杀反驳/对跳两条；AC3 `:85` 收窄为「普通发言、归票、遗言」；Implementation Notes `:151,156` 写明 2026-12-16 用户选择取消两类语气、不再读取其他席位的 `AI_THOUGHT`。
+- **代码已按裁决删除**：`src/server/voice/direction.ts:29-33` 的 `VoiceDirectionInput` 只剩 `personaId/phase/claim`，无 `speakerSeat`/`otherClaims`；`:40-58` 只剩人格、phase、本人 claim 的指令分支，没有「被查杀后的反驳」「对跳」分支。`src/server/voice/request.ts:40-76` 的 `otherClaimsNear` 已删，构造 `voiceDirection` 只传 personaId、phase、`claimNear`（同一发言者 AI_THOUGHT 的 claim）。`grep -rn 'otherClaims' src tests` 为 0；`speakerSeat` 只剩 request 内部局部变量。原实现「用别席 `self:` 私有 `AI_THOUGHT` 生成 playerSeat 可听出的语气」的路径已随功能一起移除，RUL-21 不再被违反。
+- **测试与新裁决一致**：删掉 `tests/server/voice-tts.test.ts` 的「otherClaims 产生被查杀反驳」与「旧阶段 claim 不进 otherClaims」两条、`tests/server/voice-profiles.test.ts` 的「被查杀反驳与对跳有独立语境指令」一条；后者改为 `:47-53`「警长归票阶段有独立语境指令」。AC3 现有覆盖：`:22-29` 同一人格在普通发言/遗言/夜聊三段指令互异；`:31-45` 本人 claim 查杀/指认改变指令；`:47-53` 归票有独立指令。
+- **探针 P-R5-2**（新归票测试有牙）：`direction.ts:18` 的 `警长归票：` 改 `警长总结：` → `vitest run --project unit tests/server/voice-profiles.test.ts` **1 failed / 3 passed**（`toContain('归票')` 失败）。恢复后 `sha256sum -c` OK。
+- **缺口（非阻塞）**：没有一条测试锁「其他席位的 `AI_THOUGHT.claim` 不改变当前发言的 instruction」。**P-R5-3**：把 `request.ts:35` 的 `if (payload.seat === seat) return payload.claim;` 改为 `if (payload.claim !== undefined) return payload.claim;` → `voice-tts` **8 passed**。行为现在是对的，但建议补一条负向断言（别席 claim 不改变 instruction / 不出现旧语气）。
+
+### 3. AC-12 缓存保持闭合 — CLOSED
+
+`git diff 9c27523..HEAD -- src/server/voice/tts.ts src/server/routes/games.ts` 为空，本轮没有回退 Round 4 的修复：
+
+- `src/server/voice/tts.ts:19-35` 的 `createVoiceTtsCache()` 仍是闭包内 `entries`（每个工厂调用一份），不是模块级；`synthesizeVoice` 只在传 `options.cache` 时 `get`（`:59-62`）与 `set`（`:81`）；`grep 'new Map<' src/server/voice/tts.ts` 无命中。
+- `src/server/routes/games.ts:93-95` 在 `registerGameRoutes` 内 `createVoiceTtsCache()`，`:410` 以 `{ cache: ttsCache }` 传 `synthesizeVoice`；`src/server/app.ts:44` 每个 `buildApp` 调一次 `registerGameRoutes` → 每 app 一份。
+- 全量 `pnpm test` 中 `tests/server/store.test.ts` 的 AC-12 静态门禁 6 tests 通过。**P-R5-1**：`tts.ts:60` `if (cached !== undefined)` → `if (false && cached !== undefined)` → `vitest run --project unit tests/server/voice-tts.test.ts tests/server/voice-synth-route.test.ts tests/server/store.test.ts` **2 failed / 14 passed**（缓存命中 `called===1`、路由 `fetchMock` 次数各一条打红）→ 缓存命中锁仍有效。Round 4 已注明的「app 作用域无行为锁」是非阻塞建议，本轮未要求、未重开。
+
+### 4. 新阻塞：用户裁决没有同步 PRD / CR-022
+
+按 lead 的转述，用户 2026-12-16 明确选择取消「被查杀反驳/对跳」两类语气。RFC §3.3 / AC3、代码、测试与这项裁决一致；但这项需求变更只写进了 RFC Implementation Notes（`:151,156`）和提交信息，没有走 `/manage-changes`，也没有同步更高权威：
+
+- `PRD.md:192` FR-49 仍要求「按人格与当场语境（阶段、**对跳、被查杀**、归票、遗言等）调整语气、语速与情绪」；`PRD.md:373` D55 与 PRD 变更记录也没有这次裁决/tone 收窄。
+- `changes/CHANGE-REQUEST-022.md:15,77-78,100` 仍把「对跳、被查杀后的反驳／被查杀后克制地提高语速、带压迫感」列为已接受的需求与验收；没有新 CR 记录用户这次决定。
+- 按权威顺序 `PRD > FEATURES > RULES > RFC`（AGENTS 硬规则 6 / WORKFLOW 阶段 9），RFC 不能静默把 PRD 列出的两类语境删掉：按 PRD 读，代码缺这两类语气；按用户最新裁决读，PRD/CR 是过期文本。两种读法都说明该变更还没闭环。
+- 处理：请 `/manage-changes` 在同一处同步 PRD FR-49（和 Decisions / 变更记录）与 CR-022（或新增 CR 记录用户 2026-12-16 的裁决），并按需更新 `TEST-STRATEGY.md:692` AC3 计划行；在 RFCS 的 C-247 关闭前，RFC-027 不能置 `Reviewed`。本轮按 lead 转述的「用户已选择取消」评估代码行为，但按权威顺序把未同步记为阻塞。
+
+（文档小项，非阻塞：RFC Implementation Notes 把同一条用户裁决重复写了两次，其中 `:151` 被放进「Round 2 修复」小节，`:156` 是文末独立 bullet；建议合并到一个 Round 5 小节。另外 `RFCS.md:28-29` 的 v2.177/v2.178 两行早先被误插入 §1.1 的「原编号/新编号」表，也建议归位——与本轮 diff 无关。）
+
+### 5. 评审维度
+
+- **RFC Adherence — FAIL**：AC3 / §3.3 / 代码 / 测试与用户裁决一致，`otherClaims` 阻塞闭合；但 AC3 的收窄没有同步 PRD FR-49 与 CR-022，形成 C-247。
+- **RULES Compliance — PASS**（代码）：RUL-21 的私有声明语气来源已移除；AC-12 的缓存实质与静态门禁仍闭合。需求变更未走 `/manage-changes` 记入 C-247。
+- **Security — PASS**：不再读取别席 `self:` 的 `AI_THOUGHT`；保留的 `claimNear` 只取同一发言者的 claim，符合改后的 §3.3；未新增数据出口。
+- **Performance — PASS**：缓存路径未变，无新开销；删除 otherClaims 扫描还省了每句一遍全事件扫描。
+- **Maintainability — NEEDS WORK**：PRD/CR 漂移；缺「别席 claim 不进入 instruction」负向锁；Implementation Notes 裁决重复且位置不当。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: Medium**
+
+**Summary**：全量门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）。用户裁决让 Round 4 的 `otherClaims` 来源阻塞闭合：RFC §3.3 / AC3 收窄为普通发言、归票、遗言，`voiceDirection` 只收本人 claim + phase，`otherClaimsNear` 与别席 `AI_THOUGHT` 路径一并删除，相关旧测试删去，新归票测试经 P-R5-2 打红；AC-12 缓存未回退，P-R5-1 打红、静态门禁绿。唯一阻塞是流程/文档闭环：这项用户裁决只写在 RFC Implementation Notes，PRD FR-49 与 CR-022 仍明确要求「对跳、被查杀」语气，且无 `/manage-changes` 记录 → 新增 C-247，Status 应为 `Changes requested`。
+
+**Blocking Issues**：
+
+1. **B5-1 / 用户裁决未同步 PRD FR-49 与 CR-022（C-247）** — `PRD.md:192` 仍列「对跳、被查杀」语境，`changes/CHANGE-REQUEST-022.md:15,77-78,100` 仍要求对应语气；RFC / 代码 / 测试已删，但只有 `RFCs/RFC-027-ai-voice-persona-delivery.md:151,156` 的 Implementation Notes 与提交信息为证，无 `/manage-changes`、PRD Decisions/变更记录也未更新。按 PRD > RFC 判为规格冲突。请 `/manage-changes` 同步受影响产物并关闭 C-247，再重提评审。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 补一条「别席 `AI_THOUGHT.claim` 不改变 instruction」的负向锁（P-R5-3 目前 8 passed）。
+- 合并重复的 Implementation Notes 用户裁决记录并放到单独的 Round 5 小节；顺手把 RFCS §1.1 里误插入的 v2.177/v2.178 行归位。
+- C-242（8 vs 12 档案）仍 Open，未在本轮重开。
