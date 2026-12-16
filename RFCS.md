@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.190 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.191 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -63,7 +63,7 @@
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
-| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Implemented |
+| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Changes requested |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
@@ -1416,10 +1416,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由第十轮 `/review-rfc 025` 登记；完整证据见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 10。**按 lead 指令只复核 Round 9 的剩余 B7 缺口与新增 orchestrator gate-count 行为测试；已闭合项本轮不重开。新增行为测试有牙（M-R10-1 删 wait → 1 failed / 2 passed；M-R10-2 AI 分支加 wait → 1 failed / 2 passed，73 vs 6），AC1 闭合；第 7 行补回女巫测试（M-R10-3 → 1 failed / 2 passed）闭合；AC8 以既有引擎 / 依赖方向测试回填 existing 成立；`TEST-STRATEGY.md:139` 的 RFC-025 行改为 `10 | 10 | 0`。但第 4、10 行仍 `planned`（phase-timer gate 后计时、e2e/voice.spec.ts 仍缺），F61 无自动化，`:140` 合计行仍 `310 | 204 | 16` 而逐行合计 `310 | 217 | 6` → Status 回到 `Changes requested`。** C-243、C-244 仍 Open；C-241 仍 Open（RFC-025 未 Reviewed，RFC-027 仍受前置约束）。
 
+### 8.76 RFC-025 Round 11 复核（2026-12-16）
+
+> 由第十一轮 `/review-rfc 025` 登记；完整证据见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 11。**按 lead 指令只复核 Round 10 的剩余 B7（AC4、AC10、F61、统计）与 F61 范围拆分；已闭合项不重开。`TEST-STRATEGY.md:140` 合计改为 `310 | 217 | 6` 并与 25 行逐行合计一致，统计闭合；F61 已从 RFC-025 移出、另立 RFC-028（Planned），C-243 维持 Closed。新 e2e 全量 19 passed、单跑重复 3 次全绿，但 M-R11-1（去掉 `App.tsx` 的 voiceActive 输入门闸）仍 1 passed、M-R11-2（去掉 VoiceStage 点击 advance）仍 1 passed，AC10 无回归锁；AC4 仍 `planned`，phase-timer 无 voice 断言，M-R11-3（忽略 `startedAtOverride`）5 files / 59 tests 全绿 → Status 回到 `Changes requested`。** C-244、C-241 仍 Open；C-241 使 RFC-027 继续受前置约束。**
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.191 | RFC-025 Round 11 窄复核（Status → `Changes requested`）：统计 `310 \| 217 \| 6` 与逐行合计一致（✅）；F61 移出、另立 RFC-028（Planned），C-243 维持 Closed；AC4 仍 planned（M-R11-3 忽略 startedAtOverride → 59 passed）；新增 e2e 19 passed、重复 3 次全绿，但 M-R11-1 去输入门闸 → 1 passed、M-R11-2 去点击 advance → 1 passed，AC10 未闭合；门禁 117 files / 1082 tests + meta 7 / 35、e2e 19 passed、selfplay 1 局；探针源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 11 |
 | 2026-12-16 | v2.190 | RFC-025 Round 10 窄复核（Status → `Changes requested`）：新增 orchestrator gate-count 行为测试经 M-R10-1 / 2 打红（删 wait 0 → failed；AI 分支加 wait 73 vs 6 → failed），AC1 闭合；第 7 行女巫断言 M-R10-3 打红闭合；AC8 按既有引擎 / 依赖方向测试回填 existing；RFC-025 总览行改为 `10 \| 10 \| 0`；但第 4 / 10 行仍 planned、F61 无自动化、`:140` 合计仍 310 \| 204 \| 16（逐行 310 \| 217 \| 6）；门禁 117 files / 1082 tests + meta 7 / 35、e2e 18 passed、selfplay 1 局；源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 10 |
 | 2026-12-16 | v2.189 | RFC-025 Round 9 窄复核（Status → `Changes requested`）：新增 visibility 测试 2 条通过，M-R9-1 / 2 / 3 各 1 failed / 1 passed（源文件 SHA-256 恢复一致、工作树 clean）；第 5 行补「空格」、第 7 行 existing 已回填；B7 仍未闭合：第 1 / 4 / 8 / 10 行仍 planned（4/10）、F61 无测试、`:139` 的 `10 \| 6 \| 4` 列义仍错（应为 `10 \| 10 \| 0`）、第 7 行删去「女巫」无记录；门禁 117 files / 1080 tests + meta 7 / 35、e2e 全量重跑 18 passed（首次一次既有猎人用例超时，单跑通过）、selfplay 1 局；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 9 |
 | 2026-12-16 | v2.188 | RFC-025 Round 8 窄复核（Status → `Changes requested`）：Round 7 的 cancel 次数锁、心跳续期锁、剥注释源码守卫全部经变异探针验证闭合（M-R8-1 / 4、M-R8-2、M-R8-3 / 3b 均打红；探针后三源文件 SHA-256 一致、工作树 clean）；但 B7 剩余项未动：5/10 仍 planned、F61 无测试、TEST-STRATEGY 总览 `10 \| 0 \| 10` 与第 5 行漏「空格」仍在；门禁 116 files / 1078 tests + meta 7 / 35、e2e 18 passed、selfplay 1 局；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 8 |
