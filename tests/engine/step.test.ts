@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Action } from '@shared/actions';
+import { ACTION_TYPES } from '@shared/actions';
 import type { GameState } from '@shared/domain';
 
 import type { Modifier } from '@engine/effects';
@@ -18,21 +19,48 @@ import { lobbyState, startActionOf, startedState } from '../fixtures/states';
  * 而是因为 `step` 只会把事件交给 `applyEvent` 折叠（见 `src/engine/step.ts`）。
  */
 
-/** 覆盖各 action 类型的样本；只有 `START` 在 RFC-002 的允许集合内，其余走拒绝路径。 */
-const SAMPLE_ACTIONS: readonly Action[] = [
-  { type: 'START', ts: 1_000, seed: 20_261_117, mode: 'slaughter-side', playerSeat: 3 },
-  { type: 'WOLF_CHAT', ts: 1_001, seat: 1, text: '今夜刀 2 号' },
-  { type: 'WOLF_KILL', ts: 1_002, seat: 1, target: 2 },
-  { type: 'SEER_CHECK', ts: 1_003, seat: 4, target: 5 },
-  { type: 'WITCH_ACT', ts: 1_004, seat: 5, potion: 'none' },
-  { type: 'HUNTER_SHOOT', ts: 1_005, seat: 6 },
-  { type: 'SPEECH', ts: 1_006, seat: 2, text: '我是好人' },
-  { type: 'SPEECH_SKIP', ts: 1_007, seat: 2 },
-  { type: 'VOTE', ts: 1_008, seat: 2, target: 'abstain' },
-  { type: 'SELF_EXPOSE', ts: 1_009, seat: 1 },
-];
+/**
+ * 覆盖全部 18 个 action 类型的样本；只有 `START` 在 RFC-002 的允许集合内，其余走拒绝路径。
+ *
+ * `satisfies Record<Action['type'], Action>` 是编译期穷举：`Action['type']` 新增一个类型
+ * 而这里没补样本，`pnpm typecheck` 直接失败。下面的运行期用例再断言键集合与 `ACTION_TYPES`
+ * 双向等值，防止只改类型 / 清单的一侧。
+ */
+const SAMPLE_ACTIONS_BY_TYPE = {
+  START: { type: 'START', ts: 1_000, seed: 20_261_117, mode: 'slaughter-side', playerSeat: 3 },
+  WOLF_CHAT: { type: 'WOLF_CHAT', ts: 1_001, seat: 1, text: '今夜刀 2 号' },
+  WOLF_READY: { type: 'WOLF_READY', ts: 1_002, seat: 1 },
+  WOLF_KILL: { type: 'WOLF_KILL', ts: 1_003, seat: 1, target: 2 },
+  WOLF_VOTE: { type: 'WOLF_VOTE', ts: 1_004, seat: 1, target: 2 },
+  WOLF_VOTE_CONFIRM: { type: 'WOLF_VOTE_CONFIRM', ts: 1_005, seat: 1 },
+  SEER_CHECK: { type: 'SEER_CHECK', ts: 1_006, seat: 4, target: 5 },
+  WITCH_ACT: { type: 'WITCH_ACT', ts: 1_007, seat: 5, potion: 'none' },
+  HUNTER_SHOOT: { type: 'HUNTER_SHOOT', ts: 1_008, seat: 6 },
+  SPEECH: { type: 'SPEECH', ts: 1_009, seat: 2, text: '我是好人' },
+  SPEECH_SKIP: { type: 'SPEECH_SKIP', ts: 1_010, seat: 2 },
+  VOTE: { type: 'VOTE', ts: 1_011, seat: 2, target: 'abstain' },
+  SELF_EXPOSE: { type: 'SELF_EXPOSE', ts: 1_012, seat: 1 },
+  SHERIFF_SIGNUP: { type: 'SHERIFF_SIGNUP', ts: 1_013, seat: 1, run: true },
+  SHERIFF_WITHDRAW: { type: 'SHERIFF_WITHDRAW', ts: 1_014, seat: 1, withdraw: true },
+  SHERIFF_VOTE: { type: 'SHERIFF_VOTE', ts: 1_015, seat: 2, target: 3 },
+  BADGE_TRANSFER: { type: 'BADGE_TRANSFER', ts: 1_016, seat: 3, target: 'tear' },
+  SHERIFF_ORDER: {
+    type: 'SHERIFF_ORDER',
+    ts: 1_017,
+    seat: 3,
+    startSeat: 4,
+    direction: 'clockwise',
+  },
+} satisfies Record<Action['type'], Action>;
+
+const SAMPLE_ACTIONS: readonly Action[] = Object.values(SAMPLE_ACTIONS_BY_TYPE);
 
 describe('AC-1 · reduce(s, a) 与 step(s, a).state 深度相等', () => {
+  it('样本与 ACTION_TYPES 双向穷举（18 个类型一个不漏）', () => {
+    expect(Object.keys(SAMPLE_ACTIONS_BY_TYPE).sort()).toEqual([...ACTION_TYPES].sort());
+    expect(SAMPLE_ACTIONS).toHaveLength(ACTION_TYPES.length);
+  });
+
   it.each(SAMPLE_ACTIONS.map((action) => [action.type, action] as const))('%s', (_type, action) => {
     const state = lobbyState();
 
@@ -41,8 +69,7 @@ describe('AC-1 · reduce(s, a) 与 step(s, a).state 深度相等', () => {
 
   it('在已开局的状态上同样成立（拒绝路径）', () => {
     const state = startedState();
-    const action = SAMPLE_ACTIONS[3];
-    if (action === undefined) throw new Error('样本缺失');
+    const action = SAMPLE_ACTIONS_BY_TYPE.SEER_CHECK;
 
     expect(reduce(state, action)).toEqual(step(state, action).state);
   });

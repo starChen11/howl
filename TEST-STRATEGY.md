@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.31 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.214 · 最后更新 2026-12-17
+> 版本 v1.32 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.220 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -174,16 +174,17 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 > v1.5 回填：RFC-002 已实现，`Exists?` 全部 `existing`。计划 10 个文件，实际 12 个（多了
 > `replay-parity.test.ts` 与 `no-network.test.ts`，少了独立的 `coverage.test.ts`——覆盖率
 > 门禁挪进了 `tests/meta/`，因为它是会起子进程的门禁而不是引擎单测）。
+> v1.32（2026-12-17）：Round 5 阻塞修复后同步 AC-1 的 18 种 action 样本与 AC-9 的 27 phase。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2 | `tests/engine/step.test.ts`：10 种 action 样本逐一断言 `reduce === step().state`；`Object.freeze` 后调用不抛；不修改 action | unit | existing: tests/engine/step.test.ts | Must |
+| 1、2 | `tests/engine/step.test.ts`：`SAMPLE_ACTIONS_BY_TYPE` 以 `satisfies Record<Action['type'], Action>` 编译期穷举 18 个 `ACTION_TYPES`（键集合与 `ACTION_TYPES` 双向等值），18 种 action 样本逐一断言 `reduce === step().state`；`Object.freeze` 后调用不抛；不修改 action | unit | existing: tests/engine/step.test.ts | Must |
 | 3 | `tests/engine/serialization.test.ts`：JSON 往返 + 递归原型断言（含 `Date`/`Map`/`Set` 反例） | unit | existing: tests/engine/serialization.test.ts | Must |
 | 4 | `tests/engine/replay.test.ts`：只传事件流重建；seq 跳号 / 首事件不对 / 缺 `rngAfter` / 未知类型 / gameId 混流各有否定用例 | unit | existing: tests/engine/replay.test.ts | Must |
 | 5 | `tests/engine/determinism.test.ts`：同 seed + 同序列两次事件流逐条相等；不同 seed 发牌不同 | unit | existing: tests/engine/determinism.test.ts | Must |
 | 6、7 | `tests/engine/events.test.ts`：seq 严格递增无跳号；首事件 `GAME_STARTED` 且 payload 四个字段齐全、可见性 `server`、带 `rngAfter` | unit | existing: tests/engine/events.test.ts | Must |
 | 8 | `tests/engine/reject.test.ts`：phase 不匹配 → `Rejected`（`PHASE_MISMATCH`）且除 seq 外状态不变；另覆盖 `START_STATE_MISMATCH` | unit | existing: tests/engine/reject.test.ts | Must |
-| 9 | `tests/engine/transitions.test.ts`：表覆盖 14 phase、每个允许对都有 handler、假表缺 handler 抛 `UnhandledTransitionError` | unit | existing: tests/engine/transitions.test.ts | Must |
+| 9 | `tests/engine/transitions.test.ts`：表覆盖全部 27 个 phase（22 个有允许对）、每个允许对都有 handler、假表缺 handler 抛 `UnhandledTransitionError` | unit | existing: tests/engine/transitions.test.ts | Must |
 | 10、11、12 | `tests/engine/effects.test.ts`：顺序（order + id）、两次应用相等、假 modifier 注入改变终态、无 modifier 时仅规范化 | unit | existing: tests/engine/effects.test.ts | Must |
 | 13 | `tests/engine/rng.test.ts`（递归扫描 + 接线可注入，含临时目录嵌套用例）+ `tests/helpers/source-scan.ts` / `source-scan.test.ts`（helper 的递归能力与 POSIX 归一化）：扫描 `src/engine` 无 `Math.random(`（含反空转断言）+ PRNG 确定性 | unit | existing: 三个文件 | Must |
 | 14、16 | `tests/meta/coverage.test.ts`（阈值 + 无忽略注释）+ `tests/setup/no-network.ts` 与 `tests/engine/no-network.test.ts`（`fetch` 抛错桩） | integration / unit | existing: 三个文件 | Must |
@@ -485,6 +486,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.32 | RFC-002 Round 5 阻塞修复回填：AC-1 改为 18 种 action（`SAMPLE_ACTIONS_BY_TYPE` 编译期穷举，补 8 种）；AC-9 phase 数 14 → 27；基线 unit+client 120 files / 1173 tests + meta 7 / 35 |
 | 2026-12-16 | v1.30 | RFC-022 Round 1 阻塞修复回填：AC7 补 hunter 枪杀后定序基准锁；AC13 补首夜被毒狼竞选期自曝不重复 `PLAYER_DIED` 锁；AC14 补 9 个 `HOWL_*_MS` 可配置 / 非法值测试；AC15 补 AI 上警 / 退水 `AI_THOUGHT` 集成锁 |
 | 2026-12-16 | v1.29 | RFC-020 Round 1 B1 回填：AC5 补 `runGame` 永久集成锁（seed 15 / 玩家 2 号 / runoff [2,3]；PK 的 `input.read(kind='speech')`、玩家席不调用 `decide`、重投 `kind='vote'`）；`isPlayerPhase` 相位清单补 `DAY_PK_SPEECH` |
 | 2026-12-16 | v1.28 | RFC-019 Round 1 修复回填：AC3 真 `confirmed:false` 计票过滤；AC4 普通轮/重投 P-TIMEOUT 自动确认；AC5 平票重投继承并列者未确认选择；AC6 App 选择→改选→确认 `confirmed:true` 与玩家确认后不再询问；AC7 脚本局 5 秒准备（C-248，RFC-018 同步）；AC8 同文不重复、每 AI 每夜 3 条（开场计入） |

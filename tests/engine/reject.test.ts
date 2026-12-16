@@ -10,8 +10,9 @@ import { lobbyState, playerSeatOf, startedState, startActionOf } from '../fixtur
 /**
  * AC-8：与当前 phase 不匹配的 action 产出 `Rejected` 事件，状态除 `seq` 外不变。
  *
- * RFC-002 的阶段表只填了 `LOBBY` 与 `FINISHED`（§6 的边界），所以开局之后**任何** action
- * 都走拒绝路径——这正好让这条 AC 有一条稳定的验证通道。
+ * 现行 `DEFAULT_TRANSITIONS` 已覆盖全部 27 个 phase；拒绝路径的稳定入口是「不在当前
+ * phase 允许集里的 action」：LOBBY 里提交非 START，或 NIGHT_WOLF_CHAT 里提交不在允许集的
+ * SPEECH。FINISHED 的允许集为空，拒绝一切 action。
  */
 
 function rejectionOf(state: Parameters<typeof step>[0], action: Action) {
@@ -34,7 +35,7 @@ describe('AC-8 · 拒绝路径', () => {
     expect(event.payload.actionType).toBe('VOTE');
   });
 
-  it('开局后（NIGHT_WOLF_CHAT）所有 action 都被拒——RFC-003 才会填这张表', () => {
+  it('开局后（NIGHT_WOLF_CHAT）不在允许集合里的 action 被拒', () => {
     const state = startedState();
     const { event } = rejectionOf(state, { type: 'SPEECH', ts: 1, seat: 2, text: '嗨' });
 
@@ -121,7 +122,7 @@ describe('AC-8 · 拒绝路径', () => {
     expect(event.payload.code).toBe('START_STATE_MISMATCH');
   });
 
-  it('FINISHED 阶段拒绝一切 action（RFC §6 的边界）', () => {
+  it('FINISHED 阶段拒绝一切 action（允许集为空）', () => {
     const finished = { ...startedState(), phase: 'FINISHED' as const };
 
     const { event } = rejectionOf(finished, { type: 'VOTE', ts: 9, seat: 2, target: 3 });
