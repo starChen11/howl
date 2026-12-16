@@ -67,7 +67,8 @@ POST /api/games/:id/voice
 - 队列空 -> `POST voice {status:'played'}`；
 - 播放中每 5 秒 `POST voice {status:'playing'}`；
 - 关闭开关 -> `cancel()` + `POST voice {status:'off'}`；
-- 浏览器无 `speechSynthesis` 或播放报错 -> `off`，不影响文字。
+- 浏览器无 `speechSynthesis` 或浏览器语音报错 -> `off`，不影响文字。
+  RFC-027 的本地 TTS 失败可按已接受的 CR-022 回退浏览器语音；只有回退也不可用/失败才 `off`。
 
 ### 4.2 Galgame 界面
 
@@ -85,7 +86,8 @@ POST /api/games/:id/voice
 3. 15 秒无心跳自动放行，并可在界面提示“语音同步超时，已继续”。
 4. `played` 后真人计时从头开始，不把播报时间算进玩家 120 秒。
 5. 点击/Enter/空格会停止当前播报并播下一条；队列空后不再发送 `playing`。
-6. 语音关闭/不支持/失败立即 `off`，对局不阻塞。
+6. 语音关闭、浏览器不支持、浏览器语音失败立即 `off`，对局不阻塞；
+   sidecar/音频失败时按 RFC-027 先回退浏览器语音。
 7. 只播当前玩家可见内容；非狼玩家永远收不到狼聊语音。
 8. 不改 `src/engine/`；引擎测试不受影响。
 9. 现有文字流程、复盘、投票、夜间行动回归全绿。
@@ -155,3 +157,5 @@ POST /api/games/:id/voice
   `onActiveChange(false)`；`/voice` `/turn` 共用 `VoiceStatusBodySchema` /
   `TurnStatusBodySchema`，客户端复用共享状态类型；新增
   `voice-wait-placement.test.ts` 锁住 AI 路径无 `waitForPlayback`。
+- C-245 的口径按已接受的 CR-022 统一：本地 TTS/音频失败先回退浏览器语音；
+  浏览器语音本身不可用、抛错或 `onerror` 才 `off`。已同步 §4.1 / AC6。
