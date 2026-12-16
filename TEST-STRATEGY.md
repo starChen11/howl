@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.28 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.203 · 最后更新 2026-12-16
+> 版本 v1.29 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.206 · 最后更新 2026-12-16
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -484,6 +484,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v1.29 | RFC-020 Round 1 B1 回填：AC5 补 `runGame` 永久集成锁（seed 15 / 玩家 2 号 / runoff [2,3]；PK 的 `input.read(kind='speech')`、玩家席不调用 `decide`、重投 `kind='vote'`）；`isPlayerPhase` 相位清单补 `DAY_PK_SPEECH` |
 | 2026-12-16 | v1.28 | RFC-019 Round 1 修复回填：AC3 真 `confirmed:false` 计票过滤；AC4 普通轮/重投 P-TIMEOUT 自动确认；AC5 平票重投继承并列者未确认选择；AC6 App 选择→改选→确认 `confirmed:true` 与玩家确认后不再询问；AC7 脚本局 5 秒准备（C-248，RFC-018 同步）；AC8 同文不重复、每 AI 每夜 3 条（开场计入） |
 | 2026-11-18 | v1.19 | RFC-007 Round 1 评审回填：C-28 / 1000 属性 / AC-4 / AC-5 / AC-6 / AC-7 / AC-15 等计划行并非 `existing`；C-28 仍 Open，阻塞 RFC-007。详见 `reviews/REVIEW-RFC-007.md` |
 | 2026-11-19 | v1.20 | RFC-008 多轮修复后回填：测试文件拆分（strengthen / release-and-entry / finished-game）；基线 498 → 500 |
@@ -564,7 +565,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 2 | 同上：非并列者发言被拒 | unit | existing | Must |
 | 3 | 同上：并列者各说完后进入 DAY_VOTE_RUNOFF | unit | existing | Must |
 | 4 | 同上：重投仍平票则入夜 | unit | existing | Must |
-| 5 | `tests/server/orchestrator.test.ts`：玩家 PK 发言后被问重投 | integration | existing | Must |
+| 5 | `tests/server/orchestrator.test.ts`：平票夹具 → `runGame` 在 `DAY_PK_SPEECH` 对并列玩家 `input.read(kind='speech')`，玩家席不走 `decide`，随后 `DAY_VOTE_RUNOFF` `input.read(kind='vote')` | integration | existing | Must |
 
 ## RFC-021: 可配置的阶段倒计时
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { InputChannel, OutputChannel, PlayerInput } from '@shared/channels';
+import type { InputChannel, InputPrompt, OutputChannel, PlayerInput } from '@shared/channels';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
@@ -537,6 +537,7 @@ describe('玩家亲自行动的相位', () => {
 
     for (const phase of [
       'DAY_SPEECH',
+      'DAY_PK_SPEECH',
       'DAY_VOTE',
       'DAY_VOTE_RUNOFF',
       'NIGHT_WOLF_CHAT',
@@ -555,144 +556,155 @@ describe('玩家亲自行动的相位', () => {
   });
 });
 
+/**
+ * C-127 / RFC-020 AC5 共用的平票夹具。
+ *
+ * seed 15、2 号是玩家狼：首夜 1 号倒牌，首轮 8 人 4:4 平票 → DAY_PK_SPEECH，
+ * `runoff = [2, 3]`。调用方从 PK 发言开始继续驱动 runGame 或直接提交动作。
+ */
+async function reachTiePkSpeechFixture() {
+  const registry = new GameRegistry(new InMemoryMetaStore());
+  const session = await registry.createSession();
+  const created = await registry.createGame(session, {
+    mode: 'slaughter-side',
+    seed: 15,
+    playerSeat: 2 as never,
+  });
+  expect(registry.stateOf(created).seats.find((seat) => seat.isPlayer)?.role).toBe('wolf');
+
+  let current = created;
+  const stateOf = () => registry.stateOf(current);
+  // 夜聊 → 刀/查/药 → 白天
+  while (stateOf().phase === 'NIGHT_WOLF_CHAT') {
+    const state = stateOf();
+    const wolf = state.seats.find(
+      (candidate) =>
+        candidate.alive &&
+        candidate.role === 'wolf' &&
+        !(state.wolfChat ?? []).some((entry) => entry.seat === candidate.seat),
+    )?.seat;
+    if (wolf === undefined) break;
+    const r = await registry.submit(
+      session,
+      current,
+      {
+        type: 'WOLF_CHAT',
+        ts: 1,
+        seat: wolf,
+        text: '',
+      } as never,
+      state.seq,
+    );
+    if (!r.ok) break;
+    current = r.record;
+  }
+  for (let readyGuard = 0; readyGuard < 12; readyGuard += 1) {
+    const readyState = registry.stateOf(current);
+    if (readyState.phase !== 'NIGHT_WOLF_CHAT') break;
+    const readyWolf = readyState.seats.find(
+      (seat) =>
+        seat.alive && seat.role === 'wolf' && !(readyState.wolfReady ?? []).includes(seat.seat),
+    )?.seat;
+    if (readyWolf === undefined) break;
+    const readyResult = await registry.submit(
+      session,
+      current,
+      { type: 'WOLF_READY', ts: 1, seat: readyWolf } as never,
+      readyState.seq,
+    );
+    if (!readyResult.ok) break;
+    current = readyResult.record;
+  }
+  for (const type of ['WOLF_KILL', 'SEER_CHECK', 'WITCH_ACT'] as const) {
+    const state = stateOf();
+    if (state.phase === 'DAY_SPEECH') break;
+    const actor =
+      type === 'WOLF_KILL'
+        ? state.seats.find((seat) => seat.alive && seat.role === 'wolf')?.seat
+        : type === 'SEER_CHECK'
+          ? state.seats.find((seat) => seat.alive && seat.role === 'seer')?.seat
+          : state.seats.find((seat) => seat.alive && seat.role === 'witch')?.seat;
+    if (actor === undefined) break;
+    const action =
+      type === 'WITCH_ACT'
+        ? { type, ts: 1, seat: actor, potion: 'none' }
+        : {
+            type,
+            ts: 1,
+            seat: actor,
+            target: state.seats.find((seat) => seat.alive && seat.seat !== actor)?.seat,
+          };
+    const r = await registry.submit(session, current, action as never, state.seq);
+    if (!r.ok) break;
+    current = r.record;
+  }
+  // RFC-022：首夜结算后先走竞选（全员不上警 → 无警长），再进入白天。
+  current = await skipSheriffElectionInRegistry(registry, session, current);
+
+  // 说完整圈，进入投票
+  while (stateOf().phase === 'DAY_SPEECH') {
+    const state = stateOf();
+    const order = state.seats.filter((seat) => seat.alive).map((seat) => seat.seat);
+    const start = order.indexOf(state.speech?.startSeat ?? 1);
+    const next = [...order.slice(start), ...order.slice(0, start)].find(
+      (seat) => !(state.speech?.spoken ?? []).includes(seat),
+    );
+    if (next === undefined) break;
+    const r = await registry.submit(
+      session,
+      current,
+      {
+        type: 'SPEECH_SKIP',
+        ts: 1,
+        seat: next,
+      } as never,
+      state.seq,
+    );
+    if (!r.ok) break;
+    current = r.record;
+  }
+  expect(stateOf().phase).toBe('DAY_VOTE');
+
+  // 一半投 A、一半投 B，制造 4:4 平票。
+  const voters = stateOf()
+    .seats.filter((seat) => seat.alive)
+    .map((seat) => seat.seat);
+  const [a, b] = voters;
+  if (a === undefined || b === undefined) throw new Error('人数不够');
+  for (let index = 0; index < voters.length; index += 1) {
+    const state = stateOf();
+    if (state.phase !== 'DAY_VOTE') break;
+    const voter = voters[index] as number;
+    const target = index % 2 === 0 ? a : b;
+    const r = await registry.submit(
+      session,
+      current,
+      {
+        type: 'VOTE',
+        ts: 1,
+        seat: voter as never,
+        target: target as never,
+      } as never,
+      state.seq,
+    );
+    if (!r.ok) break;
+    current = r.record;
+  }
+
+  const state = stateOf();
+  expect(state.phase).toBe('DAY_PK_SPEECH');
+  expect(state.runoff).toEqual([2, 3]);
+  const playerSeat = state.seats.find((seat) => seat.isPlayer)?.seat;
+  if (playerSeat === undefined) throw new Error('没有玩家席位');
+  return { registry, session, record: current, playerSeat, runoff: [...(state.runoff ?? [])] };
+}
+
 describe('C-127 · 平票重投时玩家亲自投票', () => {
   it('runGame 在 DAY_VOTE_RUNOFF 用 kind=vote 问玩家，且不把玩家席交给 AI', async () => {
-    const registry = new GameRegistry(new InMemoryMetaStore());
-    const session = await registry.createSession();
-
-    // 玩家坐 1 号并推进到白天（夜里不会被刀）
-    let game;
-    for (let seat = 1; seat <= 9; seat += 1) {
-      game = await registry.createGame(session, {
-        mode: 'slaughter-side',
-        seed: 15,
-        playerSeat: seat as never,
-      });
-      if (registry.stateOf(game).seats.find((candidate) => candidate.isPlayer)?.role === 'wolf') {
-        break;
-      }
-    }
-    if (game === undefined) throw new Error('没有创建对局');
-
-    let current = game;
+    const fixture = await reachTiePkSpeechFixture();
+    const { registry, session, playerSeat, runoff } = fixture;
+    let current = fixture.record;
     const stateOf = () => registry.stateOf(current);
-    // 夜聊 → 刀/查/药 → 白天
-    while (stateOf().phase === 'NIGHT_WOLF_CHAT') {
-      const state = stateOf();
-      const wolf = state.seats.find(
-        (candidate) =>
-          candidate.alive &&
-          candidate.role === 'wolf' &&
-          !(state.wolfChat ?? []).some((entry) => entry.seat === candidate.seat),
-      )?.seat;
-      if (wolf === undefined) break;
-      const r = await registry.submit(
-        session,
-        current,
-        {
-          type: 'WOLF_CHAT',
-          ts: 1,
-          seat: wolf,
-          text: '',
-        } as never,
-        state.seq,
-      );
-      if (!r.ok) break;
-      current = r.record;
-    }
-    for (let readyGuard = 0; readyGuard < 12; readyGuard += 1) {
-      const readyState = registry.stateOf(current);
-      if (readyState.phase !== 'NIGHT_WOLF_CHAT') break;
-      const readyWolf = readyState.seats.find(
-        (seat) =>
-          seat.alive && seat.role === 'wolf' && !(readyState.wolfReady ?? []).includes(seat.seat),
-      )?.seat;
-      if (readyWolf === undefined) break;
-      const readyResult = await registry.submit(
-        session,
-        current,
-        { type: 'WOLF_READY', ts: 1, seat: readyWolf } as never,
-        readyState.seq,
-      );
-      if (!readyResult.ok) break;
-      current = readyResult.record;
-    }
-    for (const type of ['WOLF_KILL', 'SEER_CHECK', 'WITCH_ACT'] as const) {
-      const state = stateOf();
-      if (state.phase === 'DAY_SPEECH') break;
-      const actor =
-        type === 'WOLF_KILL'
-          ? state.seats.find((seat) => seat.alive && seat.role === 'wolf')?.seat
-          : type === 'SEER_CHECK'
-            ? state.seats.find((seat) => seat.alive && seat.role === 'seer')?.seat
-            : state.seats.find((seat) => seat.alive && seat.role === 'witch')?.seat;
-      if (actor === undefined) break;
-      const action =
-        type === 'WITCH_ACT'
-          ? { type, ts: 1, seat: actor, potion: 'none' }
-          : {
-              type,
-              ts: 1,
-              seat: actor,
-              target: state.seats.find((seat) => seat.alive && seat.seat !== actor)?.seat,
-            };
-      const r = await registry.submit(session, current, action as never, state.seq);
-      if (!r.ok) break;
-      current = r.record;
-    }
-    // RFC-022：首夜结算后先走竞选（全员不上警 → 无警长），再进入白天。
-    current = await skipSheriffElectionInRegistry(registry, session, current);
-
-    // 说完整圈，进入投票
-    while (stateOf().phase === 'DAY_SPEECH') {
-      const state = stateOf();
-      const order = state.seats.filter((seat) => seat.alive).map((seat) => seat.seat);
-      const start = order.indexOf(state.speech?.startSeat ?? 1);
-      const next = [...order.slice(start), ...order.slice(0, start)].find(
-        (seat) => !(state.speech?.spoken ?? []).includes(seat),
-      );
-      if (next === undefined) break;
-      const r = await registry.submit(
-        session,
-        current,
-        {
-          type: 'SPEECH_SKIP',
-          ts: 1,
-          seat: next,
-        } as never,
-        state.seq,
-      );
-      if (!r.ok) break;
-      current = r.record;
-    }
-    expect(stateOf().phase).toBe('DAY_VOTE');
-
-    // 制造平票：除一人外全部投 1 号，剩下的人投 2 号后显然不并列；
-    // 这里用「一半投 A、一半投 B」的方式构造并列。
-    const voters = stateOf()
-      .seats.filter((seat) => seat.alive)
-      .map((seat) => seat.seat);
-    const [a, b] = voters;
-    if (a === undefined || b === undefined) throw new Error('人数不够');
-    for (let index = 0; index < voters.length; index += 1) {
-      const state = stateOf();
-      if (state.phase !== 'DAY_VOTE') break;
-      const voter = voters[index] as number;
-      const target = index % 2 === 0 ? a : b;
-      const r = await registry.submit(
-        session,
-        current,
-        {
-          type: 'VOTE',
-          ts: 1,
-          seat: voter as never,
-          target: target as never,
-        } as never,
-        state.seq,
-      );
-      if (!r.ok) break;
-      current = r.record;
-    }
 
     // 平票后先进入 PK 发言；让并列者各说一句，再重投。
     expect(stateOf().phase).toBe('DAY_PK_SPEECH');
@@ -717,7 +729,6 @@ describe('C-127 · 平票重投时玩家亲自投票', () => {
 
     const kinds: string[] = [];
     let aiCoveredPlayer = false;
-    const playerSeat = stateOf().seats.find((seat) => seat.isPlayer)?.seat;
 
     await runGame({
       registry,
@@ -726,7 +737,9 @@ describe('C-127 · 平票重投时玩家亲自投票', () => {
       input: {
         async read(prompt) {
           kinds.push(prompt.kind);
-          return prompt.kind === 'vote' ? { kind: 'speak', text: String(a) } : { kind: 'skip' };
+          return prompt.kind === 'vote'
+            ? { kind: 'speak', text: String(runoff[0]) }
+            : { kind: 'skip' };
         },
         close() {},
       },
@@ -758,6 +771,77 @@ describe('C-127 · 平票重投时玩家亲自投票', () => {
           (event.payload as { actionType?: string }).actionType === 'VOTE',
       ),
     ).toBe(false);
+  });
+});
+
+describe('RFC-020 AC5 · 玩家是并列者时亲自 PK 发言（回归锁）', () => {
+  it('平票 → runGame：PK 被问 kind=speech，玩家席不走 decide，重投再被问 kind=vote', async () => {
+    const fixture = await reachTiePkSpeechFixture();
+    const { registry, session, record, playerSeat, runoff } = fixture;
+    const runoffTarget = runoff.find((seat) => seat !== playerSeat) ?? runoff[0];
+    if (runoffTarget === undefined) throw new Error('没有重投目标');
+
+    const reads: Array<{ phase: string; seat: number; kind: InputPrompt['kind'] }> = [];
+    const decidedSeats: number[] = [];
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: {
+        async read(prompt) {
+          const latest = await registry.getGame(record.gameId);
+          const current = latest === undefined ? undefined : registry.stateOf(latest);
+          const phase = current === undefined ? 'MISSING' : current.phase;
+          reads.push({ phase, seat: prompt.seat, kind: prompt.kind });
+          if (phase === 'DAY_PK_SPEECH') return { kind: 'speak', text: '我是好人，别投我。' };
+          if (phase === 'DAY_VOTE_RUNOFF') {
+            const tied = current?.runoff ?? [];
+            const target = tied.find((seat) => seat !== playerSeat) ?? tied[0] ?? runoffTarget;
+            return { kind: 'speak', text: String(target) };
+          }
+          return { kind: 'skip' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      decide: async (input) => {
+        decidedSeats.push(input.seat);
+        return scriptedAgent(input);
+      },
+      maxSteps: 500,
+    });
+
+    expect(reads[0]).toEqual({ phase: 'DAY_PK_SPEECH', seat: playerSeat, kind: 'speech' });
+    expect(decidedSeats).not.toContain(playerSeat);
+    expect(decidedSeats.length).toBeGreaterThan(0);
+
+    const runoffReadIndex = reads.findIndex(
+      (entry) => entry.phase === 'DAY_VOTE_RUNOFF' && entry.seat === playerSeat,
+    );
+    expect(runoffReadIndex).toBeGreaterThan(0);
+    expect(reads[runoffReadIndex]).toEqual({
+      phase: 'DAY_VOTE_RUNOFF',
+      seat: playerSeat,
+      kind: 'vote',
+    });
+
+    // 玩家的 PK 发言与重投票都确实落盘（依次通过引擎校验）。
+    const events = result.record.events;
+    const speechIndex = events.findIndex(
+      (event) =>
+        event.type === 'SPEECH' &&
+        (event.payload as { seat?: number }).seat === playerSeat &&
+        (event.payload as { text?: string }).text === '我是好人，别投我。',
+    );
+    expect(speechIndex).toBeGreaterThan(-1);
+    const voteIndex = events.findIndex(
+      (event) =>
+        event.type === 'VOTE_CAST' &&
+        (event.payload as { seat?: number }).seat === playerSeat &&
+        (event.payload as { target?: number }).target === runoffTarget,
+    );
+    expect(voteIndex).toBeGreaterThan(speechIndex);
   });
 });
 
