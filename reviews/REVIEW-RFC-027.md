@@ -550,3 +550,67 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
 - 补一条「别席 `AI_THOUGHT.claim` 不改变 instruction」的负向锁（P-R5-3 目前 8 passed）。
 - 合并重复的 Implementation Notes 用户裁决记录并放到单独的 Round 5 小节；顺手把 RFCS §1.1 里误插入的 v2.177/v2.178 行归位。
 - C-242（8 vs 12 档案）仍 Open，未在本轮重开。
+
+## Round 6 -- 2026-12-16
+
+- **评审对象**：HEAD `c828542`；Round 5（`d1426fe`）之后为 `04c8885`（按用户裁决同步 PRD / FEATURES / CR-022）与 `c828542`（RFC-027 / RFCS 状态改回 `Implemented`，重提 Round 6）
+- **复核范围**：按 lead 指令只核对 Round 5 的唯一阻塞 C-247 的 `/manage-changes` 闭环，以及是否新引入漂移；已闭合项不重开（本轮 `src` / `tests` / `TEST-STRATEGY.md` 无 diff），只回归全量门禁
+- **评审方式**：全新上下文；只读仓库 + 全量门禁；未改实现、未 commit；本轮无代码 diff，未做新的变异探针
+- **最终结论**：**Reviewed**（C-247 Closed，无新阻塞）
+
+### 1. 实跑门禁（STEP 0）
+
+`git diff d1426fe..HEAD --name-only`：`FEATURES.md`、`PRD.md`、`RFCS.md`、`RFCs/RFC-027-ai-voice-persona-delivery.md`、`changes/CHANGE-REQUEST-022.md`；纯文档，无 `src` / `tests` / `TEST-STRATEGY.md` diff。开始与门禁结束后（评审写入前）`git status --porcelain` 为空。
+
+```text
+$ pnpm typecheck    → exit 0（无诊断）
+$ pnpm lint         → exit 0（无诊断）
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test         → 118 files / 1089 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm test:e2e     → 20 passed (4.5m)（Chromium 18 + Firefox 2，exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1 → 成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件（exit 0）
+```
+
+测试数量与 Round 5 相同（1089 + meta 35），本轮没有新增/删除测试；上轮已闭合的 `otherClaims` 移除与 AC-12 缓存作用域没有回退（`src` 无 diff）。
+
+### 2. C-247 `/manage-changes` 闭环复核 — CLOSED
+
+| 复核项 | HEAD 证据 | 判定 |
+|---|---|---|
+| PRD FR-49 | `PRD.md:192` 的语境列表改为「阶段、普通发言、归票、遗言等」，并加上「不读取其他席位的内部思考」；「对跳、被查杀」不再作为要求 | ✅ |
+| PRD Decisions / 变更记录 | `PRD.md:375` 新增 D56：取消两类语气，只按该发言者自己的结构化 claim 与阶段；`PRD.md:450` 新增 v0.11 变更记录 | ✅ |
+| FEATURES F65 AC3 | `FEATURES.md:111` 改为「人格 + 阶段 + 该发言者自己的结构化 claim 生成不同的情绪/语速演绎（不含被查杀反驳/对跳）」 | ✅ |
+| CR-022 | `changes/CHANGE-REQUEST-022.md:15,77,100` 已删掉两类旧语境并写明不读其他席位 AI_THOUGHT；`:125-127` 新增 §8，记录 2026-12-16 用户裁决及同步范围（PRD v0.11 / D56、F65 AC3、RFC-027 §3.3/AC3 与测试） | ✅ |
+| TEST-STRATEGY AC3 | `TEST-STRATEGY.md:692` 的 AC3 行原本就没有「被查杀/对跳」措辞（写的是遗言/夜聊/普通发言 + claim 查杀/指认），本轮无需改、无 diff | ✅（无需改） |
+| 残留措辞 | 全仓检索 `对跳\|被查杀\|反驳\|otherClaims`：除历史评审 / 体验记录 / 规则 prompt 的无关文本外，只剩 PRD D56 与变更记录、CR-022 §8、RFC Implementation Notes 中「已取消」的说明；`src` 无 `otherClaims` | ✅ |
+
+**判定**：Round 5 要求的四项（PRD FR-49 + Decisions / 变更记录、CR-022 记录、TEST-STRATEGY「按需」、RFCS C-247 关闭）都有落点；现行文本与用户 2026-12-16 的裁决、RFC-027 §3.3 / AC3、实现与测试一致。C-247 本轮标 **Closed**，RFC-027 可以置 `Reviewed`。
+
+### 3. 新引入漂移检查
+
+- 本轮五文件 diff 只有文档措辞、D56 / v0.11 / CR-022 §8 与状态；没有把已闭合的代码行为改回去：`src/server/voice/direction.ts:29-57` 的 `VoiceDirectionInput` 仍只有 `personaId/phase/claim`；`src/server/voice/request.ts:31-38` 的 `claimNear` 只取 `payload.seat === seat` 的该发言者 claim，`:69-76` 只传该 claim + phase。与 PRD FR-49 新增的「不读取其他席位的内部思考」一致。
+- 新文本没有引入范围冲突：PRD「普通发言、归票、遗言等」、FEATURES AC3「不含被查杀反驳/对跳」、CR-022 §3.3「不读其他席位的 AI_THOUGHT」与 RFC §3.3 / AC3 同向；RFC §3.3 示例里的「跳预言家/报查杀」仍属于发言者自己的 claim，不是被取消的两类语气。
+- 簿记（非阻塞，本轮同步）：`RFCS.md:3` 头部来源仍写 PRD v0.10（PRD 已是 v0.11），本轮评审写入时同步为 v0.11、版本 bump v2.198 并补 Round 6 变更历史行。`FEATURES.md:3` 来源仍写 PRD v0.10，且本轮修改沿用 v1.5、变更历史（`:280-288`）止于 v1.4，建议下次 docs 同步回填。`TEST-STRATEGY.md:3` 来源版本仍停在 v1.26 / PRD v0.9（Round 2 起未更新），同为旧账。
+- C-242（8 vs 12 档案）仍 Open，非阻塞，本轮未重开。
+
+### 4. 评审维度
+
+- **RFC Adherence — PASS**：C-247 闭环补齐；PRD > FEATURES > RFC 的口径已统一到「取消被查杀反驳 / 对跳，只按该发言者自己的结构化 claim 与阶段」，RFC §3.3 / AC3 与实现、测试一致。已闭合的 AC 与缓存不重开。
+- **RULES Compliance — PASS**：需求变更已按 `/manage-changes` 留痕（CR-022 §8、PRD D56 + v0.11 变更记录、FEATURES F65 AC3、RFC §3.3 / AC3）；本轮无代码 diff，RUL-21 结论不变。
+- **Security — PASS**：新文本「不读取其他席位的内部思考」与实现一致（只取该发言者的 claim），未新增数据出口；不重开。
+- **Performance — PASS**：本轮无代码 diff，不重开。
+- **Maintainability — PASS（附簿记建议）**：FEATURES / TEST-STRATEGY 的版本来源头、FEATURES 变更历史滞后；建议顺手回填。
+
+### 5. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: Low**
+
+**Summary**：Round 6 门禁全绿（typecheck / lint / format / build / 118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局），本轮 `src` / `tests` / `TEST-STRATEGY` 无 diff。C-247 的 `/manage-changes` 闭环已由 `04c8885` 补齐：PRD FR-49 收窄并新增「不读取其他席位的内部思考」、D56 与 v0.11 变更记录、FEATURES F65 AC3、CR-022 §1/§3.3/§5/§8 全部同步，残留检索无现行相反要求；未发现新引入的需求漂移。C-247 → Closed，RFC-027 → Reviewed。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 回填 `FEATURES.md:3` 的来源 PRD 版本与变更历史（本轮改动沿用 v1.5）；`TEST-STRATEGY.md:3` 来源版本同旧账。
+- 沿用 Round 5 的非阻塞项：补一条「别席 `AI_THOUGHT.claim` 不改变 instruction」负向锁（P-R5-3）；合并 RFC-027 Implementation Notes 里重复的用户裁决 bullet（`:151,156`）；`RFCS.md` §1.1 误插入的 v2.177/v2.178 两行归位；`TEST-STRATEGY.md:692` AC3 行可补「归票」测试。均未在本轮重开。
