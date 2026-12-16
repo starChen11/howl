@@ -74,7 +74,7 @@ describe('AC-11 · stub 通道把一局跑完', () => {
       close() {},
     };
 
-    await runGame({
+    const result = await runGame({
       registry,
       session,
       input,
@@ -87,6 +87,7 @@ describe('AC-11 · stub 通道把一局跑完', () => {
     expect(gateCalls).toBeGreaterThan(0);
     expect(inputReads).toBeGreaterThan(0);
     expect(gateCalls).toBe(inputReads);
+    expect(result.record.status).toBe('finished');
   });
 });
 
