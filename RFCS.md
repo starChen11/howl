@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.184 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.185 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -1362,7 +1362,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-245** | RFC-025 §4.1「浏览器无 speechSynthesis 或播放报错 -> off」/ AC6「语音关闭/不支持/失败立即 off」与 RFC-027 §3.5「合成失败：自动用 `speakAnnouncement()` 旧浏览器语音（如支持），再失败则静默继续」以及同节「`audio` 被取消/失败必须 `off`」互相冲突；实现 `VoiceStage.tsx:195,207,210` 在 `audio.onerror` / `voiceAudio` 失败 / 非 autoplay 的 `play()` 拒绝时回退 `useBrowserSpeech()`，浏览器语音可用时不发 `off` | **按 RFC-025 AC6 / §4.1 判**：这些失败路径必须 `off`；请 `/manage-changes` 统一 025 / 027 的失败口径（保留浏览器回退还是立刻 off）并同步代码与测试。本轮 B3 另有不依赖该冲突的确定阻塞：`utterance.onerror` 在 `autoAdvance=false` 下不报 `off` | `RFCs/RFC-025-voice-playback-sync.md:70,88`、`RFCs/RFC-027-ai-voice-persona-delivery.md:23,63,71-72`、`src/client/components/VoiceStage.tsx:195,207,210`、`reviews/REVIEW-RFC-025.md` Round 2 P-R2-2 |
+| **C-245** | RFC-025 §4.1「浏览器无 speechSynthesis 或播放报错 -> off」/ AC6「语音关闭/不支持/失败立即 off」与 RFC-027 §3.5「合成失败：自动用 `speakAnnouncement()` 旧浏览器语音（如支持），再失败则静默继续」以及同节「`audio` 被取消/失败必须 `off`」互相冲突；实现 `VoiceStage.tsx:195,207,210` 在 `audio.onerror` / `voiceAudio` 失败 / 非 autoplay 的 `play()` 拒绝时回退 `useBrowserSpeech()`，浏览器语音可用时不发 `off` | **按 RFC-025 AC6 / §4.1 判**：这些失败路径必须 `off`；请 `/manage-changes` 统一 025 / 027 的失败口径（保留浏览器回退还是立刻 off）并同步代码与测试。本轮 B3 另有不依赖该冲突的确定阻塞：`utterance.onerror` 在 `autoAdvance=false` 下不报 `off` | `RFCs/RFC-025-voice-playback-sync.md:70,88`、`RFCs/RFC-027-ai-voice-persona-delivery.md:23,63,71-72`、`src/client/components/VoiceStage.tsx:195,207,210`、`reviews/REVIEW-RFC-025.md` Round 2 P-R2-2  **Closed（2026-12-16，待 Round 6 复核）**：PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5、CR-022 §7 已统一为「TTS 失败先回退浏览器语音，浏览器语音失败才 off」；PRD v0.10 / FEATURES v1.5 / CR-022 §7 已记录。 |
 
 ### 8.68 RFC-025 Round 3 复核（2026-12-16）
 
@@ -1370,7 +1370,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-245** | Round 3 复核：`utterance.onerror` 已改成 `report('off')` 并有回归锁（M-R3-5），但 `audio.onerror` / `voiceAudio` 失败或 null / 非 autoplay 的 `play()` 拒绝仍走 `useBrowserSpeech()` 且不发 `off`（P-R3-1、P-R3-2 的调用只有 `played`、`playing`） | **仍按 RFC-025 AC6 判**：需 `/manage-changes` 裁决统一 025 AC6 与 027 的回退口径，或按 AC6 改为 `off` 并补测试 | `RFCs/RFC-025-voice-playback-sync.md:70,88`、`RFCs/RFC-027-ai-voice-persona-delivery.md:23,63,71-72`、`src/client/components/VoiceStage.tsx:195-226`、`reviews/REVIEW-RFC-025.md` Round 3 |
+| **C-245** | Round 3 复核：`utterance.onerror` 已改成 `report('off')` 并有回归锁（M-R3-5），但 `audio.onerror` / `voiceAudio` 失败或 null / 非 autoplay 的 `play()` 拒绝仍走 `useBrowserSpeech()` 且不发 `off`（P-R3-1、P-R3-2 的调用只有 `played`、`playing`） | **仍按 RFC-025 AC6 判**：需 `/manage-changes` 裁决统一 025 AC6 与 027 的回退口径，或按 AC6 改为 `off` 并补测试 | `RFCs/RFC-025-voice-playback-sync.md:70,88`、`RFCs/RFC-027-ai-voice-persona-delivery.md:23,63,71-72`、`src/client/components/VoiceStage.tsx:195-226`、`reviews/REVIEW-RFC-025.md` Round 3  **Closed（2026-12-16，待 Round 6 复核）**：PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5、CR-022 §7 已统一为「TTS 失败先回退浏览器语音，浏览器语音失败才 off」；PRD v0.10 / FEATURES v1.5 / CR-022 §7 已记录。 |
 
 ### 8.69 RFC-025 Round 4 复核（2026-12-16）
 
@@ -1378,8 +1378,8 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-245** | Round 4 复核：RFC-025 §4.1 / AC6 已改成「本地 TTS/音频失败先回退浏览器语音，浏览器语音不可用/失败才 `off`」，并称按已接受的 CR-022 裁决。但 `changes/CHANGE-REQUEST-022.md:61` 同时写「保持 RFC-025 的 `off` 语义」，本轮没有新增 `/manage-changes` 记录；`PRD.md:187` FR-44 / `FEATURES.md:106` F60 AC5 仍写「播放失败 → 文字流程」，`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72` 仍写「合成失败回退旧语音 / audio 失败必须 off」；RFCS 的 C-245 仍是 Open。`git diff 0c1350b..HEAD -- src tests TEST-STRATEGY.md` 为空，没有新增回归测试 | **不能只改 RFC-025 就当作裁决**：按权威顺序 PRD > FEATURES > RULES > RFC，`/manage-changes` 需在同一处更新所有受影响产物。需 `/manage-changes` 逐条请用户确认 C-245，并同步 PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5，然后关闭 C-245；或回退本轮 AC6 / §4.1 改动，按原 AC6 让 audio 失败直接 `off` 并补测试 | `RFCs/RFC-025-voice-playback-sync.md:70-71,89-90,160-161`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`PRD.md:187,192`、`FEATURES.md:106,111`、`changes/CHANGE-REQUEST-022.md:61`、`src/client/components/VoiceStage.tsx:203-226`、`reviews/REVIEW-RFC-025.md` Round 4 §2 |
-| **C-246** | Round 4 的 AC6 修订与未变的更高层文本直接冲突：`PRD.md:187` FR-44「语音关闭、不支持或播放失败时自动退回文字流程」/ `FEATURES.md:106` F60 AC5「语音关闭/失败回退文字」规定失败回退文字，`PRD.md:192` FR-49 / `FEATURES.md:111` F65 AC5 只说「回退旧语音/文字」，没有「先浏览器语音、再失败才 off」这条链；`RFCs/RFC-027-ai-voice-persona-delivery.md:72` 还要求 audio 失败必须 `off` | **按 PRD > FEATURES > RULES > RFC 判**：未修订的 FR-44 / F60 AC5 字面上要求失败后回退文字。需要 `/manage-changes` 统一 025 / 027 / PRD / FEATURES 的失败回退口径，不能静默以新的 RFC 文本覆盖更高层；完成前 C-245 不能关闭 | `PRD.md:187,192`、`FEATURES.md:106,111`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`reviews/REVIEW-RFC-025.md` Round 4 §2 |
+| **C-245** | Round 4 复核：RFC-025 §4.1 / AC6 已改成「本地 TTS/音频失败先回退浏览器语音，浏览器语音不可用/失败才 `off`」，并称按已接受的 CR-022 裁决。但 `changes/CHANGE-REQUEST-022.md:61` 同时写「保持 RFC-025 的 `off` 语义」，本轮没有新增 `/manage-changes` 记录；`PRD.md:187` FR-44 / `FEATURES.md:106` F60 AC5 仍写「播放失败 → 文字流程」，`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72` 仍写「合成失败回退旧语音 / audio 失败必须 off」；RFCS 的 C-245 仍是 Open。`git diff 0c1350b..HEAD -- src tests TEST-STRATEGY.md` 为空，没有新增回归测试 | **不能只改 RFC-025 就当作裁决**：按权威顺序 PRD > FEATURES > RULES > RFC，`/manage-changes` 需在同一处更新所有受影响产物。需 `/manage-changes` 逐条请用户确认 C-245，并同步 PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5，然后关闭 C-245；或回退本轮 AC6 / §4.1 改动，按原 AC6 让 audio 失败直接 `off` 并补测试 | `RFCs/RFC-025-voice-playback-sync.md:70-71,89-90,160-161`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`PRD.md:187,192`、`FEATURES.md:106,111`、`changes/CHANGE-REQUEST-022.md:61`、`src/client/components/VoiceStage.tsx:203-226`、`reviews/REVIEW-RFC-025.md` Round 4 §2  **Closed（2026-12-16，待 Round 6 复核）**：PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5、CR-022 §7 已统一为「TTS 失败先回退浏览器语音，浏览器语音失败才 off」；PRD v0.10 / FEATURES v1.5 / CR-022 §7 已记录。 |
+| **C-246** | Round 4 的 AC6 修订与未变的更高层文本直接冲突：`PRD.md:187` FR-44「语音关闭、不支持或播放失败时自动退回文字流程」/ `FEATURES.md:106` F60 AC5「语音关闭/失败回退文字」规定失败回退文字，`PRD.md:192` FR-49 / `FEATURES.md:111` F65 AC5 只说「回退旧语音/文字」，没有「先浏览器语音、再失败才 off」这条链；`RFCs/RFC-027-ai-voice-persona-delivery.md:72` 还要求 audio 失败必须 `off` | **按 PRD > FEATURES > RULES > RFC 判**：未修订的 FR-44 / F60 AC5 字面上要求失败后回退文字。需要 `/manage-changes` 统一 025 / 027 / PRD / FEATURES 的失败回退口径，不能静默以新的 RFC 文本覆盖更高层；完成前 C-245 不能关闭 | `PRD.md:187,192`、`FEATURES.md:106,111`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`reviews/REVIEW-RFC-025.md` Round 4 §2  **Closed（2026-12-16，待 Round 6 复核）**：PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5、CR-022 §7 已统一为「TTS 失败先回退浏览器语音，浏览器语音失败才 off」；PRD v0.10 / FEATURES v1.5 / CR-022 §7 已记录。 |
 
 ### 8.70 RFC-025 Round 5 复核（2026-12-16）
 
@@ -1387,8 +1387,8 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-245** | Round 5 复核：失败回退正文口径已与 RFC-027 §3.5 一致（本地 TTS / 音频失败 → 先回退浏览器语音；浏览器语音不可用 / 抛错 / `onerror` → `off`）。但 `changes/CHANGE-REQUEST-022.md:114-119` 的 §7 只有结论、没有用户确认记录，PRD Decisions（D55）与变更记录未更新；`:61` 仍留「保持 RFC-025 的 `off` 语义」，`RFCs/RFC-025-voice-playback-sync.md:17` 仍写「播放失败 → 保持纯文字流程」 | 正文冲突已消除；仍缺一次有用户答复的 `/manage-changes` 记录（把答复写入 CR-022 与 PRD Decisions，或仍走 `/manage-changes`）与 RFCS 的 Closed 登记，并清掉残留措辞 | `PRD.md:187,192`、`FEATURES.md:106,111`、`RFCs/RFC-025-voice-playback-sync.md:17,70-71,89-90`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`changes/CHANGE-REQUEST-022.md:61,114-119`、`reviews/REVIEW-RFC-025.md` Round 5 §2 |
-| **C-246** | Round 5 复核：`PRD.md:187` FR-44、`FEATURES.md:106` F60 AC5、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72` §3.5 已同步为「本地 TTS 失败先回退浏览器语音，浏览器语音失败才 off」；FR-49 / F65 AC5 仍只写「旧语音或文字」，与 FR-44 的优先级不冲突但未完全统一 | 直接文本冲突已消除；台账待随 C-245 一起登记 Closed | `PRD.md:187,192`、`FEATURES.md:106,111`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`reviews/REVIEW-RFC-025.md` Round 5 §2 |
+| **C-245** | Round 5 复核：失败回退正文口径已与 RFC-027 §3.5 一致（本地 TTS / 音频失败 → 先回退浏览器语音；浏览器语音不可用 / 抛错 / `onerror` → `off`）。但 `changes/CHANGE-REQUEST-022.md:114-119` 的 §7 只有结论、没有用户确认记录，PRD Decisions（D55）与变更记录未更新；`:61` 仍留「保持 RFC-025 的 `off` 语义」，`RFCs/RFC-025-voice-playback-sync.md:17` 仍写「播放失败 → 保持纯文字流程」 | 正文冲突已消除；仍缺一次有用户答复的 `/manage-changes` 记录（把答复写入 CR-022 与 PRD Decisions，或仍走 `/manage-changes`）与 RFCS 的 Closed 登记，并清掉残留措辞 | `PRD.md:187,192`、`FEATURES.md:106,111`、`RFCs/RFC-025-voice-playback-sync.md:17,70-71,89-90`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`changes/CHANGE-REQUEST-022.md:61,114-119`、`reviews/REVIEW-RFC-025.md` Round 5 §2  **Closed（2026-12-16，待 Round 6 复核）**：PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5、CR-022 §7 已统一为「TTS 失败先回退浏览器语音，浏览器语音失败才 off」；PRD v0.10 / FEATURES v1.5 / CR-022 §7 已记录。 |
+| **C-246** | Round 5 复核：`PRD.md:187` FR-44、`FEATURES.md:106` F60 AC5、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72` §3.5 已同步为「本地 TTS 失败先回退浏览器语音，浏览器语音失败才 off」；FR-49 / F65 AC5 仍只写「旧语音或文字」，与 FR-44 的优先级不冲突但未完全统一 | 直接文本冲突已消除；台账待随 C-245 一起登记 Closed | `PRD.md:187,192`、`FEATURES.md:106,111`、`RFCs/RFC-027-ai-voice-persona-delivery.md:71-72`、`reviews/REVIEW-RFC-025.md` Round 5 §2  **Closed（2026-12-16，待 Round 6 复核）**：PRD FR-44、FEATURES F60 AC5、RFC-025 §4.1/AC6、RFC-027 §3.5、CR-022 §7 已统一为「TTS 失败先回退浏览器语音，浏览器语音失败才 off」；PRD v0.10 / FEATURES v1.5 / CR-022 §7 已记录。 |
 
 ## 变更历史
 
