@@ -177,3 +177,109 @@ RFC §3.1/§3.2 和 AC2 的文案是 8 个内置声线；实现 `src/server/voic
 - 结果缓存与取消：对 `voiceAudio` 请求加 AbortSignal，或服务端缓存/去重，避免预取与跳句后旧推理占住 `_inference_lock`。
 - 真实 sidecar 的 `/health`、缓存命中、超时 503 路由可各补一条独立服务测试；CR-022 的“可见回退提示”若仍要求，补上 UI 并在 RFC 写明。
 - 同步 `RULES.md` 的 RUL 计数与依赖/命令登记，以及 `TEST-STRATEGY.md` 的版本头与 `Exists?` 列。
+
+## Round 2 -- 2026-12-16
+
+- **评审对象**：HEAD `2aa01f3`（Round 1 之后相关提交：`936a601`、`b679e2c`、`b8a3320`、`41ce60e`、`8fdf2b0`、`cd71149`、`2aa01f3`）
+- **复核范围**：按 lead 指令只逐条复核 Round 1 的 B1–B4；已闭合项（AC6 隔离、AC7 回归等）不重查
+- **评审方式**：全新上下文；只读仓库并实跑与变异探针；未改实现、未 commit
+- **最终结论**：**Changes requested**
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS；开始与所有探针恢复后 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test         → exit 1
+  FAIL |unit| tests/server/store.test.ts > AC-12 · 不自建存储 > 除 meta-store.ts 外，src/server 没有模块级 Map 当存储
+  AssertionError: expected [ 'voice/tts.ts' ] to deeply equal []
+  Test Files  1 failed | 117 passed (118)
+       Tests  1 failed | 1088 passed (1089)
+
+$ pnpm exec vitest run --project meta → exit 1（`pnpm test` 的 && 在 unit 失败后短路，正常门禁跑不到 meta）
+  Test Files  2 failed | 5 passed (7)
+       Tests  3 failed | 32 passed (35)
+  （commands.test.ts 的「pnpm test 退出 0」1 条、coverage.test.ts 调 pnpm test 的 2 条——都由 store.test.ts 连锁失败）
+
+$ pnpm test:e2e → 20 passed (4.3m)（Chromium 18 + Firefox 2）
+$ pnpm exec playwright test tests/e2e/voice-tts.spec.ts --project=chromium → 恢复源码后 1 passed (2.8s)
+```
+
+Round 1 的基线是 114 files / 1067 tests + meta 7 files / 35 tests 全绿；本轮为 118 files / 1089 tests（+meta 7 / 35），唯一失败来自新缓存。
+
+### 2. Round 1 阻塞逐条复核
+
+| Round 1 项 | 本轮结论 |
+|---|---|
+| B1 前置 RFC-025 未完成 | **CLOSED** |
+| B2 AC3 语境输入与测试 | **PARTIAL（残项阻塞）** |
+| B3 AC4/AC8 全链与接线锁 | **PARTIAL（残项阻塞）** |
+| B4 缓存 / HOWL_TTS_ENABLED / 503 | **行为落地，但缓存打红门禁（阻塞）** |
+
+**B1 — CLOSED。** `RFCS.md:66` 的 RFC-025 已是 `Reviewed`，`RFCs/RFC-025-voice-playback-sync.md:7` 为 `Reviewed`，`reviews/REVIEW-RFC-025.md` 存在，`RFCS.md` §8.78 记录 Round 13 关闭 B7 → Reviewed / C-241 Closed。RFC-027 声明的前置已满足；本轮不重开 RFC-025 的内容。
+
+**B2 — PARTIAL（残项阻塞）。** 纯函数确有补齐：`src/server/voice/direction.ts:33-36,59-82` 接收 `speakerSeat` + `otherClaims`，给出「被查杀后的反驳」「对跳」分支；`tests/server/voice-profiles.test.ts:47-70` 对「被查杀反驳 / 对跳 / 归票」有可直接断言的用例（前一条用例仍覆盖普通发言 / 遗言 / 夜聊 / 自身 claim）。但：
+
+- **生产接线无锁**：`src/server/voice/request.ts:40-58,97` 新增的 `otherClaimsNear` 只在 `voiceSynthesisRequest` 调用。**M-R2-6** 把 `request.ts:97` 的 `otherClaims: otherClaimsNear(record, seq, speakerSeat)` 改成 `otherClaims: []` 后，全量 unit+client **117 files 通过 / 1088 tests 通过**（唯一失败仍是无关的 `store.test.ts`）。Round 1 的「测试只锁纯函数、生产路径可无声退回 phase+claim」原样存在，只是把用例直接喂给 `voiceDirection`。
+- **输入口径偏离 RFC §3.3**：`otherClaimsNear` 扫的是此前**全部**其他席位的 `AI_THOUGHT`，而该事件 `visibleTo: self:<seat>`（`src/server/orchestrator.ts:1017`、`src/server/llm/thought.ts:37`），并且跨全历史，不是「当轮阶段与最近公开结果」；`direction.ts:42` 的「不读未公开信息」注释已不成立，还可能把私下查杀/未公开 claim 变成语气差异。需改为公开、当轮/近期窗口的输入，或写明来源与范围，并补 `voiceSynthesisRequest` 层的接线与语境测试。
+
+**B3 — PARTIAL（残项阻塞）。**
+
+- 新增 `tests/e2e/voice-tts.spec.ts`（通过）、`tests/server/voice-synth-route.test.ts`（GET `voiceTts:true`、WAV、缓存、超时/离线 503、缺 seq 400 / 未知 seq 404）、`tests/client/api.test.ts` 的真实 Blob 断言。
+- Round 1 的 M3/M5 现在有牙：**M-R2-4**（`return await response.blob()` → `null`）→ `client/api.test.ts` **1 failed / 4 passed**；**M-R2-5**（GET `voiceTts` → `false`）→ route **1 failed / 1 passed**。这两项闭合。
+- **AC8 仍未闭合**：e2e 只等 `seqs.length > 0`、点一次解锁后等 `seqs.length > 1`（`tests/e2e/voice-tts.spec.ts:50-57`），而 `VoiceStage` 的预取本来就在当前句播放前对 queue 前两条发请求（`src/client/components/VoiceStage.tsx:131-136`）。**M-R2-7** 把 `VoiceStage.tsx:210` 的 `audio.onended = finish` 改成 `audio.onended = null` → `tests/e2e/voice-tts.spec.ts` 仍 **1 passed（3.1s）**。测试名里的「播放 → 下一条」没有证据：`seqs.length > 1` 来自预取而非 ended。需断言第二句确实上屏/进入播放（或 `voiceStatus played` / `ended` 后当前句变化）并让该探针打红。
+- 路由级测试仍未覆盖 Round 1 点名的 403（别人的狼聊）、跨会话 404、伪造 `text` 字段被忽略；helper 的 403 锁仍在，故列为非阻塞残余。
+
+**B4 — 行为已落地，但新缓存打红门禁（阻塞）。**
+
+- 缓存：`src/server/voice/tts.ts:16-22,40-44,61-67`，key 为 base + voiceId + instruction + text；**M-R2-1** 禁用读命中（`tts.ts:42`）→ `voice-tts.test.ts` 与 `voice-synth-route.test.ts` **2 failed / 8 passed**，锁有效。
+- `HOWL_TTS_ENABLED`：`tts.ts:24-29`（`0/false/off` 关；`1/true/on` 开并用默认 URL；未设回退 URL 是否存在），`.env.example:27` 已补；**M-R2-2** 让 `=1` 分支返回 false → `voice-tts.test.ts` **1 failed / 7 passed**，锁有效。
+- 超时 503：`src/server/routes/games.ts:412` 统一 503；**M-R2-3** 改回 504 → route **1 failed / 1 passed**，锁有效。
+- **新阻塞**：`tts.ts:18` 的模块级 `audioCache = new Map(...)` 被 RFC-008 AC-12「除 `meta-store.ts` 外，`src/server` 没有模块级 Map 当存储」的静态门禁抓住：`tests/server/store.test.ts:61-78` 失败（expected `[]`，received `['voice/tts.ts']`）。这既是 RFC-008 的回归，也让 `pnpm test` 从 Round 1 的 exit 0 变成 exit 1。需要把缓存移入按 app/实例创建并释放的依赖（不走模块级 Map），或按既有 allowlist 方式给出理由并同步文档——不能以修测试为名悄悄放宽 AC-12。
+
+### 3. 评审维度
+
+- **RFC Adherence — FAIL**：B2 的公开/近期语境与生产接线、B3 的 AC8 e2e 证据不足；B1 已闭合；B4 行为落地但破了既有 AC。
+- **RULES Compliance — FAIL**：`pnpm test` 红（TEST-1 / RFC-008 AC-12）；`TEST-STRATEGY.md:692` 的 AC3 计划仍未写新增语境测试（文档漂移，非阻塞）；RFC-027 的 Implementation Notes 没有 Round 2 修改记录（非阻塞）。
+- **Security — PASS（本轮无新增越权/泄漏）**：未发现新的 client 泄漏；但把 `self:<seat>` 的 `AI_THOUGHT.claim` 用于语气指令超出 RFC §3.3 输入口径（见 B2），`instruction` 不进响应，因此本轮不判泄漏。
+- **Performance — PASS**：结果缓存命中与 64 条上限落地；非阻塞：并发同句仍会重复打 sidecar、FIFO 非 LRU、无 TTL。
+- **Maintainability — NEEDS WORK**：B2/B3 两个新接线/全链断言可被无声销毁；RFC Implementation Notes 未记本轮修改。
+
+### 4. 本轮变异探针与恢复
+
+每次探针用 Python `assert s.count(old) == 1` 断言目标存在，源码先备份到 `/tmp/rfc027-review-r2/backup/`，跑完 `cp` 恢复并 `cmp -s` 通过；`git status --porcelain` 为空、无 commit。
+
+| 探针 | 注入 | 定向测试 | 结果 |
+|---|---|---|---|
+| M-R2-1（B4 缓存） | `tts.ts:42` 的缓存命中分支加 `false &&` | `vitest run --project unit` 的 voice-tts + voice-synth-route | **2 failed / 8 passed**（有效） |
+| M-R2-2（B4 ENABLED） | `tts.ts:27` 的 `=1` 分支 `return true` → `return false` | `voice-tts.test.ts` | **1 failed / 7 passed**（有效） |
+| M-R2-3（B4 503） | `games.ts:412` `reply.code(503)` → `504` | `voice-synth-route.test.ts` | **1 failed / 1 passed**（有效） |
+| M-R2-4（ApiClient 锁） | `api.ts:105` `return await response.blob()` → `return null` | `client/api.test.ts` | **1 failed / 4 passed**（有效） |
+| M-R2-5（voiceTts 锁） | `games.ts:208` `voiceTts: isVoiceTtsConfigured()` → `false` | `voice-synth-route.test.ts` | **1 failed / 1 passed**（有效） |
+| M-R2-6（B2 接线） | `request.ts:97` `otherClaims: otherClaimsNear(...)` → `[]` | 全量 `--project unit --project client` | **1 failed / 1088 passed**：唯一失败仍是 `store.test.ts`，RFC-027 相关测试全绿（**无锁**） |
+| M-R2-7（B3 e2e） | `VoiceStage.tsx:210` `audio.onended = finish` → `null` | `playwright test tests/e2e/voice-tts.spec.ts --project=chromium` | **1 passed**（**无锁**） |
+
+补充：`vitest run --project unit tests/server/store.test.ts` → **1 failed / 5 passed**；`--project meta` → **3 failed / 32 passed**；`pnpm test:e2e` 全量 20 passed（探针前）。所有探针已恢复：`cmp -s` 通过、`git status --porcelain` 为空、`pnpm build` 成功；重跑 `pnpm test` 仍是同一条 store.test.ts 失败（118 files：1 failed / 117 passed；1089 tests：1 failed / 1088 passed）。
+
+### 5. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: High**
+
+**Summary**：Round 1 的 B1 已闭合；B2 的纯函数语境与测试、B3 的路由/API 锁、B4 的缓存/ENABLED/503 行为都有真实进展，M-R2-1 到 M-R2-5 均能打红。但新缓存用一个模块级 Map，直接触发 RFC-008 AC-12 的既有测试，令 `pnpm test` 从全绿变红；同时新语境的 `otherClaims` 生产接线和 fake TTS e2e 的「ended → 下一条」都没有回归锁（M-R2-6 / M-R2-7 全绿）。本轮不能 `Reviewed`，Status 应为 `Changes requested`。
+
+**Blocking Issues**：
+
+1. **B4-R2 / 门禁红**：`src/server/voice/tts.ts:18` 模块级 `audioCache = new Map` → `tests/server/store.test.ts:61-78` 失败（`expected ['voice/tts.ts'] to deeply equal []`），`pnpm test` exit 1，meta 连锁 3 failed。把缓存改为按实例/依赖注入的存储，或走有记录的 allowlist 裁决，并重新跑全部门禁。
+2. **B3-R2 / AC8**：`tests/e2e/voice-tts.spec.ts:50-57` 只等 `seqs.length > 1`，而预取 `VoiceStage.tsx:131-136` 已能在不播完时发出第二条请求；M-R2-7（`audio.onended = null`）仍 1 passed。需断言 ended 后当前句切到下一句 / `voiceStatus played`，并打红该探针。
+3. **B2-R2 / AC3**：`request.ts:97` 的 `otherClaims` 接线无锁（M-R2-6 全量相关测试绿），且 `otherClaimsNear` 读取所有其他席位的 `self:<seat>` `AI_THOUGHT` 全历史，不是 RFC §3.3 的「最近公开结果」。需锁生产接线并改用公开、当轮/近期的语境输入（或记录偏差）。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 路由级再补 403（别人的狼聊）、跨会话 404、伪造 `text` 字段被忽略三条；可把 helper 的 403 断言抬到 route。
+- 缓存：并发同句合并（single-flight）；FIFO → LRU 或加 TTL；明确 64 条上限的依据。
+- 文档：`TEST-STRATEGY.md:692` 的 AC3 行未提新测试；RFC-027 Implementation Notes 未记 Round 2 的修改（语境输入、缓存、ENABLED、503、测试）；Round 1 非阻塞 C-242（12 vs 8）仍未处理。
+- `direction.ts:42` 的注释「不读未公开信息」与当前 `otherClaimsNear` 行为不符，需随 B2 一起修。

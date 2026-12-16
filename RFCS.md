@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.193 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.194 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -65,7 +65,7 @@
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
-| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Implemented |
+| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
@@ -1428,10 +1428,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由第十三轮 `/review-rfc 025` 登记；完整证据见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 13。**按 lead 指令只复核 Round 12 唯一剩余项 AC10 的输入门闸回归锁；已闭合项不重开。新增 `tests/e2e/voice.spec.ts:89-105` 的 watcher 在 `waitForMyTurn` 前启动并持续到返回，轮询 `stage` 与输入区是否同现；M-R13-1（`App.tsx:739` `voiceActive ? (` → `false ? (`）使 voice e2e 首跑 1 failed、重复 2 failed（`:105` `gateLeak` 为 true），而探针前全量 e2e 19 passed、voice e2e 重复 3 次及恢复后 1 次全绿 → AC10 输入门闸回归锁闭合；`TEST-STRATEGY.md:645` 覆盖声明已恢复。B7 关闭，无剩余阻塞项 → Status = `Reviewed`；C-241 的前置条件已满足，标 Closed；C-244 非阻塞仍 Open（未重开）。**
 
+### 8.79 RFC-027 Round 2 复核（2026-12-16）
+
+> 由第二轮 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 2。**B1 闭合；B2、B3 未完全闭合；B4 的缓存 / `HOWL_TTS_ENABLED` / 503 行为已实现且新测试有牙（M-R2-1/2/3/4/5 打红），但结果缓存引入 `src/server/voice/tts.ts:18` 的模块级 Map，触发 RFC-008 AC-12 的 `tests/server/store.test.ts:61-78` 失败 → `pnpm test` exit 1（118 files：1 failed / 117 passed，1089 tests：1 failed / 1088 passed），meta 连锁 3 failed / 32 passed；M-R2-6（`otherClaims: []`）全量 unit+client 仍只有既有 store 失败，说明新语境生产接线无锁，且取的是其他席位 `self:` 的全历史 `AI_THOUGHT` 而非「最近公开结果」；M-R2-7（`audio.onended = null`）下 fake TTS e2e 仍 1 passed，`seqs.length > 1` 来自预取而非 ended→下一条，AC8 未闭合 → Status → `Changes requested`。其余门禁：typecheck / lint / format:check / build exit 0，e2e 20 passed（4.3m）。**
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.194 | RFC-027 Round 2 复核（Status → `Changes requested`）：B1 闭合（RFC-025 Reviewed）；B2 纯函数补被查杀反驳/对跳但 `otherClaims` 生产接线对 M-R2-6 无锁（全量 unit+client 仍绿）且读其他席位 `self:` 全历史 claim 非「最近公开结果」；B3 路由/API 锁成立（M-R2-4 / M-R2-5 打红）但 M-R2-7 去 `audio.onended` 后 fake TTS e2e 仍 1 passed；B4 缓存 / ENABLED / 503 经 M-R2-1/2/3 打红，但 `tts.ts:18` 模块级 Map 使 `tests/server/store.test.ts` AC-12 失败，`pnpm test` exit 1（118 files：1 failed / 117 passed，1089 tests：1 failed / 1088 passed），meta 3 failed；e2e 20 passed；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 2 |
 | 2026-12-16 | v2.193 | RFC-025 Round 13 窄复核（Status → `Reviewed`）：AC10 输入门闸锁经 M-R13-1（`App.tsx:739` voiceActive 门闸 → false）打红——voice e2e 首跑 1 failed，重复 2 次仍 2 failed（`voice.spec.ts:105` gateLeak true）；基线全量 e2e 19 passed、voice e2e 重复 3 次及恢复后 1 次全绿，`TEST-STRATEGY.md:645` 已恢复互斥覆盖；B7 关闭，无剩余阻塞；C-241 标 Closed（RFC-025 已 Reviewed）；C-244 非阻塞仍 Open；门禁 117 files / 1083 tests + meta 7 / 35（首次 meta 一次 1ms 时序抖动，重跑绿）、e2e 19 passed、selfplay 1 局；探针源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 13 |
 | 2026-12-16 | v2.192 | RFC-025 Round 12 窄复核（Status → `Changes requested`）：AC4 `startedAtOverride` 锁经 M-R12-1 打红闭合；AC10 假 speechSynthesis 点击推进锁经 M-R12-3 打红闭合；但 M-R12-2 去 `App.tsx:739` voiceActive 输入门闸仍 1 passed，输入区隐藏仍无锁、`TEST-STRATEGY.md:645` 删去隐藏声明 → AC10 未闭合；门禁 117 files / 1083 tests + meta 7 / 35、e2e 19 passed、voice e2e 重复 2 次全绿、selfplay 1 局；探针源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 12 |
 | 2026-12-16 | v2.191 | RFC-025 Round 11 窄复核（Status → `Changes requested`）：统计 `310 \| 217 \| 6` 与逐行合计一致（✅）；F61 移出、另立 RFC-028（Planned），C-243 维持 Closed；AC4 仍 planned（M-R11-3 忽略 startedAtOverride → 59 passed）；新增 e2e 19 passed、重复 3 次全绿，但 M-R11-1 去输入门闸 → 1 passed、M-R11-2 去点击 advance → 1 passed，AC10 未闭合；门禁 117 files / 1082 tests + meta 7 / 35、e2e 19 passed、selfplay 1 局；探针源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 11 |
