@@ -51,3 +51,30 @@ describe('C-171 · 非 2xx 必须抛错，不能把错误体当视图', () => {
     await expect(client.game('g')).rejects.toThrow(/410/);
   });
 });
+
+describe('RFC-027 · ApiClient.voiceAudio 真实响应接线', () => {
+  it('按 seq 请求 synthesize 并返回真实 Blob；非 2xx 返回 null', async () => {
+    let requestBody: unknown;
+    let requestUrl = '';
+    const client = new ApiClient({
+      fetchImpl: (async (url: string, init?: RequestInit) => {
+        requestUrl = String(url);
+        requestBody = JSON.parse(String(init?.body));
+        return {
+          ok: true,
+          blob: async () => new Blob(['wav-bytes'], { type: 'audio/wav' }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch,
+    });
+    const blob = await client.voiceAudio('g', 7);
+    expect(requestUrl).toContain('/api/games/g/voice/synthesize');
+    expect(requestBody).toEqual({ seq: 7 });
+    expect(blob).not.toBeNull();
+    expect(await blob?.text()).toBe('wav-bytes');
+
+    const failed = new ApiClient({
+      fetchImpl: (async () => ({ ok: false }) as unknown as Response) as unknown as typeof fetch,
+    });
+    expect(await failed.voiceAudio('g', 7)).toBeNull();
+  });
+});
