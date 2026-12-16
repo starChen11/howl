@@ -1302,3 +1302,87 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
 - AC10：让 e2e 在 `myTurn` 为真且队列仍非空（不要把队列在 `waitForMyTurn` 之前清空，或先走到玩家回合再注入语音）时断言「你的发言」输入区不存在 / 为「语音播报结束后…」提示；或补一条 `App` 组件测试覆盖 `myTurn && voiceActive` 的渲染分支，并确认 M-R12-2 会红。把 `TEST-STRATEGY.md:645` 的「输入区隐藏」声明补回。
 - AC4：M-R12-4 显示把 `/state` 的 `startedAt` override 丢掉时 97 files / 884 unit tests 全绿；建议补一条经 `TurnGate.startedAtFor` → `/state`（或 `/turn` ready 后读 `GET /api/games/:id`）的集成断言，锁住「放行后剩余秒数回满」的接线。
 - 顺带：`startedAtOverride` 用例只构造了 `phaseChanged(... NOW-60s)` 的合成事件，不经过 `played` / `TurnGate`；建议在补集成用例时把这条也带上。
+
+## Round 13 -- 2026-12-16
+
+**复核对象**：HEAD `6db28c0`（Round 12 评审提交 `cce20d8`；其后仅 `6db28c0`；`git diff --name-status cce20d8..HEAD` 为 `RFCS.md`、`RFCs/RFC-025-voice-playback-sync.md`、`TEST-STRATEGY.md`、`tests/e2e/voice.spec.ts`，`src` 无 diff）。**窄复核**：按 lead 指令只复核 Round 12 唯一剩余项 AC10 的输入门闸回归锁，已闭合项不重开。**结论：`Reviewed`**——去掉 `App.tsx:739` 的 `voiceActive` 门闸后 e2e 连续失败；AC10 输入门闸锁闭合，B7 关闭。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `6db28c0`。开工时、探针后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+✓ built in 82ms（client）+ 28ms（server），exit 0
+
+$ pnpm test
+ Test Files  117 passed (117)
+      Tests  1083 passed (1083)
+（unit + client 全绿；该次随后 meta 的 commands.test.ts 出现 1 failed）
+
+$ pnpm exec vitest run --project meta
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0；重跑全绿）
+
+$ pnpm test:e2e
+  19 passed (4.3m)（exit 0；voice.spec.ts 16.0s）
+
+$ pnpm exec playwright test tests/e2e/voice.spec.ts --project=chromium --reporter=list --repeat-each=3
+  3 passed (53.0s)（16.3s / 16.5s / 16.4s）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+```
+
+- 首次 `pnpm test` 的 unit + client 为 **117 files / 1083 tests passed**；紧接着的 meta 在 `commands.test.ts` → 嵌套 unit 的 `tests/server/turn-gate.test.ts:78` 出现一次既有 1ms 时序抖动（`Date.now() - startedAtFor` = 1，断言 `<= 0`）。单跑 `commands.test.ts` 5 passed，随后 `--project meta` 全量 **7 files / 35 tests passed**。本轮 diff 无 `src` 改动，归为既有测试时序抖动，非本轮阻塞；建议后续用注入时钟消除该断言对 1ms 调度的依赖。
+- 探针后重建并复跑 baseline voice e2e **1 passed（12.5s）**；`git status --porcelain` 为空；`src/client/App.tsx` SHA-256 `ef672f515500279056ab3d43adb1929969aa742cb2faf53e2f778bf8ccaa1823` 与探针前一致。
+- 本轮 diff 仅 `tests/e2e/voice.spec.ts` 的新 watcher 与三份文档；`src` 相对 Round 12 无 diff。
+
+### 2. Round 12 唯一剩余项 AC10
+
+| Round 12 剩余项 | 本轮事实（HEAD `6db28c0`） | 判定 |
+|---|---|---|
+| AC10：输入门闸无锁（M-R12-2 仍绿） | `tests/e2e/voice.spec.ts:89-105` 在 `waitForMyTurn` 前启动 `gateWatcher`，直到其返回才停止；每 100ms 检查 `stage.count() > 0 && getByLabel('你的发言').count() > 0`，二者同现即 `gateLeak = true` 并断言为 false。**M-R13-1** 把 `App.tsx:739` 的 `voiceActive ? (` 改为 `false ? (` 后：首跑 **1 failed**，再 `--repeat-each=2` **2 failed**（均 `voice.spec.ts:105` `Expected: false / Received: true`）；探针前 baseline **19 passed**，voice 重复 3 次 + 恢复后 1 次全绿（含全量 e2e 内的 1 次共 5 次基线通过） | ✅ 闭合 |
+| `TEST-STRATEGY.md:645` 的 AC10 覆盖声明被删 | 已恢复为「假 speechSynthesis 强制点击；waitForMyTurn 期间轮询 voice stage 与输入区互斥，门闸泄漏即 fail」，与本轮 e2e 实现一致；第 10 行仍为 `existing` | ✅ 闭合 |
+
+### 3. 变异探针与恢复
+
+| 探针 | 注入 | 定向测试 | 结果 | 判定 |
+|---|---|---|---|---|
+| M-R13-1 | `src/client/App.tsx:739`：`voiceActive ? (` → `false ? (`（保留其它逻辑） | `pnpm exec playwright test tests/e2e/voice.spec.ts --project=chromium --reporter=list`（首跑；再 `--repeat-each=2`） | **1 failed**（16.6s，`voice.spec.ts:105`）；重复 **2 failed**（15.5s / 15.0s，同一断言 `gateLeak` 为 true） | 去掉输入门闸会让 e2e 失败，回归锁有牙 |
+
+探针前把 `src/client/App.tsx` 备份到 `/tmp/review-rfc025-r13-backup/App.tsx`；两次探针后均从备份恢复并核对 SHA-256（探针前与恢复后均为 `ef672f515500279056ab3d43adb1929969aa742cb2faf53e2f778bf8ccaa1823`），`git diff --exit-code -- src/client/App.tsx` 为空、`git status --porcelain` 为空。无其它源码改动；未做 `git commit`。
+
+### 4. 文档、冲突与结论
+
+- 本轮按 lead 指令未重查已闭合项（AC1–AC9 既有闭合证据与 AC10 的点击推进锁均保持上一轮结论）。`B7 / TEST-1` 的最后一个缺口已闭合，无剩余阻塞项。
+- `RFCs/RFC-025-voice-playback-sync.md` 与 `RFCS.md` 状态置 **`Reviewed`**；`RFCS.md` 版本升至 v2.193，并登记 Round 13 与变更历史。
+- **C-241 标 Closed**：其条件是 RFC-025 进入 `Reviewed`，本轮已满足；RFC-027 的其它评审项与本轮无关，是否 `Reviewed` 仍按 RFC-027 自己的评审结论。**C-244** 的 RFC 措辞澄清仍 Open（原先即非阻塞），本轮未重开。
+- `FEATURES.md` 没有 Status 列，F60 的逐条状态无需改动。
+
+- **RFC Adherence**：PASS —— AC10 输入门闸由变异确认的 e2e 锁住；其余已闭合 AC 不再重开。
+- **RULES Compliance**：PASS —— TEST-1：AC10 的自动化测试在去掉门闸时失败；计划第 10 行与实现一致。
+- **Security**：PASS（本轮仅测试/文档 diff，`src` 无改，未重开）。
+- **Performance**：PASS（同上）。
+- **Maintainability**：PASS —— watcher 覆盖 `waitForMyTurn` 全程并在 `finally` 停止；计划声明已恢复。首跑 meta 的 1ms 时序抖动单列为非阻塞观察。
+
+**Overall Risk Level: Low**
+
+**Summary**：Round 13 只改 `tests/e2e/voice.spec.ts` 的输入门闸互斥轮询与三份文档。门禁：typecheck / lint / format / build 通过，unit + client **117 files / 1083 tests passed**，meta 全量重跑 **7 files / 35 tests passed**（首跑有一次既有 1ms 时序抖动），全量 e2e **19 passed**，voice e2e 重复 **3 passed**，selfplay 1 局。M-R13-1（`App.tsx:739` `voiceActive` 门闸 → `false`）使 voice e2e **1 failed + 重复 2 failed**（`:105` `gateLeak` 为 true），而探针前/恢复后均绿——AC10 输入门闸回归锁闭合，B7 关闭。**RFC-025 / RFCS.md 状态改为 `Reviewed`，C-241 标 Closed；C-244 非阻塞仍 Open。**
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions（非阻塞）**：
+
+- `tests/server/turn-gate.test.ts:78` 的 `Date.now()` 差值断言在 meta 嵌套跑时出现过一次 1ms 抖动；建议注入时钟或放宽为按逻辑冻结时间验证，避免偶尔红。
+- 新的 e2e watcher 以 100ms 采样 `stage` 与输入区同现；本轮基线 5 次绿、门闸变异 3 次红，已足够作锁。若以后要更确定，可在同一次 DOM 查询快照里读取两者，或在 React 渲染分支补一条组件级断言。

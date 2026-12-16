@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: Implemented
+**Status**: Reviewed
 
 ## 1. 摘要
 
