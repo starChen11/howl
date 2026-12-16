@@ -148,7 +148,7 @@ export function dayAnnounceEntry(state: GameState): EventDraft[] {
   // RFC-024：首夜所有死者先发表遗言，遗言结束后再处理开枪 / 警徽 / 入夜。
   // 遗言在死亡落地、胜负判定之后（RUL-19）；已终局时上面已经返回，不会走到这里。
   if (firstNight && firstNightDeaths.length > 0) {
-    drafts.push(...startLastWordsDraft(state, firstNightDeaths, 'first-night', hunterKilledByWolf));
+    drafts.push(...startLastWordsDraft(state, firstNightDeaths, 'first-night'));
     return drafts;
   }
 

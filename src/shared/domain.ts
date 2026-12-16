@@ -84,15 +84,16 @@ export type SheriffBadgeState = (typeof SHERIFF_BADGE_STATES)[number];
 export const LAST_WORDS_MODES = ['first-night', 'exile'] as const;
 export type LastWordsMode = (typeof LAST_WORDS_MODES)[number];
 
-/** 一位死者遗言未说完的进度。整段由 `LAST_WORDS_STARTED` / `LAST_WORDS*` 折叠而来（C-18）。 */
+/**
+ * 一位死者遗言未说完的进度。整段由 `LAST_WORDS_STARTED` / `LAST_WORDS*` 折叠而来（C-18）。
+ * hunter 是否待开枪只由引擎按服务端状态推导，不能写入任何事件或投影（FR-9 / RUL-19）。
+ */
 export interface LastWordsContext {
   /** 本阶段应发言的席位，按座位升序。 */
   seats: SeatId[];
   /** 已经发言或跳过的席位。 */
   spoken: SeatId[];
   mode: LastWordsMode;
-  /** 首夜被狼刀死的hunter：遗言结束后进入开枪阶段。 */
-  hunterShotPending: boolean;
 }
 
 /** 发言方向。由警长选择的起点与方向一起写进 `SHERIFF_ORDER_CHOSEN`，不靠位置猜。 */

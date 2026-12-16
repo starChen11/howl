@@ -22,10 +22,10 @@ export function SeatGrid({
             ? seat.alive
               ? '正在发言'
               : '发表遗言'
-            : !seat.alive
-              ? '已出局'
-              : seat.hasSpoken
-                ? '已发言'
+            : seat.hasSpoken
+              ? '已发言'
+              : !seat.alive
+                ? '已出局'
                 : '未发言';
 
           const tags = [

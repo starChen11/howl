@@ -25,14 +25,14 @@ NIGHT_RESOLVE（只算死亡，不落地）
   → 判胜负（终局则 GAME_ENDED，跳过遗言）
   → DAY_LAST_WORDS（mode = first-night，死者按座位升序）
   → 遗言 / 跳过逐人推进
-  → self-expose：hunterShotPending ? NIGHT_HUNTER_SHOOT : NIGHT_WOLF_CHAT
-  → hunterShotPending：NIGHT_HUNTER_SHOOT
+  → self-expose：首夜被狼刀出局的 hunter ? NIGHT_HUNTER_SHOOT : NIGHT_WOLF_CHAT
+  → 首夜被狼刀出局的 hunter：NIGHT_HUNTER_SHOOT
   → 警长已死：DAY_BADGE_TRANSFER（badgeTransferFrom = DAY_LAST_WORDS）
   → 有存活警长：DAY_SHERIFF_ORDER
   → 否则：DAY_SPEECH
 ```
 
-首夜所有死亡都给遗言，包括被毒者；被毒死的猎人也先遗言，但**不开枪**（`hunterShotPending = false`）。
+首夜所有死亡都给遗言，包括被毒者；被毒死的 hunter 也先遗言，但**不开枪**（不进入 `NIGHT_HUNTER_SHOOT`）。
 
 ### 2.2 白天放逐
 
@@ -71,11 +71,12 @@ DAY_LAST_WORDS: ['SPEECH', 'SPEECH_SKIP']
 
 | 事件 | payload | 可见性 | 折叠 |
 |---|---|---|---|
-| `LAST_WORDS_STARTED` | `{ day, seats, mode, hunterShotPending }` | `public` | 建立 `lastWords` |
+| `LAST_WORDS_STARTED` | `{ day, seats, mode }` | `public` | 建立 `lastWords` |
 | `LAST_WORDS` | `{ seat, text }` | `public` | `spoken` 追加该席位 |
 | `LAST_WORDS_SKIPPED` | `{ seat }` | `public` | `spoken` 追加该席位 |
 
 `mode` 为 `'first-night' | 'exile'`。`seats` 已按座位升序写入；折叠时再排序一次，保证重放安全。
+`LAST_WORDS_STARTED` 只含上表的公开字段。hunter 是否待开枪由引擎在遗言结束时从服务端已有状态推导，不写入事件、`lastWords` 状态或任何投影（FR-9 / RUL-19 / CR-023）。
 
 ### 3.3 状态
 
@@ -84,11 +85,10 @@ lastWords?: {
   seats: SeatId[];
   spoken: SeatId[];
   mode: 'first-night' | 'exile';
-  hunterShotPending: boolean;
 };
 ```
 
-`lastWords` 是**派生字段**：只能由 `applyEvent` 折叠上述事件写入（`C-18` / `ARCH-3`）。离开遗言后保留到入夜或终局，供 `badgeTransferFrom = DAY_LAST_WORDS` 的移交处理器判断首夜 / 放逐语义；进入新一夜时清空。
+`lastWords` 是**派生字段**：只能由 `applyEvent` 折叠上述事件写入（`C-18` / `ARCH-3`）。它只保存公开进度；是否需要猎人开枪由引擎在遗言结束时按服务端状态重推，不进入任何投影。离开遗言后保留到入夜或终局，供 `badgeTransferFrom = DAY_LAST_WORDS` 的移交处理器判断首夜 / 放逐语义；进入新一夜时清空。
 
 ### 3.4 阶段时长
 
@@ -107,7 +107,7 @@ lastWords?: {
 
 `lynchEntry` 在放逐死亡落地并判完胜负后，若未终局，产出：
 
-1. `LAST_WORDS_STARTED`（`mode: 'exile'`，`seats: [lynched]`，`hunterShotPending: role === 'hunter'`）；
+1. `LAST_WORDS_STARTED`（`mode: 'exile'`，`seats: [lynched]`）；
 2. `PHASE_CHANGED(DAY_LYNCH → DAY_LAST_WORDS)`。
 
 ### 4.2 发言推进
@@ -139,7 +139,7 @@ lastWords?: {
 ## 6. 前端
 
 - `DAY_LAST_WORDS` 显示「遗言」输入框，无论观察者是否存活，只要轮到自己；
-- 状态条显示阶段「遗言」，席位网格标记当前遗言者与已发言者；
+- 状态条显示阶段「遗言」，席位网格标记当前遗言者与已发言者（已发完遗言的死者显示「已发言」，不能被「已出局」覆盖）；
 - 事件面板与复盘时间线显示 `LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`；
 - 发言流给遗言加「遗言」标签，与普通发言、竞选发言区分。
 
@@ -147,16 +147,16 @@ lastWords?: {
 
 1. **AC-1** 首夜所有死者（刀 / 毒）在 `DAY_STARTED` + `PLAYER_DIED*` + 判胜负之后进入 `DAY_LAST_WORDS`，`seats` 按座位升序，`mode = 'first-night'`。
 2. **AC-2** 首夜被狼刀死的猎人在遗言结束后进入 `NIGHT_HUNTER_SHOOT`；被毒死的猎人不进入开枪，仍按警长 / 白天流程继续。
-3. **AC-3** 首夜遗言结束后按以下优先级转移：竞选期自曝 → 开枪或入夜；`hunterShotPending` → 开枪；警长已死 → `DAY_BADGE_TRANSFER`（`badgeTransferFrom = DAY_LAST_WORDS`）；有存活警长 → `DAY_SHERIFF_ORDER`；否则 `DAY_SPEECH`。
+3. **AC-3** 首夜遗言结束后按以下优先级转移：竞选期自曝 → 开枪或入夜；首夜被狼刀出局的 hunter → 开枪；警长已死 → `DAY_BADGE_TRANSFER`（`badgeTransferFrom = DAY_LAST_WORDS`）；有存活警长 → `DAY_SHERIFF_ORDER`；否则 `DAY_SPEECH`。
 4. **AC-4** 白天放逐先产 `PLAYER_DIED(lynch)` 并判胜负，未终局才进入 `DAY_LAST_WORDS`（`mode = 'exile'`，`seats = [lynched]`）。
 5. **AC-5** 放逐遗言结束后：猎人在先 → `DAY_HUNTER_SHOOT`；警长被放逐 → `DAY_BADGE_TRANSFER`（按放逐语义在移交/撕徽后入夜）；否则入夜。
 6. **AC-6** 第二夜及以后的夜间死亡、被猎人枪杀、非首夜毒杀都不产生遗言事件。
 7. **AC-7** 遗言默认每人 120 秒，`HOWL_LAST_WORDS_MS` 可覆盖；每换一位发言人倒计时重置；非法值明确报错。
 8. **AC-8** 玩家与 AI 都能发言或跳过；两种动作都推进顺序并写入公开事件；AI 的发言走现有 `SPEECH` 契约。
 9. **AC-9** `LAST_WORDS_*` 事件可完整重放；`replay(events) === state`；`lastWords` 不含不可序列化值。
-10. **AC-10** 界面在轮到死者遗言时显示「遗言」输入（死者本人也可输入 / 跳过）；状态条、席位、事件面板、复盘时间线均能显示遗言。
+10. **AC-10** 界面在轮到死者遗言时显示「遗言」输入（死者本人也可输入 / 跳过）；状态条、席位、事件面板、复盘时间线均能显示遗言；已发完遗言的死者席位显示「已发言」，不能被「已出局」覆盖。
 11. **AC-11** 首夜终局（判胜负在遗言之前）与放逐终局都跳过遗言。
-12. **AC-12** 遗言是公开信息；未轮到发言的出局者不能提前查看真相视图，AI 上下文只含公开事件与自身私有知识。
+12. **AC-12** 遗言是公开信息；`LAST_WORDS_STARTED` 只含公开字段，任何公开事件与观察者投影都不得携带 hunter 是否待开枪或等价身份标记；未轮到发言的出局者不能提前查看真相视图，AI 上下文只含公开事件与自身私有知识。
 
 ## 8. 测试计划
 
@@ -164,7 +164,7 @@ lastWords?: {
 
 ## 9. Implementation Notes
 
-**Status**: Implemented（等待 `/review-rfc`）
+**Status**: Implemented（Round 1 阻塞已修复，待 Round 2 复核）
 
 ### 9.1 实现概要
 
@@ -258,5 +258,23 @@ RFCs/RFC-024-last-words.md
 
 - **`lastWords` 保留到入夜而非遗言阶段结束**：`badgeTransferFrom = DAY_LAST_WORDS` 的移交处理器需要读取 `mode` 区分首夜 / 放逐；进入 `NIGHT_WOLF_CHAT` 与 `FINISHED` 时清空。该字段仍是由事件折叠的派生数据，不是第二权威。
 - **真相锁扩展到遗言阶段**：除 hunter 开枪阶段外，尚未发言的遗言者也不能提前查看真相，否则可以按身份决定遗言内容。这是对既有「有待决定时锁真相」规则的沿用，不改变用户确认的遗言规则。
-- **`SeatGrid` 的「已出局」与「发表遗言」区分**：死者被轮到遗言时显示状态文字「发表遗言」，其余死者仍显示「已出局」。
+- **`SeatGrid` 的「已出局」「发表遗言」与「已发言」区分**：死者被轮到遗言时显示「发表遗言」，已发完遗言的死者显示「已发言」，其余尚未说话的死者仍显示「已出局」（Round 1 B1 修正状态优先级）。
 - 没有新增 action 类型或依赖；所有旧测试驱动在遇到 `DAY_LAST_WORDS` 时自动跳过遗言，专门的 `last-words` 测试不跳过。
+
+## 10. Implementation Notes（2026-12-17 · Round 1 阻塞修复）
+
+**Status**: Implemented（待 Round 2 复核）
+
+按 lead 指令修复 `reviews/REVIEW-RFC-024.md` Round 1 的两条阻塞，未修改评审结论。
+
+- **B1（AC-10）**：`src/client/components/SeatGrid.tsx` 的状态优先级改为「当前发言 / 发表遗言 → 已发言 → 已出局 → 未发言」；已发完遗言的死者显示「已发言」。`tests/client/last-words.test.tsx` 用两名首夜死者依序发言的 `ProjectedContext` 锁定：第一位说完后其席位显示「已发言」、当前第二位仍显示「发表遗言」，全部说完后两者都显示「已发言」。
+- **B2（AC-12 / C-253）**：`LAST_WORDS_STARTED` 的公开 payload、Zod schema 与 `LastWordsContext` 删除 `hunterShotPending`；`startLastWordsDraft` 不再接收该参数。`src/engine/phases/last-words.ts` 的 `hunterShotPendingOf` 在遗言结束时只从服务端已有状态重推：首夜用 `lastWords.seats` + `state.night` 的刀 / 毒输入 + 角色，经 `resolveNight` 保留毒药优先与解药抵消；放逐看被放逐座位角色。不放宽事件可见性、不新增事件类型或状态副本，公开 `lastWords` 投影仍只含 `seats / spoken / current / selfSpoken / mode`。
+- **回归锁**：`tests/engine/last-words.test.ts` 对首夜狼刀 hunter、放逐 hunter 的 `LAST_WORDS_STARTED` 做严格公开 payload 断言，并断言遗言后仍进入对应开枪阶段；`tests/server/last-words.test.ts` 沿真实首夜路径对全部 9 个观察者的 `publicEvents`、`lastWords` 与 `JSON.stringify(ctx)` 断言无 `hunterShotPending`，并继续锁住遗言后进入 `NIGHT_HUNTER_SHOOT` 与毒杀 / 同目标毒优先不开枪。
+- **变更登记**：新增 `changes/CHANGE-REQUEST-023.md`；按既有更权威的 PRD FR-9、FEATURES F12 AC2、RULES RUL-19 直接纠偏，无需新的产品决定；未改 PRD / FEATURES / RULES 的规范文本。同步 `TEST-STRATEGY.md`、`RFCS.md`（Status → `Implemented`、C-253 标已修复待复核、§8.96）与 `changes/CHANGE-REQUEST-018.md` 的指向说明。
+- **改动文件（本轮）**：`src/shared/events.ts`、`src/shared/schemas.ts`、`src/shared/domain.ts`、`src/engine/apply.ts`、`src/engine/phases/last-words.ts`、`src/engine/phases/day.ts`、`src/engine/phases/lynch.ts`、`src/client/components/SeatGrid.tsx`、`tests/engine/last-words.test.ts`、`tests/server/last-words.test.ts`、`tests/client/last-words.test.tsx`、`RFCs/RFC-024-last-words.md`、`TEST-STRATEGY.md`、`RFCS.md`、`changes/CHANGE-REQUEST-023.md`、`changes/CHANGE-REQUEST-018.md`。
+
+### 验证（2026-12-17）
+
+- 新增回归锁修复前：`tests/engine/last-words.test.ts`、`tests/server/last-words.test.ts`、`tests/client/last-words.test.tsx` 共 4 failed / 29 passed（B1 1、B2 3）。
+- 修复后：`pnpm typecheck` exit 0；`pnpm lint` exit 0；同三文件 `--project unit --project client` 33/33 passed。
+- 全量 unit + client：`pnpm exec vitest run --project unit --project client --maxWorkers=2` — 120 files / 1163 tests passed。按 lead 指令未跑 e2e。

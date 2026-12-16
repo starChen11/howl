@@ -312,7 +312,6 @@ function applyLastWordsStarted(
     day: number;
     seats: import('@shared/domain').SeatId[];
     mode: import('@shared/domain').LastWordsMode;
-    hunterShotPending: boolean;
   },
 ): GameState {
   const seats = [...new Set(payload.seats)].sort((a, b) => a - b);
@@ -325,7 +324,6 @@ function applyLastWordsStarted(
       seats,
       spoken: [],
       mode: payload.mode,
-      hunterShotPending: payload.hunterShotPending,
     },
   };
 }

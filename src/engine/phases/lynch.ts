@@ -3,7 +3,6 @@ import { EFFECT_ORDER } from '@shared/effects';
 
 import { applyEffects } from '../effects';
 import { startLastWordsDraft } from './last-words';
-import { seatAt } from '../queries';
 import { DEATH_APPLIERS } from '../resolve/deaths';
 import type { EventDraft } from '../step';
 import { checkWin } from '../win';
@@ -53,8 +52,6 @@ export function lynchEntry(state: GameState): EventDraft[] {
 
   // RFC-024：放逐先落地死亡并判负，未终局才让被放逐者发表遗言。
   // hunter / 警长 / 入夜的去向都在遗言结束后处理（RUL-19）。
-  drafts.push(
-    ...startLastWordsDraft(state, [lynched], 'exile', seatAt(state, lynched).role === 'hunter'),
-  );
+  drafts.push(...startLastWordsDraft(state, [lynched], 'exile'));
   return drafts;
 }

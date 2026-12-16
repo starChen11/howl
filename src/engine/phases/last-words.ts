@@ -1,9 +1,11 @@
 import type { Action } from '@shared/actions';
 import type { GameState, LastWordsMode, SeatId } from '@shared/domain';
 
-import { isAlive } from '../queries';
+import { isAlive, seatAt } from '../queries';
 import { rejectionDraft } from '../reject';
+import { resolveNight } from '../resolve/deaths';
 import type { EventDraft } from '../step';
+import { nightParamsOf } from './night';
 import { enterNight } from './vote';
 import { phaseChangedDraft } from './visibility';
 
@@ -31,16 +33,14 @@ export function nextLastWordsSpeaker(state: GameState): SeatId | undefined {
 }
 
 /**
- * 开始一段遗言：先写入 `LAST_WORDS_STARTED`，再切到 `DAY_LAST_WORDS`。
+ * 开始一段遗言：先写入只含公开字段的 `LAST_WORDS_STARTED`，再切到 `DAY_LAST_WORDS`。
  *
- * `hunterShotPending` 只在首夜需要：被狼刀死的hunter遗言结束后要开枪。
- * 被毒死的hunter不会进入开枪（RUL-11 / FR-17），调用方必须按死因传 `false`。
+ * 不能把「hunter 是否待开枪」写进事件：那会向所有观察者泄露死者身份（FR-9 / RUL-19）。
  */
 export function startLastWordsDraft(
   state: GameState,
   seats: readonly SeatId[],
   mode: LastWordsMode,
-  hunterShotPending: boolean,
 ): EventDraft[] {
   const sorted = [...new Set(seats)].sort((a, b) => a - b);
   if (sorted.length === 0) {
@@ -55,11 +55,32 @@ export function startLastWordsDraft(
         day: state.day,
         seats: sorted,
         mode,
-        hunterShotPending,
       },
     },
     phaseChangedDraft(state.phase, 'DAY_LAST_WORDS'),
   ];
+}
+
+/**
+ * 遗言结束时 hunter 的枪是否仍待执行。
+ *
+ * 只在引擎内部从当前服务端状态重推，不写进事件或任何投影：
+ * - 放逐：被放逐的死者是 hunter；
+ * - 首夜：本夜结算死因为 `wolf` 的死者是 hunter。被毒或同目标刀毒时死因是 `poison`（RUL-11），
+ *   被救则不产生死亡，都会自然得到 `false`。
+ */
+function hunterShotPendingOf(state: GameState): boolean {
+  const lastWords = state.lastWords;
+  if (lastWords === undefined) return false;
+  if (lastWords.mode === 'exile') {
+    return lastWords.seats.some((seat) => seatAt(state, seat).role === 'hunter');
+  }
+  return resolveNight(nightParamsOf(state)).deaths.some(
+    (death) =>
+      death.cause === 'wolf' &&
+      lastWords.seats.includes(death.seat) &&
+      seatAt(state, death.seat).role === 'hunter',
+  );
 }
 
 /**
@@ -79,9 +100,10 @@ export function afterLastWordsDrafts(state: GameState, spoken: readonly SeatId[]
   if (remaining.length > 0) return [];
 
   const from = state.phase;
+  const hunterShotPending = hunterShotPendingOf(state);
 
   if (lastWords.mode === 'exile') {
-    if (lastWords.hunterShotPending) {
+    if (hunterShotPending) {
       return [phaseChangedDraft(from, 'DAY_HUNTER_SHOOT')];
     }
     const sheriff = state.sheriffSeat ?? null;
@@ -93,12 +115,10 @@ export function afterLastWordsDrafts(state: GameState, spoken: readonly SeatId[]
 
   // 首夜：竞选期自曝会让本局没有警长，公布死讯后直接开枪 / 入夜（RFC-022 §2.2）。
   if (state.sheriffElectionFailure === 'self-exposed') {
-    return lastWords.hunterShotPending
-      ? [phaseChangedDraft(from, 'NIGHT_HUNTER_SHOOT')]
-      : enterNight(from);
+    return hunterShotPending ? [phaseChangedDraft(from, 'NIGHT_HUNTER_SHOOT')] : enterNight(from);
   }
 
-  if (lastWords.hunterShotPending) {
+  if (hunterShotPending) {
     return [phaseChangedDraft(from, 'NIGHT_HUNTER_SHOOT')];
   }
 

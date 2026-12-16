@@ -14,8 +14,8 @@
 3. **第二夜及以后**的夜间死亡、被猎人枪杀、被毒杀（非首夜）**不额外给遗言**。
 4. 首夜猎人：**先遗言，再进入 `NIGHT_HUNTER_SHOOT`**；白天被放逐的猎人：**先遗言，再进入 `DAY_HUNTER_SHOOT`**。
 5. 每人 **120 秒**，可用环境变量 `HOWL_LAST_WORDS_MS` 覆盖；玩家与 AI 都能发言或跳过；AI 发言沿用现有 `SPEECH` 契约，事件流与复盘可见。
-6. 新增阶段 `DAY_LAST_WORDS`；新增事件 `LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`；状态增加 `lastWords { seats, spoken, mode, hunterShotPending }`。
-7. 首夜遗言结束后的去向：`self-expose` → 开枪或入夜；`hunterShotPending` → `NIGHT_HUNTER_SHOOT`；警长死亡 → `DAY_BADGE_TRANSFER`（`badgeTransferFrom = DAY_LAST_WORDS`，按首夜语义映射）；有存活警长 → `DAY_SHERIFF_ORDER`；否则 `DAY_SPEECH`。
+6. 新增阶段 `DAY_LAST_WORDS`；新增事件 `LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`；状态增加 `lastWords { seats, spoken, mode }`（初版曾含 `hunterShotPending`，Round 1 已按严格视野删除，见 §6）。
+7. 首夜遗言结束后的去向：`self-expose` → 开枪或入夜；首夜被狼刀出局的 hunter → `NIGHT_HUNTER_SHOOT`；警长死亡 → `DAY_BADGE_TRANSFER`（`badgeTransferFrom = DAY_LAST_WORDS`，按首夜语义映射）；有存活警长 → `DAY_SHERIFF_ORDER`；否则 `DAY_SPEECH`。
 8. 放逐遗言结束后的去向：被放逐者是猎人 → `DAY_HUNTER_SHOOT`；警长被放逐 → `DAY_BADGE_TRANSFER`（按 `DAY_LYNCH` 语义映射，移交/撕徽后入夜）；否则直接入夜。
 9. 顺序：首夜先公布死讯并判胜负，再进遗言；放逐先 `PLAYER_DIED` / 判胜负，再进遗言；**终局跳过遗言**。
 10. 界面：`DAY_LAST_WORDS` 显示「遗言」输入，死者自己也能输入 / 跳过；席位、状态条、事件时间线与 AI 提示均显示遗言阶段。
@@ -65,3 +65,10 @@
 - 服务端覆盖 120 秒 / 环境变量、AI 提示、玩家输入、复盘；
 - 客户端覆盖死者输入、状态条、事件面板、事件时间线；
 - e2e 用 seed=2（玩家首夜猎人被刀）走「遗言 → 开枪」真实浏览器路径。
+
+## 6. 2026-12-17 严格视野纠偏
+
+Round 1 评审发现 `LAST_WORDS_STARTED` 的公开 `hunterShotPending` 会泄露未公开的猎人身份（C-253）。
+按既有更高权威 PRD FR-9 / FEATURES F12 AC2 / RULES RUL-19，由 `changes/CHANGE-REQUEST-023.md`
+删除该公开字段与 `lastWords` 状态中的副本；「遗言后是否开枪」改由引擎在结束时按服务端已有状态推导。
+本文件第 1 节对状态字段的历史描述以 CR-023 / RFC-024 现行契约为准。

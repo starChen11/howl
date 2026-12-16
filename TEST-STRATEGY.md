@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.30 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.209 · 最后更新 2026-12-16
+> 版本 v1.31 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.214 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -626,18 +626,20 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 |---|---|---|---|---|
 | 1 | `tests/engine/last-words.test.ts`：首夜单死/多死（刀 + 毒）在死讯与判胜负后进入 DAY_LAST_WORDS；seats 按座位升序、mode=first-night | engine | existing | Must |
 | 2 | 同上：首夜猎人被狼刀 → 遗言后 NIGHT_HUNTER_SHOOT；被毒 → 不开枪；同目标毒优先（RUL-11）不开枪 | engine | existing | Must |
-| 3 | 同上：遗言结束后的五种去向——自曝、hunterShotPending、警长死亡（badgeTransferFrom=DAY_LAST_WORDS）、存活警长、无警长 | engine | existing | Must |
+| 3 | 同上：遗言结束后的五种去向——自曝、首夜被狼刀出局的 hunter → 开枪、警长死亡（badgeTransferFrom=DAY_LAST_WORDS）、存活警长、无警长 | engine | existing | Must |
 | 4 | 同上：放逐先 PLAYER_DIED/判胜负再进 DAY_LAST_WORDS；mode=exile、seats=[lynched] | engine | existing | Must |
 | 5 | 同上：放逐猎人 → DAY_HUNTER_SHOOT；放逐警长 → DAY_BADGE_TRANSFER 后入夜；普通放逐 → 入夜 | engine | existing | Must |
 | 6 | 同上：第二夜起夜间死亡、枪杀、非首夜毒杀都不产生 LAST_WORDS_* | engine | existing | Must |
 | 7 | `tests/server/phase-timer.test.ts`：DAY_LAST_WORDS 默认 120 秒、HOWL_LAST_WORDS_MS 覆盖、逐发言人重置、非法值抛错 | unit | existing | Must |
 | 8 | `tests/engine/last-words.test.ts` + `tests/server/last-words.test.ts`：玩家与 AI 的 SPEECH/SPEECH_SKIP 都推进顺序，写入公开事件 | engine/integration | existing | Must |
 | 9 | `tests/engine/last-words.test.ts`：LAST_WORDS_* 可 replay，最终状态深度相等；状态可 JSON 序列化 | engine | existing | Must |
-| 10 | `tests/client/last-words.test.tsx`：死者轮到遗言时出现「遗言」输入并可提交/跳过；状态条、席位、事件面板显示遗言 | client | existing | Must |
+| 10 | `tests/client/last-words.test.tsx`：死者轮到遗言时出现「遗言」输入并可提交/跳过；状态条、事件面板显示遗言；席位当前者显示「发表遗言」，已发完遗言的死者显示「已发言」（两名死者依序发言的回归） | client | existing | Must |
 | 11 | `tests/engine/last-words.test.ts`：首夜终局与放逐终局都不产生 LAST_WORDS_* | engine | existing | Must |
-| 12 | `tests/server/last-words.test.ts` + `tests/server/truth.test.ts`：遗言是公开事件；未发言的死者不能提前打开真相；AI 提示只含公开信息并显示遗言阶段 | integration | existing | Must |
+| 12 | `tests/server/last-words.test.ts` + `tests/server/truth.test.ts`：遗言是公开事件；`LAST_WORDS_STARTED` 只含 `{ day, seats, mode }`，所有观察者的公开投影与 `JSON.stringify(ctx)` 不含 `hunterShotPending` 或等价猎人标记；未发言的死者不能提前打开真相；AI 提示只含公开信息并显示遗言阶段 | integration | existing | Must |
 
 测试数据：首夜用 `sheriffSignupTrace` / `nightTrace` 的真实路径，必要时直接构造 `DAY_LAST_WORDS` 残局；放逐用 `reachDay` + 全票；猎人 / 警长场景用 `stateWithRoles` 或真实竞选。全量旧测试驱动（`fixtures/day.ts`、`selfplay`、e2e API 循环）在遇到 `DAY_LAST_WORDS` 时自动提交 `SPEECH_SKIP`，专门的遗言测试不跳过。
+
+> 2026-12-17 Round 1 B1 / B2 补锁：`tests/client/last-words.test.tsx` 两名首夜死者依序发言后，死去的已发言者显示「已发言」、当前者仍显示「发表遗言」；`tests/engine/last-words.test.ts` 对首夜狼刀 hunter / 放逐 hunter 的 `LAST_WORDS_STARTED` payload 做严格对象断言；`tests/server/last-words.test.ts` 沿真实首夜路径对 9 个观察者的 `publicEvents`、`lastWords` 与 `JSON.stringify(ctx)` 断言无猎人身份标记，并同时锁住遗言后仍进入开枪与毒杀 / 同目标毒优先不开枪。
 
 ## RFC-025: 语音播报同步与 Galgame 发言界面
 

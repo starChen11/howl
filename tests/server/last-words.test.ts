@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { GameState } from '@shared/domain';
+import { SEAT_IDS, type GameState, type SeatId } from '@shared/domain';
+import type { GameEvent } from '@shared/events';
 
+import { step } from '@engine/step';
 import { scriptedAgent } from '@server/ai/agent';
 import { buildUserMessage } from '@server/llm/prompts/base';
 import { toAction } from '@server/llm/to-action';
@@ -19,6 +21,8 @@ import { InMemoryMetaStore } from '@server/store/meta-store';
 import { canSeeTruth } from '@server/view/truth';
 import { skipSheriffElectionInRegistry } from '../helpers/sheriff';
 import { FIXTURE_ROLES, stateWithRoles } from '../fixtures/states';
+import { anyRoleSeat } from '../fixtures/night';
+import { sheriffSignupTrace, skipSheriffElection } from '../fixtures/sheriff';
 
 /**
  * RFC-024 的服务端集成测试。
@@ -148,9 +152,21 @@ function lastWordsState(mode: 'first-night' | 'exile' = 'first-night'): GameStat
       seats: [5, 7],
       spoken: [],
       mode,
-      hunterShotPending: false,
     },
   };
+}
+
+/** 沿真实首夜路径让猎人被狼刀，然后停在首夜遗言阶段并返回完整事件流。 */
+function hunterFirstNightLastWords(): {
+  state: GameState;
+  events: GameEvent[];
+  hunter: SeatId;
+} {
+  const probe = sheriffSignupTrace({});
+  const hunter = anyRoleSeat(probe.state, 'hunter');
+  const trace = sheriffSignupTrace({ killTarget: hunter });
+  const skipped = skipSheriffElection(trace.state, { skipLastWords: false });
+  return { state: skipped.state, events: [...trace.events, ...skipped.events], hunter };
 }
 
 describe('RFC-024 · 玩家与 AI 的遗言走同一套编排', () => {
@@ -248,6 +264,38 @@ describe('RFC-024 · 投影、提示词与真相锁', () => {
     expect(prompt).toContain('遗言阶段');
     expect(prompt).toContain('你已经出局');
     expect(prompt).toContain('发表遗言用 speak');
+  });
+
+  it('AC-12 / FR-9 · 首夜狼刀猎人：所有观察者的公开投影都不含猎人身份标记', () => {
+    const { state, events, hunter } = hunterFirstNightLastWords();
+    expect(state.phase).toBe('DAY_LAST_WORDS');
+
+    for (const observer of SEAT_IDS) {
+      const ctx = project({ state, events, observer, pending: 'last-words' });
+      const started = ctx.publicEvents.filter((event) => event.type === 'LAST_WORDS_STARTED');
+      expect(started).toHaveLength(1);
+      expect(started[0]?.visibleTo).toBe('public');
+      expect(started[0]?.payload).toEqual({
+        day: 1,
+        seats: [hunter],
+        mode: 'first-night',
+      });
+      expect(started[0]?.payload).not.toHaveProperty('hunterShotPending');
+      expect(ctx.lastWords).toEqual({
+        seats: [hunter],
+        spoken: [],
+        current: hunter,
+        selfSpoken: false,
+        mode: 'first-night',
+      });
+      expect(JSON.stringify(ctx)).not.toContain('hunterShotPending');
+    }
+  });
+
+  it('AC-2 · 猎人身份不由公开事件携带，但首夜遗言后仍进入 NIGHT_HUNTER_SHOOT', () => {
+    const { state, hunter } = hunterFirstNightLastWords();
+    const skipped = step(state, { type: 'SPEECH_SKIP', ts: 300, seat: hunter });
+    expect(skipped.state.phase).toBe('NIGHT_HUNTER_SHOOT');
   });
 
   it('toAction 允许在 DAY_LAST_WORDS 使用 speak，且不能自曝', () => {

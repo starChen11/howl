@@ -6,6 +6,7 @@ import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
 import { EventPanel, buildPanelEntries } from '@client/components/EventPanel';
 import { StatusBar } from '@client/components/StatusBar';
+import type { SeatId } from '@shared/domain';
 import type { EventEnvelope } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 
@@ -35,7 +36,6 @@ function view(partial: Partial<ProjectedContext> = {}): ProjectedContext {
         day: 1,
         seats: [1],
         mode: 'first-night',
-        hunterShotPending: false,
       }),
     ],
     privateEvents: [],
@@ -57,6 +57,33 @@ function view(partial: Partial<ProjectedContext> = {}): ProjectedContext {
     },
     ...partial,
   };
+}
+
+/** 两名首夜死者：`spoken` 是已经说完遗言的席位，用来锁住逐人推进后的席位状态。 */
+function twoSpeakersView(spoken: SeatId[]): ProjectedContext {
+  const seats: SeatId[] = [1, 7];
+  const publicEvents = [
+    ev(1, 'DAY_STARTED', { day: 1, diedLastNight: seats, speechStartSeat: 2 }),
+    ev(2, 'LAST_WORDS_STARTED', { day: 1, seats: [1, 7], mode: 'first-night' }),
+  ];
+  if (spoken.includes(1)) {
+    publicEvents.push(ev(3, 'LAST_WORDS', { seat: 1, text: '我先走了' }));
+  }
+  if (spoken.includes(7)) {
+    publicEvents.push(ev(4, 'LAST_WORDS', { seat: 7, text: '我也走了' }));
+  }
+  return view({
+    aliveSeats: [2, 3, 4, 5, 6, 8, 9],
+    deadSeats: [1, 7],
+    publicEvents,
+    lastWords: {
+      seats,
+      spoken,
+      current: spoken.includes(1) ? (spoken.includes(7) ? null : 7) : 1,
+      selfSpoken: spoken.includes(1),
+      mode: 'first-night',
+    },
+  });
 }
 
 function fakeClient(ctx: ProjectedContext) {
@@ -122,6 +149,25 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
 
     expect(screen.getAllByText('遗言').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('1 号：发表遗言（你）')).toBeTruthy();
+  });
+
+  it('两名死者依序发言后：已说完者显示「已发言」，当前者仍是「发表遗言」', async () => {
+    const user = userEvent.setup();
+    const openSeats = async () => {
+      await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+      await user.click(screen.getByRole('tab', { name: '席位' }));
+    };
+
+    await renderApp(twoSpeakersView([1]));
+    await openSeats();
+    expect(screen.getByLabelText('1 号：已发言（你）')).toBeTruthy();
+    expect(screen.getByLabelText('7 号：发表遗言')).toBeTruthy();
+
+    cleanup();
+    await renderApp(twoSpeakersView([1, 7]));
+    await openSeats();
+    expect(screen.getByLabelText('1 号：已发言（你）')).toBeTruthy();
+    expect(screen.getByLabelText('7 号：已发言')).toBeTruthy();
   });
 
   it('发言流与事件面板都能看到遗言', async () => {

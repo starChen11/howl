@@ -209,11 +209,9 @@ describe('AC-2 · 首夜 hunter：先遗言，再决定是否开枪', () => {
     const hunter = anyRoleSeat(trace.state, 'hunter');
     const at = toFirstNightLastWords({ killTarget: hunter });
     expect(at.state.phase).toBe('DAY_LAST_WORDS');
-    expect(at.state.lastWords?.hunterShotPending).toBe(true);
 
     const after = skipLastWords(at.state).state;
     expect(after.phase).toBe('NIGHT_HUNTER_SHOOT');
-    expect(after.lastWords?.hunterShotPending).toBe(true);
 
     const shot = step(after, { type: 'HUNTER_SHOOT', ts: 230, seat: hunter });
     expect(shot.state.phase).toBe('DAY_SPEECH');
@@ -225,19 +223,43 @@ describe('AC-2 · 首夜 hunter：先遗言，再决定是否开枪', () => {
     const trace = sheriffSignupTrace({});
     const hunter = anyRoleSeat(trace.state, 'hunter');
     const at = toFirstNightLastWords({ poisonTarget: hunter });
-    expect(at.state.lastWords?.hunterShotPending).toBe(false);
 
     const after = skipLastWords(at.state).state;
     expect(after.phase).toBe('DAY_SPEECH');
-    expect(after.lastWords?.hunterShotPending).toBe(false);
   });
 
   it('同目标既被刀又被毒 → 死因按毒药，hunter 不开枪（RUL-11）', () => {
     const trace = sheriffSignupTrace({});
     const hunter = anyRoleSeat(trace.state, 'hunter');
     const at = toFirstNightLastWords({ killTarget: hunter, poisonTarget: hunter });
-    expect(at.state.lastWords?.hunterShotPending).toBe(false);
     expect(skipLastWords(at.state).state.phase).toBe('DAY_SPEECH');
+  });
+});
+
+describe('AC-12 / FR-9 · 遗言公开事件不泄露猎人身份', () => {
+  it('首夜狼刀猎人：LAST_WORDS_STARTED 只带公开字段，遗言后仍进入开枪', () => {
+    const trace = sheriffSignupTrace({});
+    const hunter = anyRoleSeat(trace.state, 'hunter');
+    const at = toFirstNightLastWords({ killTarget: hunter });
+    const started = at.events.find((event) => event.type === 'LAST_WORDS_STARTED');
+
+    expect(started?.visibleTo).toBe('public');
+    expect(started?.payload).toEqual({ day: 1, seats: [hunter], mode: 'first-night' });
+    expect(started?.payload).not.toHaveProperty('hunterShotPending');
+    expect(skipLastWords(at.state).state.phase).toBe('NIGHT_HUNTER_SHOOT');
+  });
+
+  it('放逐猎人：公开事件同样没有猎人标记，仍进入白天开枪', () => {
+    const day = reachDay();
+    const hunter = day.state.seats.find((seat) => seat.alive && seat.role === 'hunter')?.seat;
+    if (hunter === undefined) throw new Error('没有 hunter');
+    const at = lynchRun(day.state, hunter);
+    const started = at.events.find((event) => event.type === 'LAST_WORDS_STARTED');
+
+    expect(started?.visibleTo).toBe('public');
+    expect(started?.payload).toEqual({ day: 1, seats: [hunter], mode: 'exile' });
+    expect(started?.payload).not.toHaveProperty('hunterShotPending');
+    expect(skipLastWords(at.state).state.phase).toBe('DAY_HUNTER_SHOOT');
   });
 });
 
@@ -308,7 +330,6 @@ describe('AC-4 / AC-5 · 放逐先死亡、再遗言，然后才开枪 / 移交 
     const hunter = day.state.seats.find((seat) => seat.alive && seat.role === 'hunter')?.seat;
     if (hunter === undefined) throw new Error('没有 hunter');
     const at = lynch(day.state, hunter);
-    expect(at.lastWords?.hunterShotPending).toBe(true);
     expect(skipLastWords(at).state.phase).toBe('DAY_HUNTER_SHOOT');
   });
 
@@ -326,7 +347,6 @@ describe('AC-4 / AC-5 · 放逐先死亡、再遗言，然后才开枪 / 移交 
         seats: [2],
         spoken: [2],
         mode: 'exile',
-        hunterShotPending: false,
       },
     };
     const transferred = step(state, { type: 'BADGE_TRANSFER', ts: 260, seat: 2, target: 'tear' });

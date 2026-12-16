@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.213 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.214 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -62,7 +62,7 @@
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Reviewed |
-| [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Changes requested |
+| [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Reviewed |
@@ -1524,16 +1524,21 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-253** | **RFC-024 §3.2 把 `LAST_WORDS_STARTED` 的 `hunterShotPending` 列为 `public` payload**；`src/engine/phases/day.ts:115-118,150-152` 用 `hunterKilledByWolf` 计算，`src/engine/phases/last-words.ts:50-59` 写入事件，`src/server/project/index.ts:123-126` 把整个事件放进每个观察者的 `publicEvents`。首夜狼刀猎人时所有玩家 / 客户端都能在开枪前得知死者是猎人（唯一死者时直接确定身份）。这违反 `PRD.md:153` FR-9「未公开结果不得进入视角」、`FEATURES.md:81` F12 AC2「输出中不含无权知道的身份字段」与 `RULES.md:250` RUL-19「遗言不改变严格视野」。`lastWordsContextOf` 虽没在顶层投影露出该字段，`publicEvents` 仍原样带着它。 | **阻塞 RFC-024（B2 / AC-12）**。按权威顺序 `PRD > FEATURES > RULES > RFC` 本轮采用严格视野；需通过 `/manage-changes` 或 RFC 修订裁决：公开事件不再携带 `hunterShotPending`（放 server-only 事件/状态），公开 `lastWords` 仍只给 `seats/spoken/current/selfSpoken/mode`；同步 `RFC-024 §3.2`，补公共投影不含猎人标记的回归锁。 | `RFCs/RFC-024-last-words.md:72-78`、`PRD.md:153`、`FEATURES.md:81`、`RULES.md:250`、`src/engine/phases/day.ts:115-118,150-152`、`src/engine/phases/last-words.ts:50-59`、`src/server/project/index.ts:123-126`、`reviews/REVIEW-RFC-024.md` §4 SECURITY / B2 |
+| **C-253** | **RFC-024 §3.2 把 `LAST_WORDS_STARTED` 的 `hunterShotPending` 列为 `public` payload**；`src/engine/phases/day.ts:115-118,150-152` 用 `hunterKilledByWolf` 计算，`src/engine/phases/last-words.ts:50-59` 写入事件，`src/server/project/index.ts:123-126` 把整个事件放进每个观察者的 `publicEvents`。首夜狼刀猎人时所有玩家 / 客户端都能在开枪前得知死者是猎人（唯一死者时直接确定身份）。这违反 `PRD.md:153` FR-9「未公开结果不得进入视角」、`FEATURES.md:81` F12 AC2「输出中不含无权知道的身份字段」与 `RULES.md:250` RUL-19「遗言不改变严格视野」。`lastWordsContextOf` 虽没在顶层投影露出该字段，`publicEvents` 仍原样带着它。 | **阻塞 RFC-024（B2 / AC-12）**。按权威顺序 `PRD > FEATURES > RULES > RFC` 本轮采用严格视野；需通过 `/manage-changes` 或 RFC 修订裁决：公开事件不再携带 `hunterShotPending`（放 server-only 事件/状态），公开 `lastWords` 仍只给 `seats/spoken/current/selfSpoken/mode`；同步 `RFC-024 §3.2`，补公共投影不含猎人标记的回归锁。 | `RFCs/RFC-024-last-words.md:72-78`、`PRD.md:153`、`FEATURES.md:81`、`RULES.md:250`、`src/engine/phases/day.ts:115-118,150-152`、`src/engine/phases/last-words.ts:50-59`、`src/server/project/index.ts:123-126`、`reviews/REVIEW-RFC-024.md` §4 SECURITY / B2 **已修复（2026-12-17，待 Round 2 复核）**：`changes/CHANGE-REQUEST-023.md` 与 §8.96 按 FR-9 / F12 AC2 / RUL-19 完成契约与实现纠偏，公开 payload / `LastWordsContext` / Zod 已删该字段，9 个观察者投影无猎人标记回归锁已补 |
 
 **B1（AC-10 / RFC §6）**：已说完遗言的死者席位没有显示「已发言」。`src/client/components/SeatGrid.tsx:21-29` 先判 `!seat.alive ? '已出局'`，再判 `seat.hasSpoken ? '已发言'`，所以 `src/client/game-state.ts:636-642` 算出的 `hasSpoken` 永远不会显示在死者上；`tests/client/last-words.test.tsx:117-125` 只锁定当前发言者的「发表遗言」。临时渲染测试（alive=false、hasSpoken=true）实测 `已发言` 为 null（测试已删）；修法与回归锁见评审 B1。
 
 **非阻塞（N1–N3）**：变异探针去掉 `startLastWordsDraft` 的排序后 `tests/engine/last-words.test.ts` 14/14 仍绿（`applyLastWordsStarted` 折叠时重排，测试未断言事件 payload 的升序）；缺「竞选自曝 ∩ hunterShotPending」「放逐猎人兼警长」组合用例；`DAY_LAST_WORDS` 下 AI `skip` 缺专项测试。详见评审。
 
+### 8.96 RFC-024 Round 1 阻塞修复（2026-12-17）
+
+> 按 lead 指令修复 [`reviews/REVIEW-RFC-024.md`](reviews/REVIEW-RFC-024.md) Round 1 的两条阻塞，不改评审结论。**B1（AC-10）**：`SeatGrid` 把状态优先级改为「当前发言 / 发表遗言 → 已发言 → 已出局 → 未发言」，已发完遗言的死者显示「已发言」，不再被「已出局」覆盖；`tests/client/last-words.test.tsx` 补两名首夜死者依序发言的回归锁（第一位说完显示「已发言」、当前第二位仍显示「发表遗言」，全部说完两者都显示「已发言」）。**B2（AC-12 / C-253）**：从 `LAST_WORDS_STARTED` 的公开 payload、Zod schema、`LastWordsContext` 删除 `hunterShotPending`；`afterLastWordsDrafts` 改为由 `hunterShotPendingOf` 只从服务端已有状态重新推导开枪去向（首夜用 `lastWords.seats` + `state.night` 的刀 / 毒输入 + 角色，经 `resolveNight` 保留毒药优先 / 解药抵消；放逐看被放逐座位角色），不新增事件或状态字段；`project()` 的公开事件与全部 9 个观察者的 `JSON.stringify(ctx)` 均无猎人标记；`tests/engine/last-words.test.ts` 对首夜狼刀 / 放逐 hunter 的公开 payload 做严格对象断言，`tests/server/last-words.test.ts` 沿真实首夜路径补全部观察者投影锁，并继续断言遗言后仍进入 `NIGHT_HUNTER_SHOOT` / `DAY_HUNTER_SHOOT`。按 `/manage-changes` 新增 [`changes/CHANGE-REQUEST-023.md`](changes/CHANGE-REQUEST-023.md)（既有 FR-9 / F12 AC2 / RUL-19 为权威，无需新决定），同步 `RFC-024` §2.1 / §3.2 / §3.3 / §4.1 / §6 / §7 / §10 与 `TEST-STRATEGY.md`；CR-018 追加纠偏引用。**RFC-024 Status** 由 `Changes requested` 改为 **`Implemented`**（待 Round 2 复核）。门禁：`pnpm typecheck` exit 0、`pnpm lint` exit 0；受影响 unit + client 3 files / 33 tests passed；全量 `--project unit --project client --maxWorkers=2` 120 files / 1163 tests passed。新增回归锁修复前 4 failed / 29 passed（B1 1、B2 3），修复后 33 passed；未跑 e2e，未改 `reviews/`。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.214 | RFC-024 Round 1 阻塞修复（Status → `Implemented`）：B1 死者席位 `hasSpoken` 显示「已发言」；B2 从公开 `LAST_WORDS_STARTED` / `LastWordsContext` 删除 `hunterShotPending`，引擎从服务端状态重推开枪去向，所有观察者投影无猎人标记；CR-023 同步 RFC-024 / TEST-STRATEGY / CR-018，补引擎 / 服务端 / 客户端回归锁；typecheck、lint exit 0，受影响 3 files / 33 tests、全量 unit + client 120 files / 1163 tests passed；未跑 e2e，未改 reviews；详见 §8.96 |
 | 2026-12-17 | v2.213 | RFC-024 Round 1 首次评审（Status → `Changes requested`）：B1 已完成遗言的死者席位仍显示「已出局」而非「已发言」（§6/AC-10）；B2 新增 C-253，`LAST_WORDS_STARTED` 公开 payload 的 `hunterShotPending` 泄露猎人身份（FR-9 / F12 AC2 / RUL-19）；N1 `LAST_WORDS_STARTED.seats` 顺序无锁（去 sort 后 14/14 仍绿）、N2 组合路径、N3 AI skip 测试缺口；门禁 typecheck/lint/format/build exit 0，unit+client 120 / 1158，coverage 单跑 100 / 948（94.98 / 87.99 / 97.27 / 95.95），meta coverage 单跑 3/3；全量 e2e 因既有语音「播放中」门禁超时未完成；探针恢复、工作树 clean、无 commit；详见 [`reviews/REVIEW-RFC-024.md`](reviews/REVIEW-RFC-024.md) Round 1 |
 | 2026-12-17 | v2.212 | RFC-023 Round 2 复核（Status → `Reviewed`）：B1–B5 全部闭合（M6 / M7 / M8 与 M12–M14 重试探针分别打红 1 failed；M1–M5 复征 2 / 4 / 1 / 1 / 1 failed；M9 / M16 config 与日志 → 1 / 2 failed；M10 / M11 / M15 → 2 / 1 / 1 failed）；门禁 typecheck / lint / format / build exit 0，unit+client 120 files / 1158 tests + meta 7 / 35，postmortem e2e 1 passed；全量 e2e 14 passed / 7 failed 与 Round 1 既有语音基线一致；探针恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-023.md`](reviews/REVIEW-RFC-023.md) Round 2 |
 | 2026-12-16 | v2.211 | RFC-023 Round 1 五条阻塞修复（Status → `Implemented`）：B1 最大责任人 speech 失败可见错误/重试；B2 AI 提问/回答/投票失败可重试；B3 补 AC1/2/4/5/6、AC7/AC8 路由、completeText 与 F58 e2e 永久锁（M1–M5 变异打红）；B4 completeText 走 config + 超时/重试 + CallMeta + 空正文报错，提示词独立文件；B5 ReplayPage 唯一面板状态、收起保留历史；typecheck/lint/format exit 0，unit+client 120 files / 1158 tests + meta 7 / 35 passed，Chromium 新 e2e 1 passed |

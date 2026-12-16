@@ -355,7 +355,6 @@ export const LastWordsStartedPayloadSchema = z.object({
   day: z.number().int().min(1),
   seats: z.array(seatIdSchema),
   mode: lastWordsModeSchema,
-  hunterShotPending: z.boolean(),
 });
 
 export const LastWordsPayloadSchema = z.object({

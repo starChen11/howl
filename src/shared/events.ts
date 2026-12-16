@@ -185,12 +185,11 @@ export interface SheriffOrderChosenPayload {
  * RFC-024 · 首夜与放逐遗言
  * ------------------------------------------------------------------------- */
 
-/** 遗言开始。`seats` 已按座位升序；`mode` 决定结束后的去向。 */
+/** 遗言开始。`seats` 已按座位升序；`mode` 决定结束后的去向。只含公开字段。 */
 export interface LastWordsStartedPayload {
   day: number;
   seats: SeatId[];
   mode: LastWordsMode;
-  hunterShotPending: boolean;
 }
 
 /** 一条遗言正文（公开事件，复盘与事件面板都能看到）。 */
