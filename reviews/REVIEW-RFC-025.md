@@ -943,3 +943,91 @@ Round 7 已将下列剩余缺口判为 B7 / TEST-1，Round 8 没有对应改动�
 **Improvement Suggestions（非阻塞）**：
 
 - 在重新送审前补齐或按 `/manage-changes` 明确豁免 B7 的剩余计划测试（尤其是 `orchestrator-voice.test.ts`、`phase-timer.test.ts` 的 gate 后计时、狼聊可见性、e2e 与 F61）；同时把 `TEST-STRATEGY.md:139` 改为实际计数，并把 `:640` 补回「空格」。
+
+## Round 9 -- 2026-12-16
+
+**复核对象**：HEAD `d88dd24`（Round 8 评审提交 `208bab9`；其后只有 `754359d` / `52cba55` / `d88dd24`）。**窄复核**：按 lead 指令只复核 Round 8 的 B7 剩余项、新增的 visibility 测试和 TEST-STRATEGY 统计；B1 / B2 / B4 / B5 / B6、C-245 / C-246 与 Round 7 的 cancel 次数锁、心跳续期锁、剥注释源码守卫已经闭合，本轮不重开。**结论：仍为 `Changes requested`**。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `d88dd24`。开工时与全部探针恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+（client + server 均 built，exit 0）
+
+$ pnpm test
+ Test Files  117 passed (117)
+      Tests  1080 passed (1080)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+第一次全量：17 passed / 1 failed（4.6m；`tests/e2e/game.spec.ts:452` 猎人回归用例 60s 超时）
+该用例单跑：1 passed (34.3s)
+全量重跑：18 passed (4.1m)（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+```
+
+- `git diff --name-status 208bab9..HEAD` 只有 `RFCS.md`、`RFCs/RFC-025-voice-playback-sync.md`、`TEST-STRATEGY.md` 与 `A tests/server/voice-visibility.test.ts`；**`src` 无 diff**。相对 Round 8，测试从 116 files / 1078 tests 增至 **117 files / 1080 tests**（新增 2 条），meta 仍为 7 files / 35 tests。
+- 首次全量 e2e 的失败用例单跑与全量重跑都通过，且本轮该用例和 `src` 均无改动；失败快照里「天亮了」弹窗仍盖着已填入的遗言输入框，`reviews/REVIEW-CR-020.md` 已有同名猎人用例偶发超时的记录，属既有偶发，不列为本轮阻断。未做真实声卡实听。
+
+### 2. Round 8 的 B7 剩余项逐条复核
+
+| Round 8 剩余项 | 本轮事实（HEAD `d88dd24`） | 判定 |
+|---|---|---|
+| 第 1、4、7、8、10 行共 5/10 仍 `planned` | 第 7 行改为 `existing` 且新增了测试；**第 1、4、8、10 行仍 `planned`（4/10）**：`TEST-STRATEGY.md:636,639,643,645`。`tests/server/orchestrator-voice.test.ts`、`tests/e2e/voice.spec.ts` 仍不存在；`grep -nEi 'voice\|VoiceGate\|startedAtOverride' tests/server/phase-timer.test.ts` 仍 0 命中 | ❌ 未闭合（4/10） |
+| 第 7 行 visibility 测试缺失 | 新增 `tests/server/voice-visibility.test.ts` 2 条用例，`pnpm exec vitest run tests/server/voice-visibility.test.ts --project unit` → **2 passed**；第 7 行已改 `existing`。三条变异探针均打红（见 §3），狼聊可见性、seer 私有可见性与 `voiceSynthesisRequest` 的 403 门闸都有锁。**但第 7 行计划文本从「预言家/女巫私有信息不进入他人语音」被改成「预言家私有信息…」，没有新增女巫可见性断言，也没有记录为什么缩小范围**；`src/shared/visibility.ts:57-58` 的 `witch` 分发仍无直接可见性测试 | ⚠️ 部分：visibility 行为有牙；计划被无声收窄 |
+| 第 5 行计划漏「空格」 | `TEST-STRATEGY.md:640` 已写回「点击/Enter/空格停当前并播下一条；队列空发 played」。行为锁的 M-R7-1 已在 Round 7 验证，本轮不重查 | ✅ 本轮闭合 |
+| `TEST-STRATEGY.md:139` 总览数字 | 从 `10 \| 0 \| 10` 改为 `10 \| 6 \| 4`，**仍是错的**：`:111` 明说「数字由逐节表格统计得出（测试行数）」，`:113` 列头是「验收标准 / 计划测试行 / 需人工检查」。RFC-025 有 10 条 AC、10 条测试行（6 existing + 4 planned）、0 条需人工检查，正确值应为 **`10 \| 10 \| 0`**。其他行也按此口径（如 RFC-021 有 1 条 planned，仍写 `5 \| 5 \| 0`；RFC-023 有 1 条 planned，仍写 `9 \| 9 \| 0`）。当前逐行合计为 310 / 213 / 10，与 `:140` 的合计行 310 / 204 / 16 也对不上 | ❌ 未闭合 |
+| F61 / C-243：无自动化 | 本轮只有 visibility 两条，无 F61 相关测试；`grep -rn 'SpeechRecognition' tests` 仍 0 命中。`SpeechInput` 仍只出现在组件 / a11y 渲染测试中 | ❌ 未闭合 |
+
+### 3. 新增 visibility 测试的变异验证
+
+三个探针都先断言目标串恰好命中 1 处；注入后只跑 `tests/server/voice-visibility.test.ts --project unit`，每次从 `/tmp/review-rfc025-r9-backup/` 的文件备份恢复并核对 SHA-256：
+
+| 探针 | 注入 | 定向测试结果 | 判定 |
+|---|---|---|---|
+| M-R9-1 | `src/server/voice/request.ts:53-55` 把 `if (!isVisibleTo(event, record.playerSeat, state))` 改成 `if (false && !isVisibleTo(...))`（`voiceSynthesisRequest` 不再拒绝不可见事件） | **1 failed / 1 passed**（狼聊用例在 `:22` 的 403 断言失败） | wolf-chat 的语音 403 门闸有区分力 |
+| M-R9-2 | `src/shared/visibility.ts:55-56` 把 `case 'seer'` 的返回值从 `'seer'` 改成 `'witch'` | **1 failed / 1 passed**（seer 用例在 `:31` 失败） | seer 可见性有区分力 |
+| M-R9-3 | `src/shared/visibility.ts:41` 把 `if (self.role !== requiredRole) return false;` 改成对 `wolves` 放开角色检查 | **1 failed / 1 passed**（狼聊用例在 `:21` / `:22` 失败） | wolves 只能给狼的判定有区分力 |
+
+恢复后 `src/server/voice/request.ts` 的 SHA-256 为 `0ed277e315fa8854e8f98f5ec7bf5e8fed9a0734527fcd5ffa8ceb5429771a8c`、`src/shared/visibility.ts` 为 `56ac81d31b9d37cdc85edc04a1f7a23e5997e2ec0e1a17a1aee6aa0bdd0c0417`，均与探针前一致；`git status --porcelain` 为空；定向复跑 visibility 测试 **2 passed**。
+
+### 4. 冲突、文档与结论
+
+- 本轮未发现新冲突。**C-243、C-244、C-241 仍 Open**：RFC-025 仍不能置 `Reviewed`，RFC-027 继续受前置约束。C-245 / C-246 已 Closed，本轮未重开。
+- `d88dd24` 把 RFC-025 状态改回 `Implemented` 并补了 Round 8 送审说明；本轮按 B7 未闭合改回 `Changes requested`，`RFCS.md` 版本升至 v2.189（补 Round 9 登记与变更历史）。
+
+- **RFC Adherence**：NEEDS WORK —— B7 未闭合：AC1 / 4 / 8 / 10 仍 `planned`，F61 无自动化，TEST-STRATEGY 总览数字仍错，第 7 行计划被无声收窄掉「女巫」。AC7 的 visibility 测试本身已通过且有区分力。
+- **RULES Compliance**：NEEDS WORK —— TEST-1（B7）。
+- **Security**：PASS（未重开，本轮无 `src` diff；新增 visibility 测试经 M-R9-1 / 2 / 3 打红验证）。
+- **Performance**：PASS（未重开，本轮无 `src` diff）。
+- **Maintainability**：NEEDS WORK —— 第 1 / 4 / 8 / 10 行仍缺测；`TEST-STRATEGY.md:139` 的列义仍错；第 7 行的女巫范围收窄未记理由。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 9 门禁经全量重跑全绿（typecheck / lint / format / build；117 files / 1080 tests + meta 7 / 35；e2e 全量首次有一次既有猎人用例偶发超时、单跑和全量重跑均 18 passed；selfplay 1 局；`src` 无 diff）。新增 `voice-visibility.test.ts` 2 条通过并经 M-R9-1 / 2 / 3 打红，第 5 行的空格文本与第 7 行的 `existing` 已回填。但 B7 未闭合：第 1 / 4 / 8 / 10 仍 `planned`（4/10），F61 无自动化，`:139` 把「计划测试行 / 需人工检查」填成 existing / planned（按 `:111` 口径应为 `10 | 10 | 0`），且第 7 行计划中的「女巫」被无声删掉。**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open。**
+
+**Blocking Issues**：
+
+1. **B7 / TEST-1（仍阻断）** —— `TEST-STRATEGY.md:636,639,643,645` 的第 1、4、8、10 行仍 `planned`；`orchestrator-voice.test.ts`、`e2e/voice.spec.ts` 仍缺，`phase-timer.test.ts` 无 voice / gate 计时断言；F61（C-243）无自动化。`TEST-STRATEGY.md:139` 的 `10 | 6 | 4` 仍错：按 `:111` / `:113` 的列义应为 `10 | 10 | 0`，逐行合计（310 / 213 / 10）也与 `:140` 的合计行（310 / 204 / 16）不符。第 7 行计划从「预言家/女巫」缩成「预言家」，既没有女巫可见性测试也没有变更理由。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 按 `TEST-STRATEGY.md:111` 的「测试行数」口径把 `:139` 改成 `10 | 10 | 0`，并重新统计、同步 `:140` 的合计行；不要用 existing / planned 数去填「计划测试行 / 需人工检查」两列。
+- 要么恢复第 7 行的「女巫」范围并补一条 `visibleTo: 'witch'` 的可见性断言（如 `WITCH_ACT` 结果对非女巫不可见），要么记录女巫私有事件不属于语音可合成类型、仅由可见性原语覆盖的理由，不要把计划改小当作已覆盖。
+- 第 2 条 seer 用例只直接调用 `isVisibleTo`，没有走 `voiceSynthesisRequest`；名字里的「语音请求」比断言范围宽。真正锁住语音 403 门闸的是第 1 条的 `:22`（M-R9-1 打红）。可考虑同时断言 `voiceSynthesisRequest` 对不可见 seer 事件不会返回 `ok: true`，或把用例名改成「可见性原语」。
+- 重新送审前补齐或按 `/manage-changes` 明确豁免剩余计划：`tests/server/orchestrator-voice.test.ts`、`tests/server/phase-timer.test.ts` 的 gate 后计时、`tests/e2e/voice.spec.ts`、第 8 行的引擎测试回填，以及 F61 的 `SpeechInput` / `SpeechRecognition` 行为测试。

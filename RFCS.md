@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.188 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.189 · 来源 `PRD.md` v0.10 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -63,7 +63,7 @@
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
-| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | Implemented |
+| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | Changes requested |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 
@@ -1407,10 +1407,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由第八轮 `/review-rfc 025` 登记；完整证据见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 8。**按 lead 指令逐条复核 Round 7 的 cancel 次数锁、心跳续期锁、剥注释源码守卫；B1 / B2 / B4 / B5 / B6 与 C-245 / C-246 已闭合，本轮不重开。三项锁定均经变异探针打红验证闭合（M-R8-1 / 4 各 1 failed / 12 passed，M-R8-2 1 failed / 3 passed，M-R8-3 / 3b 各 1 failed / 0 passed）；但 B7 的剩余已登记缺口本轮未动：5/10 仍 planned、F61 无测试、TEST-STRATEGY 总览数字与第 5 行未回填 → Status 回到 `Changes requested`。** C-243、C-244 仍 Open；C-241 仍 Open（RFC-025 未 Reviewed，RFC-027 仍受前置约束）。
 
+### 8.74 RFC-025 Round 9 复核（2026-12-16）
+
+> 由第九轮 `/review-rfc 025` 登记；完整证据见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 9。**按 lead 指令只复核 Round 8 的 B7 剩余项、新增 visibility 测试与 TEST-STRATEGY 统计；已闭合项本轮不重开。新增 `tests/server/voice-visibility.test.ts` 2 条通过，M-R9-1 / 2 / 3 均打红（各 1 failed / 1 passed）；第 5 行空格文本与第 7 行 existing 已回填。但 B7 仍未闭合：第 1 / 4 / 8 / 10 行 4/10 仍 planned，F61 无自动化，`:139` 的 `10 | 6 | 4` 仍错（按列义应为 `10 | 10 | 0`，逐行合计 310 / 213 / 10 也对不上合计行），第 7 行计划从「预言家/女巫」无声缩成「预言家」→ Status 回到 `Changes requested`。** C-243、C-244 仍 Open；C-241 仍 Open（RFC-025 未 Reviewed，RFC-027 仍受前置约束）。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.189 | RFC-025 Round 9 窄复核（Status → `Changes requested`）：新增 visibility 测试 2 条通过，M-R9-1 / 2 / 3 各 1 failed / 1 passed（源文件 SHA-256 恢复一致、工作树 clean）；第 5 行补「空格」、第 7 行 existing 已回填；B7 仍未闭合：第 1 / 4 / 8 / 10 行仍 planned（4/10）、F61 无测试、`:139` 的 `10 \| 6 \| 4` 列义仍错（应为 `10 \| 10 \| 0`）、第 7 行删去「女巫」无记录；门禁 117 files / 1080 tests + meta 7 / 35、e2e 全量重跑 18 passed（首次一次既有猎人用例超时，单跑通过）、selfplay 1 局；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 9 |
 | 2026-12-16 | v2.188 | RFC-025 Round 8 窄复核（Status → `Changes requested`）：Round 7 的 cancel 次数锁、心跳续期锁、剥注释源码守卫全部经变异探针验证闭合（M-R8-1 / 4、M-R8-2、M-R8-3 / 3b 均打红；探针后三源文件 SHA-256 一致、工作树 clean）；但 B7 剩余项未动：5/10 仍 planned、F61 无测试、TEST-STRATEGY 总览 `10 \| 0 \| 10` 与第 5 行漏「空格」仍在；门禁 116 files / 1078 tests + meta 7 / 35、e2e 18 passed、selfplay 1 局；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 8 |
 | 2026-12-16 | v2.187 | RFC-025 Round 7 窄复核（Status → `Changes requested`）：只复核 Round 6 的 B7；M-R7-1 / 3 / 6 打红（空格分支、`speak()` 抛错、即时放行断言）；M-R7-2 / 4 / 5 仍绿（cancel 断言被 cleanup 满足、心跳续期无锁、wait 源码守卫可绕过）；5/10 仍 planned、F61 无测试、TEST-STRATEGY 总览数字与第 5 行未回填；门禁 116 files / 1078 tests + meta 7 / 35、e2e 18 passed、selfplay 1 局；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 7 |
 | 2026-12-16 | v2.186 | RFC-025 Round 6 复核（Status 回到 `Changes requested`）：C-245 / C-246 闭环复核确认 Closed；B7 未闭合（5/10 planned；第 2/6 行 existing 无对应断言，第 5 行只覆盖点击/Enter，空格与 cancel 无锁；F61 无测试；M-R6-1/2/3/5/6 绿，M-R6-4 1 failed / 11 passed，M-R6-7 2 failed / 2 passed）；门禁 116 files / 1077 tests + meta 7 / 35、e2e 18 passed、selfplay 1 局；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 6 |
