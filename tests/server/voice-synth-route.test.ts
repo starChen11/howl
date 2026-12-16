@@ -1,0 +1,164 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { buildApp } from '@server/app';
+import { ChannelRegistry } from '@server/channels/session';
+import { GameLoop } from '@server/game-loop';
+import { scriptedAgent } from '@server/ai/agent';
+import { clearVoiceTtsCache } from '@server/voice/tts';
+import { GameRegistry } from '@server/store/game-registry';
+import { InMemoryMetaStore } from '@server/store/meta-store';
+import { StreamBus } from '@server/stream/bus';
+import type { EventEnvelope } from '@shared/events';
+import { FIXTURE_ROLES, stateWithRoles } from '../fixtures/states';
+
+async function harness() {
+  const store = new InMemoryMetaStore();
+  const bus = new StreamBus();
+  const registry = new GameRegistry(store);
+  const channels = new ChannelRegistry(bus);
+  const loop = new GameLoop({ registry, channels, makeDecider: () => scriptedAgent });
+  const app = await buildApp({ store, bus, channels, loop });
+  return { app, registry };
+}
+
+function cookieOf(response: { headers: Record<string, unknown> }): string {
+  const raw = response.headers['set-cookie'];
+  return String(Array.isArray(raw) ? raw[0] : raw).split(';')[0] ?? '';
+}
+
+async function createGame(app: Awaited<ReturnType<typeof buildApp>>) {
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/games',
+    payload: { mode: 'slaughter-side', seed: 1, playerSeat: 1 },
+  });
+  return { gameId: created.json<{ gameId: string }>().gameId, cookie: cookieOf(created) };
+}
+
+/** 用一个 DAY_SPEECH 的合法 fixture 状态替换重放结果，避免为了路由测试手动跑完整局。 */
+function useSpeechState() {
+  const state = stateWithRoles(FIXTURE_ROLES, 'slaughter-side');
+  state.phase = 'DAY_SPEECH';
+  state.seats = state.seats.map((seat) =>
+    seat.seat === 2 ? { ...seat, personaId: 'careful' } : seat,
+  );
+  // buildApp 会自己 new 一个 GameRegistry；改原型才能覆盖路由实际使用的实例。
+  vi.spyOn(GameRegistry.prototype, 'stateOf').mockReturnValue(state);
+}
+
+/** 在已有事件流后追加一条 2 号 AI 发言，返回它的 seq。 */
+async function appendSpeech(registry: GameRegistry, gameId: string, text: string): Promise<number> {
+  const record = await registry.getGame(gameId);
+  if (record === undefined) throw new Error('game missing');
+  const seq = record.events.length + 1;
+  const speech = {
+    gameId,
+    seq,
+    ts: seq,
+    type: 'SPEECH',
+    visibleTo: 'public',
+    payload: { seat: 2, text },
+  } as EventEnvelope;
+  await registry.appendEvents(record, [speech]);
+  return seq;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  clearVoiceTtsCache();
+});
+
+describe('RFC-027 · voice synthesize route', () => {
+  it('GET voiceTts 反映配置，POST 返回 WAV 并命中结果缓存', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
+    vi.stubEnv('HOWL_TTS_ENABLED', '1');
+    const fetchMock = vi.fn(async () => {
+      return new Response(new Uint8Array([1, 2, 3]), {
+        headers: { 'content-type': 'audio/wav' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/games/${gameId}`,
+      headers: { cookie },
+    });
+    expect(detail.json()).toMatchObject({ voiceTts: true });
+    const seq = await appendSpeech(registry, gameId, '路由合成测试');
+
+    const post = () =>
+      app.inject({
+        method: 'POST',
+        url: `/api/games/${gameId}/voice/synthesize`,
+        headers: { cookie },
+        payload: { seq },
+      });
+    const first = await post();
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['content-type']).toContain('audio/wav');
+    expect(first.body.length).toBeGreaterThan(0);
+    expect((await post()).statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sidecar 超时/离线统一 503，缺 seq / 未知 seq 为 400 / 404', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
+    const timeoutSeq = await appendSpeech(registry, gameId, '超时测试');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const error = new Error('timed out');
+        error.name = 'TimeoutError';
+        throw error;
+      }),
+    );
+    const timeout = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq: timeoutSeq },
+    });
+    expect(timeout.statusCode).toBe(503);
+    expect(timeout.json()).toMatchObject({ error: 'TTS_TIMEOUT' });
+
+    const offlineSeq = await appendSpeech(registry, gameId, '离线测试');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('fetch failed');
+      }),
+    );
+    const offline = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq: offlineSeq },
+    });
+    expect(offline.statusCode).toBe(503);
+    expect(offline.json()).toMatchObject({ error: 'TTS_UNAVAILABLE' });
+
+    const noSeq = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: {},
+    });
+    expect(noSeq.statusCode).toBe(400);
+    const missing = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq: 999 },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+});
