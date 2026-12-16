@@ -224,3 +224,113 @@ typecheck/lint/format/build、unit 1089 + meta 35、20 条 e2e 和 selfplay 均�
 超时自动确认在真实等待时序中会把已选目标改成弃权，AC3/AC6/AC8 的关键行为缺少有效回归锁，
 另有重投不继承、脚本 5 秒冲突、前置 RFC-017 仍 Spec changed 与 RUL-14 冲突等阻塞。当前不能
 进入 `Reviewed`，Status 应为 **Changes requested**。
+
+---
+
+## Round 2 -- 2026-12-16
+
+> **评审会话**：Round 2 独立 subagent（`reviewer-rfc-019-r2`），全新上下文；没有参与 RFC-019 的实现或文档写作。
+> **评审时 HEAD**：`900b5a6`（`fix(rfc-019): close Round 1 wolf vote and chat blockers`）；开工与评审写入前 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 1 的 B1–B7 是否闭合，不重查已关闭旧项。
+> **结论**：**`Reviewed`**，0 条阻塞；C-248 / C-249 → Closed。
+> **Overall Risk Level**：**Low**。
+
+Product Type 沿用 Round 1：**game（主）+ web app（交付形态）**。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `900b5a6`。
+
+```text
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build → exit 0
+$ pnpm exec vitest run --project unit --coverage → 98 files / 900 tests passed；All files 94.94 | 87.96 | 97.24 | 95.92（语句 / 分支 / 函数 / 行，exit 0）
+$ pnpm test → 118 files / 1102 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm test:e2e → 20 passed (4.4m)（exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1 → 成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件（exit 0）
+```
+
+### 1. 逐条复核 Round 1 的阻塞
+
+| 阻塞 | 判定 | 闭合证据 |
+|---|---|---|
+| **B1** 超时旧 `ctx` 覆盖玩家选择 | **Closed** | `src/server/orchestrator.ts:1187-1204` 的 timeout/skip 分支重读最新 `GameRecord` / `state.wolfVotes`：`confirmed === false` → `WOLF_VOTE_CONFIRM`；本席已有票（已确认）→ 返回 null 不重复提交；无票才走 `abstain` / 重投第一个并列者。P-TIMEOUT 两个永久用例 `tests/server/wolf-chat-room.test.ts:328`（普通轮）与 `:403`（重投）都在等待开始后才写入 `confirmed:false` 票再超时。 |
+| **B2** 只统计确认票的回归锁 | **Closed** | `tests/engine/wolf-vote.test.ts:375` 的 b、c 已是真 `confirmed:false`，断言全员确认前无 `WOLF_VOTE_REVEALED` / `WOLF_KILL_CHOSEN`、确认后才结算；`:425` 增加 `tallyWolfVotes` 过滤直测（1:2 的未确认意向不得赢）。`src/engine/phases/night.ts:179` 的过滤仍在。 |
+| **B3** App 确认 / 不重复询问 | **Closed** | `src/client/App.tsx:827` 的 `onTarget` 按 `ctx.wolfVoteOpen === true` 分派（`pending:null` 也发 `WOLF_VOTE`），`:820` 确认提交 `confirmed:true`。`tests/client/shoot.test.tsx:295` 断言选 2 → 改 3 → 确认的三个载荷与确认后按钮消失；`:359` 断言 `pending:null` + `wolfVoteOpen` 的点击发出 `WOLF_VOTE`；`tests/server/orchestrator.test.ts:958` 断言等待中 `confirmed:true` 后 `voteAsks === 1` 且离开投票相位。 |
+| **B4** 重复结论与每 AI 每夜 3 条 | **Closed** | `src/server/orchestrator.ts:1564-1566` 从本夜 `wolfChat` 初始化 `aiMessages`（含开场；`state.wolfChat` 在进入 `NIGHT_WOLF_CHAT` 时清空，`src/engine/apply.ts:245`）；`:1572` 的 3 条上限不再有作者绕过；`:1595` 同文去重保留。`tests/server/wolf-chat-room.test.ts:145`（固定同文 → 每 AI 仅 1 条）与 `:202`（每句不同 → 每 AI 恰 3 条、5 条玩家发言不能绕过）覆盖。 |
+| **B5** 重投继承 | **Closed** | `src/engine/apply.ts:84-100` 的 `WOLF_VOTE_REVEALED` 平票分支只继承 `target ∈ tied` 的票、统一 `confirmed:false`，并设置 `wolfRunoff`；`allWolvesConfirmed` 把 false 视为未确认。`tests/engine/wolf-vote.test.ts:131` 断言继承票形状、单席确认不结算、改投另一并列者被接受；`:174` 断言上轮弃权者不被继承且仍需重新选择。 |
+| **B6** 前置 RFC 状态 | **Closed** | `RFCS.md:58` RFC-017 = `Reviewed`（Round 4 复核，见 §8.86 / `reviews/REVIEW-RFC-017.md` Round 4），`:59` RFC-018 = `Reviewed`，`:97` 声明 RFC-019 前置为 017、018。硬规则 2 的「前置必须是 Implemented / Reviewed」满足。 |
+| **B7 / C-248** 脚本局 5 秒准备 | **Closed** | `src/server/game-loop.ts:31-33` 新增 `resolveWolfReadyMs` 默认 5000（`HOWL_WOLF_READY_MS` 可压到 0），`:82` 作为 `wolfReadyMs`；`src/client/App.tsx:774` 脚本局 `readyAfterSeconds = 5`；`playwright.config.ts:49` 仅 e2e 用 0。`tests/server/game-loop.test.ts:42` 锁默认 5000 与环境覆盖；`tests/client/shoot.test.tsx:656` 锁脚本局按钮显示「准备完成（5 秒后可点）」且禁用。`RFCs/RFC-018...` §8.2 已把 0 秒偏离标为撤销。RULES RUL-14 的 5 秒未被改。 |
+
+### 2. 变异探针（Round 2）
+
+| 探针 | 注入（均已确认目标串只出现一次） | 结果 |
+|---|---|---|
+| **M1（B2）** | `src/engine/phases/night.ts:179` `if (vote.confirmed === false) continue;` → `if (false) continue;` | `tests/engine/wolf-vote.test.ts` **1 failed / 15 passed**（`:425` 的 `tallyWolfVotes` 直测红；`:375` 受 `allWolvesConfirmed` 门控未单独红，见非阻塞建议） |
+| **M2（B1）** | `src/server/orchestrator.ts:1190` 的 `own` → `undefined`（不再读最新 `state.wolfVotes`） | `tests/server/wolf-chat-room.test.ts -t P-TIMEOUT` **2 failed / 6 skipped**（普通轮、重投两条都红） |
+| **M3（B3）** | `src/client/App.tsx:820` `confirmed: true` → `false` | `tests/client/shoot.test.tsx -t 选择 → 改选 → 确认` **1 failed / 21 skipped** |
+| **M4（B3）** | `src/client/App.tsx:827` `ctx.wolfVoteOpen === true` → 旧 `pending === 'wolf-vote' \|\| pending === 'wolf-runoff'` | `tests/client/shoot.test.tsx -t 没轮到自己也能先选目标` **1 failed / 21 skipped** |
+| **M5（B3）** | `src/server/orchestrator.ts:1090` 的 stale 返回条件 → `if (false)` | `tests/server/orchestrator.test.ts -t 等待中输入 confirmed:true…` **1 failed**（Test timed out in 20000ms）/ 15 skipped |
+| **M6（B4）** | `src/server/orchestrator.ts:1595` 去掉 `\|\| text === lastSpeech[seat]` | `wolf-chat-room.test.ts -t 固定 decide 返回同文` **1 failed / 7 skipped** |
+| **M7（B4）** | `src/server/orchestrator.ts:1565` 开场不计入 `aiMessages` | 同上 `-t 固定 decide 每句不同` **1 failed**；`expected ... length of 3 but got 4` |
+| **M8（B4）** | `src/server/orchestrator.ts:1572` 恢复 `&& author !== playerSeat` 绕过 | 同上 **1 failed**；`got 7` |
+| **M9（B5）** | `src/engine/apply.ts:93-99` 回退成平票时 `wolfVotes: []` | `tests/engine/wolf-vote.test.ts` **2 failed / 14 passed** |
+| **M9b（B5）** | 继承的 `confirmed: false` → `true` | `tests/engine/wolf-vote.test.ts -t 平票重投继承` **1 failed / 15 skipped** |
+| **M10（B7）** | `src/server/game-loop.ts:32` 默认 `5_000` → `0` | `tests/server/game-loop.test.ts -t RUL-14 / C-248` **1 failed / 3 skipped**（`expected +0 to be 5000`） |
+| **M11（B7）** | `src/client/App.tsx:774` scripted 的 `5` → `0` | `tests/client/shoot.test.tsx -t 脚本局准备门槛是 5 秒` **1 failed / 21 skipped** |
+| **M12（B2/AC2 相邻）** | `src/engine/phases/night.ts:401` `WOLF_VOTE_CONFIRMED` 的 `visibleTo: 'wolves'` → `'public'` | `wolf-vote.test.ts` + `wolf-vote-visibility.test.ts` **2 failed / 17 passed**（Round 1 M2 的可见性缺口已由真实 step 事件 / 投影矩阵锁住） |
+
+### 3. 探针恢复
+
+探针前把 5 个源码文件复制到 `/tmp/howl-rfc019-r2/backup/`，每次探针后 `cp` 回备份并
+`sha256sum -c` 通过（没有使用 `git checkout` / `git restore`，没有 `git commit`）：
+
+```text
+952a390a9a7949afa0fefe8062ae80c7fa0dcf42fe1357b1be7ae73351a3e0c2  src/engine/phases/night.ts
+58cfeea97a2d951a08d57b60ef78f2f35a83eff7826096498cc72a6d6ce2d406  src/server/orchestrator.ts
+7d73a14b7faacc39be1ca4d87532ebcdca6222de13370195c8a00ef0c09bbf07  src/client/App.tsx
+4b39b5f9df88fa0c69124749e0fee1b2110ed2740c7efad6194560cd047e6952  src/engine/apply.ts
+55b93a00c65e0bdc6d7374df25c1ae1c87fafbc0ad9748aef680a8320805520e  src/server/game-loop.ts
+```
+
+全部探针恢复后 `git status --porcelain` 为空，重跑 `--project unit --project client` 为
+**118 files / 1102 tests passed**；没有临时测试文件留在仓库（临时脚本只在 `/tmp`）。
+
+### 4. 各维度结论
+
+- **RFC adherence — PASS**：Round 1 的 B1–B7 逐条闭合；本轮指令内不重查已关闭的旧项。
+- **RULES compliance — PASS**：RUL-14 的脚本局 5 秒门槛恢复，RUL-15 的超时自动确认与
+  RUL-13 的重投继承均有永久回归锁；RUL-17 的 20 秒文案已随上一轮同步。
+- **Security — PASS**：`WOLF_VOTE_CONFIRMED` 的可见性补上了真实 step 事件 + 狼/民/死者
+  投影矩阵（M12 打红）；未发现新的泄漏。旧安全结论不重开。
+- **Performance — N/A**：本轮修复没有性能相关的新逻辑；5 秒准备是 RULES 规定的节奏，
+  不是性能退化。
+- **Maintainability — PASS**：`TEST-STRATEGY.md` 的 RFC-019 八条 AC 行已按实际落地回填；
+  新回归锁有牙。非阻塞建议见下。
+
+### 5. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level：Low**
+
+**Summary**：Round 2 门禁全绿（typecheck / lint / format:check / build exit 0；unit
+98 files / 900 tests、full 118 files / 1102 tests + meta 7 / 35、e2e 20 passed、coverage
+94.94 / 87.96 / 97.24 / 95.92、selfplay 1 局）。B1–B7 逐条闭合：新增的 wolf vote
+确认/不重复询问、chat 3 条上限（开场计入、玩家发言不绕过）、重投继承、RUL-14 5 秒都经
+变异探针确认有牙；C-248 / C-249 → Closed，**Status = `Reviewed`**。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions（非阻塞）**：
+
+1. `tests/server/orchestrator.test.ts:958` 用 seed 3（首夜狼队顺序 `[4, 8, 1]`），两名 AI
+   狼先确认，玩家确认时相位随即离开；它抓得住「路由确认后 stale 不返回」（M5），但单独
+   区分不了「玩家提前确认、同相位其他狼尚未确认时靠 `actor !== seat` 结束等待」这一支。
+   可再补一条玩家先确认的用例。
+2. `tests/engine/wolf-vote.test.ts:375` 的「只统计确认票」用例受 `allWolvesConfirmed`
+   门控，M1 真正打红的是 `:425` 的 `tallyWolfVotes` 直测；可把过滤后的胜者断言也钉在
+   流程用例上，让用例名与牙齿一致。
+3. `RFCs/RFC-017-wolf-team-vote.md` 正文的「状态」字段仍是 `Implemented（待复核）`，
+   与唯一事实来源 `RFCS.md` 的 `Reviewed` 不一致；下次 docs-only 同步即可。
+4. Round 1 的 N1–N4 属已关闭旧项，本轮按指令不重开、未改变其结论。
