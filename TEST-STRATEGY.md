@@ -641,7 +641,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 6 | 同上：语音关闭/不支持/异常立即 off，文字输入可用 | client | planned | Must |
 | 7 | `tests/server/voice-visibility.test.ts`：狼聊只给狼；预言家/女巫私有信息不进入他人语音 | server | planned | Must |
 | 8 | `tests/engine/**`：引擎不 import DOM/网络，语音改动不改变引擎测试 | engine | planned | Must |
-| 9 | `tests/server/games.test.ts`：voice 接口鉴权、非法 status/seq、404 | server | planned | Must |
+| 9 | `tests/server/voice-http.test.ts`：voice 接口缺 body、非法 status/seq 400，合法 200，跨会话 404；`/turn` 缺 body 400 | server | existing | Must |
 | 10 | `tests/e2e/voice.spec.ts`：真人回合前播放门闸与 Galgame 推进的完整流程 | e2e | planned | Must |
 
 测试数据：使用脚本化 decider + 可控 InputChannel 到达真人回合；VoiceGate 用注入时钟/心跳避免真实 15 秒等待；客户端用假 `speechSynthesis`/音频队列，不依赖真实声卡。
