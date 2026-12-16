@@ -1,26 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 import { startFromHome } from './helpers';
 
-function wav(): Buffer {
-  const sampleRate = 8_000;
-  const samples = 1_600;
-  const out = Buffer.alloc(44 + samples * 2);
-  out.write('RIFF', 0);
-  out.writeUInt32LE(out.length - 8, 4);
-  out.write('WAVE', 8);
-  out.write('fmt ', 12);
-  out.writeUInt32LE(16, 16);
-  out.writeUInt16LE(1, 20);
-  out.writeUInt16LE(1, 22);
-  out.writeUInt32LE(sampleRate, 24);
-  out.writeUInt32LE(sampleRate * 2, 28);
-  out.writeUInt16LE(2, 32);
-  out.writeUInt16LE(16, 34);
-  out.write('data', 36);
-  out.writeUInt32LE(samples * 2, 40);
-  return out;
-}
+const WAV = readFileSync('services/voice/references/voice-careful.wav');
 
 /**
  * RFC-027 AC8：用拦截出来的 fake TTS 走「发言 → 合成 → <audio> 播放 → 下一条」。
@@ -42,17 +25,20 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
   });
   await page.route('**/api/games/*/voice/synthesize', async (route) => {
     seqs.push(Number(JSON.parse(route.request().postData() ?? '{}').seq));
-    await route.fulfill({ status: 200, contentType: 'audio/wav', body: wav() });
+    await route.fulfill({ status: 200, contentType: 'audio/wav', body: WAV });
   });
 
   await page.goto('/?home=1&seed=13');
   await startFromHome(page);
-  await expect(page.getByRole('dialog', { name: '当前发言' })).toBeVisible({ timeout: 30_000 });
+  const stage = page.getByRole('dialog', { name: '当前发言' });
+  await expect(stage).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => seqs.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  const before = await stage.innerText();
 
   const unlock = page.getByRole('button', { name: '点击开启声音' });
+  await page.waitForTimeout(1_000);
   if (await unlock.isVisible().catch(() => false)) await unlock.click();
-  await expect.poll(() => seqs.length, { timeout: 15_000 }).toBeGreaterThan(1);
-  expect(seqs[0]).toBeGreaterThan(0);
+  // 预取也会让 seqs 长度变 2；必须断言实际台词随 audio.ended 推进到下一条。
+  await expect.poll(() => stage.innerText(), { timeout: 15_000 }).not.toBe(before);
   expect(new Set(seqs).size).toBe(seqs.length);
 });
