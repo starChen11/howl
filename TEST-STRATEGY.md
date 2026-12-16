@@ -634,11 +634,11 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/server/orchestrator-voice.test.ts`：AI 阶段不等待；只有 playerAction 调用 gate | server | planned | Must |
-| 2 | 同上：playing 心跳持续时等待；`played` 后放行 | server | planned | Must |
-| 3 | 同上：15 秒无心跳自动放行并记录超时 | server | planned | Must |
+| 2 | `tests/server/voice-gate.test.ts`：playing 心跳持续时等待；`played` 后放行 | server | existing | Must |
+| 3 | `tests/server/voice-gate.test.ts`：15 秒无心跳自动放行；先静默 16 秒再 wait 也立即超时 | server | existing | Must |
 | 4 | `tests/server/phase-timer.test.ts`：放行后玩家计时从头开始，不把播报时间算入 | server | planned | Must |
-| 5 | `tests/client/voice-queue.test.tsx`：点击/Enter/空格取消当前并播下一条；队列空发 played | client | planned | Must |
-| 6 | 同上：语音关闭/不支持/异常立即 off，文字输入可用 | client | planned | Must |
+| 5 | `tests/client/voice-stage.test.tsx`：点击/Enter 停当前并播下一条；队列空发 played | client | existing | Must |
+| 6 | `tests/client/voice-stage.test.tsx`：无语音能力、`speak()` 抛错、`onerror` 立即 off，并退出舞台 | client | existing | Must |
 | 7 | `tests/server/voice-visibility.test.ts`：狼聊只给狼；预言家/女巫私有信息不进入他人语音 | server | planned | Must |
 | 8 | `tests/engine/**`：引擎不 import DOM/网络，语音改动不改变引擎测试 | engine | planned | Must |
 | 9 | `tests/server/voice-http.test.ts`：voice 接口缺 body、非法 status/seq 400，合法 200，跨会话 404；`/turn` 缺 body 400 | server | existing | Must |

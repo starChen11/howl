@@ -219,6 +219,32 @@ describe('RFC-025 · VoiceStage 队列', () => {
     expect(active.at(-1)).toBe(true);
   });
 
+  it('RFC-025：点击/Enter 会停当前并播下一条，队列空后发 played', () => {
+    const { spoken, api } = setup();
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
+    const props = {
+      gameId: 'g',
+      api,
+      onCurrentChange: () => undefined,
+      onActiveChange: () => undefined,
+    };
+    const view = render(<VoiceStage {...props} announcements={[]} />);
+    view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
+    expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+    act(() => {
+      screen.getByRole('dialog').click();
+    });
+    expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句']);
+    act(() => {
+      screen
+        .getByRole('dialog')
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(screen.queryByText('第二句')).toBeNull();
+    expect(api.voiceStatus).toHaveBeenCalledWith('g', 'played', 0);
+  });
+
   it('RFC-025：卸载时清空 voiceCurrent，避免文字被永久过滤', () => {
     const { api } = setup();
     const seen: (number | null)[] = [];
