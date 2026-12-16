@@ -74,6 +74,18 @@ describe('阶段倒计时（每个相位、跨天）', () => {
   });
 });
 
+describe('RFC-025 · 语音门闸后的真人回合计时', () => {
+  it('startedAtOverride 让计时从放行时刻重新开始，不计入此前语音时间', () => {
+    const rec = record([phaseChanged('DAY_SPEECH', NOW - 60_000)]);
+    const beforeVoice = phaseTimer(rec, 'DAY_SPEECH', {}, NOW);
+    expect(beforeVoice?.remainingSeconds).toBe(60);
+
+    // 语音播完、阻塞解除后，调用方把起点覆盖为 1 秒前：应回到 119 秒。
+    const afterVoice = phaseTimer(rec, 'DAY_SPEECH', {}, NOW, NOW - 1_000);
+    expect(afterVoice?.remainingSeconds).toBe(119);
+  });
+});
+
 describe('RFC-021 · 环境变量覆盖', () => {
   it('默认值全部是原来的两倍', () => {
     const timers = loadPhaseTimers({});
