@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.204 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
+> 版本 v2.205 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -58,7 +58,7 @@
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
 | [RFC-018](RFCs/RFC-018-wolf-night-chat-room.md) | 狼队夜间讨论改为限时聊天室 | F9, F10, F26 | Large | Reviewed |
 | [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Reviewed |
-| [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Implemented |
+| [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Changes requested |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
@@ -1484,10 +1484,19 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由 `/review-rfc 019` 执行；完整证据见 [`reviews/REVIEW-RFC-019.md`](reviews/REVIEW-RFC-019.md) Round 2。**按 lead 指令只逐条复核 Round 1 的 B1–B7，不重查已关闭旧项。** 评审时 HEAD `900b5a6`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，unit 98 files / 900 tests（覆盖 94.94 / 87.96 / 97.24 / 95.92）、`pnpm test` 118 files / 1102 tests + meta 7 / 35、e2e 20 passed（4.4m）、selfplay 1 局。**B1** 超时分支重读最新 `state.wolfVotes`，普通轮 / 重投 P-TIMEOUT 两条均为永久锁；**B2** 未确认票过滤直测 + 全确认前不结算；**B3** `wolfVoteOpen` 分派、App 选→改→确认 `confirmed:true`、orchestrator 确认后不再询问；**B4** 开场计入每 AI 每夜 3 条、玩家发言不绕过、同文不重复；**B5** 平票只继承并列者 `confirmed:false` 可改、未确认不计票；**B6** RFC-017（`RFCS.md:58`）/ RFC-018 均 `Reviewed`；**B7** 脚本局 5 秒已恢复并锁住（`resolveWolfReadyMs` 默认 5000 + App 门槛 + e2e 0 秒旁路）。Round 2 变异探针 M1–M12 全部打红对应测试（M1 1 failed，M2 2 failed，M3/M4/M11 各 1 failed，M5 20s 超时失败，M6 1 failed，M7 got 4，M8 got 7，M9 2 failed，M9b 1 failed，M10 expected 0 to be 5000，M12 2 failed）；探针从 `/tmp/howl-rfc019-r2/backup/` 文件备份恢复，5 个文件 SHA-256 一致，恢复后 unit + client 118 / 1102 全绿，工作树 clean，无 git commit。**0 条阻塞 → RFC-019 Status = `Reviewed`；C-248 / C-249 → Closed。** 非阻塞建议：orchestrator B3 用例用 seed 3 玩家最后确认，未单独覆盖 `actor !== seat` 同相位分支；「只统计确认票」用例的过滤牙齿由 `tallyWolfVotes` 直测承担；RFC-017 正文「状态」字段仍写待复核（RFCS 是唯一事实来源）。
 
+### 8.88 RFC-020 Round 1 评审（2026-12-16）
+
+> 由 `/review-rfc 020` 执行；完整证据见 [`reviews/REVIEW-RFC-020.md`](reviews/REVIEW-RFC-020.md) Round 1。**首次评审，HEAD `f561203`，工作树 clean；typecheck / lint / format:check / build exit 0，unit+client 118 files / 1102 tests、meta 7 files / 35 tests、e2e 20 passed（4.4m）、coverage 98 files / 900 tests（94.94 / 87.96 / 97.24 / 95.92）、selfplay 3 局。结论：`Changes requested`（1 条阻塞）。** AC1–AC4 的引擎锁（P1–P5）与 AC5 的客户端锁（P6）全红有牙；AC5 的编排路径经临时探针证实行为存在（seed 15 / 玩家 2 号 / runoff `[2,3]`：PK 时 `input.read` 收到 `kind='speech'`，之后 runoff 收到 `kind='vote'`，`decide` 未用于玩家，终局 FINISHED；`replay` = 实况），但 **P7 去掉 `isPlayerPhase('DAY_PK_SPEECH')` 后 unit+client 1102 全绿**，`TEST-STRATEGY.md:567` 的 AC5 集成测试实际绕过玩家输入通道 → TEST-1 缺永久回归锁。非阻塞：expose 的 PK 分支无测试（P10 全绿）、非并列者 `SPEECH_SKIP` 无锁（P11 全绿）、`pendingForPhase` / `isSpeechPhase` 的 PK 映射无锁（P12 全绿）。探针全部从 `/tmp/rfc020-probe-*.ts` 备份恢复，SHA-256 一致，临时测试已删，无 `git commit`。
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-252** | `PRD.md:368` D49 与 `RULES.md:253` RUL-16 已裁定「首轮平票先 PK 发言再重投」，但 `FEATURES.md:66` 的 F5 AC-4 仍只写「平票时仅对并列最高票者重投一次」、未提 PK 发言；`RFCs/RFC-004-day-speeches-votes-and-win-check.md:116-117` 的 AC-8 / AC-9 仍写「出现并列最高票时进入重投」「重投仍并列…」，只有 §8.10 的一句变更说明；RFC-004 的状态是 `Spec changed` | **非阻塞 RFC-020（文档漂移）**：按权威顺序 `PRD > FEATURES`，实现按 PRD D49 / RUL-16 / RFC-020 走是正确的。请 `/manage-changes`（或下一次 docs 提交）把 F5 AC-4 与 RFC-004 AC-8 / AC-9 同步为「首轮平票 → PK 发言 → 重投」，并把被 CR-014 标成 `Spec changed` 的 RFC-004 处理回 `Reviewed` 或登记豁免 | `PRD.md:368`、`RULES.md:253`、`FEATURES.md:66`、`RFCs/RFC-004-day-speeches-votes-and-win-check.md:116-117,287-290`、`changes/CHANGE-REQUEST-014.md`、`reviews/REVIEW-RFC-020.md` §9 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.205 | RFC-020 Round 1 首次评审（Status → `Changes requested`）：门禁 typecheck / lint / format:check / build exit 0，unit+client 118 files / 1102 tests + meta 7 / 35、e2e 20 passed（4.4m）、coverage 98 / 900（94.94 / 87.96 / 97.24 / 95.92）、selfplay 3 局；AC1–AC4 的引擎锁（P1–P5）与 AC5 的客户端锁（P6）打红；**B1（阻塞，AC5 / TEST-1）** 去掉 `isPlayerPhase('DAY_PK_SPEECH')` 后 unit+client 1102 全绿——没有永久测试锁住「并列的真人被问 PK 发言」（P7），`TEST-STRATEGY.md:567` 标 existing 的测试实际绕过输入通道；行为本身由临时集成探针确认能走通；非阻塞 N1–N7 与 C-252（FEATURES F5 / RFC-004 AC 未同步 PK）登记；探针从 `/tmp/rfc020-probe-*.ts` 恢复、SHA-256 一致、临时测试已删、工作树 clean；详见 [`reviews/REVIEW-RFC-020.md`](reviews/REVIEW-RFC-020.md) Round 1 |
 | 2026-12-16 | v2.204 | RFC-019 Round 2 复核（Status → `Reviewed`）：按 lead 指令只逐条复核 B1–B7，全部闭合（B6 前置 RFC-017 / RFC-018 均 Reviewed；B7 脚本局 5 秒恢复）；M1–M12 变异探针全部打红对应测试（含超时最新票、App `confirmed:true` / `wolfVoteOpen`、同文不重复、开场计入 3 条上限、玩家不绕过、重投继承 `confirmed:false`、RUL-14 默认 5000 / App 5 秒、确认事件可见性）；探针从 `/tmp/howl-rfc019-r2/backup/` 恢复，5 个文件 SHA-256 一致，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，unit 98 files / 900 tests（94.94 / 87.96 / 97.24 / 95.92）、`pnpm test` 118 / 1102 + meta 7 / 35、e2e 20 passed、selfplay 1 局；C-248 / C-249 → Closed；详见 [`reviews/REVIEW-RFC-019.md`](reviews/REVIEW-RFC-019.md) Round 2 |
 | 2026-12-16 | v2.203 | RFC-019 Round 1 四条阻塞修复后再次送审（Status → `Implemented`）：B1/B2 已由 731bf75 覆盖；B3 App 按 `wolfVoteOpen` 发 `WOLF_VOTE` + 确认后不再询问回归锁；B4 重复结论不刷屏、每 AI 每夜 3 条（开场计入，玩家发言不绕过）；B5 重投继承并列者未确认选择；B7 按 RULES RUL-14 恢复脚本局 5 秒准备；同步 RFC-019 / RFC-018 / TEST-STRATEGY，C-248 / C-249 标已修待复核；typecheck exit 0，unit 98 files / 900 tests、client 20 files / 202 tests |
 | 2026-12-16 | v2.202 | RFC-017 Round 4 复核（Status → Reviewed）：逐条复核 Round 3 四条阻塞并确认闭合。B-R3-1 RFC 正文同步；B-R3-2 RUL-14 v1.14 / RFC-018 收口；B-R3-3 超时自动确认改读最新 state（M-R4-1 回退旧 ctx → 2 failed / 4 passed）；B-R3-4 M-R3-1 / 2 / 3 复跑分别 1 failed / 13 passed、2 failed / 15 passed、2 failed / 4 passed。门禁 typecheck / lint / format:check / build exit 0，118 files / 1094 tests + meta 7 / 35、e2e 20 passed、coverage 98 / 894（94.93 / 87.86 / 97.22 / 95.91）、selfplay 1 局；C-250 / C-251 Closed；探针从 /tmp/howl-rfc017-r4/backup/ 备份恢复、SHA-256 一致、工作树 clean、无 commit；详见 reviews/REVIEW-RFC-017.md Round 4 |
