@@ -164,7 +164,7 @@ lastWords?: {
 
 ## 9. Implementation Notes
 
-**Status**: Implemented（Round 1 阻塞已修复，待 Round 2 复核）
+**Status**: Reviewed（Round 2 复核通过）
 
 ### 9.1 实现概要
 
@@ -263,7 +263,7 @@ RFCs/RFC-024-last-words.md
 
 ## 10. Implementation Notes（2026-12-17 · Round 1 阻塞修复）
 
-**Status**: Implemented（待 Round 2 复核）
+**Status**: Reviewed（Round 2 复核通过）
 
 按 lead 指令修复 `reviews/REVIEW-RFC-024.md` Round 1 的两条阻塞，未修改评审结论。
 
@@ -278,3 +278,5 @@ RFCs/RFC-024-last-words.md
 - 新增回归锁修复前：`tests/engine/last-words.test.ts`、`tests/server/last-words.test.ts`、`tests/client/last-words.test.tsx` 共 4 failed / 29 passed（B1 1、B2 3）。
 - 修复后：`pnpm typecheck` exit 0；`pnpm lint` exit 0；同三文件 `--project unit --project client` 33/33 passed。
 - 全量 unit + client：`pnpm exec vitest run --project unit --project client --maxWorkers=2` — 120 files / 1163 tests passed。按 lead 指令未跑 e2e。
+
+**Round 2 复核（2026-12-17）**：B1、B2 全部闭合，无新阻塞；RFC-024 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-024.md` Round 2。

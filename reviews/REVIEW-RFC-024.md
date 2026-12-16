@@ -129,3 +129,113 @@ PRD 显式跳过的平台认证、帧预算/目标硬件、手柄输入、存档
 **Overall Risk Level: High。** 核心首夜/放逐顺序、倒计时、输入、投影和回放主路径大体一致，AC1–AC9/AC11 有可用测试；但 AC-10 的席位已发言标记缺失，以及 AC-12 相关严格视野被公开的猎人标记破坏，均需修复后再评审。另有事件 payload 排序、组合优先级与 AI skip 的回归锁缺口，列为非阻塞改进。
 
 **Blocking Issues**：B1、B2。**Status**：`Changes requested`。
+
+## Round 2 -- 2026-12-17
+
+> **评审会话**：Round 2 独立 subagent（`reviewer-rfc-024-r2`），全新上下文；没有参与 RFC-024 的实现。按 lead 指令只复核 Round 1 的 **B1**（SeatGrid 已发言状态）与 **B2**（`hunterShotPending` 公开泄露 + C-253）是否闭合（重点：新契约 / 投影 / CR-023、回归锁是否有牙）以及是否引入新回归；Round 1 已通过项未重查。评审时 HEAD `43f23ad`（`fix(rfc-024): close Round 1 last-words review blockers`），开始前工作树 clean；本轮未 `git commit`。
+
+### 1. STEP 0 · 门禁实跑
+
+环境：macOS；Node `v22.22.2`。`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` 均 exit 0（build：client 157 modules、server 83 modules，`dist/server/index.js` 328.77 kB）。
+
+```text
+$ pnpm exec vitest run --project unit --project client \
+    tests/engine/last-words.test.ts tests/server/last-words.test.ts tests/client/last-words.test.tsx
+Test Files  3 passed (3)
+Tests       33 passed (33)
+
+$ pnpm exec vitest run --project meta
+Test Files  7 passed (7)
+Tests       35 passed (35)
+
+$ pnpm exec vitest run --project unit --project client --maxWorkers=2
+Test Files  119 passed (119)
+Tests       1158 passed (1158)
+Errors      1 error   ← Unhandled Error: [vitest-pool] Failed to start forks worker for
+                       tests/client/app.test.tsx（Timeout waiting for worker to respond）
+Duration    1015.71s
+
+$ pnpm exec vitest run --project client tests/client/app.test.tsx
+Test Files  1 passed (1)
+Tests       5 passed (5)
+```
+
+- 全量 unit + client 的唯一异常是 **worker 启动超时**（机器争用，耗时 1015s），不是断言失败；单独复跑被漏掉的 `tests/client/app.test.tsx` 为 5/5 passed。合计与实现方声明的 120 files / 1163 tests 一致。
+- 本轮**未跑 e2e**：Round 1 已记录本机全量 e2e 被既有语音「播放中」门闸卡到 60s 超时、环境不稳；按 lead「如实记录环境问题即可」的指示，不把未取得的 UI 实跑证据当作本轮结论。Round 1 的 e2e 失败点不是本轮改动的行为。
+- 本轮没有跑 `--coverage`（Round 1 已单跑通过；`pnpm test` 的 meta coverage 门禁在本轮 meta 7 / 35 中照常通过）。
+
+### 2. B1 复核 — Closed
+
+**修复**：`src/client/components/SeatGrid.tsx:21-29` 的状态优先级改为「当前发言 / 发表遗言 → `hasSpoken` 已发言 → 已出局 → 未发言」。已发完遗言的死者不再被 `!seat.alive ? '已出局'` 抢先匹配。
+
+**永久回归锁**：`tests/client/last-words.test.tsx:154-171`（`twoSpeakersView` 由 `:63-87` 构造 1、7 两名首夜死者）。
+
+- `spoken=[1]`：断言 `1 号：已发言（你）` 存在、当前发言者 `7 号：发表遗言` 仍显示「发表遗言」；
+- `spoken=[1,7]`：再次断言 1 号「已发言」并断言 7 号也变「已发言」。
+- 该断言直接命中 a11y label，不是颜色/class 断言。
+
+**变异探针 M1**：把 `SeatGrid` 的优先级改回 Round 1 的旧顺序（`!seat.alive` 先于 `hasSpoken`）→ `tests/client/last-words.test.tsx` **1 failed / 7 passed**（新用例失败，实际 label 变成 `1 号：已出局（你）`）。锁有牙。探针后已用 `git checkout --` 恢复，文件 SHA-256 与探针前一致：`e4dc24ff…`。
+
+**回归面**：`hasSpoken` 的数据仍只来自 `buildBoard`（`src/client/game-state.ts:633-655`）；`lastWordsViewOf` 只在 `ctx.phase === 'DAY_LAST_WORDS'` 时走遗言 `spoken`（`:414-415`），其余时段沿用 `spokenSeats`（只算最近一个 `DAY_STARTED` 之后，`src/client/game-state.ts:449-463`）。对存活席位优先级未变；对死亡且未发言的席位仍显示「已出局」。本轮全量 client 测试通过，未发现新回归。
+
+### 3. B2 复核 — Closed（契约 / 投影 / CR-023 / 回归锁）
+
+**公开契约已删除该字段**（逐点核对）：
+
+- `src/shared/events.ts:189-194`：`LastWordsStartedPayload` 只剩 `{ day, seats, mode }`；
+- `src/shared/schemas.ts:354-358`：`LastWordsStartedPayloadSchema` 同形，无多余键；
+- `src/shared/domain.ts:91-97`：`LastWordsContext` 只剩 `seats / spoken / mode`；
+- `src/engine/apply.ts:309-315` 的 `applyLastWordsStarted` 不再读/写该布尔；
+- `startLastWordsDraft(state, seats, mode)` 已去掉第四参（`src/engine/phases/last-words.ts:40-62`），两处调用点 `src/engine/phases/day.ts:151`、`src/engine/phases/lynch.ts:55` 已同步。
+- `grep -rn hunterShotPending src` 只剩 `src/engine/phases/last-words.ts:72-103` 的**本地推导函数**；`src` 其他位置为零；`project()` 的 `lastWordsContextOf`（`src/server/project/index.ts:74-86`）仍是 `seats / spoken / current / selfSpoken / mode` 白名单。
+
+**行为去向改为内部重推**：`src/engine/phases/last-words.ts:72-84` 的 `hunterShotPendingOf`（不导出、不进事件）在遗言结束时读取服务端已有的 `state.lastWords`、`state.night` 与座位角色：放逐看 `lastWords.seats` 中是否有 hunter；首夜用 `resolveNight(nightParamsOf(state)).deaths` 中 `cause === 'wolf'` 且在该次 `seats` 中的 hunter 判定。`resolveNight` 天然保留「同目标毒药优先」「解药抵消」语义。只多一次 O(≤3) 的本地结算，无网络、无新存储、无新依赖。
+
+**永久回归锁**：
+
+- `tests/engine/last-words.test.ts:239-264`：首夜狼刀 hunter / 放逐 hunter 两条，对 `LAST_WORDS_STARTED.payload` 做**严格对象 `toEqual`**（外加 `not.toHaveProperty`），并同时断言遗言后仍进入 `NIGHT_HUNTER_SHOOT` / `DAY_HUNTER_SHOOT`；
+- `tests/server/last-words.test.ts:269-293`：沿真实首夜路径（`hunterFirstNightLastWords`，`sheriffSignupTrace` + `skipSheriffElection` 直到 `DAY_LAST_WORDS`）循环全部 **9 个观察者**：`publicEvents` 严格等于 `{ day:1, seats:[hunter], mode:'first-night' }`、`lastWords` 严格相等、`JSON.stringify(ctx)` 不含 `hunterShotPending`；
+- 原有行为锁继续存在：毒杀不开枪（`tests/engine/last-words.test.ts:222-236`）、首夜 hunter 开枪路径（`:206-220`）；新增的 `tests/server/last-words.test.ts:295-299` 另锁「公开事件不携带身份、遗言后仍进入 `NIGHT_HUNTER_SHOOT`」。
+
+**变异探针**：
+
+| 探针 | 注入 | 结果 |
+|---|---|---|
+| **M2** | 在 `startLastWordsDraft` 的公开 payload 里加回由角色推导的 `hunterShotPending` | `tests/engine/last-words.test.ts` 2 failed、`tests/server/last-words.test.ts` 1 failed；合计 **3 failed / 22 passed**（两条 engine AC-12 与 server AC-12 全部打红） |
+| **M3** | `afterLastWordsDrafts` 的 `hunterShotPending` 恒置 `false` | unit 4 failed + server 1 failed；合计 **5 failed / 20 passed**（AC-2 狼刀开枪、放逐 hunter、AC-12 两条与 server AC-2 打红） |
+
+探针均已恢复。曾改过的 `src/client/components/SeatGrid.tsx`、`src/engine/phases/last-words.ts`（以及本轮读取的 `events.ts` / `schemas.ts` / `domain.ts` / `apply.ts`）探针前后 SHA-256 一致（分别为 `e4dc24ff…`、`3f3db02f…`、`e32bfcfb…`、`ed5ce208…`、`34ef050c…`、`83de8e3e…`），最终 `git status --short` 为空。临时组合探针文件（2 tests）已删除。
+
+**组合路径抽查**（临时探针，未留仓库）：「竞选期自曝 + 首夜狼刀 hunter」→ 仍进入 `NIGHT_HUNTER_SHOOT`；「首夜 hunter 被刀但女巫用解药救回」→ 不进 `DAY_LAST_WORDS`、hunter 存活。说明新的服务端重推没有改变 Round 1 已通过的这两条语义。
+
+**CR-023 / 文档同步**：`changes/CHANGE-REQUEST-023.md` 记为 `Accepted`（2026-12-17），明确按既有更高权威 PRD FR-9 / FEATURES F12 AC2 / RULES RUL-19 纠偏、不改 PRD/FEATURES/RULES 规范文本；给出三种方案的取舍与被拒理由（只在 `project()` 过滤会保留公开事件里的身份；新增 server-only 事件多余；采用服务端状态重推），并逐项列了消费方核查。`RFCs/RFC-024-last-words.md` §2.1 / §3.2 / §3.3 / §4.1 / §6 / §7 AC-3 / AC-10 / AC-12 与 §10 已同步，全文只剩新 Implementation Notes 对 `hunterShotPending` 历史名的引用；`TEST-STRATEGY.md` AC-10 / AC-12 行已回填新断言；`changes/CHANGE-REQUEST-018.md` 加了纠偏交叉引用；`RFCS.md` C-253 记录修复待复核。无新的产品决定，未越权改高阶规范。
+
+### 4. 新回归检查
+
+- `src` / `tests` 中不存在遗留的 `hunterShotPending` 状态字段、构造入参或投影字段；所有旧构造函数（如 `tests/engine/last-words.test.ts:346-350`、`tests/server/last-words.test.ts:148-153`）已去掉该键，typecheck 三个 tsconfig 通过。
+- `state.lastWords` 仍是 `applyEvent` 折叠的纯派生数据，`state.night` 进入 `NIGHT_WOLF_CHAT` 前保留、`afterLastWordsDrafts` 在离开遗言前调用；`replay` 相关测试随全量套件通过。
+- 无新增依赖 / 事件类型 / action；新增的 `night.ts` import 未形成循环（`night.ts` 不 import `last-words.ts`）。
+- 客户端 `SeatGrid` 的改动只影响席位状态文案：存活席位、无 `hasSpoken` 的死者与其余显示分支均未改变；全量 client 套件通过（`app.test.tsx` 的首次异常是 worker 超时，单跑 5/5 通过）。
+
+### 5. 各维度结论（仅本轮复核范围）
+
+- **RFC Adherence — PASS**：B1、B2 均闭合；新的公开契约与模型一致；实现没有超出 RFC 的额外行为，CR-023 对 RFC-024 的修订与权威顺序一致。
+- **RULES Compliance — PASS**：TEST-1 要求的永久回归锁存在且都经变异打红；SEC-5 / F12 AC2 / RUL-19 的严格视野不再被公开事件或投影破坏；ARCH 约束（引擎不读 UI / 时钟 / 环境）未被新代码打破；未新增状态副本。
+- **Security — PASS**：所有 9 个观察者的公开投影与 `JSON.stringify(ctx)` 锁住无猎人标记；`hunterShotPendingOf` 只在服务端引擎内部，不导出、不进事件。
+- **Performance — PASS**：遗言结束时一次 `resolveNight` 仅合并 3 个输入，O(≤9)；无网络调用、无新增循环依赖。
+- **Maintainability — PASS**：新契约与实现一致，回归锁直击两类回归；有非阻塞改进项如下。
+
+### 6. Blocking Issues、风险与总结
+
+**Blocking Issues**：无。
+
+**Overall Risk Level：Low**。
+
+**Summary**：Round 2 只复核 Round 1 的 B1、B2。B1 的席位优先级已修并被两条客户端文案断言锁住（回退旧顺序 → 1 failed / 7 passed）；B2 已从公开 payload / Zod / `LastWordsContext` / 折叠中移除，改由服务端状态重推，公开投影 9 个观察者均无猎人标记，首夜 / 放逐开枪行为仍在（回加字段 → 3 failed / 22 passed；恒 false → 5 failed / 20 passed）。CR-023、RFC-024、TEST-STRATEGY、CR-018 同步一致，未改 PRD / FEATURES / RULES 规范文本。门禁 typecheck / lint / format:check / build exit 0；受影响 3 files / 33 tests、meta 7 / 35、全量 unit+client 120 files / 1163 tests（其中 `app.test.tsx` 因 worker 启动超时单独复跑 5/5）；e2e 本轮未跑（Round 1 环境基线问题）。**无剩余阻塞，RFC-024 Status → `Reviewed`**。
+
+**Improvement Suggestions**（非阻塞）：
+
+1. 组合路径仍没有永久锁（Round 1 N2）：重点建议补「竞选自曝 + 首夜 hunter 被狼刀」与「放逐猎人兼警长」两条（本轮临时探针已验证当前行为正确）；以及「hunter 被狼刀但女巫救回 → 不进遗言 / 不开枪」一条，以守住 `resolveNight` 重推里的解药抵消分支。
+2. B1 的新锁是手工 `ProjectedContext` 的 UI 断言，锁住了文案优先级但没串起「引擎 `LAST_WORDS` → `project()` 的 `spoken` → `buildBoard` → `SeatGrid`」整条链；可补一条真实 event→project→render 的集成断言。
+3. 文档小瑕疵：RFC-024 现在同时有 §9 与 §10 两节 `Implementation Notes` / 两条 `Status`，建议下轮合并或互链，避免读者只查到旧 Status（本轮已把两处都改为 `Reviewed`）。
+4. Round 1 的 N3（`DAY_LAST_WORDS` 下的 AI `skip` 无专项锁）仍按 Round 1 的非阻塞记录保留，本轮不重开。
