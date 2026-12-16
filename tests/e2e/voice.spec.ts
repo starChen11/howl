@@ -8,18 +8,83 @@ import { startFromHome, waitForMyTurn } from './helpers';
  */
 test('语音队列显示时输入区隐藏，点击推进后可回到真人输入', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    let speaking = false;
+    let auto = false;
+    let last: { onend?: (() => void) | null } | null = null;
+    let count = 0;
+    class FakeUtterance {
+      text: string;
+      lang = '';
+      rate = 1;
+      pitch = 1;
+      voice: unknown = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    const synth = {
+      get speaking() {
+        return speaking && !auto;
+      },
+      getVoices: () => [],
+      speak(utterance: FakeUtterance) {
+        count += 1;
+        last = utterance;
+        speaking = true;
+      },
+      cancel() {
+        speaking = false;
+      },
+    };
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      configurable: true,
+      value: FakeUtterance,
+    });
+    Object.defineProperty(window, '__voiceCount', { configurable: true, get: () => count });
+    Object.defineProperty(window, '__enableAuto', {
+      configurable: true,
+      value: () => {
+        auto = true;
+      },
+    });
+    Object.defineProperty(window, '__finishVoice', {
+      configurable: true,
+      value: () => {
+        speaking = false;
+        last?.onend?.();
+      },
+    });
+  });
   await page.goto('/?home=1&seed=13');
   await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.voice-stage')).toBeVisible({ timeout: 30_000 });
+  const stage = page.getByRole('dialog', { name: '当前发言' });
+  await expect(stage).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel('你的发言')).toHaveCount(0);
 
-  // 逐句点击推进，直到当前队列清空（最多 30 句）。
+  // 假 speechSynthesis 的 speaking 一直是 true：自动推进不会发生，必须点击。
+  await page.waitForTimeout(800);
+  expect(
+    await page.evaluate(() => (window as unknown as { __voiceCount: number }).__voiceCount),
+  ).toBe(1);
+  await stage.click();
+  await page.waitForFunction(
+    () => (window as unknown as { __voiceCount: number }).__voiceCount >= 2,
+    undefined,
+    { timeout: 3_000 },
+  );
+
+  // 手动结束当前 utterance，逐句清完队列（最多 30 句）。
   for (let i = 0; i < 30; i += 1) {
-    if ((await page.locator('.voice-stage').count()) === 0) break;
-    await page.locator('.voice-stage').click();
+    if ((await stage.count()) === 0) break;
+    await page.evaluate(() => (window as unknown as { __finishVoice: () => void }).__finishVoice());
     await page.waitForTimeout(100);
   }
+  await page.evaluate(() => (window as unknown as { __enableAuto: () => void }).__enableAuto());
 
   await waitForMyTurn(page, 45_000);
   await expect(page.getByLabel('你的发言')).toBeVisible();
