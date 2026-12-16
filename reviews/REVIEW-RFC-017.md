@@ -813,10 +813,91 @@ B-R3-2（RUL-14 vs RUL-15，C-250）；B-R3-3 违反 RUL-15；B-R3-4 的回归�
 
 ---
 
+## Round 4 -- 2026-12-16
+
+> **评审会话**：Round 4 独立 subagent（`reviewer-rfc-017-r4`），全新上下文；没有参与 RFC-017 的实现或文档写作。
+> **评审时 HEAD**：`731bf75`（`fix(rfc-017): close Round 3 wolf-vote timeout blockers`）；开工与评审写入前 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 3 的四条阻塞（B-R3-1 ~ B-R3-4）是否闭合，不重查已关闭项。
+> **结论**：**`Reviewed`**，0 条阻塞；C-250 / C-251 → Closed。
+> **Overall Risk Level**：**Low**。
+
+Product Type 沿用 Round 1：**game（主）+ web app（交付形态）**。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `731bf75`，评审写入前 `git status --porcelain` 为空。
+
+```text
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build → exit 0
+$ pnpm test → 118 files / 1094 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm exec vitest run --project unit --coverage → 98 files / 894 tests；行 94.93% / 分支 87.86% / 函数 97.22% / 语句 95.91%（exit 0）
+$ pnpm test:e2e → 20 passed (4.5m)（Chromium 18 + Firefox 2，exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1 → 成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件（exit 0）
+```
+
+较 Round 3 的 unit 889 → 894（+5：新增 3 条引擎/可见性用例与 2 条编排用例）。
+
+### 1. 逐条复核 Round 3 的阻塞
+
+| 阻塞 | 判定 | 证据 |
+|---|---|---|
+| **B-R3-1 / C-251** RFC-017 正文同步 | **Closed** | `RFCs/RFC-017-wolf-team-vote.md:5` 的 Rules 头补 RUL-14 / RUL-15 / RUL-17；`:13-21` 摘要；`:25-36` §2.1 同步自由选择 / 确认锁定 / 只计确认票 / 超时自动确认 / 重投不能弃权；`:47-52` §2.2 动作表含 `confirmed?` 与 `WOLF_VOTE_CONFIRM`；`:56-65` §2.3 含 `WOLF_VOTE_CONFIRMED` 与 `wolfVotes.confirmed?`；`:67-78` §2.4 并发/随时选择与 `wolfVoteOpen` / `wolfCandidates`；`:93-101` AC-5/7/8；`:105` §5 夜聊口径；`:113-188` §8 含 2026-12-16 同步记录与新验证块。全仓检索 `WOLF_VOTE_DUPLICATE` / 「每人每晚一句」无残留。 |
+| **B-R3-2 / C-250** RUL-14 与 RUL-15 超时相反 | **Closed** | `RULES.md:255` RUL-14 现写「投票阶段的时长与超时语义以 RUL-15 / RUL-17 为准：到点未确认者自动确认当前选择（没有选择则弃权；重投不能弃权）」；RULES 头 v1.14、变更记录 v1.14 行；`RFCs/RFC-018-wolf-night-chat-room.md:18,35,43,71,90,114` 均改为自动确认；`changes/CHANGE-REQUEST-013.md:86` 记为 accepted 并新增 §7 收口（`:96-103`）。全仓检索无仍与 RUL-15 相反的现行文本。 |
+| **B-R3-3** P-TIMEOUT 超时读旧 `ctx` | **Closed** | `src/server/orchestrator.ts:1187-1203` 超时分支现在从 `registry.getGame` 重读最新 `state.wolfVotes`：`confirmed === false` → `WOLF_VOTE_CONFIRM`；已确认 → 不重复提交；没有票才回退弃权 / 重投第一个并列者。永久用例 `tests/server/wolf-chat-room.test.ts:208`（普通轮）与 `:283`（重投）都在等待开始后才写入未确认票。把该分支还原成 `731bf75^` 的 `ctx.privateEvents` 查票后，这两条立刻红（见 §1.1 M-R4-1）。 |
+| **B-R3-4** 新规格关键回归锁 | **Closed** | M-R3-1 ~ M-R3-3 三个旧探针复跑全部打红（§1.1）：未确认票计票过滤（`tests/engine/wolf-vote.test.ts:348`）、`WOLF_VOTE_CONFIRMED` 可见性 / 投影（`:190`、`tests/server/wolf-vote-visibility.test.ts:75`）、普通轮与重投的超时自动确认（`tests/server/wolf-chat-room.test.ts:208,283`）都已是永久用例。 |
+
+### 1.1 变异探针（Round 4）
+
+| 探针 | 注入 | 结果 |
+|---|---|---|
+| **M-R3-1 复跑** | `src/engine/phases/night.ts:179` `if (vote.confirmed === false) continue;` → `if (false) continue;` | `tests/engine/wolf-vote.test.ts` **1 failed / 13 passed**（红的是 `:348` 新计票过滤器用例） |
+| **M-R3-2 复跑** | `src/engine/phases/night.ts:401` `WOLF_VOTE_CONFIRMED` 的 `visibleTo: 'wolves'` → `'public'` | `wolf-vote.test.ts` + `wolf-vote-visibility.test.ts` **2 failed / 15 passed**（红的是新可见性与投影矩阵用例） |
+| **M-R3-3 复跑** | `src/server/orchestrator.ts:1191` 的 `own.confirmed === false` 分支条件改 `false`（超时不再提交自动确认） | `tests/server/wolf-chat-room.test.ts` **2 failed / 4 passed**（两条 P-TIMEOUT 用例都红） |
+| **M-R4-1 旧逻辑回退** | 把整个超时分支还原为 `731bf75^` 的 `ctx.privateEvents` 查票（不改测试） | `tests/server/wolf-chat-room.test.ts` **2 failed / 4 passed**：普通轮目标被写成 abstain、重投被第一个并列者覆盖 |
+
+### 2. 探针恢复
+
+探针前备份在 `/tmp/howl-rfc017-r4/backup/`（`night.ts` / `orchestrator.ts`），**没有使用 `git checkout` / `git restore`**，没有 `git commit`。每次探针后 `cp` 回备份并 `sha256sum -c` 通过：
+
+```text
+952a390a9a7949afa0fefe8062ae80c7fa0dcf42fe1357b1be7ae73351a3e0c2  src/engine/phases/night.ts
+fa20dafd02d5ecdb12f8e9bfed344b957d6ff1ef181b3e9c2568b282ed65fb40  src/server/orchestrator.ts
+```
+
+恢复后三个受影响测试文件重跑 **23 passed**（3 files）；本轮无临时测试文件残留；评审写入前 `git status --porcelain` 为空。
+
+### 3. 各维度结论
+
+- **RFC adherence — PASS**：B-R3-1 / B-R3-3 闭合，RFC-017 正文与现行动作 / 事件 / 状态 / 编排一致；四条 Round 3 阻塞全部关闭。旧 AC 与已关闭项不重开。
+- **RULES compliance — PASS**：B-R3-2 闭合，RUL-14 v1.14 与 RUL-15 / RUL-17 不再冲突，`RFC-018` 与 `CR-013` 同步；B-R3-4 回归锁成立。
+- **Security — PASS**：`WOLF_VOTE_CONFIRMED` 的 `visibleTo: 'wolves'` 经真实事件 + 狼 / 民 / 死者投影矩阵锁定（M-R3-2 打红），未发现实际泄漏；旧可见性结论未重开。
+- **Performance — N/A（不构成结论）**：本轮无性能相关变更，仅复核规格闭合与回归锁。
+- **Maintainability — PASS**：`TEST-STRATEGY.md` 的 RFC-017 旧口径已改为确认票 / 超时自动确认 / `WOLF_VOTE_CONFIRMED`；新增回归锁有牙。非阻塞：`src/shared/events.ts:238-241` 的 `WOLF_VOTE_REVEALED.votes` TS 类型仍未列 `confirmed`（Zod schema `:410-419` 与运行时 payload 已带），可下次顺手补类型。
+
+### 4. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level：Low**
+
+**Summary**：Round 4 门禁全绿（typecheck / lint / format:check / build exit 0；118 files / 1094 tests + meta 7 / 35；e2e 20 passed；coverage 98 / 894；selfplay 1 局）。按 lead 指令只逐条复核 Round 3 四条阻塞：RFC 正文、RUL-14/RUL-15 收口、超时自动确认读最新 state、三项回归锁（含旧 ctx 回退）均经实跑 / 变异探针确认闭合 → 0 条阻塞，**Status = `Reviewed`**，C-250 / C-251 关闭。已关闭旧项不重开。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions（非阻塞）**：
+
+1. `src/shared/events.ts:238-241` 的 `WOLF_VOTE_REVEALED.votes` 类型补 `confirmed?: boolean`（`schemas.ts:415` 已有，运行时也带）。
+2. `RFC-017` §8 验证块仍只列 unit；下次 docs 同步可补 `pnpm test` / e2e 的实跑数字。
+3. 其余旧非阻塞项未重开；`RFC-019` 仍 `Changes requested`，不在本轮范围。
+
+---
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v1.3 | RFC-017 Round 4 复核（Status → Reviewed）：逐条复核 Round 3 四条阻塞并确认全部闭合。B-R3-1 RFC 正文同步；B-R3-2 RUL-14 v1.14 / RFC-018 收口；B-R3-3 超时读最新 state（旧 ctx 回退 2 failed / 4 passed）；B-R3-4 M-R3-1 / 2 / 3 复跑分别 1 failed / 13 passed、2 failed / 15 passed、2 failed / 4 passed。门禁 typecheck / lint / format:check / build exit 0，118 files / 1094 tests + meta 7 / 35、e2e 20 passed、coverage 98 / 894（94.93 / 87.86 / 97.22 / 95.91）、selfplay 1 局；C-250 / C-251 Closed；探针从 /tmp/howl-rfc017-r4/backup/ 备份恢复、SHA-256 一致、工作树 clean、无 commit。 |
 | 2026-12-16 | v1.2 | RFC-017 Round 3 Spec changed 窄复核（Status → `Changes requested`）：只查 CR-013 / RFC-018 / RUL-15 规格变更。门禁 typecheck / lint / format:check / build exit 0，unit 118 files / 1089 tests + meta 7 / 35、e2e 20 passed、coverage 98 files / 889（94.85 / 87.75 / 97.22 / 95.91）、selfplay 1 局。**B-R3-1** RFC-017 正文全部还是旧规格（CR-013 只改 Status）；**B-R3-2 / C-250** RUL-14 vs RUL-15 超时语义相反；**B-R3-3** P-TIMEOUT 实测超时把已选目标覆盖成 abstain；**B-R3-4** M-R3-1（只统计确认票 12/12 绿）、M-R3-2（确认事件可见性 14/14 绿）、M-R3-3（超时自动确认 19/19 绿）回归锁缺失。探针从 `/tmp/howl-rfc017-r3/backup/` 文件备份恢复，SHA-256 一致，临时探针已删除，工作树 clean，无 commit。 |
 | 2026-11-20 | v1.0 | RFC-017 Round 1 评审：门禁 92 files / 800 tests、18/18 e2e、74 files / 669 tests 覆盖、100/100 selfplay；六条阻塞（默认 LLM 仍 `WOLF_KILL`、单狼可绕过投票、`wolfVotes` 跨夜残留、AC-6/7/8 测试缺失、AC-8 界面票型不实时、RFC-003 前置 `Spec changed`）；非阻塞 C-221 ~ C-228。探针 M1/M2/M2b/M3/M4 与 P-AI/P-PROJ/P-STATE/P-UI 全部从 `/tmp/howl-rfc017-r1/backup/` 文件备份恢复，工作树 clean，无 commit。 |
 | 2026-11-20 | v1.1 | RFC-017 Round 2 评审（Status → `Reviewed`）：门禁 **93 files / 811 tests**、18/18 e2e、75 files / 678 tests 覆盖（行 96.74% / 分支 93.21%）、100/100 selfplay。点名项 C-216 ~ C-220 / B-N1 行为全部 PASS，C-229 前置已 `Reviewed`。变异探针 M-A ~ M-I 双向验证；发现 **N-R2-1**（`WOLF_KILL_CHOSEN` 可见性断言空转，M-E 19/19 绿）、**N-R2-2 / 3**（C-220 的跨轮重置与 `wolfVoteOpen` 投影无官方回归锁，M-F 官方 98/98 绿、M-G 16+8 绿）、**N-R2-4 ~ 6**（重投 UI / 编排用例强度）；另登记 N-R2-7 ~ N-R2-14（旧 `kill` 死路径、引擎兼容口、RFC-007 投影契约、提示词渲染、文档漂移、C-221/C-224 残留）。所有探针从 `/tmp/howl-rfc017-r2/backup/` 文件备份恢复，8 个文件 SHA-256 与探针前一致；临时探针已删除；工作树 clean；无 commit。 |
