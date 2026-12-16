@@ -252,17 +252,20 @@ describe('RFC-025 · VoiceStage 队列', () => {
     const view = render(<VoiceStage {...props} announcements={[]} />);
     view.rerender(<VoiceStage {...props} announcements={[first, second, third]} />);
     expect(spoken.map((item) => item.text)).toEqual(['第一句']);
+    cancel.mockClear();
     act(() => {
       screen.getByRole('dialog').click();
     });
     expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句']);
+    // 一次来自 advance 的显式 cancel，一次来自旧 utterance 的 effect cleanup；
+    // 如果 advance 不 cancel，只剩 cleanup 的 1 次（评审 M-R6-3）。
+    expect(cancel).toHaveBeenCalledTimes(2);
     act(() => {
       screen
         .getByRole('dialog')
         .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
     expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句', '第三句']);
-    expect(cancel).toHaveBeenCalled();
     act(() => {
       screen
         .getByRole('dialog')

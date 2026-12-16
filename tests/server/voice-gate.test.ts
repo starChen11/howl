@@ -26,7 +26,9 @@ describe('RFC-025 · VoiceGate', () => {
     await Promise.resolve();
     expect(settled).toBe(false);
     gate.status('playing', 1);
-    await vi.advanceTimersByTimeAsync(5_000);
+    // 跨过最初的 15 秒截止线；只有心跳真的续期了，这里才会继续 pending。
+    await vi.advanceTimersByTimeAsync(11_000);
+    await Promise.resolve();
     expect(settled).toBe(false);
     gate.status('played', 1);
     await expect(waiting).resolves.toBe(true);

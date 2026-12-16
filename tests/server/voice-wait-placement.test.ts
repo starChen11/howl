@@ -12,9 +12,11 @@ describe('RFC-025 · 语音门闸只拦真人输入', () => {
   it('orchestrator 只有 playerAction 一处 waitForPlayback', () => {
     const file = fileURLToPath(new URL('../../src/server/orchestrator.ts', import.meta.url));
     const source = readFileSync(file, 'utf8');
-    expect(source.match(/\.waitForPlayback\(/g)).toHaveLength(1);
-    const playerAction = source.indexOf('async function playerAction(');
-    const wait = source.indexOf('.waitForPlayback(');
+    // 先剥掉注释；否则把调用注释掉仍能让文本守卫通过（评审 M-R6-6）。
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(code.match(/\.waitForPlayback\(/g)).toHaveLength(1);
+    const playerAction = code.indexOf('async function playerAction(');
+    const wait = code.indexOf('.waitForPlayback(');
     expect(playerAction).toBeGreaterThan(0);
     expect(wait).toBeGreaterThan(playerAction);
     expect(wait - playerAction).toBeLessThan(500);
