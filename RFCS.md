@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.198 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.199 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -57,7 +57,7 @@
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Spec changed |
 | [RFC-018](RFCs/RFC-018-wolf-night-chat-room.md) | 狼队夜间讨论改为限时聊天室 | F9, F10, F26 | Large | Reviewed |
-| [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Implemented |
+| [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Changes requested |
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Implemented |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
@@ -1452,10 +1452,20 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由第六轮 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 6。**按 lead 指令只复核 Round 5 的唯一阻塞 C-247 的 `/manage-changes` 闭环及是否新引入漂移；已闭合项不重开。门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局；本轮 `src` / `tests` / `TEST-STRATEGY.md` 无 diff）。C-247 闭环补齐：PRD FR-49（v0.11）收窄为普通发言/归票/遗言等并加「不读取其他席位的内部思考」、D56 与变更记录、FEATURES F65 AC3、CR-022 §1/§3.3/§5/§8 均已同步；残留检索无现行相反要求，`voiceDirection` / `claimNear` 仍只取该发言者自己的 claim + phase。C-247 → Closed，无剩余阻塞 → Status = `Reviewed`；C-242 非阻塞仍 Open，未重开。**
 
+### 8.84 RFC-019 Round 1 评审（2026-12-16）
+
+> 由 `/review-rfc 019` 执行；完整证据见 [`reviews/REVIEW-RFC-019.md`](reviews/REVIEW-RFC-019.md) Round 1。**首次评审，HEAD `1cceccc`，工作树 clean；typecheck / lint / format:check / build exit 0，unit 98 files / 889 tests、meta 7 files / 35 tests、e2e 20 passed（4.5m）、selfplay 1 局。结论：`Changes requested`（7 条阻塞）。** 核心阻塞是 AC4 超时自动确认读取进入等待前的旧 `ctx`：玩家在等待开始后选择的目标被覆盖成 `abstain`（P-TIMEOUT 实测）。另有 AC3/AC6/AC8 无有效回归锁、重投不继承、脚本准备时间冲突、前置 RFC-017 仍为 `Spec changed`。探针全部从 `/tmp/howl-rfc019-review/` 备份恢复，源文件 SHA-256 一致，临时测试已删除，无 `git commit`。
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-248** | `RULES.md:255` RUL-14 与 `RFCs/RFC-019...:55` AC7 要求脚本替身 5 秒后可准备；`RFCs/RFC-018-wolf-night-chat-room.md:120-123`（8.2，2026-11-23）却记录“立即准备”，代码 `src/server/game-loop.ts:77` / `src/client/App.tsx:774` 用 0 秒；没有对应 `/manage-changes` 更新 RUL-14 或 RFC-019 AC7 | **阻塞 RFC-019**：按权威顺序 RULES > RFC，当前实现不满足 RUL-14；请 `/manage-changes` 裁决并统一（若接受 0 秒则同步 RUL-14、RFC-019 AC7 与测试，否则改回 5 秒） | `RULES.md:255`、`RFCs/RFC-019...:55`、`RFCs/RFC-018...:120-123`、`src/server/game-loop.ts:77`、`src/client/App.tsx:774`、`reviews/REVIEW-RFC-019.md` B7 |
+| **C-249** | RFC-019 §2.1 的设计表写「重投：仍不能弃权；继承选择（未确认可改）」；`src/engine/apply.ts:84-91` 在 `WOLF_VOTE_REVEALED` 的平票分支把 `wolfVotes` 清成 `[]`，没有把上轮选择继承为未确认票，且 Implementation Notes 没有偏离记录 | **阻塞 RFC-019**：按 RFC 补齐继承（仅并列者、confirmed:false、可改）并加引擎用例，或在 Implementation Notes 记录并经用户批准的偏离 | `RFCs/RFC-019...:28,58-70`、`src/engine/apply.ts:84-91`、`reviews/REVIEW-RFC-019.md` B5 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.199 | RFC-019 Round 1 首次评审（Status → `Changes requested`）：门禁 typecheck / lint / format:check / build exit 0，unit 98 files / 889 + meta 7 files / 35、e2e 20 passed、selfplay 1 局；**B1** AC4 超时自动确认用旧 `ctx`，玩家选择被写成 abstain（P-TIMEOUT）；**B2–B4** AC3/AC6/AC8 回归锁缺失（M1/M3/M4/M5 全绿）；**B5** 重投不继承（C-249）；**B6** RFC-017 仍 `Spec changed`；**B7** 脚本准备 0 秒冲突（C-248）；探针全部恢复、源文件 SHA-256 一致、工作树 clean；详见 [`reviews/REVIEW-RFC-019.md`](reviews/REVIEW-RFC-019.md) Round 1 |
 | 2026-12-16 | v2.198 | RFC-027 Round 6 复核（Status → `Reviewed`）：C-247 的 `/manage-changes` 闭环经 `04c8885` 补齐（PRD FR-49 v0.11 + D56 + 变更记录、FEATURES F65 AC3、CR-022 §8、RFC §3.3/AC3）；残留检索无现行相反要求，`voiceDirection` / `claimNear` 仍只读该发言者自己的 claim + phase；门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；本轮 `src` / `tests` / `TEST-STRATEGY.md` 无 diff，C-247 → Closed，无剩余阻塞；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 6 |
 | 2026-12-16 | v2.197 | RFC-027 Round 5 复核（Status → `Changes requested`）：按用户裁决移除 otherClaims/被查杀反驳/对跳 → Round 4 唯一阻塞闭合；AC-12 缓存保持闭合（P-R5-1 打红 2 failed / 14 passed）；门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；但用户裁决未走 /manage-changes 同步 PRD FR-49 与 CR-022 → 新增 C-247 阻塞；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 5 |
 | 2026-12-16 | v2.196 | RFC-027 Round 4 复核（Status → `Changes requested`）：门禁全绿（118 files / 1091 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；AC-12 经 app 作用域 `createVoiceTtsCache()` + `{cache}` 注入闭合（P-R4-1 打红 2 failed / 10 passed）；otherClaims 的当前 phase 过滤经 P-R4-2 打红（1 failed / 9 passed），但 `otherClaimsNear` 仍不过 `isVisibleTo`、用别席 `self:` 私有 `AI_THOUGHT`（测试仍以 `visibleTo:'self:3'` 固化），且「近期」`slice(-8)` 经 P-R4-3 无锁、app 作用域经 P-R4-4 无锁 → 仍阻塞；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 4 |
