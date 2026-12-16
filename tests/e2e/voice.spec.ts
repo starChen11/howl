@@ -86,6 +86,22 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   }
   await page.evaluate(() => (window as unknown as { __enableAuto: () => void }).__enableAuto());
 
-  await waitForMyTurn(page, 45_000);
+  let gateLeak = false;
+  let polling = true;
+  const gateWatcher = (async () => {
+    while (polling) {
+      if ((await stage.count()) > 0 && (await page.getByLabel('你的发言').count()) > 0) {
+        gateLeak = true;
+      }
+      await page.waitForTimeout(100);
+    }
+  })();
+  try {
+    await waitForMyTurn(page, 45_000);
+  } finally {
+    polling = false;
+    await gateWatcher;
+  }
+  expect(gateLeak).toBe(false);
   await expect(page.getByLabel('你的发言')).toBeVisible();
 });
