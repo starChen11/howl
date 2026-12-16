@@ -86,6 +86,24 @@ export const SubmitActionBodySchema = z.object({
 });
 export type SubmitActionBody = z.infer<typeof SubmitActionBodySchema>;
 
+export const VoiceStatusSchema = z.enum(['playing', 'played', 'off']);
+export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;
+
+/** `POST /api/games/:id/voice` */
+export const VoiceStatusBodySchema = z.object({
+  status: VoiceStatusSchema,
+  seq: z.number().int().min(0).default(0),
+});
+export type VoiceStatusBody = z.infer<typeof VoiceStatusBodySchema>;
+
+/** `POST /api/games/:id/turn` */
+export const TurnStatusSchema = z.enum(['ready', 'blocked']);
+export type TurnStatus = z.infer<typeof TurnStatusSchema>;
+export const TurnStatusBodySchema = z.object({
+  status: TurnStatusSchema,
+});
+export type TurnStatusBody = z.infer<typeof TurnStatusBodySchema>;
+
 /** 错误码：调用方据此区分「重试」与「版本冲突」。 */
 export type ApiErrorCode =
   | 'VALIDATION_FAILED'

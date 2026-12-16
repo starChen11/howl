@@ -101,9 +101,16 @@ export function VoiceStage({
   }, [current, queue]);
 
   useEffect(() => {
-    onActiveChange(current !== null);
-    onCurrentChange(current);
-  }, [current, onActiveChange, onCurrentChange]);
+    if (current !== null) {
+      onActiveChange(true);
+      onCurrentChange(current);
+    } else if (queue.length === 0) {
+      // 注意：current===null 且 queue 非空只是「正在提升下一条」的中间 commit。
+      // 这时不能先报 false，否则 App 会闪出输入区并提前发 turnStatus('ready')。
+      onActiveChange(false);
+      onCurrentChange(null);
+    }
+  }, [current, queue.length, onActiveChange, onCurrentChange]);
 
   useEffect(() => {
     return () => {
@@ -174,6 +181,15 @@ export function VoiceStage({
         report('off');
         setQueue([]);
         setCurrent(null);
+      } else {
+        utterance.onerror = () => {
+          if (cancelled || local !== token.current) return;
+          // speechSynthesis 的失败回调（不是 throw）也要立即 off，不能只走 finish，
+          // 否则 autoAdvance=false 时 heartbeat 会一直挂在 playing。
+          report('off');
+          setQueue([]);
+          setCurrent(null);
+        };
       }
     };
     if (ttsEnabled && typeof api.voiceAudio === 'function') {

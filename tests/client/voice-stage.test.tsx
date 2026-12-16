@@ -183,6 +183,42 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-025：speechSynthesis.onerror 也会立即 off，不继续 heartbeat', () => {
+    const { spoken, api } = setup();
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const props = {
+      gameId: 'g',
+      api,
+      autoAdvance: false,
+      onCurrentChange: () => undefined,
+      onActiveChange: () => undefined,
+    };
+    const view = render(<VoiceStage {...props} announcements={[]} />);
+    view.rerender(<VoiceStage {...props} announcements={[first]} />);
+    act(() => spoken[0]?.onerror?.());
+    expect(api.voiceStatus).toHaveBeenCalledWith('g', 'off', 0);
+    expect(screen.queryByText('第一句')).toBeNull();
+  });
+
+  it('RFC-025：播完当前句且队列非空时，不会短暂把 voiceActive 报成 false', () => {
+    const { spoken, api } = setup();
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
+    const active: boolean[] = [];
+    const props = {
+      gameId: 'g',
+      api,
+      onCurrentChange: () => undefined,
+      onActiveChange: (value: boolean) => active.push(value),
+    };
+    const view = render(<VoiceStage {...props} announcements={[]} />);
+    view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
+    active.length = 0;
+    act(() => spoken[0]?.onend?.());
+    expect(active).not.toContain(false);
+    expect(active.at(-1)).toBe(true);
+  });
+
   it('RFC-025：卸载时清空 voiceCurrent，避免文字被永久过滤', () => {
     const { api } = setup();
     const seen: (number | null)[] = [];

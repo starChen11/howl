@@ -1,4 +1,10 @@
-import type { ApiError, SessionResponse, SubmitActionBody } from '@shared/api';
+import type {
+  ApiError,
+  SessionResponse,
+  SubmitActionBody,
+  TurnStatus,
+  VoiceStatus,
+} from '@shared/api';
 import type { ProjectedContext } from '@shared/project';
 import { parseSseData, type StreamMessage } from '@shared/stream';
 import { TruthViewSchema, type TruthView } from '@shared/truth';
@@ -74,7 +80,7 @@ export class ApiClient {
   }
 
   /** 语音播放心跳/完成（RFC-025）：只影响真人回合门闸，不改游戏状态。 */
-  async voiceStatus(gameId: string, status: 'playing' | 'played' | 'off', seq = 0): Promise<void> {
+  async voiceStatus(gameId: string, status: VoiceStatus, seq = 0): Promise<void> {
     await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/voice`, {
       method: 'POST',
       credentials: 'same-origin',
@@ -103,7 +109,7 @@ export class ApiClient {
   }
 
   /** 真人回合可操作门闸：ready 表示语音已停、弹窗已关、输入区可用。 */
-  async turnStatus(gameId: string, status: 'ready' | 'blocked'): Promise<void> {
+  async turnStatus(gameId: string, status: TurnStatus): Promise<void> {
     await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/turn`, {
       method: 'POST',
       credentials: 'same-origin',
