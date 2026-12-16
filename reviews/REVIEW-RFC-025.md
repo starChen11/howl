@@ -1212,3 +1212,93 @@ M-R11-1 的变异保留了 `voiceActive` 状态与所有服务端门闸，只去
 - AC4：在 `tests/server/phase-timer.test.ts` 加 `startedAtOverride` 用例，最好经由 turn gate 的 `startedAtFor` / `/state` 计时走一遍；断言放行后剩余秒数回满，并确认 M-R11-3 会红（`TEST-STRATEGY.md:639` 才能改 `existing`）。
 - AC10：让 e2e 在 `myTurn` 为真的同时仍处于语音队列（或把 `autoAdvance` 关掉）再断言输入区隐藏；点击推进则要排除自动推进，断言当前条/条数确实因点击前进。或者补一条 `App` 组件测试覆盖 `myTurn && voiceActive` 的渲染分支。
 - RFC-028 补齐 `Rules` / `Complexity` 与正式 AC / 设计 / 测试计划，并在 `RFCS.md` §3 的依赖表补 RFC-028 → RFC-025（RFC-025 直接后继改为 RFC-028）；如需可追溯的变更记录，补 `changes/` 文件。
+
+## Round 12 -- 2026-12-16
+
+**复核对象**：HEAD `726fea5`（Round 11 评审提交 `ccc46bc`；其后为 `9136998` / `f4b0378` / `726fea5`）。**窄复核**：按 lead 指令只逐条复核 Round 11 剩余的 B7 两项——AC4 的计时锁与 AC10 的 e2e 回归锁（含 App 输入门闸变异）；已闭合项不重开。**结论：仍为 `Changes requested`**——AC4 的 `startedAtOverride` 单元锁与 AC10 的点击推进锁都已在变异下打红；但去掉 `App.tsx:739` 的 `voiceActive` 输入门闸仍 1 passed，AC10 的「队列显示期间不露输入区」仍无回归锁。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `726fea5`。开工时与全部探针恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+✓ built in 29ms（client + server，exit 0）
+
+$ pnpm test
+ Test Files  117 passed (117)
+      Tests  1083 passed (1083)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  19 passed (4.3m)（exit 0；voice.spec.ts 16.4s）
+
+$ pnpm exec playwright test tests/e2e/voice.spec.ts --project=chromium --reporter=list --repeat-each=2
+  2 passed (36.0s)（16.4s / 16.2s）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+```
+
+- `git diff --name-status ccc46bc..HEAD`：`RFCS.md`、`RFCs/RFC-025-voice-playback-sync.md`、`TEST-STRATEGY.md`、`tests/e2e/voice.spec.ts`、`tests/server/phase-timer.test.ts`——**`src` 无 diff**。vitest 从 Round 11 的 117 files / 1082 tests 增至 **117 files / 1083 tests**（+1，新 `startedAtOverride` 用例）；meta 7 / 35；e2e 19 passed。
+- 探针改动均在 `/tmp/review-rfc025-r12-backup/` 留有备份，恢复后四个源文件 SHA-256 与探针前一致；详见 §3。
+
+### 2. Round 11 的剩余 B7 逐条复核
+
+| Round 11 剩余项 | 本轮事实（HEAD `726fea5`） | 判定 |
+|---|---|---|
+| AC4：`phase-timer.test.ts` 无 gate 后计时断言，M-R11-3 打不红 | 新增 `tests/server/phase-timer.test.ts:77-86`「RFC-025 · 语音门闸后的真人回合计时」：先断言事件起点下 `remainingSeconds === 60`，再传 `startedAtOverride = NOW - 1_000` 断言回满到 `119`；`TEST-STRATEGY.md:639` 改 `existing`。**M-R12-1**（重放 M-R11-3，把 `timer.ts:83` 的 override 改成自赋值）→ phase-timer `1 failed / 26 passed`（`:85` `expected 60 to be 119`） | ✅ 闭合（Round 11 要求的 `startedAtOverride` 单元锁已有效；另见非阻塞接线观察） |
+| AC10：点击推进无锁（M-R11-2 仍绿） | 新 e2e（`tests/e2e/voice.spec.ts:10-60`）注入假 `speechSynthesis`：`speaking` 恒 true（`__enableAuto` 后才变），`speak()` 计数。`:70-73` 先等 800ms 断言 `__voiceCount === 1`，`:74-79` 点舞台后等 `__voiceCount >= 2`（3s），之后才 `__finishVoice()` 清队列。**M-R12-3**（删除 `VoiceStage.tsx:312` 顶层 onClick 的 `advance()`）→ **1 failed**（`:75` waitForFunction 3000ms TimeoutError，计数从未到 2） | ✅ 闭合（点击推进已被强制） |
+| AC10：「语音舞台可见时输入区隐藏」无锁（M-R11-1 仍绿） | `tests/e2e/voice.spec.ts:67` 的 `toHaveCount(0)` 仍在 `waitForMyTurn(page, 45_000)`（`:89`）之前，且队列在 `:82-87` 已清空。**M-R12-2**（`App.tsx:739` `voiceActive ? (` → `false ? (`，保留其它逻辑）→ **1 passed（16.4s）**，该断言仍空转。`TEST-STRATEGY.md:645` 还把原计划的「语音舞台可见时输入区隐藏」删掉，只保留点击推进 / 回输入，未记录理由 | ❌ 未闭合（B7 仍阻断） |
+
+**本轮闭合**：AC4 单元锁、AC10 点击推进锁。**仍阻断**：AC10 输入门闸。
+
+### 3. 变异探针
+
+探针前均断言目标串恰好命中 1 处；每次从 `/tmp/review-rfc025-r12-backup/` 的文件备份恢复并核对 SHA-256；e2e 的 `webServer` 每次重建，所以下列结果来自变异后的 bundle。
+
+| 探针 | 注入 | 定向测试 | 结果 | 判定 |
+|---|---|---|---|---|
+| M-R12-1 | `src/server/project/timer.ts:83`：`if (startedAtOverride !== undefined) startedAt = startedAtOverride;` → `startedAt = startedAt;`（忽略门闸起点） | `pnpm exec vitest run --project unit tests/server/phase-timer.test.ts` | **1 failed / 26 passed**（`phase-timer.test.ts:85` expected 60 to be 119） | AC4 单元锁有牙 |
+| M-R12-2 | `src/client/App.tsx:739`：`voiceActive ? (` → `false ? (`（移除 `myTurn && voiceActive` 时隐藏 SpeechInput 的分支） | `pnpm exec playwright test tests/e2e/voice.spec.ts --project=chromium --reporter=list` | **1 passed（16.4s）** | 输入门闸无锁 |
+| M-R12-3 | `src/client/components/VoiceStage.tsx:312`：顶层 `onClick` 里的 `advance();` → `void 0;`（保留按钮 / 键盘路径） | 同上 | **1 failed（6.8s）**：`voice.spec.ts:75` waitForFunction 3s 超时，`__voiceCount` 未到 2 | 点击推进有锁 |
+| M-R12-4（补充，非 Round 11 要求） | `src/server/routes/games.ts:199`：`/state` 传给 `phaseTimer` 的 `startedAt ?? Date.now()` → `undefined`（丢弃 turn gate 起点） | `pnpm exec vitest run --project unit` | **97 files / 884 tests passed** | gate→`/state`→`phaseTimer` 接线仍无测试锁（非阻塞，见建议） |
+
+恢复后四个源文件 SHA-256：`App.tsx` `ef672f515500279056ab3d43adb1929969aa742cb2faf53e2f778bf8ccaa1823`、`VoiceStage.tsx` `10ba019841ccef7e43be8661644080ec0418499a4a5b27d4d498c71395d5e285`、`timer.ts` `8ae01e9a5642a64ce11b7eec501cb1a39859808cc1c1fdfac3d1ae01e5a5d051`、`games.ts` `dbe25cf02cb7d4111ac82a90754fcd775849bf1cbe10a0044a543d2b1cd0dd4d`（均与探针前一致）；`git status --porcelain` 为空；定向复跑 `phase-timer` 27 passed、voice e2e 2 passed，重建/全量门禁见 §1。
+
+### 4. 冲突、文档与结论
+
+- 本轮未发现新冲突。**C-244、C-241 仍 Open**；C-241 使 RFC-027 继续受前置约束。C-243 保持 Closed（本轮未重查）。
+- `726fea5` 把 RFC-025 / RFCS.md 状态改回 `Implemented` 送审；本轮按 B7 未闭合改回 `Changes requested`，`RFCS.md` 版本升至 v2.192（新增 §8.77 与本轮变更历史）。
+- `TEST-STRATEGY.md:645` 的 AC10 计划文本被删去「语音舞台可见时输入区隐藏」，但没有对应的裁决记录；计划变窄不能替代行为回归锁，反而应把被删的覆盖声明补回或说明为何不可测。
+
+- **RFC Adherence**：NEEDS WORK —— AC4 与 AC10 点击推进已锁；AC10「语音队列显示时输入区隐藏」仍是无牙断言。
+- **RULES Compliance**：NEEDS WORK —— TEST-1（B7）：AC10 输入门闸的自动化测试不能在该行为退化时失败。
+- **Security**：PASS（本轮 `src` 无 diff，未重开）。
+- **Performance**：PASS（本轮 `src` 无 diff，未重开）。
+- **Maintainability**：NEEDS WORK —— `toHaveCount(0)` 在前置条件成立前空转；计划文字无声收窄；AC4 接线路由无锁。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 12 门禁全绿（typecheck / lint / format / build；117 files / 1083 tests + meta 7 / 35；e2e **19 passed**；voice e2e 重复 2 次全绿；selfplay 1 局；`src` 相对 Round 11 无 diff）。AC4 的新 `startedAtOverride` 用例经 M-R12-1 打红（1 failed），Round 11 的计时锁闭合；AC10 的新假 speechSynthesis e2e 经 M-R12-3 打红（1 failed），点击推进锁闭合。但 M-R12-2（去掉 `App.tsx:739` 的 voiceActive 输入门闸）仍 **1 passed**：`toHaveCount(0)` 在 `waitForMyTurn` 之前、语音队列已清空之后执行，没有走到 `myTurn && voiceActive` 的分支；AC10 的输入门闸仍无回归锁。**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open。**
+
+**Blocking Issues**：
+
+1. **B7 / TEST-1（仍阻断）** —— AC10 的「语音舞台显示 / 队列未清空时隐藏真人输入区」仍没有被任何测试锁住：M-R12-2 移除 `App.tsx:739` 的 `voiceActive` 门闸后 `tests/e2e/voice.spec.ts` 仍 1 passed，`tests/e2e/voice.spec.ts:67` 的 `toHaveCount(0)` 在 `waitForMyTurn`（`:89`）之前空转；`TEST-STRATEGY.md:645` 还把这一覆盖从计划中删掉。本轮已闭合：AC4 的 `startedAtOverride` 锁（M-R12-1 → 1 failed）、AC10 的点击推进锁（M-R12-3 → 1 failed）。
+
+**Improvement Suggestions（非阻塞）**：
+
+- AC10：让 e2e 在 `myTurn` 为真且队列仍非空（不要把队列在 `waitForMyTurn` 之前清空，或先走到玩家回合再注入语音）时断言「你的发言」输入区不存在 / 为「语音播报结束后…」提示；或补一条 `App` 组件测试覆盖 `myTurn && voiceActive` 的渲染分支，并确认 M-R12-2 会红。把 `TEST-STRATEGY.md:645` 的「输入区隐藏」声明补回。
+- AC4：M-R12-4 显示把 `/state` 的 `startedAt` override 丢掉时 97 files / 884 unit tests 全绿；建议补一条经 `TurnGate.startedAtFor` → `/state`（或 `/turn` ready 后读 `GET /api/games/:id`）的集成断言，锁住「放行后剩余秒数回满」的接线。
+- 顺带：`startedAtOverride` 用例只构造了 `phaseChanged(... NOW-60s)` 的合成事件，不经过 `played` / `TurnGate`；建议在补集成用例时把这条也带上。
