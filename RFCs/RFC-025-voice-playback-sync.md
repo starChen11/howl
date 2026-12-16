@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: Changes requested
+**Status**: Implemented
 
 ## 1. 摘要
 
@@ -159,3 +159,5 @@ POST /api/games/:id/voice
   `voice-wait-placement.test.ts` 锁住 AI 路径无 `waitForPlayback`。
 - C-245 的口径按已接受的 CR-022 统一：本地 TTS/音频失败先回退浏览器语音；
   浏览器语音本身不可用、抛错或 `onerror` 才 `off`。已同步 §4.1 / AC6。
+- Round 4 送审补充：`PRD.md` FR-44、`FEATURES.md` F60 AC5、`RFCs/RFC-027` §3.5、
+  `changes/CHANGE-REQUEST-022.md` §7 已按同一口径同步，修复 C-246 的文档冲突。
