@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: Changes requested
+**Status**: Implemented
 
 ## 1. 摘要
 
@@ -149,3 +149,5 @@ POST /api/games/:id/voice
 - `/voice` 与 `/turn` 缺 body 返回 400，`/voice` 的非整数/负 seq 返回 400（`games.ts`）。
 - 新增 `voice-gate.test.ts` 的失联后 wait 用例与 `voice-stage.test.tsx` 三个阻塞回归用例；
   unit/client 114 files / 1071 tests 通过。测试计划中 orchestrator、路由、e2e 的缺口仍待补。
+- Round 2 送审补充：新增 `voice-http.test.ts`（缺 body/非法 seq 400、合法 200、跨会话 404，
+  `/turn` 缺 body 400）；修复已覆盖原 B1–B6；unit/client 115 files / 1073 tests 通过。
