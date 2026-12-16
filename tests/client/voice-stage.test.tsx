@@ -126,6 +126,80 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-025：语音仍在 speaking 时，长语音不会被固定 watchdog 截断', () => {
+    vi.useFakeTimers();
+    try {
+      const { spoken, api } = setup();
+      Object.defineProperty(window.speechSynthesis, 'speaking', {
+        configurable: true,
+        value: true,
+      });
+      const long = { seq: 1, seat: 2, text: '长'.repeat(300), kind: 'wolf-chat' as const };
+      const props = {
+        gameId: 'g',
+        api,
+        onCurrentChange: () => undefined,
+        onActiveChange: () => undefined,
+      };
+      const view = render(<VoiceStage {...props} announcements={[]} />);
+      view.rerender(<VoiceStage {...props} announcements={[long]} />);
+      act(() => {
+        vi.advanceTimersByTime(120_000);
+      });
+      expect(spoken).toHaveLength(1);
+      expect(screen.getByText('长'.repeat(300))).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('RFC-025：没有语音能力且关闭自动推进时仍会 off，并退出语音舞台', () => {
+    const { api } = setup();
+    const originalSynth = window.speechSynthesis;
+    const originalUtterance = globalThis.SpeechSynthesisUtterance;
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined });
+    Reflect.deleteProperty(globalThis, 'SpeechSynthesisUtterance');
+    try {
+      const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+      const active: boolean[] = [];
+      const props = {
+        gameId: 'g',
+        api,
+        autoAdvance: false,
+        onCurrentChange: () => undefined,
+        onActiveChange: (value: boolean) => active.push(value),
+      };
+      const view = render(<VoiceStage {...props} announcements={[]} />);
+      view.rerender(<VoiceStage {...props} announcements={[first]} />);
+      expect(api.voiceStatus).toHaveBeenCalledWith('g', 'off', 0);
+      expect(screen.queryByText('第一句')).toBeNull();
+      expect(active.at(-1)).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: originalSynth,
+      });
+      globalThis.SpeechSynthesisUtterance = originalUtterance;
+    }
+  });
+
+  it('RFC-025：卸载时清空 voiceCurrent，避免文字被永久过滤', () => {
+    const { api } = setup();
+    const seen: (number | null)[] = [];
+    const props = {
+      gameId: 'g',
+      api,
+      onCurrentChange: (current: { seq: number } | null) => seen.push(current?.seq ?? null),
+      onActiveChange: () => undefined,
+    };
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const view = render(<VoiceStage {...props} announcements={[]} />);
+    view.rerender(<VoiceStage {...props} announcements={[first]} />);
+    expect(seen.at(-1)).toBe(1);
+    view.unmount();
+    expect(seen.at(-1)).toBeNull();
+  });
+
   it('RFC-027：ttsEnabled 时请求 voiceAudio 并用 <audio> 播放，不走浏览器 speech', async () => {
     const { spoken, api } = setup();
     const audios: FakeAudio[] = [];

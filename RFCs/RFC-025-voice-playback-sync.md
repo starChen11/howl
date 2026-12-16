@@ -136,3 +136,16 @@ POST /api/games/:id/voice
 `/turn`、VoiceStage/TurnGate、可见性过滤和自动下一条）已在 main；本轮将其状态置
 `Implemented` 送独立评审核验。`TEST-STRATEGY.md` 的 RFC-025 小节仍按最初计划记录，
 评审会按当前测试实际覆盖逐条指出缺口。
+
+### 2026-12-16 Round 1 阻塞修复（进行中）
+
+- 删除按字数的 watchdog：长时间 `speechSynthesis.speaking === true` 不再被 60s/120s 截断；
+  `tests/client/voice-stage.test.tsx` 加 300 字、120s 的回归锁。
+- `VoiceGate.waitForPlayback()` 不再重置 `lastSeen`；静默 16s 后再等待会立即按超时放行。
+- 无语音能力/`speak()` 抛错时立即 `off`、清空队列并退出舞台；`autoAdvance=false` 也不再挂着
+  playing 心跳。卸载时 `onCurrentChange(null)`，关闭语音不会把后续文字永久过滤；
+  current 切换不再经 effect cleanup 瞬时清 `voiceActive`。
+- 删除 AI `SPEECH` 提交前的 `waitForPlayback()`：AI 轮次不再被客户端语音阻塞。
+- `/voice` 与 `/turn` 缺 body 返回 400，`/voice` 的非整数/负 seq 返回 400（`games.ts`）。
+- 新增 `voice-gate.test.ts` 的失联后 wait 用例与 `voice-stage.test.tsx` 三个阻塞回归用例；
+  unit/client 114 files / 1071 tests 通过。测试计划中 orchestrator、路由、e2e 的缺口仍待补。

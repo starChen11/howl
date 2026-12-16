@@ -33,4 +33,12 @@ describe('RFC-025 · VoiceGate', () => {
     await vi.advanceTimersByTimeAsync(16_000);
     await expect(waiting).resolves.toBe(true);
   });
+
+  it('先静默超过 15 秒再进入等待时会立即按超时放行，不重置计时', async () => {
+    vi.useFakeTimers();
+    const gate = new VoiceGate();
+    gate.status('playing', 1);
+    await vi.advanceTimersByTimeAsync(16_000);
+    await expect(gate.waitForPlayback()).resolves.toBe(true);
+  });
 });
