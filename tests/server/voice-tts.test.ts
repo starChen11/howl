@@ -47,6 +47,7 @@ describe('RFC-027 · voice synthesis request', () => {
         'AI_THOUGHT',
         {
           seat: 3,
+          phase: 'DAY_SPEECH',
           claim: { role: 'seer', checks: [{ target: 2, result: 'wolf' }] },
         },
         'self:3',
@@ -64,6 +65,7 @@ describe('RFC-027 · voice synthesis request', () => {
         'AI_THOUGHT',
         {
           seat: 3,
+          phase: 'DAY_SPEECH',
           claim: { role: 'seer', checks: [{ target: 2, result: 'wolf' }] },
         },
         'self:3',
@@ -73,6 +75,25 @@ describe('RFC-027 · voice synthesis request', () => {
     const result = voiceSynthesisRequest({ playerSeat: 1, events }, stateWithVoice(), 2);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.request.instruction).toContain('被查杀后的反驳');
+  });
+
+  it('旧阶段的 claim 不进入当前阶段的 otherClaims', () => {
+    const events = [
+      event(
+        1,
+        'AI_THOUGHT',
+        {
+          seat: 3,
+          phase: 'DAY_LAST_WORDS',
+          claim: { role: 'seer', checks: [{ target: 2, result: 'wolf' }] },
+        },
+        'self:3',
+      ),
+      event(2, 'SPEECH', { seat: 2, text: '我来说两句。' }),
+    ];
+    const result = voiceSynthesisRequest({ playerSeat: 1, events }, stateWithVoice(), 2);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.request.instruction).not.toContain('被查杀后的反驳');
   });
 
   it('拒绝别人的狼聊、玩家自己的发言和非发言事件', () => {

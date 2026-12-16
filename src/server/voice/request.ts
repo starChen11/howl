@@ -41,21 +41,24 @@ function otherClaimsNear(
   record: VoiceEventRecord,
   seq: number,
   speakerSeat: SeatId,
+  phase: string,
 ): { seat: number; claim: Claim }[] {
   const claims: { seat: number; claim: Claim }[] = [];
   for (const event of record.events) {
     if (event.seq >= seq || event.type !== 'AI_THOUGHT') continue;
-    const payload = event.payload as { seat?: number; claim?: Claim };
+    const payload = event.payload as { seat?: number; claim?: Claim; phase?: string };
     if (
       typeof payload.seat !== 'number' ||
       payload.seat === speakerSeat ||
-      payload.claim === undefined
+      payload.claim === undefined ||
+      payload.phase !== phase
     ) {
       continue;
     }
     claims.push({ seat: payload.seat, claim: payload.claim });
   }
-  return claims;
+  // 只要当前阶段最近的声明，避免很久以前的对话持续改变这一句的语气。
+  return claims.slice(-8);
 }
 
 /**
@@ -94,7 +97,7 @@ export function voiceSynthesisRequest(
     personaId: seat.personaId,
     phase,
     speakerSeat,
-    otherClaims: otherClaimsNear(record, seq, speakerSeat),
+    otherClaims: otherClaimsNear(record, seq, speakerSeat, phase),
     ...(claim === undefined ? {} : { claim }),
   });
   return {
