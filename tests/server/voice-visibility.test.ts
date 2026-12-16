@@ -31,4 +31,11 @@ describe('RFC-025 · 语音可见性', () => {
     expect(isVisibleTo(seerEvent, 4, state)).toBe(true);
     expect(isVisibleTo(seerEvent, 5, state)).toBe(false);
   });
+
+  it('女巫的用药信息只对女巫可见', () => {
+    const state = stateWithRoles(FIXTURE_ROLES, 'slaughter-side');
+    const witchEvent = event('WITCH_POTION_USED', 'witch', { potion: 'heal', target: 3 });
+    expect(isVisibleTo(witchEvent, 5, state)).toBe(true);
+    expect(isVisibleTo(witchEvent, 4, state)).toBe(false);
+  });
 });
