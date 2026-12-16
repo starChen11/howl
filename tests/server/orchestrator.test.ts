@@ -953,3 +953,95 @@ describe('玩家弃权后不会被重复投票卡住', () => {
     expect(registry.stateOf(result.record).phase).not.toBe('DAY_VOTE');
   });
 });
+
+describe('RFC-019 B3 · 玩家确认后不再被询问', () => {
+  it('等待中输入 confirmed:true 立刻结束本轮，同一投票阶段不再向玩家索要输入', async () => {
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 3,
+      playerSeat: 1,
+    });
+    expect(registry.stateOf(record).seats.find((seat) => seat.seat === 1)?.role).toBe('wolf');
+
+    let confirmed = false;
+    let voteAsks = 0;
+    let releaseRead: (() => void) | undefined;
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: {
+        async read() {
+          const latest = await registry.getGame(record.gameId);
+          if (latest === undefined) return { kind: 'timeout', text: '' };
+          const state = registry.stateOf(latest);
+          if (state.phase === 'NIGHT_WOLF_CHAT') return { kind: 'skip' };
+          if (state.phase === 'NIGHT_WOLVES' || state.phase === 'NIGHT_WOLF_RUNOFF') {
+            voteAsks += 1;
+            if (!confirmed) {
+              confirmed = true;
+              const submitted = await registry.submit(
+                session,
+                latest,
+                {
+                  type: 'WOLF_VOTE',
+                  ts: Date.now(),
+                  seat: 1,
+                  target: 2,
+                  confirmed: true,
+                } as never,
+                state.seq,
+              );
+              expect(submitted.ok).toBe(true);
+            }
+            // 让 stale 轮询接手；如果仍等输入，runGame 会卡在这里。
+            await new Promise<void>((resolve) => {
+              releaseRead = resolve;
+            });
+            return { kind: 'timeout', text: '' };
+          }
+          return { kind: 'skip' };
+        },
+        close() {
+          releaseRead?.();
+        },
+      },
+      output: { emit() {}, async flush() {} },
+      decide: async (input) => {
+        if (input.phase === 'NIGHT_WOLVES' || input.phase === 'NIGHT_WOLF_RUNOFF') {
+          return {
+            action: {
+              type: 'WOLF_VOTE',
+              ts: 0,
+              seat: input.seat as never,
+              target: 2 as never,
+              confirmed: true,
+            },
+          };
+        }
+        return scriptedAgent(input);
+      },
+      // 确认后离开 NIGHT_WOLVES 即停；避免进入下一夜后把同一位玩家合法地再问一次。
+      maxSteps: 5,
+      wolfChatMs: 1_000,
+      wolfReadyMs: 0,
+      wolfVoteDelayMs: 0,
+    });
+
+    expect(confirmed).toBe(true);
+    expect(voteAsks).toBe(1);
+    expect(
+      result.record.events.some(
+        (event) =>
+          event.type === 'WOLF_VOTE_CAST' &&
+          (event.payload as { seat: number; confirmed?: boolean }).seat === 1 &&
+          (event.payload as { confirmed?: boolean }).confirmed === true,
+      ),
+    ).toBe(true);
+    expect(['NIGHT_WOLVES', 'NIGHT_WOLF_RUNOFF']).not.toContain(
+      registry.stateOf(result.record).phase,
+    );
+  }, 20_000);
+});

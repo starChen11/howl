@@ -117,10 +117,14 @@ typecheck / lint / format:check / build → 0
 | **B4** | 第二夜显示上一夜聊天/准备；`wolfCount` 含死狼 | 客户端按「上一次唱票/刀口」截断，只取本夜事件；`wolfCount` 只数存活队友；补第二夜用例 |
 | N-4 | `to-action` 重复 `case 'ready'` | 已删 |
 
-### 8.2 脚本局改为立即准备（2026-11-23）
+### 8.2 脚本局准备门槛（2026-11-23 的 0 秒偏离已撤销）
 
-`HOWL_FAKE_AI=1` 时脚本队友进入讨论即准备，玩家侧的「准备完成」门槛也从 5 秒降为 0；
-真实模型局仍是 30 秒门槛、模型自己决定准备。整局脚本对局耗时从 13 秒降到约 1–2 秒。
+2026-11-23 曾把 `HOWL_FAKE_AI=1` 时的脚本队友准备和玩家侧「准备完成」门槛都降为 0。
+该改动没有对应的已接受 Change Request，与 `RULES.md` RUL-14 及 `CHANGE-REQUEST-012`
+（脚本局 5 秒）冲突（C-248）。2026-12-16 按权威顺序 RULES > RFC 恢复：
+`src/server/game-loop.ts` 的 `wolfReadyMs` 默认 5000（`HOWL_WOLF_READY_MS` 可覆盖，e2e 用 0），
+`src/client/App.tsx` 的脚本局 `readyAfterSeconds` 为 5；真实模型局仍是 30 秒门槛、
+模型自己决定准备。
 
 ### 8.3 投票超时语义同步（2026-12-16，C-250）
 

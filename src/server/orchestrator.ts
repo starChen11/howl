@@ -1558,15 +1558,18 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   }
 
   const lastSpeech: Record<number, string> = {};
+  const aiMessages: Record<number, number> = {};
   for (const entry of registry.stateOf(record).wolfChat ?? []) {
     lastSpeech[entry.seat] = entry.text;
+    // 开场也计入「每个 AI 每夜最多 3 条」；不然后续触发的发言会让它变成 4 条以上。
+    aiMessages[entry.seat] = (aiMessages[entry.seat] ?? 0) + 1;
   }
-  const aiMessages: Record<number, number> = {};
   let lastChatSeq = Math.max(0, ...(record.events ?? []).map((event) => event.seq));
 
   const reconsider = async (seat: number, author: number): Promise<void> => {
     if (author === seat) return;
-    if ((aiMessages[seat] ?? 0) >= 3 && author !== playerSeat) return;
+    // 玩家发言只负责触发重新思考，不能绕过每夜 3 条的上限。
+    if ((aiMessages[seat] ?? 0) >= 3) return;
     const current = registry.stateOf(record);
     const decision = await decideWithinChat({
       seat,

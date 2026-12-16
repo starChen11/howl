@@ -88,7 +88,15 @@ export function applyEvent(state: GameState, event: GameEvent): GameState {
         delete next.wolfRunoff;
         return next;
       }
-      return { ...base, wolfVotes: [], wolfRunoff: event.payload.tied };
+      // RFC-019 §2.1：重投继承上轮选择（仅并列者的票），但继承的是**未确认**
+      // 意向——本席不改不确认就不计票，确认后才可能进入 allWolvesConfirmed。
+      return {
+        ...base,
+        wolfVotes: event.payload.votes
+          .filter((vote) => event.payload.tied?.includes(vote.target as SeatId) === true)
+          .map((vote) => ({ seat: vote.seat, target: vote.target, confirmed: false })),
+        wolfRunoff: event.payload.tied,
+      };
     case 'WOLF_KILL_CHOSEN':
       return patchNight(base, { killTarget: event.payload.target });
     case 'WITCH_POTION_USED':

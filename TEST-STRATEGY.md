@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.27 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.201 · 最后更新 2026-12-16
+> 版本 v1.28 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.203 · 最后更新 2026-12-16
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -484,6 +484,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v1.28 | RFC-019 Round 1 修复回填：AC3 真 `confirmed:false` 计票过滤；AC4 普通轮/重投 P-TIMEOUT 自动确认；AC5 平票重投继承并列者未确认选择；AC6 App 选择→改选→确认 `confirmed:true` 与玩家确认后不再询问；AC7 脚本局 5 秒准备（C-248，RFC-018 同步）；AC8 同文不重复、每 AI 每夜 3 条（开场计入） |
 | 2026-11-18 | v1.19 | RFC-007 Round 1 评审回填：C-28 / 1000 属性 / AC-4 / AC-5 / AC-6 / AC-7 / AC-15 等计划行并非 `existing`；C-28 仍 Open，阻塞 RFC-007。详见 `reviews/REVIEW-RFC-007.md` |
 | 2026-11-19 | v1.20 | RFC-008 多轮修复后回填：测试文件拆分（strengthen / release-and-entry / finished-game）；基线 498 → 500 |
 | 2026-11-19 | v1.19 | RFC-008 实现后回填：16 条 AC 全部 `existing`；基线 458 → 477 |
@@ -537,7 +538,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 2 | 同上：部分狼准备不推进；全员准备 → NIGHT_WOLVES | unit | existing | Must |
 | 3 | `tests/server/wolf-chat-room.test.ts`：短时限下自动准备并推进 | integration | existing | Must |
 | 4 | `tests/client/shoot.test.tsx`：倒计时、`已准备 x/y`、30 秒前按钮禁用 | unit(jsdom) | existing | Must |
-| 5 | 同上：`readyAfterSeconds=0` 时可点（纯脚本局 5 秒） | unit(jsdom) | existing | Must |
+| 5 | 同上：30 秒前不可点；App 脚本局传 5（C-248，`HOWL_WOLF_READY_MS=0` 仅 e2e 压时） | unit(jsdom) | existing | Must |
 | 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-chat-room.test.ts`：弃权票不计；全员弃权不产生刀口 | unit | existing | Must |
 | 7 | `tests/engine/wolf-vote.test.ts`：重投阶段弃权被拒 | unit | existing | Must |
 | 8 | `tests/server/wolf-chat-room.test.ts`：AI 在讨论阶段能推进/回应（脚本路径） | integration | existing | Must |
@@ -546,14 +547,14 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/engine/wolf-vote.test.ts`：未确认可改，其他人可见 | unit | existing | Must |
-| 2 | 同上：确认后锁定，再改被拒 | unit | existing | Must |
-| 3 | 同上：只计确认票；全员确认立即结算 | unit | existing | Must |
-| 4 | `tests/server/wolf-chat-room.test.ts`：到点自动确认当前选择（普通轮 / 重投，含等待开始后才写入的选择） | integration | existing | Must |
-| 5 | `tests/engine/wolf-vote.test.ts`：重投不能弃权 | unit | existing | Must |
-| 6 | `tests/client/shoot.test.tsx`：选择→确认两步；票型区分确认状态 | unit(jsdom) | existing | Must |
-| 7 | `tests/server/orchestrator.test.ts`：玩家确认后不再被询问 | integration | existing | Must |
-| 8 | `tests/server/wolf-chat-room.test.ts`：AI 能看到最新狼发言并回应 | integration | existing | Must |
+| 1 | `tests/engine/wolf-vote.test.ts`：未确认可改；`tests/server/wolf-vote-visibility.test.ts`：未确认 / 已确认事件仅狼可见（真实 step 投影矩阵） | unit | existing | Must |
+| 2 | 同上：确认后锁定，再改被拒；`WOLF_VOTE_CONFIRMED` 仅狼可见 | unit | existing | Must |
+| 3 | `tests/engine/wolf-vote.test.ts`：`confirmed:false` 的未确认票不计票，全员确认才结算 | unit | existing | Must |
+| 4 | `tests/server/wolf-chat-room.test.ts`：到点自动确认当前选择（普通轮 / 重投，含等待开始后才写入的选择；P-TIMEOUT） | integration | existing | Must |
+| 5 | `tests/engine/wolf-vote.test.ts`：重投不能弃权；平票继承并列者的未确认选择（`confirmed:false`、可改），确认后才计票 | unit | existing | Must |
+| 6 | `tests/client/shoot.test.tsx`：`pending:null` 且 `wolfVoteOpen` 时点选发 `WOLF_VOTE`；选目标 → 改选 → 确认提交 `confirmed:true` → 确认后不再询问；`tests/server/orchestrator.test.ts`：玩家确认后同一投票阶段不再被询问 | unit(jsdom) + integration | existing | Must |
+| 7 | `tests/client/shoot.test.tsx` + `tests/server/game-loop.test.ts`：脚本局准备门槛 5 秒（`HOWL_WOLF_READY_MS` 可压时）；脚本狼随机选择并确认 | unit(jsdom) + integration | existing | Must |
+| 8 | `tests/server/wolf-chat-room.test.ts`：固定 `decide` 返回同文不重复；每句不同时每 AI 每夜最多 3 条（开场计入，玩家发言不能绕过） | integration | existing | Must |
 
 ## RFC-020: 放逐平票的 PK 发言
 

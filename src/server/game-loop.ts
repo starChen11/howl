@@ -27,6 +27,11 @@ export interface GameLoopOptions {
   maxSteps?: number;
 }
 
+/** RUL-14：脚本局 5 秒后准备；e2e 可用 `HOWL_WOLF_READY_MS=0` 压短。 */
+export function resolveWolfReadyMs(env: Record<string, string | undefined> = process.env): number {
+  return Number(env['HOWL_WOLF_READY_MS'] ?? 5_000);
+}
+
 export class GameLoop {
   private readonly running = new Set<string>();
   private readonly options: GameLoopOptions;
@@ -72,9 +77,9 @@ export class GameLoop {
         decide,
         // RUL-14 的时限：生产读环境变量（e2e 用极短时限），引擎本身不读时钟。
         wolfChatMs: phaseTimers.wolfChatMs,
-        // 脚本替身立即准备；真实模型保留思考与准备的时间。按本局来源决定，而不是
-        // 由进程级环境开关一刀切，否则同一服务里选择了离线演练仍会装成真人节奏。
-        wolfReadyMs: aiMode === 'scripted' ? 0 : Number(process.env['HOWL_WOLF_READY_MS'] ?? 5_000),
+        // RUL-14：脚本替身 5 秒后准备（RUL-17 之前就是 5 秒）；e2e 可用
+        // HOWL_WOLF_READY_MS=0 压短。真实模型由 wolfAiReady='model' 自己决定准备。
+        wolfReadyMs: resolveWolfReadyMs(),
         wolfVoteMs: phaseTimers.wolfVoteMs,
         phaseTimers,
         wolfVoteDelayMs: Number(process.env['HOWL_WOLF_VOTE_DELAY_MS'] ?? 0),

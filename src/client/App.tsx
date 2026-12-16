@@ -771,7 +771,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             )}
             chatSeconds={view.timer?.totalSeconds ?? 100}
             currentRemaining={remaining}
-            readyAfterSeconds={view.ai?.mode === 'scripted' ? 0 : 30}
+            readyAfterSeconds={view.ai?.mode === 'scripted' ? 5 : 30}
             readySeats={currentNightWolfEvents(ctx.privateEvents)
               .filter((event) => event.type === 'WOLF_READY_MARKED')
               .map((event) => (event.payload as { seat: number }).seat)}
@@ -824,7 +824,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             onChat={(text) => void nightAction({ type: 'WOLF_CHAT', text })}
             onTarget={(target) =>
               void nightAction(
-                ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff'
+                ctx.wolfVoteOpen === true
                   ? (setWolfTarget(target), { type: 'WOLF_VOTE', target, confirmed: false })
                   : {
                       type: ctx.pending === 'kill' ? 'WOLF_KILL' : 'SEER_CHECK',

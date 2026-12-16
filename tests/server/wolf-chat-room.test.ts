@@ -141,6 +141,126 @@ describe('RFC-018 AC-8 · AI 能看到玩家刚发的消息', () => {
   }, 20_000);
 });
 
+describe('RFC-019 AC8 · 重复结论不刷屏（B4）', () => {
+  it('固定 decide 返回同文：玩家发言触发重新思考后也不重复发同一句', async () => {
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 3,
+      playerSeat: 1,
+    });
+    const aiSeats = registry
+      .stateOf(record)
+      .seats.filter((seat) => seat.alive && seat.role === 'wolf' && seat.seat !== 1)
+      .map((seat) => seat.seat);
+    expect(aiSeats).toHaveLength(2);
+    let reads = 0;
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: {
+        async read() {
+          reads += 1;
+          return reads === 1 ? { kind: 'speak', text: '玩家补充一句' } : { kind: 'skip' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      decide: async (input) => {
+        if (input.phase === 'NIGHT_WOLF_CHAT') {
+          return {
+            action: {
+              type: 'WOLF_CHAT',
+              ts: 0,
+              seat: input.seat as never,
+              text: '统一口径：今晚刀 5 号',
+            },
+          };
+        }
+        return scriptedAgent(input);
+      },
+      wolfChatMs: 10_000,
+      wolfReadyMs: 0,
+      maxSteps: 5,
+    });
+
+    const chats = result.record.events
+      .filter((event) => event.type === 'WOLF_CHAT_POSTED')
+      .map((event) => event.payload as { seat: number; text: string });
+    for (const seat of aiSeats) {
+      const own = chats.filter((chat) => chat.seat === seat);
+      // 开场那句之后，玩家发言引发的 reconsider 不能把同一句话再发一遍。
+      expect(own.map((chat) => chat.text)).toEqual(['统一口径：今晚刀 5 号']);
+    }
+    expect(chats.filter((chat) => chat.seat === 1)).toHaveLength(1);
+    expect(chats.filter((chat) => chat.seat !== 1)).toHaveLength(aiSeats.length);
+  }, 20_000);
+
+  it('固定 decide 每句不同：每 AI 每夜最多 3 条，开场计入且玩家发言不能绕过上限', async () => {
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 3,
+      playerSeat: 1,
+    });
+    const aiSeats = registry
+      .stateOf(record)
+      .seats.filter((seat) => seat.alive && seat.role === 'wolf' && seat.seat !== 1)
+      .map((seat) => seat.seat);
+    expect(aiSeats).toHaveLength(2);
+    let reads = 0;
+    const callsBySeat = new Map<number, number>();
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: {
+        async read() {
+          reads += 1;
+          // 连续多次玩家发言：每一句都会触发 reconsider；第 6 次开始准备，进入投票。
+          return reads <= 5 ? { kind: 'speak', text: `玩家补充 ${reads}` } : { kind: 'skip' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      decide: async (input) => {
+        if (input.phase === 'NIGHT_WOLF_CHAT') {
+          const next = (callsBySeat.get(input.seat) ?? 0) + 1;
+          callsBySeat.set(input.seat, next);
+          return {
+            action: {
+              type: 'WOLF_CHAT',
+              ts: 0,
+              seat: input.seat as never,
+              text: `座位 ${input.seat} 的第 ${next} 次补充`,
+            },
+          };
+        }
+        return scriptedAgent(input);
+      },
+      wolfChatMs: 10_000,
+      wolfReadyMs: 0,
+      maxSteps: 5,
+    });
+
+    const chats = result.record.events
+      .filter((event) => event.type === 'WOLF_CHAT_POSTED')
+      .map((event) => event.payload as { seat: number; text: string });
+    for (const seat of aiSeats) {
+      const own = chats.filter((chat) => chat.seat === seat);
+      expect(own).toHaveLength(3);
+      expect(new Set(own.map((chat) => chat.text)).size).toBe(3);
+    }
+    // 没有上限时反复的玩家发言会换来更多 AI 消息；上限被绕过时这里会大于 3。
+    expect(chats.filter((chat) => chat.seat !== 1).length).toBe(aiSeats.length * 3);
+  }, 20_000);
+});
+
 describe('RFC-018 B1 · 重投超时不能弃权', () => {
   it('玩家在重投里超时 → 自动投并列者，而不是弃权', async () => {
     const registry = new GameRegistry(new InMemoryMetaStore());

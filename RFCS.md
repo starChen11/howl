@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.202 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
+> 版本 v2.203 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -57,7 +57,7 @@
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
 | [RFC-018](RFCs/RFC-018-wolf-night-chat-room.md) | 狼队夜间讨论改为限时聊天室 | F9, F10, F26 | Large | Reviewed |
-| [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Changes requested |
+| [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Implemented |
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Implemented |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
@@ -1458,8 +1458,10 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-248** | `RULES.md:255` RUL-14 与 `RFCs/RFC-019...:55` AC7 要求脚本替身 5 秒后可准备；`RFCs/RFC-018-wolf-night-chat-room.md:120-123`（8.2，2026-11-23）却记录“立即准备”，代码 `src/server/game-loop.ts:77` / `src/client/App.tsx:774` 用 0 秒；没有对应 `/manage-changes` 更新 RUL-14 或 RFC-019 AC7 | **阻塞 RFC-019**：按权威顺序 RULES > RFC，当前实现不满足 RUL-14；请 `/manage-changes` 裁决并统一（若接受 0 秒则同步 RUL-14、RFC-019 AC7 与测试，否则改回 5 秒） | `RULES.md:255`、`RFCs/RFC-019...:55`、`RFCs/RFC-018...:120-123`、`src/server/game-loop.ts:77`、`src/client/App.tsx:774`、`reviews/REVIEW-RFC-019.md` B7 |
-| **C-249** | RFC-019 §2.1 的设计表写「重投：仍不能弃权；继承选择（未确认可改）」；`src/engine/apply.ts:84-91` 在 `WOLF_VOTE_REVEALED` 的平票分支把 `wolfVotes` 清成 `[]`，没有把上轮选择继承为未确认票，且 Implementation Notes 没有偏离记录 | **阻塞 RFC-019**：按 RFC 补齐继承（仅并列者、confirmed:false、可改）并加引擎用例，或在 Implementation Notes 记录并经用户批准的偏离 | `RFCs/RFC-019...:28,58-70`、`src/engine/apply.ts:84-91`、`reviews/REVIEW-RFC-019.md` B5 |
+| **C-248** | `RULES.md:255` RUL-14 与 `RFCs/RFC-019...:55` AC7 要求脚本替身 5 秒后可准备；`RFCs/RFC-018-wolf-night-chat-room.md:120-123`（8.2，2026-11-23）却记录“立即准备”，代码 `src/server/game-loop.ts:77` / `src/client/App.tsx:774` 用 0 秒；没有对应 `/manage-changes` 更新 RUL-14 或 RFC-019 AC7 | **阻塞 RFC-019**：按权威顺序 RULES > RFC，当前实现不满足 RUL-14；请 `/manage-changes` 裁决并统一（若接受 0 秒则同步 RUL-14、RFC-019 AC7 与测试，否则改回 5 秒） | `RULES.md:255`、`RFCs/RFC-019...:55`、`RFCs/RFC-018...:120-123`、`src/server/game-loop.ts:77`、`src/client/App.tsx:774`、`reviews/REVIEW-RFC-019.md` B7 **已修复（2026-12-16，待复核）**：按权威顺序 RULES > RFC 与 `CHANGE-REQUEST-012`（Accepted，脚本局 5 秒）恢复 `game-loop.ts` 默认 5000ms（`HOWL_WOLF_READY_MS` 可覆盖，e2e 用 0）与 `App.tsx` 脚本局 `readyAfterSeconds=5`；RFC-018 §8.2 标注 0 秒偏离已撤销，补 `resolveWolfReadyMs` / App 门槛回归锁 |
+| **C-249** | RFC-019 §2.1 的设计表写「重投：仍不能弃权；继承选择（未确认可改）」；`src/engine/apply.ts:84-91` 在 `WOLF_VOTE_REVEALED` 的平票分支把 `wolfVotes` 清成 `[]`，没有把上轮选择继承为未确认票，且 Implementation Notes 没有偏离记录 | **阻塞 RFC-019**：按 RFC 补齐继承（仅并列者、confirmed:false、可改）并加引擎用例，或在 Implementation Notes 记录并经用户批准的偏离 | `RFCs/RFC-019...:28,58-70`、`src/engine/apply.ts:84-91`、`reviews/REVIEW-RFC-019.md` B5 **已修复（2026-12-16，待复核）**：`apply.ts` 平票分支继承并列者上轮选择为 `confirmed:false`（仅并列者、可改；弃权 / 非并列者不继承，继承票不计票）；新增引擎用例覆盖继承、可改与确认后结算 |
+
+**2026-12-16 Round 1 修复（待复核）**：**B1 / B2** 已由 `731bf75`（RFC-017 Round 3）覆盖——超时分支重读最新 `state.wolfVotes`（普通轮 / 重投 P-TIMEOUT 用例），且 `confirmed:false` 未确认票过滤用例为真未确认票；**B3** `App.tsx` 按 `ctx.wolfVoteOpen` 派发 `WOLF_VOTE`，补 App 级选择→改选→`confirmed:true`→确认后不再询问、以及 orchestrator 玩家确认后不再被询问；**B4** 开场计入每 AI 每夜 3 条上限并移除玩家作者绕过，补同文不重复 / 不同写法 3 条上限用例；**B5** 重投继承并列者未确认选择（C-249 已修）；**B6** RFC-017 已在 `9c846bd` 回到 `Reviewed`；**B7** 按 RULES RUL-14 恢复脚本局 5 秒（C-248 已修）。**RFC-019 Status** 由 `Changes requested` 改为 **`Implemented`**。
 
 ### 8.85 RFC-017 Round 3 复核（Spec changed 后窄复核，2026-12-16）
 
@@ -1482,6 +1484,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.203 | RFC-019 Round 1 四条阻塞修复后再次送审（Status → `Implemented`）：B1/B2 已由 731bf75 覆盖；B3 App 按 `wolfVoteOpen` 发 `WOLF_VOTE` + 确认后不再询问回归锁；B4 重复结论不刷屏、每 AI 每夜 3 条（开场计入，玩家发言不绕过）；B5 重投继承并列者未确认选择；B7 按 RULES RUL-14 恢复脚本局 5 秒准备；同步 RFC-019 / RFC-018 / TEST-STRATEGY，C-248 / C-249 标已修待复核；typecheck exit 0，unit 98 files / 900 tests、client 20 files / 202 tests |
 | 2026-12-16 | v2.202 | RFC-017 Round 4 复核（Status → Reviewed）：逐条复核 Round 3 四条阻塞并确认闭合。B-R3-1 RFC 正文同步；B-R3-2 RUL-14 v1.14 / RFC-018 收口；B-R3-3 超时自动确认改读最新 state（M-R4-1 回退旧 ctx → 2 failed / 4 passed）；B-R3-4 M-R3-1 / 2 / 3 复跑分别 1 failed / 13 passed、2 failed / 15 passed、2 failed / 4 passed。门禁 typecheck / lint / format:check / build exit 0，118 files / 1094 tests + meta 7 / 35、e2e 20 passed、coverage 98 / 894（94.93 / 87.86 / 97.22 / 95.91）、selfplay 1 局；C-250 / C-251 Closed；探针从 /tmp/howl-rfc017-r4/backup/ 备份恢复、SHA-256 一致、工作树 clean、无 commit；详见 reviews/REVIEW-RFC-017.md Round 4 |
 | 2026-12-16 | v2.201 | RFC-017 Round 3 四条阻塞修复后再次送审（Status → `Implemented`）：按既有 CR-013（RUL-15 / RUL-17 为权威）同步 RUL-14、RFC-018、RFC-017（`confirmed` / `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED` / 超时自动确认；删除 `WOLF_VOTE_DUPLICATE`）；修复 `playerAction` 超时读旧 `ctx`（P-TIMEOUT）并补未确认票计票过滤、确认事件可见性、普通轮 / 重投超时自动确认的永久回归锁；typecheck exit 0，`vitest --project unit` 98 files / 894 tests；C-250 / C-251 标已修待复核 |
 | 2026-12-16 | v2.200 | RFC-017 Round 3 Spec changed 窄复核（Status → `Changes requested`）：只查 CR-013 / RFC-018 / RUL-15 规格变更；门禁 typecheck / lint / format:check / build exit 0，unit 118 files / 1089 tests + meta 7 / 35、e2e 20 passed、coverage 98 / 889、selfplay 1 局；**B-R3-1** RFC-017 正文仍是旧契约（C-251）；**B-R3-2 / C-250** RUL-14 vs RUL-15 超时语义冲突；**B-R3-3** P-TIMEOUT 实测超时把已选目标写成 abstain；**B-R3-4** M-R3-1/2/3 回归锁缺失 → 不能恢复 Reviewed；探针从 `/tmp/howl-rfc017-r3/backup/` 恢复、SHA-256 一致、临时探针已删除、工作树 clean；详见 [`reviews/REVIEW-RFC-017.md`](reviews/REVIEW-RFC-017.md) Round 3 |

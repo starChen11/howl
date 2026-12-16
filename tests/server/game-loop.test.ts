@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildApp } from '@server/app';
 import { ChannelRegistry } from '@server/channels/session';
-import { GameLoop } from '@server/game-loop';
+import { GameLoop, resolveWolfReadyMs } from '@server/game-loop';
 import { defaultActionFor, nextActor, seatToSpeak } from '@server/orchestrator';
 import { scriptedAgent } from '@server/ai/agent';
 import { GameRegistry } from '@server/store/game-registry';
@@ -14,6 +14,15 @@ import { StreamBus } from '@server/stream/bus';
  *
  * 一局从开局推进到 `FINISHED`；玩家席位由输入通道兑现；跑完不再重复启动。
  */
+
+beforeEach(() => {
+  // 这组测试只验证整局入口；RUL-14 的 5 秒默认准备门槛由 resolveWolfReadyMs 单测锁定。
+  vi.stubEnv('HOWL_WOLF_READY_MS', '0');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 async function makeHarness() {
   const store = new InMemoryMetaStore();
@@ -30,6 +39,11 @@ async function makeHarness() {
 }
 
 describe('AC-15 · 一局能从开局跑到 FINISHED', () => {
+  it('RUL-14 / C-248：脚本局准备门槛默认 5 秒，环境变量可缩短到 0', () => {
+    expect(resolveWolfReadyMs({})).toBe(5_000);
+    expect(resolveWolfReadyMs({ HOWL_WOLF_READY_MS: '0' })).toBe(0);
+  });
+
   it('POST /play 后，轮询到 FINISHED；事件流 seq 连续', async () => {
     const { app, registry } = await makeHarness();
     const created = await app.inject({

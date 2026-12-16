@@ -128,6 +128,83 @@ describe('RUL-13 · 狼队投票', () => {
     expect(last.state.phase).not.toBe('NIGHT_WOLF_RUNOFF');
   });
 
+  it('平票重投继承并列者的上轮选择：confirmed:false、可改、未确认前不计票', () => {
+    const s = nightStart();
+    const w = wolves(s);
+    const g = s.seats.filter((seat) => seat.alive && seat.role !== 'wolf').map((seat) => seat.seat);
+    let state = vote(s, w[0] as number, g[0] as number).state;
+    state = vote(state, w[1] as number, g[1] as number).state;
+    const runoff = vote(state, w[2] as number, g[2] as number).state;
+
+    expect(runoff.phase).toBe('NIGHT_WOLF_RUNOFF');
+    expect(runoff.wolfVotes).toEqual(
+      [w[0], w[1], w[2]].map((seat, index) => ({
+        seat,
+        target: g[index],
+        confirmed: false,
+      })),
+    );
+
+    // 继承的是未确认意向：只确认一席不能让 allWolvesConfirmed 通过，也不结算。
+    const oneConfirmed = run(runoff, {
+      type: 'WOLF_VOTE_CONFIRM',
+      ts: 2,
+      seat: w[0] as never,
+    });
+    expect(oneConfirmed.state.phase).toBe('NIGHT_WOLF_RUNOFF');
+    expect(oneConfirmed.events.some((event) => event.type === 'WOLF_KILL_CHOSEN')).toBe(false);
+
+    // 未确认时可以把继承来的票改到另一个并列者。
+    const changed = run(runoff, {
+      type: 'WOLF_VOTE',
+      ts: 2,
+      seat: w[0] as never,
+      target: g[1] as never,
+      confirmed: false,
+    });
+    expect(changed.events.some((event) => event.type === 'REJECTED')).toBe(false);
+    expect(changed.state.wolfVotes?.find((entry) => entry.seat === w[0])).toEqual({
+      seat: w[0],
+      target: g[1],
+      confirmed: false,
+    });
+    expect(changed.state.phase).toBe('NIGHT_WOLF_RUNOFF');
+  });
+
+  it('重投只继承并列者的票：上一轮弃权的席位不被继承，仍需重新选择', () => {
+    const s = nightStart();
+    const w = wolves(s);
+    const g = s.seats.filter((seat) => seat.alive && seat.role !== 'wolf').map((seat) => seat.seat);
+    let state = vote(s, w[0] as number, g[0] as number).state;
+    state = vote(state, w[1] as number, g[1] as number).state;
+    const runoff = run(state, {
+      type: 'WOLF_VOTE',
+      ts: 2,
+      seat: w[2] as never,
+      target: 'abstain' as never,
+    }).state;
+
+    expect(runoff.phase).toBe('NIGHT_WOLF_RUNOFF');
+    expect(runoff.wolfRunoff).toEqual(g.slice(0, 2).sort((a, b) => a - b));
+    expect(runoff.wolfVotes).toEqual([
+      { seat: w[0], target: g[0], confirmed: false },
+      { seat: w[1], target: g[1], confirmed: false },
+    ]);
+
+    let current = runoff;
+    for (const seat of [w[0], w[1]]) {
+      current = run(current, { type: 'WOLF_VOTE_CONFIRM', ts: 3, seat: seat as never }).state;
+    }
+    // 上一轮弃权的 w[2] 没有继承票：两席确认仍不算全员确认。
+    expect(current.phase).toBe('NIGHT_WOLF_RUNOFF');
+    expect(current.wolfVotes?.some((entry) => entry.seat === w[2])).toBe(false);
+
+    const settled = vote(current, w[2] as number, g[0] as number);
+    expect(settled.events.find((event) => event.type === 'WOLF_KILL_CHOSEN')?.payload).toEqual({
+      target: g[0],
+    });
+  });
+
   it('不能投队友、不能重复投票、非狼不能投票', () => {
     const s = nightStart();
     const w = wolves(s);

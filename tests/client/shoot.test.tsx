@@ -291,10 +291,74 @@ describe('RUL-13 · 狼队投票界面', () => {
     expect(screen.queryByRole('button', { name: '选 2 号' })).toBeNull();
     expect(screen.queryByRole('button', { name: '确认' })).toBeNull();
   });
+
+  it('选择 → 改选 → 确认提交 confirmed:true；确认后界面不再询问', async () => {
+    const user = userEvent.setup();
+    const submitted: unknown[] = [];
+    let votes: { seat: number; target: number; confirmed: boolean }[] = [];
+    let version = 10;
+    const view = () =>
+      wolfVoteView({
+        pending: null,
+        legalTargets: [],
+        privateEvents: votes.map((vote, index) => ({
+          gameId: 'g',
+          seq: index + 1,
+          ts: 0,
+          type: 'WOLF_VOTE_CAST',
+          visibleTo: 'wolves',
+          payload: vote,
+        })),
+      });
+    const client = {
+      game: async () => ({ version, view: view() }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async (_gameId: string, body: unknown) => {
+        submitted.push(body);
+        const action = (body as { action: { seat: number; target: number; confirmed: boolean } })
+          .action;
+        votes = [{ seat: action.seat, target: action.target, confirmed: action.confirmed }];
+        version += 1;
+        return { ok: true as const };
+      },
+      truth: async () => null,
+      replay: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+
+    // 还轮不到自己（pending:null），但 wolfVoteOpen 时也必须发 WOLF_VOTE，不能变成 SEER_CHECK。
+    await user.click(await screen.findByRole('button', { name: '选 2 号' }));
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]).toMatchObject({
+      action: { type: 'WOLF_VOTE', seat: 1, target: 2, confirmed: false },
+    });
+    await screen.findByText(/当前选择：2 号（未确认）/);
+
+    await user.click(await screen.findByRole('button', { name: '选 3 号' }));
+    await waitFor(() => expect(submitted).toHaveLength(2));
+    expect(submitted[1]).toMatchObject({
+      action: { type: 'WOLF_VOTE', seat: 1, target: 3, confirmed: false },
+    });
+    await screen.findByText(/当前选择：3 号（未确认）/);
+
+    await user.click(await screen.findByRole('button', { name: '确认' }));
+    await waitFor(() => expect(submitted).toHaveLength(3));
+    expect(submitted[2]).toMatchObject({
+      action: { type: 'WOLF_VOTE', seat: 1, target: 3, confirmed: true },
+    });
+    await screen.findByText(/你已确认投 3 号/);
+    expect(screen.queryByRole('button', { name: '确认' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '选 2 号' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '选 3 号' })).toBeNull();
+  });
 });
 
 describe('RUL-13 · 还没轮到自己投票时不能显示「已投票」', () => {
-  it('没轮到自己也能先选目标，确认前可改', async () => {
+  it('没轮到自己也能先选目标：pending:null 时按 wolfVoteOpen 发 WOLF_VOTE', async () => {
+    const user = userEvent.setup();
+    const submitted: unknown[] = [];
     const view = {
       ...hunterView(),
       self: { seat: 1, role: 'wolf', alive: true, personaId: null },
@@ -318,7 +382,10 @@ describe('RUL-13 · 还没轮到自己投票时不能显示「已投票」', () 
       game: async () => ({ version: 3, view }),
       openStream: () => () => undefined,
       draft: async () => undefined,
-      submit: async () => ({ ok: true as const }),
+      submit: async (_gameId: string, body: unknown) => {
+        submitted.push(body);
+        return { ok: true as const };
+      },
       truth: async () => null,
       replay: async () => null,
     } as unknown as ApiClient;
@@ -328,6 +395,11 @@ describe('RUL-13 · 还没轮到自己投票时不能显示「已投票」', () 
     await screen.findByText(/4 号想投 2 号（未确认）/);
     expect(screen.getByRole('button', { name: '选 3 号' })).toBeTruthy();
     expect(document.body.textContent).toMatch(/已确认 0\/\d+ 票/);
+    await user.click(screen.getByRole('button', { name: '选 3 号' }));
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]).toMatchObject({
+      action: { type: 'WOLF_VOTE', seat: 1, target: 3, confirmed: false },
+    });
   });
 });
 
@@ -577,6 +649,43 @@ describe('RUL-14 · 聊天室不把空消息当准备', () => {
     );
     await user.click(screen.getByRole('button', { name: '说' }));
     expect(sent).toEqual([]);
+  });
+});
+
+describe('RUL-14 / C-248 · 脚本局准备门槛是 5 秒', () => {
+  it('App 的 scripted 局显示「5 秒后可点」，不是 0 秒', async () => {
+    const view = {
+      ...hunterView(),
+      self: { seat: 1, role: 'wolf', alive: true, personaId: null },
+      phase: 'NIGHT',
+      pending: 'chat',
+      legalTargets: [],
+      knowledge: {
+        teammates: [4],
+        checks: [],
+        potions: { heal: 'used', poison: 'used' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+      privateEvents: [],
+    };
+    const client = {
+      game: async () => ({
+        version: 5,
+        view,
+        ai: { mode: 'scripted' as const, model: null },
+      }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      truth: async () => null,
+      replay: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+
+    const ready = await screen.findByRole('button', { name: '准备完成（5 秒后可点）' });
+    expect((ready as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
