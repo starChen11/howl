@@ -18,9 +18,16 @@ describe('RFC-025 · VoiceGate', () => {
     const gate = new VoiceGate();
     gate.status('playing', 1);
     const waiting = gate.waitForPlayback();
+    let settled = false;
+    void waiting.then(() => {
+      settled = true;
+    });
     await vi.advanceTimersByTimeAsync(5_000);
+    await Promise.resolve();
+    expect(settled).toBe(false);
     gate.status('playing', 1);
     await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
     gate.status('played', 1);
     await expect(waiting).resolves.toBe(true);
   });

@@ -183,6 +183,24 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-025：speechSynthesis.speak() 抛错时不会崩，也会 off 并退出声音舞台', () => {
+    const { api } = setup();
+    vi.spyOn(window.speechSynthesis, 'speak').mockImplementation(() => {
+      throw new Error('speak failed');
+    });
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const props = {
+      gameId: 'g',
+      api,
+      onCurrentChange: () => undefined,
+      onActiveChange: () => undefined,
+    };
+    const view = render(<VoiceStage {...props} announcements={[]} />);
+    expect(() => view.rerender(<VoiceStage {...props} announcements={[first]} />)).not.toThrow();
+    expect(api.voiceStatus).toHaveBeenCalledWith('g', 'off', 0);
+    expect(screen.queryByText('第一句')).toBeNull();
+  });
+
   it('RFC-025：speechSynthesis.onerror 也会立即 off，不继续 heartbeat', () => {
     const { spoken, api } = setup();
     const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
@@ -219,10 +237,12 @@ describe('RFC-025 · VoiceStage 队列', () => {
     expect(active.at(-1)).toBe(true);
   });
 
-  it('RFC-025：点击/Enter 会停当前并播下一条，队列空后发 played', () => {
+  it('RFC-025：点击/Enter/空格会停当前并播下一条，队列空后发 played', () => {
     const { spoken, api } = setup();
+    const cancel = vi.spyOn(window.speechSynthesis, 'cancel');
     const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
     const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
+    const third = { seq: 3, seat: 4, text: '第三句', kind: 'wolf-chat' as const };
     const props = {
       gameId: 'g',
       api,
@@ -230,7 +250,7 @@ describe('RFC-025 · VoiceStage 队列', () => {
       onActiveChange: () => undefined,
     };
     const view = render(<VoiceStage {...props} announcements={[]} />);
-    view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
+    view.rerender(<VoiceStage {...props} announcements={[first, second, third]} />);
     expect(spoken.map((item) => item.text)).toEqual(['第一句']);
     act(() => {
       screen.getByRole('dialog').click();
@@ -241,7 +261,14 @@ describe('RFC-025 · VoiceStage 队列', () => {
         .getByRole('dialog')
         .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
-    expect(screen.queryByText('第二句')).toBeNull();
+    expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句', '第三句']);
+    expect(cancel).toHaveBeenCalled();
+    act(() => {
+      screen
+        .getByRole('dialog')
+        .dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(screen.queryByText('第三句')).toBeNull();
     expect(api.voiceStatus).toHaveBeenCalledWith('g', 'played', 0);
   });
 
