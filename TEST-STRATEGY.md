@@ -688,7 +688,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/voice-stage.test.tsx` + `tests/client/api.test.ts` + `tests/server/voice-synth-route.test.ts`：voiceAudio 真实返回 Blob、预取去重；路由返回 WAV；voiceTts 开关接线 | server + client | existing | Must |
-| 2 | `tests/server/voice-profiles.test.ts`：12 个人格各有唯一、非空的声线档案，同一人格映射稳定（座位分配接线待实现） | server | partially | Must |
+| 2 | `tests/server/voice-profiles.test.ts`：12 个人格各有唯一、非空的声线档案，映射稳定；`tests/server/voice-tts.test.ts`：座位 persona → voiceId 接线 | server | existing | Must |
 | 3 | `tests/server/voice-profiles.test.ts`：同一人格在遗言/夜聊/普通发言得到不同演绎指令；结构化 claim 的查杀/指认会改变指令 | server | existing | Must |
 | 4 | `tests/client/voice-stage.test.tsx`：voiceAudio 返回 null 回退浏览器 speech；`NotAllowedError` 保留当前句、点击后重试；`tests/server/voice-synth-route.test.ts`：503 超时/离线；`voice-tts.test.ts`：缓存 | client + server | existing | Must |
 | 5 | `tests/server/voice-tts.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；玩家自己的发言被拒 | server | existing | Must |
