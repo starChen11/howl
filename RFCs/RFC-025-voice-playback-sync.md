@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: In progress
+**Status**: Implemented
 
 ## 1. 摘要
 
@@ -129,3 +129,10 @@ POST /api/games/:id/voice
 
 语音默认自动下一条：每 500ms 检查 `speechSynthesis.speaking`，不在播时才推进（不再按文本长度硬切）；
 设置菜单可关闭，关闭后语音结束与看门狗也不自动切。另补了女巫等阻塞门闸和回合计时接线。
+
+### 2026-12-16 收口送审
+
+用户选择先补 RFC-025 的收尾/评审再继续 RFC-027。既有实现（VoiceGate、`/voice`、
+`/turn`、VoiceStage/TurnGate、可见性过滤和自动下一条）已在 main；本轮将其状态置
+`Implemented` 送独立评审核验。`TEST-STRATEGY.md` 的 RFC-025 小节仍按最初计划记录，
+评审会按当前测试实际覆盖逐条指出缺口。
