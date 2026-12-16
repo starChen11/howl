@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.217 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.218 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -39,7 +39,7 @@
 
 | RFC | 标题 | 功能 | 复杂度 | Status |
 |---|---|---|---|---|
-| [RFC-001](RFCs/RFC-001-project-scaffold-and-shared-contracts.md) | 工程骨架与共享契约 | F43 | Low | Implemented |
+| [RFC-001](RFCs/RFC-001-project-scaffold-and-shared-contracts.md) | 工程骨架与共享契约 | F43 | Low | Reviewed |
 | [RFC-002](RFCs/RFC-002-engine-core-state-events-seed-effects.md) | 引擎内核：状态机、事件流、种子与效果管道 | F2, F7, F38, F44 | High | Spec changed |
 | [RFC-003](RFCs/RFC-003-roles-night-phase-and-strict-rules.md) | 板子分配、夜晚阶段与严格规则 | F1, F3, F8 | Medium | Reviewed |
 | [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Spec changed |
@@ -1544,8 +1544,8 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-254** | RFC-001 §2.3 仍是旧共享契约：14 相位 / 10 动作 / 17 事件；代码与测试为 27 / 18 / 39；AC-5（`:291`）与 §8.5（`:385`）仍断言 14，§8.3（`:346`）仍写 14；§2.3（`:154`）「不得改写既有 payload」与现行 4 处扩展（`PLAYER_DIED.cause`、`VOTE_REVEALED`、`AI_THOUGHT`、`DEGRADED`）相反；§8.9（`:506-510`）只记了 RFC-017 | **阻塞 RFC-001**：同步 §2.3 的 `Phase` / `Action` / `GameEventMap`、payload 扩展规则、AC-5 / §8.3 / §8.5 / §8.9 与 `TEST-STRATEGY.md:153`，用例名 `tests/shared/domain.test.ts:45` 一并改；旧已关闭项不重开 | `RFCs/RFC-001...:57-66,106-118,154,157-176,291,346,385,506-510`、`src/shared/domain.ts:48-77`、`src/shared/actions.ts:16-35`、`src/shared/events.ts:228-307`、`tests/shared/domain.test.ts:44-61`、`TEST-STRATEGY.md:153`；`reviews/REVIEW-RFC-001.md` Round 5 **已修复（2026-12-17）**：§2.3 / AC-5 / §8.3 / §8.5 / §8.9 已同步 27 / 18 / 39 与 4 处 payload 扩展，`TEST-STRATEGY.md` 与用例名同步，见 §8.99 |
-| **C-255** | `WOLF_VOTE_REVEALED.votes` 的 TS 类型缺 `confirmed`：`src/shared/events.ts:237-240` 仍是 `{ seat, target }[]`，而 RFC-017 §2.3 `:60` 说每项带 `confirmed`、Zod `src/shared/schemas.ts:409-419` 与运行时 `src/engine/phases/night.ts:236-239` 都已带；临时 tsc 探针读取该字段报 TS2339 | **阻塞 RFC-001（共享契约类型）**：`events.ts:238` 的 votes 项补 `confirmed?: boolean`（或与运行时一致改必填）；该建议最早由 RFC-017 Round 4 提出但未修 | `src/shared/events.ts:237-240`、`src/shared/schemas.ts:409-419`、`src/engine/phases/night.ts:236-239`、`RFCs/RFC-017...:60`、`reviews/REVIEW-RFC-017.md` Round 4；`reviews/REVIEW-RFC-001.md` Round 5 **已修复（2026-12-17）**：`events.ts` 的 votes 项补 `confirmed?: boolean`，`tests/shared/events.test.ts` 加类型级回归测试，见 §8.99 |
+| **C-254** | RFC-001 §2.3 仍是旧共享契约：14 相位 / 10 动作 / 17 事件；代码与测试为 27 / 18 / 39；AC-5（`:291`）与 §8.5（`:385`）仍断言 14，§8.3（`:346`）仍写 14；§2.3（`:154`）「不得改写既有 payload」与现行 4 处扩展（`PLAYER_DIED.cause`、`VOTE_REVEALED`、`AI_THOUGHT`、`DEGRADED`）相反；§8.9（`:506-510`）只记了 RFC-017 | **阻塞 RFC-001**：同步 §2.3 的 `Phase` / `Action` / `GameEventMap`、payload 扩展规则、AC-5 / §8.3 / §8.5 / §8.9 与 `TEST-STRATEGY.md:153`，用例名 `tests/shared/domain.test.ts:45` 一并改；旧已关闭项不重开 | `RFCs/RFC-001...:57-66,106-118,154,157-176,291,346,385,506-510`、`src/shared/domain.ts:48-77`、`src/shared/actions.ts:16-35`、`src/shared/events.ts:228-307`、`tests/shared/domain.test.ts:44-61`、`TEST-STRATEGY.md:153`；`reviews/REVIEW-RFC-001.md` Round 5 **已修复（2026-12-17）**：§2.3 / AC-5 / §8.3 / §8.5 / §8.9 已同步 27 / 18 / 39 与 4 处 payload 扩展，`TEST-STRATEGY.md` 与用例名同步，见 §8.99 **Round 6 复核 Closed（2026-12-17）**：§2.3 的 `PHASES` 27 与源码同序、`Action` 18 type 集合、`GameEventMap` 39 键 / 字段集 = 源码，文档与测试口径一致，见 §8.100 |
+| **C-255** | `WOLF_VOTE_REVEALED.votes` 的 TS 类型缺 `confirmed`：`src/shared/events.ts:237-240` 仍是 `{ seat, target }[]`，而 RFC-017 §2.3 `:60` 说每项带 `confirmed`、Zod `src/shared/schemas.ts:409-419` 与运行时 `src/engine/phases/night.ts:236-239` 都已带；临时 tsc 探针读取该字段报 TS2339 | **阻塞 RFC-001（共享契约类型）**：`events.ts:238` 的 votes 项补 `confirmed?: boolean`（或与运行时一致改必填）；该建议最早由 RFC-017 Round 4 提出但未修 | `src/shared/events.ts:237-240`、`src/shared/schemas.ts:409-419`、`src/engine/phases/night.ts:236-239`、`RFCs/RFC-017...:60`、`reviews/REVIEW-RFC-017.md` Round 4；`reviews/REVIEW-RFC-001.md` Round 5 **已修复（2026-12-17）**：`events.ts` 的 votes 项补 `confirmed?: boolean`，`tests/shared/events.test.ts` 加类型级回归测试，见 §8.99 **Round 6 复核 Closed（2026-12-17）**：类型级回归有牙（删 `confirmed?: boolean` → tsc exit 2 / TS2339 + TS2353，探针已恢复），见 §8.100 |
 
 ### 8.99 RFC-001 Round 5 阻塞修复（2026-12-17）
 
@@ -1553,10 +1553,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 >
 > **验证**：`pnpm typecheck` → exit 0；受影响 shared unit 4 files / 38 tests passed；全量 unit 100 files / 953 tests passed；`pnpm lint` → exit 0；`pnpm format:check` → exit 0。**RFC-001 Status** 由 `Changes requested` 改回 **`Implemented`**（RFC 头同步 `**Status**: Implemented`）。
 
+### 8.100 RFC-001 Round 6 窄复核（Round 5 阻塞修复后，2026-12-17）
+
+> 由 `/review-rfc 001` 执行；完整证据见 [`reviews/REVIEW-RFC-001.md`](reviews/REVIEW-RFC-001.md) Round 6。**按 lead 指令只复核 Round 5 的 C-254 / C-255 是否闭合与 `b31c741` 是否引入回归，旧已通过项不重查。** 评审时 HEAD `b31c741`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，定向 shared 4 files / 38 tests、全量 unit+client 120 files / 1164 tests + meta 7 / 35 全绿；**C-254 Closed**（§2.3 的 `PHASES` 27 与源码同序逐项相等、`Action` 18 type / 19 分支集合相等、`GameEventMap` 39 键与顶层字段集 = 源码，AC-5 / §8.3 / §8.5 / §8.9 / TEST-STRATEGY 已同步，4 处 payload 扩展已登记）；**C-255 Closed**（`events.ts` 补 `confirmed?: boolean`，类型级回归有牙：删字段 → tsc exit 2 / TS2339 + TS2353；探针恢复 SHA-256 一致、工作树 clean）。e2e 未跑（仅类型 / 注释 / 文档 / 测试变化，无运行时改动）。**0 条阻塞 → RFC-001 Status = `Reviewed`**。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.218 | RFC-001 Round 6 窄复核（Status → `Reviewed`）：C-254 / C-255 均闭合；§2.3 27 / 18 / 39 与 4 处 payload 扩展经脚本 / 类型对比与源码一致；`WOLF_VOTE_REVEALED.votes[].confirmed?: boolean` 的类型级回归有牙（删字段 → tsc exit 2，TS2339 / TS2353；探针恢复 SHA-256 一致）；门禁 typecheck / lint / format:check / build exit 0，定向 4 files / 38 tests、unit+client 120 files / 1164 tests + meta 7 / 35；e2e 未跑（无运行时改动）；详见 [`reviews/REVIEW-RFC-001.md`](reviews/REVIEW-RFC-001.md) Round 6 |
 | 2026-12-17 | v2.217 | RFC-001 Round 5 阻塞修复（Status → `Implemented`）：§2.3 同步 27 / 18 / 39 与 4 处 payload 扩展规则，§8.9 补记 RFC-018 / 019 / 020 / 022 / 024；AC-5 / §8.3 / §8.5 / TEST-STRATEGY / 用例名同步；`WOLF_VOTE_REVEALED.votes[].confirmed?: boolean` + 类型级回归测试；typecheck exit 0、受影响 shared unit 4 files / 38 tests passed、全量 unit 100 files / 953 tests passed、lint / format:check exit 0；详见 §8.99 |
 | 2026-12-17 | v2.216 | RFC-001 Round 5 窄复核（Spec changed 后，Status → `Changes requested`）：只核对共享契约变化；门禁 typecheck / lint / format:check / build exit 0，unit+client 120 files / 1163 tests + meta 7 / 35，e2e 14 passed / 7 failed（与 RFC-023 Round 2 既有语音基线逐条相同），selfplay 1 局；**C-254** RFC-001 §2.3 / AC-5 仍是 14 相位 / 10 动作 / 17 事件的旧契约（代码与测试为 27 / 18 / 39），§2.3 的 payload 不可改写规则与 4 处现行扩展相反，§8.9 只记 RFC-017；**C-255** `WOLF_VOTE_REVEALED.votes[].confirmed` TS 类型缺字段（RFC-017 §2.3 / Zod / 运行时都有，tsc 探针 TS2339）；不能恢复 `Reviewed`；详见 [`reviews/REVIEW-RFC-001.md`](reviews/REVIEW-RFC-001.md) Round 5 |
 | 2026-12-17 | v2.215 | RFC-024 Round 2 复核（Status → `Reviewed`）：B1、B2 均闭合（M1 SeatGrid 旧顺序 → 1 failed / 7；M2 回加 `hunterShotPending` → 3 failed / 22；M3 恒 false → 5 failed / 20）；公开契约 / 投影 / CR-023 与 9 观察者回归锁确认；门禁 typecheck / lint / format:check / build exit 0，受影响 3 files / 33 tests、meta 7 / 35、全量 unit+client 120 files / 1163（`app.test.tsx` worker 超时后单跑 5/5）；e2e 未跑（Round 1 既有环境基线）；探针恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-024.md`](reviews/REVIEW-RFC-024.md) Round 2 |

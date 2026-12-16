@@ -4,7 +4,7 @@
 **Depends on**: none
 **Rules**: OPS-1, OPS-2, OPS-4, OPS-5, STYLE-1, STYLE-2, STYLE-3, STYLE-5, ARCH-2, API-1, UI-2, DOC-2
 **Complexity**: Low
-**Status**: Implemented
+**Status**: Reviewed
 > 关联需求：NFR-2、NFR-11
 
 ---
@@ -639,3 +639,5 @@ Round 5 窄复核（`reviews/REVIEW-RFC-001.md`）只有两条阻塞：**C-254**
 **验证（实跑，2026-12-17）**：`pnpm typecheck` → exit 0；`pnpm exec vitest run --project unit tests/shared/domain.test.ts tests/shared/actions.test.ts tests/shared/events.test.ts tests/shared/schemas.test.ts` → 4 files / 38 tests passed；`pnpm exec vitest run --project unit` → 100 files / 953 tests passed；`pnpm lint` → exit 0；`pnpm format:check` → exit 0。
 
 **RFC-001 Status** 由 `Changes requested` 改回 **`Implemented`**。
+
+**Round 6 复核（2026-12-17）**：C-254、C-255 均闭合，无新阻塞；`b31c741` 的修复经 `/review-rfc 001` 复核通过，RFC-001 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-001.md` Round 6。

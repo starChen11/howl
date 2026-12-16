@@ -1450,3 +1450,76 @@ e2e 的 7 条失败与既有环境基线逐条相同（`browsers.spec.ts:12` chr
 1. 将 `TEST-STRATEGY.md:153` 的「恰 14」与 `tests/shared/domain.test.ts:45` 的「与 RFC 列出的取值逐项一致」随 C-254 一起改成现行口径。
 2. 下次同步时把共享契约的「唯一归属」声明与各拥有 RFC 的分工写清楚，避免再次出现多个 RFC 改类型而 RFC-001 不知道。
 3. 可考虑给 `GameEventMap` 加一条类型级 / 文档级自动核对，防止契约集合再次漂移（非阻塞）。
+
+---
+
+## Round 6 -- 2026-12-17（Round 5 阻塞修复后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-001-r6`，全新上下文；未参与 RFC-001 的实现或 Round 1–5 评审。
+> **评审时 HEAD**：`b31c741`（`fix(rfc-001): close Round 5 shared contract review blockers`）；评审前 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只复核 Round 5 的 **C-254**（共享契约计数 / 旧 payload 规则文档同步）与 **C-255**（`WOLF_VOTE_REVEALED.votes[].confirmed` 类型）是否闭合，以及 `b31c741` 是否引入回归。Round 1–4 已通过旧项不重查。
+> **结论**：**`Reviewed`**，C-254 / C-255 均闭合，0 条阻塞。
+> **整体风险**：**Low**。
+
+Product Type 沿用 PRD 的 **game（主）+ web app（交付形态）**；本轮只核对文档 / 共享契约类型与测试，显式跳过 UI 与浏览器兼容检查（没有 UI 变化）。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `b31c741`，工作树 clean。以下为本轮实跑（非转述）：
+
+```text
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build → exit 0
+$ pnpm exec vitest run --project unit tests/shared/{domain,actions,events,schemas}.test.ts → 4 files / 38 tests passed（exit 0）
+$ pnpm test → unit+client 120 files / 1164 tests passed；meta 7 files / 35 tests passed（exit 0）
+```
+
+`pnpm test` 比 Round 5 的 120 files / 1163 tests 只多 1 条（新增的 C-255 类型级回归用例），无失败；meta 的 `selfplay-entry.test.ts` 同样通过。**e2e 未跑**：`b31c741` 的源码 diff 只有 `events.ts` 的一个可选类型字段与 `domain.ts` 一条注释（其余是测试名 / 新类型测试与文档），无运行时行为变化，无需重开 Round 5 已记录的既有语音基线。**未跑 `--coverage`**（窄复核，未改运行时逻辑）。
+
+### 1. 逐条复核
+
+#### 1.1 C-254（阻塞 → **Closed**）
+
+| 复核点 | 本轮核对结果 |
+|---|---|
+| `Phase` | 从 RFC-001 §2.3 的 `PHASES` 代码块抽出 27 个值，与 `src/shared/domain.ts` 的 `PHASES` 逐项比较：数量相同且**顺序逐项相同**（脚本比较 `identical true`）。 |
+| `Action` | §2.3 联合块抽到 19 个分支 / 18 个唯一 `type`，与 `src/shared/actions.ts` 的 `ACTION_TYPES` 集合相等（missing 0 / extra 0）。 |
+| `GameEventMap` | §2.3 接口块抽到 39 个键，与 `GAME_EVENT_TYPES` 集合相等。再用 TypeScript compiler API 对比 39 个成员的**顶层字段名 + 可选标记**与源码 `GameEventMap[K]` 的解析类型：**0 处差异**；`CountedVote.halfVotes`、`SheriffVoteRound`、`SheriffElectionFailureReason`、`LastWordsMode`、`AI_THOUGHT` / `DEGRADED` 的可选字段也逐项与源码一致。 |
+| payload 扩展规则 | §2.3 已从「不得改写」改为「可新增成员；扩宽既有 payload 须由拥有者 RFC 裁定并在本节与 §8.9 登记」，逐项登记 4 处（`PLAYER_DIED.cause`、`VOTE_REVEALED`、`AI_THOUGHT`、`DEGRADED`），并注明只有 `AI_THOUGHT.seat` 必填、其余为可选 —— 与 `src/shared/events.ts` 一致。 |
+| §8.9 补记 | 已补 RFC-018 / 019 / 020 / 022 / 024 的共享契约变化（含 RFC-022 的 5 个动作 / 13 个事件 / 10 个相位、RFC-024 的 3 个事件 / `DAY_LAST_WORDS`），并另列 4 处既有 payload 扩展表。 |
+| 验收 / 决定 / 测试策略 | AC-5（`:389`）、§8.3（`:444`）、§8.5（`:483`）已同步 27 / 18 / 39；`TEST-STRATEGY.md:153` 改为「恰 27」，并新增 C-254 / C-255 的测试行；`tests/shared/domain.test.ts:45`、`tests/shared/schemas.test.ts:71` 的用例名同步。 |
+| 残留旧数字 | 规范正文已无 14 / 10 / 17 的现行断言。剩余「14」只出现在 Round 3 的历史回应（RFC-001 `:586`）、`changes/CHANGE-REQUEST-004.md` 与已关闭 C-19 行的历史记录里，不是对当前契约的陈述；不重开。 |
+
+#### 1.2 C-255（阻塞 → **Closed**）
+
+- `src/shared/events.ts:238-242` 的 `WOLF_VOTE_REVEALED.votes` 每项现在是 `{ seat: SeatId; target: SeatId | 'abstain'; confirmed?: boolean }[]`，与 Zod（`src/shared/schemas.ts:409-419` 的 `confirmed: z.boolean().optional()`）、`GameState.wolfVotes` 的 `confirmed?` 与运行时写入（`src/engine/phases/night.ts:236-239`）一致。字段可选，旧 payload 不需要改。
+- `tests/shared/events.test.ts:269-295` 新增 `C-255 · WOLF_VOTE_REVEALED.votes[].confirmed`：`expectTypeOf<GameEventMap['WOLF_VOTE_REVEALED']['votes'][number]['confirmed']>()` 等值 `boolean | undefined`，并构造带 / 不带 `confirmed` 的 `GameEvent` 夹具。
+- **有牙探针**：临时删掉 `confirmed?: boolean`（仅此一处）→ `pnpm exec tsc -p tsconfig.json --noEmit` **exit 2**：`tests/shared/events.test.ts(271,70): error TS2339: Property 'confirmed' does not exist ...` 与 `(281,48): error TS2353 ... 'confirmed' does not exist ...`。随后从备份恢复，SHA-256 与探针前一致、`git status --porcelain` 为空。该回归由 `pnpm typecheck`（tsconfig 包含 tests）捕获，**不是** vitest 运行时断言（vitest 不做类型检查）。
+
+### 2. 无回归核对
+
+- `c25b055..b31c741` 的 diff 只触 8 文件：`src/shared/events.ts`（仅该可选类型字段 + 注释）、`src/shared/domain.ts`（注释 14→27）、`tests/shared/events.test.ts`（新类型级用例）、`tests/shared/domain.test.ts` / `tests/shared/schemas.test.ts`（用例名）与 RFC-001 / TEST-STRATEGY / RFCS.md；**没有** `src/engine`、`src/server`、`src/client` 的行为改动。
+- 门禁四件套 exit 0；全量 `pnpm test` 120 / 1164 + 7 / 35 全绿；定向 shared 4 files / 38 tests 全绿。
+- 探针后工作树恢复干净（`git status --porcelain` 空），无临时文件、无 `git commit`。
+
+### 3. 评审维度
+
+- **RFC ADHERENCE — PASS**：C-254 / C-255 均闭合；§2.3 的 27 / 18 / 39 与 4 处 payload 扩展说明和源码一致。
+- **RULES COMPLIANCE — PASS（范围内）**：只改共享文档与一个可选类型字段 + 类型级测试，未触碰 RULES；ARCH-2 的目录约束无变化。
+- **SECURITY — N/A（本轮）**：无运行时 / 输入面 / 可见性变化，旧 Security 结论不重开。
+- **PERFORMANCE — N/A（本轮）**：无运行时路径变化。
+- **MAINTAINABILITY — PASS**：类型级回归能挡回退；文档、TEST-STRATEGY、用例名三处口径一致。
+
+### 4. 总体结论
+
+**Overall Risk Level：Low**
+
+**Summary**：`b31c741` 把 RFC-001 §2.3 / AC-5 / §8.3 / §8.5 / §8.9 与 `TEST-STRATEGY.md` 同步为现行 27 相位 / 18 动作类型（19 分支）/ 39 事件，并登记 4 处既有 payload 扩展；`WOLF_VOTE_REVEALED.votes[].confirmed?: boolean` 已补，且新增的类型级回归在删掉字段后会让 `pnpm typecheck` 变红。门禁与全量测试全绿，无回归。**恢复 `Reviewed`。**
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions**（非阻塞）：
+
+1. 可把「RFC-001 §2.3 的 27 / 18 / 39 清单 = 源码」做成一条可执行检查，防未来再次漂移（沿用 Round 5 的建议 3）。
