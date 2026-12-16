@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.181 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.182 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -63,7 +63,7 @@
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
-| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | Implemented |
+| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | Changes requested |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 
@@ -1364,10 +1364,19 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 |---|---|---|---|
 | **C-245** | RFC-025 §4.1「浏览器无 speechSynthesis 或播放报错 -> off」/ AC6「语音关闭/不支持/失败立即 off」与 RFC-027 §3.5「合成失败：自动用 `speakAnnouncement()` 旧浏览器语音（如支持），再失败则静默继续」以及同节「`audio` 被取消/失败必须 `off`」互相冲突；实现 `VoiceStage.tsx:195,207,210` 在 `audio.onerror` / `voiceAudio` 失败 / 非 autoplay 的 `play()` 拒绝时回退 `useBrowserSpeech()`，浏览器语音可用时不发 `off` | **按 RFC-025 AC6 / §4.1 判**：这些失败路径必须 `off`；请 `/manage-changes` 统一 025 / 027 的失败口径（保留浏览器回退还是立刻 off）并同步代码与测试。本轮 B3 另有不依赖该冲突的确定阻塞：`utterance.onerror` 在 `autoAdvance=false` 下不报 `off` | `RFCs/RFC-025-voice-playback-sync.md:70,88`、`RFCs/RFC-027-ai-voice-persona-delivery.md:23,63,71-72`、`src/client/components/VoiceStage.tsx:195,207,210`、`reviews/REVIEW-RFC-025.md` Round 2 P-R2-2 |
 
+### 8.68 RFC-025 Round 3 复核（2026-12-16）
+
+> 由第三轮 `/review-rfc 025` 登记；完整证据见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 3。**B4、B6 闭合；B3 的 `utterance.onerror` 已闭合但 C-245 的 audio 失败路径仍在；B7 未闭合 → Status 保持 `Changes requested`**。C-243、C-245 仍 Open；C-241 仍 Open：RFC-025 仍未 `Reviewed`，RFC-027 继续受前置约束。
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-245** | Round 3 复核：`utterance.onerror` 已改成 `report('off')` 并有回归锁（M-R3-5），但 `audio.onerror` / `voiceAudio` 失败或 null / 非 autoplay 的 `play()` 拒绝仍走 `useBrowserSpeech()` 且不发 `off`（P-R3-1、P-R3-2 的调用只有 `played`、`playing`） | **仍按 RFC-025 AC6 判**：需 `/manage-changes` 裁决统一 025 AC6 与 027 的回退口径，或按 AC6 改为 `off` 并补测试 | `RFCs/RFC-025-voice-playback-sync.md:70,88`、`RFCs/RFC-027-ai-voice-persona-delivery.md:23,63,71-72`、`src/client/components/VoiceStage.tsx:195-226`、`reviews/REVIEW-RFC-025.md` Round 3 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.182 | RFC-025 Round 3 复核（Status 保持 `Changes requested`）：B4（换句 active 不误报 false）、B6（共享 Zod schema）闭合；B3 的 `utterance.onerror` 已闭合，但 C-245 的 audio 失败路径仍无 `off`；B7 仍 9/10 planned（新增 wait 放置源码守卫，注释可绕过；M-R3-1/4 仍全绿）；门禁 116 files / 1076 tests + meta 7 / 35、e2e 18 passed；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 3 |
 | 2026-12-16 | v2.181 | RFC-025 Round 2 复核（Status → `Changes requested`）：B1、B2 闭合，B5 行为闭合；B3 的 `utterance.onerror`（`autoAdvance=false`）仍不报 `off`、B4 换句仍瞬时 `voiceActive=false`（探针 `[false,true]`）、B6 的 API-1 共享 Zod schema 仍缺、B7 计划测试 9/10 仍 planned（M-R2-1/2/3 全绿）未闭合；门禁 115 files / 1073 tests + meta 7 / 35、e2e 18 passed；新增 C-245；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 2 |
 | 2026-12-16 | v2.180 | RFC-025 Round 1 评审（Status → `Changes requested`）：门禁全绿（114 files / 1067 tests + meta 7 / 35；e2e 18 passed），但 AC2 长语音被 watchdog 截断、AC3 `lastSeen` 在 wait 时重置、AC6 不支持语音不报 `off`、关闭语音留下 `voiceCurrent` 过滤后续文字、AI `SPEECH` 额外等待、`/voice` 非法 seq 200/缺 body 500、10 条计划测试仍全 planned（M1–M4 全绿）；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) |
 | 2026-12-16 | v2.179 | RFC-027 Round 1 评审（Status → `Changes requested`）：门禁全绿（114 files / 1067 tests + meta 7 / 35；e2e 18 passed），但前置 RFC-025 仍是 `In progress`、AC3 语境输入与测试缺失、AC4/AC8 的 HTTP/fake-sidecar 全链没有测试锁（M3/M5 全绿）、缓存/`HOWL_TTS_ENABLED`/超时 503 契约未落地；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) |
