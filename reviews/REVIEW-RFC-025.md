@@ -863,3 +863,83 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
 - 给 AC2 补「跨过 15s 仍 pending」：一次 `playing` 心跳后 `advanceTimersByTimeAsync(16_000)` 再断言 `settled === false`，然后 `played`；或循环 3 次 5s 心跳后断言仍未 settle。
 - 给 cancel 一个可区分断言：用 `mockClear` 后按动作检查取消次数 / 旧 utterance 状态，或接受 cleanup 等价并删除 `advance()` 里的重复 cancel；同时把 `TEST-STRATEGY.md:640` 的计划文本补回「点击 / Enter / 空格」。
 - 回填 `TEST-STRATEGY.md:139` 的 RFC-025 总览为 10 / 5 / 5（或按实际重新计数），并补 AC1 / 4 / 7 / 8 / 10、F61 的测试或走 `/manage-changes` 明确调整范围。
+
+## Round 8 -- 2026-12-16
+
+**复核对象**：HEAD `44398c0`（Round 7 评审点 `23b2ec8`；其后为 `239b39a` 的三个测试文件补充与 `44398c0` 的送审文档）。**窄复核**：按 lead 指令逐条复核 Round 7 的 cancel 次数锁、心跳续期锁、剥注释源码守卫；B1 / B2 / B4 / B5 / B6 与 C-245 / C-246 已闭合，本轮不重开。**结论：仍为 `Changes requested`**——Round 7 点名的三项锁定均已验证闭合，但 B7 的其余已登记缺口本轮未动。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `44398c0`；开工时与探针全部恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+（client + server 均 built，exit 0）
+
+$ pnpm test
+ Test Files  116 passed (116)
+      Tests  1078 passed (1078)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  18 passed (4.1m)
+（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+```
+
+- `git diff --name-only 23b2ec8..HEAD -- src` 为空，`TEST-STRATEGY.md` 无 diff。相对 Round 7 的变更只有三个测试文件的断言（`239b39a`）、Round 7 评审文档与 `44398c0` 的重新送审文档；没有产品源码改动。
+- 测试数仍为 116 files / 1078 tests（只改断言、未加用例）+ meta 7 / 35；e2e 18 passed；selfplay 1 局。未做真实声卡实听。
+
+### 2. Round 7 三项锁定逐条复核
+
+| Round 7 锁定项 | 当前断言 / 守卫 | 变异探针结果 | 判定 |
+|---|---|---|---|
+| AC5 cancel 次数锁 | `tests/client/voice-stage.test.tsx:255-262` 在点击前 `mockClear()`，点击后断言 `cancel` 被调用 **2** 次：`advance()` 的显式 cancel + 旧 utterance effect cleanup 的 cancel | **M-R8-1** 删 `VoiceStage.tsx:267` advance 内的显式 `cancel()` → **1 failed / 12 passed**；**M-R8-4** 删 `VoiceStage.tsx:233` cleanup 内的 `cancel()` → **1 failed / 12 passed** | ✅ 闭合 |
+| AC2 心跳续期锁 | `tests/server/voice-gate.test.ts:25-32`：0s 开始等待，5s 发 `playing` 心跳，再推进 11s（总 16s，已越过最初 15s 截止线），仍断言 `settled === false`；之后 `played` 才放行 | **M-R8-2** 把 `voice.ts:18` 改成只在首次设置 `lastSeen`、心跳不续期 → **1 failed / 3 passed**（失败在 `:32` 仍 pending 的断言） | ✅ 闭合 |
+| waitForPlayback 剥注释源码守卫 | `tests/server/voice-wait-placement.test.ts:15-17` 先剥块注释与整行 `//` 注释再数 `.waitForPlayback(` | **M-R8-3** 把 `orchestrator.ts:1077` 改成整行 `//` 注释 → **1 failed / 0 passed**；**M-R8-3b** 改成 `/* ... */` → **1 failed / 0 passed**。`code.match(...)` 为 0，`:17` 失败 | ✅ 闭合 |
+
+探针目标串都先断言恰好命中 1 处；每次探针后从 `/tmp/review-rfc025-r8.*` 备份恢复并核对 SHA-256，三个源文件均为 `OK`，探针后 `git status --porcelain` 为空，定向复跑 3 files / 18 tests 全绿。Round 7 的 M-R7-2 / M-R7-4 / M-R7-5 均已打红，三项“无区分力 / 无锁 / 可绕过”的缺陷本身不再成立。
+
+### 3. 仍阻断的 B7（本轮未改，不重开已关闭项）
+
+Round 7 已将下列剩余缺口判为 B7 / TEST-1，Round 8 没有对应改动，也没有 `/manage-changes` 豁免记录：
+
+- `TEST-STRATEGY.md:636,639,642,643,645` 的 1、4、7、8、10 共 **5/10 仍为 `planned`**；`tests/server/orchestrator-voice.test.ts`、`tests/server/voice-visibility.test.ts`、`tests/e2e/voice.spec.ts` 仍不存在，`tests/server/phase-timer.test.ts` 仍无 `voice` / `VoiceGate` / `startedAtOverride` 命中。注释守卫现在有牙，但它仍是源码守卫；AC1 的行为测试和其余计划测试仍缺。
+- `TEST-STRATEGY.md:640` 的第 5 行仍只写「点击/Enter」而未回填空格（行为测试已覆盖空格，但计划文本仍漂移）；`:139` 的 RFC-025 总览仍是 `10 | 0 | 10`，与表内 5 existing / 5 planned 矛盾。
+- F61 / C-243 仍无自动化：`grep -rn 'SpeechRecognition' tests` 为 0 命中。
+
+### 4. 冲突、文档与结论
+
+- 本轮未发现新冲突。**C-243、C-244、C-241 仍 Open**：RFC-025 仍不能置 `Reviewed`，RFC-027 继续受前置约束。C-245 / C-246 与 B1 / B2 / B4 / B5 / B6 已闭合，本轮未重开。
+- `44398c0` 把 RFC-025 状态改回 `Implemented` 并补了 Round 7 送审说明；本轮按 B7 未闭合改回 `Changes requested`，并把 `RFCS.md` 升到 v2.188（补 Round 8 登记与变更历史）。`TEST-STRATEGY.md` 本轮仍无改动。非阻塞、沿用 Round 7 的项本轮未重查。
+
+- **RFC Adherence**：NEEDS WORK —— Round 7 的三项锁定已闭合（cancel 2 次断言、16s 后仍 pending、两种注释均会打红），但 B7 仍剩 5/10 planned、F61 无测试与 TEST-STRATEGY 簿记未回填。
+- **RULES Compliance**：NEEDS WORK —— TEST-1（B7）：AC1、4、7、8、10 仍没有计划中的自动化测试。
+- **Security**：PASS（未重开，沿用 Round 1；本轮无 `src` diff）。
+- **Performance**：PASS（未重开，沿用 Round 1；本轮无 `src` diff）。
+- **Maintainability**：NEEDS WORK —— B7 的缺测与 `TEST-STRATEGY.md` 总览 / 第 5 行漂移仍在。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 8 门禁全绿（typecheck / lint / format / build；116 files / 1078 tests + meta 7 / 35；e2e 18 passed；selfplay 1 局；`src` 无 diff）。Round 7 的 cancel 次数锁、心跳续期锁、剥注释源码守卫三项都经变异探针打红验证，已经闭合；但 B7 的剩余缺口本轮没有改动，5/10 planned、F61 无自动化与 TEST-STRATEGY 簿记仍未收口，**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open。**
+
+**Blocking Issues**：
+
+1. **B7 / TEST-1** —— Round 7 已登记的剩余项仍在：`TEST-STRATEGY.md:636,639,642,643,645` 的 1、4、7、8、10 仍 `planned`；`orchestrator-voice.test.ts`、`voice-visibility.test.ts`、`e2e/voice.spec.ts` 缺失，`phase-timer.test.ts` 无 voice 断言；F61（C-243）无测试；`TEST-STRATEGY.md:139` 总览数字与 `:640` 空格要求仍未回填。本轮三项锁定本身已不再是阻塞项。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 在重新送审前补齐或按 `/manage-changes` 明确豁免 B7 的剩余计划测试（尤其是 `orchestrator-voice.test.ts`、`phase-timer.test.ts` 的 gate 后计时、狼聊可见性、e2e 与 F61）；同时把 `TEST-STRATEGY.md:139` 改为实际计数，并把 `:640` 补回「空格」。
