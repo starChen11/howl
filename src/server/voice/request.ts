@@ -37,6 +37,27 @@ function claimNear(record: VoiceEventRecord, seq: number, seat: SeatId): Claim |
   return undefined;
 }
 
+function otherClaimsNear(
+  record: VoiceEventRecord,
+  seq: number,
+  speakerSeat: SeatId,
+): { seat: number; claim: Claim }[] {
+  const claims: { seat: number; claim: Claim }[] = [];
+  for (const event of record.events) {
+    if (event.seq >= seq || event.type !== 'AI_THOUGHT') continue;
+    const payload = event.payload as { seat?: number; claim?: Claim };
+    if (
+      typeof payload.seat !== 'number' ||
+      payload.seat === speakerSeat ||
+      payload.claim === undefined
+    ) {
+      continue;
+    }
+    claims.push({ seat: payload.seat, claim: payload.claim });
+  }
+  return claims;
+}
+
 /**
  * 将「该玩家可见的某条发言事件」变成 TTS 请求。只信事件本身，不信客户端文字。
  */
@@ -72,6 +93,8 @@ export function voiceSynthesisRequest(
   const instruction = voiceDirection({
     personaId: seat.personaId,
     phase,
+    speakerSeat,
+    otherClaims: otherClaimsNear(record, seq, speakerSeat),
     ...(claim === undefined ? {} : { claim }),
   });
   return {

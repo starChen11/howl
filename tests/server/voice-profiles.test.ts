@@ -43,4 +43,29 @@ describe('RFC-027 · 人格 + 语境 → 演绎指令', () => {
     expect(accused).toContain('查杀');
     expect(accused).toContain('指认');
   });
+
+  it('被查杀反驳与对跳有独立语境指令', () => {
+    const defend = voiceDirection({
+      personaId: 'careful',
+      phase: 'DAY_SPEECH',
+      speakerSeat: 2,
+      otherClaims: [{ seat: 3, claim: { role: 'seer', checks: [{ target: 2, result: 'wolf' }] } }],
+    });
+    expect(defend).toContain('被查杀后的反驳');
+
+    const duel = voiceDirection({
+      personaId: 'careful',
+      phase: 'DAY_SPEECH',
+      speakerSeat: 2,
+      claim: { role: 'seer' },
+      otherClaims: [{ seat: 3, claim: { role: 'seer' } }],
+    });
+    expect(duel).toContain('对跳');
+
+    const sheriffFinal = voiceDirection({
+      personaId: 'careful',
+      phase: 'DAY_SHERIFF_FINAL_SPEECH',
+    });
+    expect(sheriffFinal).toContain('归票');
+  });
 });

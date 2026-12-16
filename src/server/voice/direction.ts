@@ -30,6 +30,10 @@ export interface VoiceDirectionInput {
   personaId: string;
   phase: string;
   claim?: Claim;
+  /** 当前发言者；用于判断别的座位是否正在指认/对跳他。 */
+  speakerSeat?: number;
+  /** 当前发言之前，别的座位已经说过的 claim（来自 AI_THOUGHT 的结构化声明）。 */
+  otherClaims?: readonly { seat: number; claim: Claim }[];
 }
 
 /**
@@ -51,6 +55,30 @@ export function voiceDirection(input: VoiceDirectionInput): string {
   }
   if ((claim?.accuses?.length ?? 0) > 0) {
     parts.push('指认时态度明确，但别吼叫');
+  }
+  const others = input.otherClaims ?? [];
+  const accusedByOther =
+    input.speakerSeat !== undefined &&
+    others.some(
+      ({ seat, claim: otherClaim }) =>
+        seat !== input.speakerSeat &&
+        (otherClaim.checks?.some(
+          (check) => check.target === input.speakerSeat && check.result === 'wolf',
+        ) ||
+          otherClaim.accuses?.some(
+            (accusation) => accusation.target === input.speakerSeat && accusation.as === 'wolf',
+          )),
+    );
+  if (accusedByOther) {
+    parts.push('被查杀后的反驳：语气克制但略提高语速，带一点压迫感');
+  }
+  const contesting =
+    claim?.role !== undefined &&
+    others.some(
+      ({ seat, claim: otherClaim }) => seat !== input.speakerSeat && otherClaim.role === claim.role,
+    );
+  if (contesting) {
+    parts.push('对跳：和对方争同一个身份，语气克制、语速略快，句尾收住');
   }
   if (persona.verbosity === 1) parts.push('句子短，少停顿');
   if (persona.verbosity === 3) parts.push('可以多说半句，但不要拖长音');
