@@ -63,9 +63,10 @@
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
-| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | Changes requested |
+| [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Changes requested |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
+| [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
 
@@ -1353,7 +1354,7 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-243** | RFC-025 的 `Features` 头写 `F60, F61`，CR-019 把玩家语音输入纳入本 RFC；但 RFC 正文、AC 与测试计划没有 F61 的任何条目，而 FEATURES F61 有三条验收标准。`SpeechInput.tsx` 的玩家语音输入存在，却没有任何自动化测试 | **按 FEATURES 判**：F61 仍属本 RFC 范围，需补齐 RFC 的 AC/测试映射和自动化验证，或由 `/manage-changes` 明确移出；实现不能据本 RFC 的沉默认为 F61 已验收 | `RFCs/RFC-025-voice-playback-sync.md:3,81-95`、`FEATURES.md:107`、`TEST-STRATEGY.md:632-647`、`src/client/components/SpeechInput.tsx:78-91,150-170`、`reviews/REVIEW-RFC-025.md` B7 |
+| **C-243** | RFC-025 的 `Features` 头写 `F60, F61`，CR-019 把玩家语音输入纳入本 RFC；但 RFC 正文、AC 与测试计划没有 F61 的任何条目，而 FEATURES F61 有三条验收标准。`SpeechInput.tsx` 的玩家语音输入存在，却没有任何自动化测试 | **按 FEATURES 判**：F61 仍属本 RFC 范围，需补齐 RFC 的 AC/测试映射和自动化验证，或由 `/manage-changes` 明确移出；实现不能据本 RFC 的沉默认为 F61 已验收 | `RFCs/RFC-025-voice-playback-sync.md:3,81-95`、`FEATURES.md:107`、`TEST-STRATEGY.md:632-647`、`src/client/components/SpeechInput.tsx:78-91,150-170`、`reviews/REVIEW-RFC-025.md` B7  **Closed（2026-12-16）**：用户选择把 F61 从 RFC-025 撤出，另立 RFC-028（Planned）；RFC-025 的 Features 与范围只保留 F60。 |
 | **C-244** | RFC-025 §2 写「服务端只等待真人操作前；AI 轮次、狼聊、投票、夜间行动不等待」，§3.2 又把唯一等待点放在涵盖所有真人 phase 的 `playerAction`；RUL-20/23 支持「把操作权交给真人前等待」 | **按 RULES 的 RUL-20/23 + §3.2 判**：真人自己投票/夜间行动前等待不另计为违规，§2 应澄清「AI 轮次…不等待」只指 AI 自动阶段；AI `SPEECH` 提交前额外 wait（B5）仍按 RUL-20 判为偏离 | `RFCs/RFC-025-voice-playback-sync.md:16,47-53`、`RULES.md:245,248`、`src/server/orchestrator.ts:814-818,1083`、`reviews/REVIEW-RFC-025.md` B5。**Round 2**：B5 的 AI 等待已删除，代码偏离消除；§2 措辞澄清仍待做 |
 
 ### 8.67 RFC-025 Round 2 复核（2026-12-16）

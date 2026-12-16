@@ -1,6 +1,6 @@
 # RFC-025 · 语音播报同步与 Galgame 发言界面
 
-**Features**: F60, F61
+**Features**: F60
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
@@ -169,3 +169,5 @@ POST /api/games/:id/voice
   后仍 pending（验证续期）；orchestrator 源码守卫先剥注释再匹配。
 - Round 8 送审补充：新增 `voice-visibility.test.ts`（狼聊只对狼、预言家信息不可见），
   TEST-STRATEGY 第 7 行改为 existing，RFC-025 测试统计改为 10 | 6 | 4。
+- 2026-12-16 用户确认：**F61「玩家语音输入」从 RFC-025 移出，另立 RFC-028**。
+  RFC-025 只覆盖 F60 的语音播报同步与 Galgame 界面；C-243 随此次范围裁决关闭。
