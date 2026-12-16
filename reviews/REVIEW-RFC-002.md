@@ -948,3 +948,103 @@ AssertionError: expected [ 'nested/__probe.ts' ] to deeply equal []
 ---
 
 **Round 3 评审证据**：本文件中的命令输出来自 2026-11-18 的本会话实跑；17 个变异探针均在 `git checkout` / 删除临时文件后恢复，探针恢复后 `git status --short` 只有本轮四份文档；复跑 `pnpm typecheck` 为 0、`pnpm test` 为 `29 files / 209 tests passed`。`FEATURES.md` 没有 Status 列，因此本轮不修改功能状态；`RFCS.md` 的 RFC-002 状态已置 `Reviewed`。
+
+## Round 5 -- 2026-12-17（Spec changed 后窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-002-r5`，全新上下文；未参与 RFC-002 的实现或此前轮次评审。
+> **评审时 HEAD**：`1257550be28f32acd0ba4f7386f7c1e6235ad762`（`docs(review): RFC-001 reviewed after shared-contract sync`）；评审开始前 `git status --porcelain` 为空。
+> **编号说明**：`reviews/REVIEW-RFC-002.md` 此前只存档到 Round 3；lead 将本轮指定为 Round 5，本记录沿用 lead 的编号，不补写或推断 Round 4。
+> **复核范围**：按 lead 指令，只核对导致 `Spec changed` 的新共享契约 / 引擎变化（`CHANGE-REQUEST-016` / RFC-022 的警长相位、动作、事件、半票计票，及其并入后的现行 27 / 18 / 39 共享契约）是否与 RFC-002 正文、RULES、代码和测试一致，以及能否恢复 `Reviewed`。Round 1–3 已关闭旧项不重查。
+> **结论**：**`Changes requested`**，2 条阻塞（C-256 / C-257），**不能恢复 `Reviewed`**。
+> **整体风险**：**Medium**。
+
+Product Type 沿用 PRD 的 **game（主）+ web app（交付形态）**。本轮没有 UI / 浏览器 / 首屏验收对象，显式跳过响应式、无障碍、浏览器矩阵与性能检查；只核对引擎契约、文档、测试和少量定向变异。
+
+### 0. STEP 0 · 实跑结果
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`。以下为本轮实跑（不是转述）：
+
+```text
+$ pnpm typecheck → EXIT 0
+$ pnpm lint → EXIT 0
+$ pnpm format:check → All matched files use Prettier code style! → EXIT 0
+$ pnpm build → EXIT 0
+$ pnpm test → unit+client 120 files / 1164 tests passed；meta 7 files / 35 tests passed → EXIT 0
+
+coverage/coverage-summary.json（meta/coverage.test.ts 的 --coverage 实跑产物）
+  statements 94.94% · branches 87.97% · functions 97.30% · lines 95.98%（阈值 90 / 85）
+```
+
+未重跑 e2e / selfplay：本轮范围是引擎共享契约与文档一致性，且已有评审记录了 e2e 的既有语音 / turnGate 环境基线；`pnpm test` 的全量 unit+client+meta 已通过。没有把这一未跑项当作通过。
+
+### 1. 现行共享契约与引擎主体的核对
+
+把 `src/shared/domain.ts:48-77`、`src/shared/actions.ts:16-35`、`src/shared/events.ts:229-360` 与测试 / RFC-001 §2.3 做了静态对照，并以实跑确认：
+
+- `PHASES` 为 27 项、`ACTION_TYPES` 为 18 项、`GAME_EVENT_TYPES` / `GameEventMap` 为 39 项；三者的集合断言（`tests/shared/domain.test.ts:45-61`、`tests/shared/actions.test.ts:42-45`、`tests/shared/events.test.ts:143-148`）全绿。
+- CR-016 / RFC-022 引入的 10 个警长相关相位、5 个新动作（`SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER`）、13 个警长 / 警徽事件均在现行类型与 `PAYLOAD_SCHEMAS` 中；`VOTE_REVEALED.countedVotes?` / `sheriffSeat?` 与 `countedVotes` 半票整数计票也与 `RUL-18` 一致。
+- `DEFAULT_TRANSITIONS` 覆盖所有 27 个 phase，所有声明的允许对都有 handler（`tests/engine/transitions.test.ts:25-70` 实跑通过）；`applyEvent` 的 switch 含全部 39 个事件类型（静态比对无缺项）。
+- 警长主流程有永久测试，包含 PK / 半票 / 移交 / 撕徽，以及跑完流程后 `replay` 状态深度相等（`tests/engine/sheriff.test.ts:902-1015`）；本轮全量 unit+client 1164 个测试通过。
+
+**在运行时主路径与 RULES 对照上未发现新的反向规则或失败路径。** 不能恢复 `Reviewed` 的原因是下面的验收覆盖与规格正文仍未接住这次共享契约扩张。
+
+### 2. 阻塞项
+
+#### 2.1 C-256（阻塞，AC-1 / TEST-1）· AC-1 的 action 样本仍是 10 个，漏掉 8 个现行 action
+
+`RFCs/RFC-002-engine-core-state-events-seed-effects.md:168`（AC-1）要求「对一组**覆盖各 action 类型**的样本逐一断言」`reduce(s,a) === step(s,a).state`。现行 `ACTION_TYPES` 有 18 个（`src/shared/actions.ts:16-35`），但 `tests/engine/step.test.ts:22-33` 的 `SAMPLE_ACTIONS` 只有 10 个：
+
+```text
+有：START, WOLF_CHAT, WOLF_KILL, SEER_CHECK, WITCH_ACT, HUNTER_SHOOT, SPEECH, SPEECH_SKIP, VOTE, SELF_EXPOSE
+缺：WOLF_READY, WOLF_VOTE, WOLF_VOTE_CONFIRM, SHERIFF_SIGNUP, SHERIFF_WITHDRAW, SHERIFF_VOTE, BADGE_TRANSFER, SHERIFF_ORDER
+```
+
+`RFC-002 §8.4:262` 还把这 10 种样本写成 AC-1 的 PASS 证据；`TEST-STRATEGY.md:180` 也写「10 种 action 样本」。
+
+**反向探针（已恢复）**：在 `src/engine/step.ts` 的 `reduce` 里临时只让 `SHERIFF_SIGNUP` 直接返回原 `state`（不改 `step`），先跑 `tests/engine/step.test.ts` + `tests/engine/sheriff.test.ts`，结果 **2 files / 66 tests passed**；再跑全量 unit+client，**120 files / 1164 tests passed**（exit 0）。也就是说，`reduce === step().state` 这个明确 AC 对新增的 18 个 action 中的 8 个没有回归锁：把它在 `SHERIFF_SIGNUP` 上改坏，整套测试仍全绿。探针后用备份 `cp` 恢复 `src/engine/step.ts`，恢复前后 SHA-256 均为 `0cb8479e0f94e149ca924b87d4c48a96e28273165335fe1c4429f25a3fbcd409`，`git diff` 为空。
+
+**为什么阻塞**：AC-1 的措辞不是「至少覆盖旧 10 种」，而是「覆盖各 action 类型」；这是本轮 Spec changed 加入新 action 后必须一起扩容的验收面，违反 TEST-1。**修复**：给 `SAMPLE_ACTIONS` 补这 8 种；建议以 `Record<Action['type'], Action>` 的 `satisfies`（或断言 `Set(SAMPLE_ACTIONS.map(a => a.type))` 与 `ACTION_TYPES` 相等）做编译期/运行期防漂移，避免下一次新增 action 再漏；同步 `TEST-STRATEGY.md:180` 和 RFC-002 §8.4 的 AC-1 证据。
+
+#### 2.2 C-257（阻塞，RFC Adherence / 文档一致性）· RFC-002 正文与 Implementation Notes 仍是旧契约，Spec change 只留了一行指针
+
+`git diff a12ddc5..HEAD -- RFCs/RFC-002-...md`（a12ddc5 是 Round 3 评审所在基线）显示 RFC-002 全文自 Round 3 起只**新增了 4 行**：§8 末尾的 `### CHANGE-REQUEST-016 / RFC-022` 与一句「新增警长相关相位、事件与半票计票」（`RFCs/RFC-002...:314-316`）。现行共享契约已是 27/18/39，但 RFC-002 的规范性正文和证据仍与代码相反：
+
+| RFC-002 仍写 | 当前代码 / 测试事实 |
+|---|---|
+| §6 `:187-188`：`transitions.ts` **只覆盖** `LOBBY` / `FINISHED`；本 RFC 只验 START 与 FINISHED 拒绝 | `DEFAULT_TRANSITIONS` 覆盖全部 27 个 phase；`tests/engine/transitions.test.ts:25-69` 断言 27 个阶段及 22 个有允许 action 的阶段 |
+| §8.4 `:262`：AC-1「10 种 action」PASS | `ACTION_TYPES` 18 种，`SAMPLE_ACTIONS` 仍只 10 种（C-256） |
+| §8.4 `:270`：AC-9「表覆盖 14 个 phase」PASS | 现在是 27，且 `tests/engine/transitions.test.ts:25` 的用例名已改成 27 |
+| §8.5 `:288-295`：29 files / 209 tests、98.01% line / 95.23% branch | 实跑 120 files / 1164 tests + meta 7 / 35；95.98% line / 87.97% branch（仍达阈值） |
+| §8.6 `:304-306`：12 个阶段空数组、15 个事件除 GAME_STARTED/REJECTED 全抛、applier 表空 | transitions / handler 已全接（27 phase），`applyEvent` 39 个事件类型均有 case，`DEFAULT_APPLIERS = DEATH_APPLIERS` |
+
+另外 `src/engine/transitions.ts:15-17,61` 的注释仍写「RFC-002 只填 LOBBY/FINISHED，其余 12 个阶段由 RFC-003…追加」「表必须覆盖全部 16 个 phase」，与 27 个 phase 的实际值不一致；`tests/engine/reject.test.ts:13` 也仍称「RFC-002 的阶段表只填了 LOBBY 与 FINISHED」。`TEST-STRATEGY.md:180,186` 的 RFC-002 计划行也还写 10 种 action 与 14 phase。
+
+**为什么阻塞**：RFC-002 是这轮的受审规格，`Spec changed` 的意义正是把新共享契约纳入它并重新验一遍。现在只在文末留下了一句不能替代契约的简写，§5 的 AC / §6 的边界 / §8.4–§8.6 的「当前事实」仍有大量 14 phase / 10 action / 空 handler / 旧覆盖率的陈述。和 RFC-001 Round 5 的 C-254 同理：实现与现行合同自洽不等于 RFC-002 正文已承接现行合同；按 DOC-1（偏离/变更要写入 Implementation Notes）与 RFC Adherence，不能把它标成 `Reviewed`。
+
+**修复建议**：把 CR-016 的 delta 写成 RFC-002 的现行规范（可以引用 RFC-022，不必复制全文，但至少说明新增的 10 个 phase / 5 个 action / 13 个事件、`countedVotes` 半票字段、首夜死亡延后与 `pendingDeaths`、`sheriffSeat` / `badge` 等由 `applyEvent` 重建的派生状态），并把 §6 / §8.4 / §8.5 / §8.6 的旧「当前事实」更新或明确标注为历史；同步 `TEST-STRATEGY.md` 的 RFC-002 行。`transitions.ts` 与 `reject.test.ts` 的上述过期注释也一并清掉。
+
+### 3. 评审维度
+
+| 维度 | Verdict（仅本轮范围） | 依据 |
+|---|---|---|
+| RFC ADHERENCE | **FAIL** | C-256（AC-1 的 action 样本未覆盖现行 18 个 action）、C-257（RFC-002 正文 / AC / Notes 仍是旧契约） |
+| RULES COMPLIANCE | PASS（范围内） | `RUL-18` 的 9 人警长 / 半票 / 移交与共享 `CountedVote`、`countedVotes` 及警长测试一致；ARCH-1 / ARCH-4 等旧结论不重开。唯一新增违反是 TEST-1，已记在 C-256 |
+| SECURITY | N/A（本轮） | 没有重查旧可见性结论，也不以本轮窄范围声称安全面已全覆盖；没有新的网络 / 输入边界进入本轮验收 |
+| PERFORMANCE | N/A（本轮） | 没有重跑性能或 e2e；只验证契约 / 文档与纯函数单测 |
+| MAINTAINABILITY | **NEEDS WORK** | TEST-STRATEGY、RFC-002 §8.4–§8.6 与 engine 注释的旧计数已与当前代码不符（C-257）；测试计划仍以 10 个 action 冒充全量（C-256） |
+
+### 4. 总体结论
+
+**Overall Risk Level：Medium**
+
+**Summary**：本轮只核对 Spec changed 后的共享契约 / 引擎变化。现行 `Phase` / `Action` / `GameEventMap` 为 27 / 18 / 39，与共享测试、`RUL-18`、警长引擎主流程与 `replay` 测试一致；门禁 typecheck / lint / format:check / build 与 1164 + 35 个测试全绿，覆盖率 95.98% line / 87.97% branch。但 RFC-002 AC-1 的 action 样本仍是 10 个，漏了 8 个现行 action；把 `reduce` 在 `SHERIFF_SIGNUP` 上改坏后 1164 个 unit+client 测试仍全绿（已恢复）。同时 RFC-002 的正文、AC 证据与 Implementation Notes 仍是 14 phase / 10 action / 空 handler 的旧状态，Spec change 只在 §8 末追加一行。**结论：Changes requested；C-256 / C-257 闭合前不能恢复 Reviewed。**
+
+**Blocking Issues**：C-256（AC-1 覆盖缺口，探针可逃逸）；C-257（RFC-002 正文 / Implementation Notes / TEST-STRATEGY 未同步现行契约）。
+
+**Improvement Suggestions**：
+
+1. 修 C-256 时用编译期动作类型穷举（`satisfies Record<Action['type'], ...>`）防止下一个 action 再漏，而不是只补 8 条临时样本。
+2. 清掉 `src/engine/transitions.ts:15-17,61`、`tests/engine/reject.test.ts:13` 的旧阶段数注释；这类注释在下一轮会误导「只有 LOBBY/FINISHED」的阅读。
+3. RFC-002 的 §8.5 实跑数字建议在修 doc 时替换为本次可复现的 120/1164 + 7/35 与 95.98 / 87.97，避免继续保留 209 用例的历史值。
+
+**探针恢复记录**：唯一改动过的源文件 `src/engine/step.ts` 已从 `/tmp/rfc002-r5-step.ts.bak` 原样恢复；恢复前后 SHA-256 相同（`0cb8479e0f94e149ca924b87d4c48a96e28273165335fe1c4429f25a3fbcd409`），`git diff` 为空；未 `git commit`。
