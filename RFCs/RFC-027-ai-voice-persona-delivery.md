@@ -118,3 +118,7 @@
   冷启动含模型加载 33.5s；模型已加载后一条 3.4s 音频用 16.2s（RTF 4.38，M2 CPU）。
 - 尚未解决：**合成速度 > 实时**（当前不能自然跟播）；尚未做真实浏览器语音试听、e2e 与
   独立评审；`TEST-STRATEGY` 尚有 planned 验收。`HOWL_TTS_URL` 目前只在 gitignored `.env`。
+- 09:57 用户用 `?seed=3&seat=1` 直达（无点击手势）时 sidecar 日志显示多句已 200 合成，
+  但浏览器没有声音。为 Chrome 自动播放策略加防护：`audio.play()` 报 `NotAllowedError`
+  时保留当前句、停掉 watchdog，并显示「点击开启声音」；一次真实点击后用同一个
+  `HTMLAudioElement` 从同一句重试，不切句、不自动跳过。

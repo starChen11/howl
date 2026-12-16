@@ -182,6 +182,69 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-027：Chrome 拒绝自动播放时保留当前句，点击后从同一句恢复', async () => {
+    const { spoken, api } = setup();
+    const audios: FakeAudio[] = [];
+    const play = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('blocked'), { name: 'NotAllowedError' }))
+      .mockResolvedValueOnce(undefined);
+    class FakeAudio {
+      src: string;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      play = play;
+      pause = vi.fn();
+      constructor(src: string) {
+        this.src = src;
+        audios.push(this);
+      }
+    }
+    const originalAudio = globalThis.Audio;
+    Object.defineProperty(globalThis, 'Audio', { configurable: true, value: FakeAudio });
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: () => 'blob:blocked',
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => undefined });
+    try {
+      (api as unknown as { voiceAudio: () => Promise<Blob> }).voiceAudio = async () =>
+        new Blob(['wav'], { type: 'audio/wav' });
+      const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+      const props = {
+        gameId: 'g',
+        api,
+        ttsEnabled: true,
+        onCurrentChange: () => undefined,
+        onActiveChange: () => undefined,
+      };
+      const view = render(<VoiceStage {...props} announcements={[]} />);
+      view.rerender(<VoiceStage {...props} announcements={[first]} />);
+      await waitFor(() => expect(audios).toHaveLength(1));
+      const unlock = await screen.findByRole('button', { name: '点击开启声音' });
+      expect(spoken).toEqual([]);
+      expect(screen.getByText('第一句')).toBeTruthy();
+      act(() => unlock.click());
+      await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: '点击开启声音' })).toBeNull(),
+      );
+      expect(screen.getByText('第一句')).toBeTruthy();
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        value: originalCreate,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        configurable: true,
+        value: originalRevoke,
+      });
+      Object.defineProperty(globalThis, 'Audio', { configurable: true, value: originalAudio });
+    }
+  });
+
   it('RFC-027：voiceAudio 失败/返回 null 时回退浏览器 speech', async () => {
     const { spoken, api } = setup();
     (api as unknown as { voiceAudio: () => Promise<null> }).voiceAudio = async () => null;

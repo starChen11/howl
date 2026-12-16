@@ -4,6 +4,14 @@ import type { ApiClient } from '../api';
 import type { Announcement } from '../voice';
 import { speakAnnouncement } from '../voice';
 
+function isAutoplayBlocked(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'NotAllowedError'
+  );
+}
+
 /**
  * Galgame 式语音队列（RFC-025）。
  *
@@ -38,8 +46,10 @@ export function VoiceStage({
   const [queue, setQueue] = useState<Announcement[]>([]);
   const [current, setCurrent] = useState<Announcement | null>(null);
   const [preparing, setPreparing] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [playbackKind, setPlaybackKind] = useState<'browser' | 'audio' | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const blockedRef = useRef(false);
   const seen = useRef(0);
   const initialized = useRef(false);
   const token = useRef(0);
@@ -91,6 +101,8 @@ export function VoiceStage({
     if (ttsEnabled) {
       setPreparing(false);
       setPlaybackKind(null);
+      setAudioBlocked(false);
+      blockedRef.current = false;
     }
     const heartbeat = setInterval(() => {
       report('playing', current.seq);
@@ -104,7 +116,9 @@ export function VoiceStage({
     // 用文本长度估一个兜底时长，超时自动推进，避免和服务端一起卡住。
     const watchdog = setTimeout(
       () => {
-        if (local === token.current && autoAdvanceRef.current) setCurrent(null);
+        if (local === token.current && autoAdvanceRef.current && blockedRef.current === false) {
+          setCurrent(null);
+        }
       },
       ttsEnabled
         ? Math.min(120_000, Math.max(15_000, current.text.length * 300))
@@ -143,7 +157,17 @@ export function VoiceStage({
           audio.onerror = () => useBrowserSpeech();
           setPreparing(false);
           setPlaybackKind('audio');
-          void audio.play().catch(() => useBrowserSpeech());
+          void audio.play().catch((error: unknown) => {
+            if (cancelled || local !== token.current) return;
+            if (isAutoplayBlocked(error)) {
+              // Chrome/Edge 的自动播放策略：没有用户手势时 play() 会拒绝。
+              // 保留这一句、停住队列，等一次真实点击后再从同一句继续。
+              blockedRef.current = true;
+              setAudioBlocked(true);
+              return;
+            }
+            useBrowserSpeech();
+          });
         })
         .catch(() => useBrowserSpeech());
     } else {
@@ -183,6 +207,8 @@ export function VoiceStage({
 
   const advance = () => {
     token.current += 1;
+    blockedRef.current = false;
+    setAudioBlocked(false);
     audioRef.current?.pause();
     audioRef.current = null;
     window.speechSynthesis?.cancel();
@@ -193,6 +219,21 @@ export function VoiceStage({
     } else {
       setCurrent(null);
     }
+  };
+
+  const resumeBlockedAudio = () => {
+    const audio = audioRef.current;
+    if (audio === null) return;
+    void audio.play().then(
+      () => {
+        blockedRef.current = false;
+        setAudioBlocked(false);
+      },
+      (error: unknown) => {
+        if (isAutoplayBlocked(error)) return;
+        setAudioBlocked(false);
+      },
+    );
   };
 
   if (current === null) {
@@ -210,8 +251,21 @@ export function VoiceStage({
       role="dialog"
       aria-label="当前发言"
       tabIndex={0}
-      onClick={advance}
+      onClick={() => {
+        if (audioBlocked) {
+          resumeBlockedAudio();
+          return;
+        }
+        advance();
+      }}
       onKeyDown={(event) => {
+        if (audioBlocked) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            resumeBlockedAudio();
+          }
+          return;
+        }
         if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
           event.preventDefault();
           advance();
@@ -221,19 +275,36 @@ export function VoiceStage({
       <div className="voice-stage__speaker">{current.seat} 号</div>
       <p className="voice-stage__text">{current.text}</p>
       <p className="voice-stage__hint">
-        {preparing ? '正在准备声音… · ' : '播放中 · '}
+        {audioBlocked
+          ? '浏览器拦截了自动播放 · 点击 / Enter 开启声音 · '
+          : preparing
+            ? '正在准备声音… · '
+            : '播放中 · '}
         还有 {queue.length} 条 · 点击 / Enter 继续
       </p>
-      <button
-        type="button"
-        className="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          advance();
-        }}
-      >
-        下一条
-      </button>
+      {audioBlocked ? (
+        <button
+          type="button"
+          className="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            resumeBlockedAudio();
+          }}
+        >
+          点击开启声音
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            advance();
+          }}
+        >
+          下一条
+        </button>
+      )}
     </section>
   );
 }
