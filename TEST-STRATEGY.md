@@ -693,4 +693,4 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 6 | `tests/security/voice-isolation.test.ts`：事件流无音频/参考样本；LLM prompt 无音频；client build 无 TTS 地址/密钥 | security | planned | Must |
 | 7 | 既有 `voice-gate.test.ts`、`voice-stage.test.tsx`、`turn-gate.test.ts` 与 e2e 回归全绿 | 回归 | planned | Must |
 | 8 | `tests/e2e/voice-tts.spec.ts`：用 fake TTS 走「发言 → 合成 → 播放 → 下一条」 | e2e | planned | Should |
-| 9 | 真实 CosyVoice 3 benchmark：M2 CPU 冷启动 33.5s；加载后 3.4s 音频/16.2s，RTF 4.38；**慢于实时，待优化** | manual | partially | Should |
+| 9 | 真实 CosyVoice 3 benchmark：MLX 8-bit 稳定后 3.6s 音频/3.8–4.0s，RTF≈1.05（首次 11.5s）；RSS 2.4GB；4-bit 跑飞、OOM 已排除 | manual | partially | Should |

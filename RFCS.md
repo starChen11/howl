@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.176 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-15
+> 版本 v2.177 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -25,6 +25,7 @@
 
 | 原编号 | 新编号 | 内容 |
 |---|---|---|
+| 2026-12-16 | v2.177 | RFC-027 性能优化：PyTorch CPU → Python MLX 8-bit；稳定后 3.6s 音频/3.8–4.0s，RTF≈1.05；补 instruct 前缀、每次 `mx.clear_cache()`，避免 OOM |
 | RFC-006（会话） | **RFC-008** | 会话、存储与刷新恢复 |
 | RFC-007（LLM） | **RFC-006** | LLM 接入与结构化决策 |
 | RFC-008（投影） | **RFC-007** | 上下文投影与注入隔离 |

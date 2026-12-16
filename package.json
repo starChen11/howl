@@ -18,7 +18,8 @@
     "test": "vitest run --project unit --project client --maxWorkers=2 && vitest run --project meta",
     "test:e2e": "node scripts/test-e2e.mjs",
     "selfplay": "tsx scripts/selfplay.ts",
-    "voice:sidecar": "services/voice/.venv/bin/python services/voice/server.py",
+    "voice:sidecar": "services/voice/.venv-mlx/bin/python services/voice/mlx_server.py",
+    "voice:sidecar:pytorch": "services/voice/.venv/bin/python services/voice/server.py",
     "voice:references": "python3 services/voice/prepare_references.py",
     "test:perf": "pnpm build && playwright test -c playwright.perf.config.ts",
     "test:e2e:all": "E2E_ALL=1 node scripts/test-e2e.mjs"

@@ -122,3 +122,16 @@
   但浏览器没有声音。为 Chrome 自动播放策略加防护：`audio.play()` 报 `NotAllowedError`
   时保留当前句、停掉 watchdog，并显示「点击开启声音」；一次真实点击后用同一个
   `HTMLAudioElement` 从同一句重试，不切句、不自动跳过。
+
+### 2026-12-16 MLX 性能优化
+
+- 4-bit Python MLX 试验失败：同样的句子在无指令前缀时输出 12.5s，带前缀后 3.6s；
+  其数值精度不足，不能作为默认。4-bit 运行中还发生本机 OOM 重启。
+- 改用 Python MLX 8-bit（`mlx-audio-plus 0.1.8`，`Fun-CosyVoice3-0.5B-2512-8bit`）：加载后
+  连续 7 条请求全部 200；稳定后 3.6s 音频耗时 3.8–4.0s（RTF≈1.05），RSS 稳定
+  2.4GB。首次请求含编译 11.5s。比 PyTorch CPU (16.2s) 约快 4 倍，已接近实时。
+- 关键：instruct 模式要带 `You are a helpful assistant. ` 前缀；`mlx_server.py`
+  会自动补。每次请求后调用 `mx.clear_cache()`，否则 Metal buffer 累积，8-bit 连续
+  数次请求后会 OOM kill。旧的 PyTorch/Swift/4-bit 模型已从磁盘删除，只留下
+  Python MLX 8-bit 模型（1.3GB）和运行依赖。
+- 当前仍 `In progress`：还需独立评审和完整 e2e 回归；实测结果只覆盖这一句。

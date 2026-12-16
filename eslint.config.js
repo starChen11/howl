@@ -23,6 +23,7 @@ export default tseslint.config(
       'changes/**',
       // 本地语音 sidecar：Python 虚拟环境/模型/参考音频不参与 JS lint。
       'services/voice/.venv/**',
+      'services/voice/.venv-mlx/**',
       'services/voice/CosyVoice/**',
       'services/voice/models/**',
       'services/voice/references/**',
