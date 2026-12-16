@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: Changes requested
+**Status**: Implemented
 
 ## 1. 摘要
 
@@ -163,3 +163,5 @@ POST /api/games/:id/voice
   `changes/CHANGE-REQUEST-022.md` §7 已按同一口径同步，修复 C-246 的文档冲突。
 - Round 5 送审补充：`voice-stage.test.tsx` 新增点击/Enter 推进并 `played` 的回归锁；
   TEST-STRATEGY 的语音心跳、失联、点击推进、无语音/异常 off 条目改为 existing。
+- Round 6 送审补充：心跳等待期间先断言 Promise 未 settle；VoiceStage 用 3 条消息
+  覆盖点击/Enter/空格，断言 `cancel()` 被调用；新增 `speak()` 抛错立即 off 的用例。
