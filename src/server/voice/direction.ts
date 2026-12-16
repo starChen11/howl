@@ -39,7 +39,7 @@ export interface VoiceDirectionInput {
 /**
  * 「人格 + 当场语境」→ 给 TTS 的中文演绎指令。
  *
- * 只使用结构化的 claim/phase，不猜隐藏思维链、不读未公开信息。
+ * 只使用结构化的 claim/phase；otherClaims 只在服务端用于 TTS 演绎，不写进事件流或客户端。
  */
 export function voiceDirection(input: VoiceDirectionInput): string {
   const persona = personaOf(input.personaId);
