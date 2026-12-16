@@ -60,15 +60,18 @@ describe('AC-11 · stub 通道把一局跑完', () => {
 
     let gateCalls = 0;
     let inputReads = 0;
+    const order: string[] = [];
     const voiceGate = {
       async waitForPlayback(): Promise<boolean> {
         gateCalls += 1;
+        order.push('gate');
         return true;
       },
     } as unknown as import('@server/channels/voice').VoiceGate;
     const input: InputChannel = {
       async read(): Promise<PlayerInput> {
         inputReads += 1;
+        order.push('read');
         return { kind: 'speak', text: '我过关。' };
       },
       close() {},
@@ -88,6 +91,8 @@ describe('AC-11 · stub 通道把一局跑完', () => {
     expect(inputReads).toBeGreaterThan(0);
     expect(gateCalls).toBe(inputReads);
     expect(result.record.status).toBe('finished');
+    // gate 放行发生在 input.read 之前，input.read 之后才开始本轮输入计时。
+    expect(order).toEqual(Array.from({ length: gateCalls }, () => ['gate', 'read']).flat());
   });
 });
 
