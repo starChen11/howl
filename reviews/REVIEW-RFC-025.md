@@ -214,3 +214,107 @@ $ git diff --name-only 0323173^..HEAD -- src/engine
 - 清理 `VoiceStage.tsx:91-95` 的生产 `console.log`；对 `lastSeq` 要么实现防旧心跳的回退保护，要么删除。
 - 补 F61（玩家语音输入）在 RFC 的 AC/测试映射，并给 SpeechInput 的入口、草稿不自动提交、失败关闭/不阻塞补断言。
 - 同步 RFC-025 的验收/测试口径与 Implementation Notes 的过期段，并把 `TEST-STRATEGY.md` 的 `Exists?` 改为实际；`GET /api/games/:id/timer` 若要保留，应和 gate 后计时口径统一。
+
+## Round 2 -- 2026-12-16
+
+**复核对象**：HEAD `95ebcdc`（Round 1 复核点为 `77dfe26`；本轮提交为 `8f293cb` 修复、`4f7fed5` / `8f34a92` 测试、`95ebcdc` 文档）。**只做窄复核**：逐条复核 Round 1 的 B1–B7 及其回归锁；没有重新打开 Round 1 已 PASS 的 AC8 / AC9、Security 等已关闭项。**结论：仍为 `Changes requested`**——B1、B2 闭合，B5 行为闭合；B3、B4、B6 部分闭合；B7 未闭合。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS、Node `v22.22.2`、pnpm `10.33.0`；HEAD `95ebcdc`，开工与探针全部恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+✓ built in 89ms   （client）
+✓ built in 30ms   （server）
+（exit 0）
+
+$ pnpm test
+ Test Files  115 passed (115)
+      Tests  1073 passed (1073)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  18 passed (4.1m)
+（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.1 秒
+
+$ git diff --name-only 77dfe26..HEAD -- src/engine
+（无输出；本轮没有改 src/engine）
+```
+
+- 新增的 `tests/server/voice-http.test.ts` 计在 115 files / 1073 tests 内；`tests/server/voice-gate.test.ts` 4 条、`tests/client/voice-stage.test.tsx` 9 条全绿。
+- 探针全部从 `/tmp/review-rfc025-r2-backup/` 恢复：`src/server/channels/voice.ts`、`src/server/orchestrator.ts`、`src/client/components/VoiceStage.tsx` 的 SHA-256 与备份逐条相等；临时探针 `tests/client/zz-round2-probe.test.tsx` 已删除。恢复后重跑 `pnpm test`（115 / 1073 + meta 7 / 35）、`pnpm test:e2e`（18 passed）与一次 selfplay 冒烟均通过。
+- 未做真实声卡实听；浏览器语音仍用 `speechSynthesis` 测试替身。
+
+### 2. Round 1 B1–B7 逐条复核
+
+| 项 | 结论 | 复核证据 |
+|---|---|---|
+| **B1** AC2 固定 watchdog 切长语音 | **闭合** | `VoiceStage.tsx` 已删掉按字数估算的 watchdog；长语音只以 `speaking` 轮询 / `onend` 为准。新测试 `tests/client/voice-stage.test.tsx:129-154`：`speaking=true`、300 字、推进 120,000ms 后仍显示当前句且 `spoken` 仍 1 条。反向探针 M-R2-5：把 `VoiceStage.tsx` 换回 `77dfe26` 版本（含 watchdog）→ 该测试 **1 failed**，锁有效。 |
+| **B2** AC3 静默 15 秒后进入 wait 被重新计时 | **闭合** | `src/server/channels/voice.ts:24-29` 在建立等待 Promise 前先比较 `Date.now() - lastSeen > 15_000`，命中即 `playing=false` 并返回；不再重置 `lastSeen`。新测试 `tests/server/voice-gate.test.ts:37-43` 覆盖「先静默 16s 再 wait」。反向探针 M-R2-6：在 `waitForPlayback()` 开头加回 `this.lastSeen = Date.now()` → 该测试 **1 failed / 3 passed**（3s 超时），锁有效。 |
+| **B3** AC6 不支持 / 失败立即 `off` | **部分闭合（阻塞）** | 已修：无 `speechSynthesis` 时 `utterance === null` 分支 `report('off'); setQueue([]); setCurrent(null)`（`VoiceStage.tsx:161-177`），`speak()` 抛错被 catch；新测试 `tests/client/voice-stage.test.tsx:156-184`（`autoAdvance=false`）有牙：把 `report()` 的 `voiceStatus` 改空后 → **1 failed / 8 passed**。**未修**：`utterance.onerror` 仍只走 `onEnd`（`src/client/voice.ts:69` → `finish`），`autoAdvance=false` 时 `finish` 不清 current（`VoiceStage.tsx:152-154`），心跳继续、不发 `off`——临时探针 P-R2-2 的 `voiceStatus` 调用为 `[["g","played",0],["g","playing",1]]`，断言出现 `off` 失败。另 `audio.onerror`、`voiceAudio` 失败/null、非 `NotAllowedError` 的 `audio.play()` rejection 仍转 `useBrowserSpeech()`（`VoiceStage.tsx:195,207,210`）；浏览器语音可用时不发 `off`，与 RFC-025 §4.1「播放报错 -> off」不符（与 RFC-027 的回退口径冲突，见 C-245）。 |
+| **B4** AC6 / §4.2 生命周期 | **部分闭合（阻塞）** | 已修：卸载 cleanup 调 `onCurrentChange(null)`（`VoiceStage.tsx:108-113`）；新测试 `voice-stage.test.tsx:186-203` 锁定。**未修**：换句窗口仍在。两条 announcement、`autoAdvance=true`，在 `act` 里触发第一条 `onend` 后，`onActiveChange` 回调序列为 **`[false, true]`**（P-R2-1）。原因是队列提升在 effect `VoiceStage.tsx:90-101` 里 `setCurrent(next)`，而同一提交的 `VoiceStage.tsx:103-106` 仍用旧闭包 `current === null` 调 `onActiveChange(false)`，下一 render 才 true；`App.tsx:175-183` 会用这个 false 报 `turnStatus('ready')`，`App.tsx:739-746` 短暂显示输入区。违反 §4.2「队列未清空时不显示真人输入区」，无测试。 |
+| **B5** AC1 / RUL-20 AI `SPEECH` 也被 gate 阻塞 | **行为闭合** | `orchestrator.ts:814-818` 的 AI 等待整段已删除；`git diff 77dfe26..HEAD -- src/server/orchestrator.ts` 只有删除；全仓 `waitForPlayback` 只剩 `orchestrator.ts:1077` 的 `playerAction` 一处调用。没有编排层回归锁（见 B7 的 M-R2-2），不另开阻塞。 |
+| **B6** §3.3 / API-1 请求校验 | **部分闭合（阻塞）** | 已修行为：`src/server/routes/games.ts:364-383` 对缺失 body 用 `body?.status` 判 400；voice 的 `seq` 校验 `number && Number.isInteger && >= 0`；`:429-435` 的 `/turn` 同样判 400。新测试 `tests/server/voice-http.test.ts:21-52,54-76` 覆盖缺 body、非法 status、非整数/负 seq、合法 200、跨会话 404、`/turn` 缺 body 400，全通过。**仍未修 API-1**：`grep -rn "VoiceStatus\|TurnStatus" src` 无命中——`src/shared/api.ts` 没有 `VoiceStatusRequest` / `TurnStatusRequest` Zod schema；`src/client/api.ts:77,106` 仍手写字面量联合、路由手写判断，没有「两端共用、Zod 校验」。`/turn` 的非法 status 也没有单独用例。 |
+| **B7** TEST-1 / 测试计划 | **未闭合** | `TEST-STRATEGY.md:636-645` 只有第 9 行改成 `existing`；第 1–8、10 行仍 `planned`。4 个计划文件仍不存在：`tests/server/orchestrator-voice.test.ts`、`tests/client/voice-queue.test.tsx`、`tests/server/voice-visibility.test.ts`、`tests/e2e/voice.spec.ts`；`tests/server/phase-timer.test.ts` 仍无 voice / 计时起点断言；F61 仍无测试（`grep SpeechRecognition tests` 无命中，C-243 仍 Open）。回归锁强度见 §3：M-R2-1 / M-R2-2 / M-R2-3 全绿。改善是 M-R2-4 现在打红（新 unsupported 测试）、B1/B2 的新锁经反证、route 测试有效。 |
+
+### 3. Round 2 行为探针与变异探针（均已恢复/删除）
+
+| 探针 | 注入 / 场景 | 定向测试 | 结果 |
+|---|---|---|---|
+| P-R2-1 | 临时 client 测试：两条 announcement、`autoAdvance=true`，`act(() => spoken[0].onend())`；断言 `onActiveChange` 不含 false | `tests/client/zz-round2-probe.test.tsx` | **failed**：实际 `[false,true]` |
+| P-R2-2 | 临时 client 测试：`autoAdvance=false`，`spoken[0].onerror?.()`；断言 `voiceStatus` 出现 `off` | 同上 | **failed**：调用只有 `[["g","played",0],["g","playing",1]]` |
+| M-R2-1 | `voice.ts:38` 的到期条件改 `if (true)`（首 tick 即放行，Round 1 M1 同一变异） | `vitest run --project unit tests/server/voice-gate.test.ts` | **4 passed** → 心跳期间仍等待无锁 |
+| M-R2-2 | 删除 `orchestrator.ts:1077` 唯一 `await deps.voiceGate?.waitForPlayback()`（原 M2） | `vitest run --project unit --maxWorkers=2` | **95 files / 878 tests passed** → 编排层接线无锁 |
+| M-R2-3 | `VoiceStage.advance()` 开头 `return`（原 M4） | `vitest run --project client tests/client/voice-stage.test.tsx` | **9 passed** → 点击/Enter/空格推进无锁 |
+| M-R2-4 | `report()` 的 `voiceStatus` 调用改为空操作（原 M3） | 同上 | **1 failed / 8 passed** → 新 off 断言有牙 |
+| M-R2-5 | 换回 `77dfe26` 的 `VoiceStage.tsx`（含 watchdog） | `voice-stage.test.tsx -t "长语音"` | **1 failed / 8 skipped** → B1 新锁有效 |
+| M-R2-6 | `waitForPlayback()` 开头加回 `this.lastSeen = Date.now()` | `voice-gate.test.ts --testTimeout=3000` | **1 failed / 3 passed** → B2 新锁有效 |
+
+### 4. 冲突与文档
+
+- **C-243 仍 Open**：F61 的 AC / 测试映射与 `SpeechInput` 语音输入测试仍未补；Round 2 没有改动。
+- **C-244**：其代码偏离（B5）已随 `orchestrator` 删除等待而消除；§2 与 §3.2 的措辞澄清仍是文档项。
+- **新 C-245**：RFC-025 §4.1 / AC6「播放报错 -> off」与 RFC-027 §3.5「合成失败：自动用 `speakAnnouncement()` 旧浏览器语音（如支持），再失败则静默继续」及同节「`audio` 被取消/失败必须 `off`」的口径冲突；当前实现按 RFC-027 回退浏览器语音（`VoiceStage.tsx:195,207,210`）。本轮按 RFC-025 AC6 判，请 `/manage-changes` 统一 025 / 027 的失败口径；已登记 RFCS §8.67。
+- 文档失准（非阻塞）：RFC-025 Implementation Notes:152 写「修复已覆盖原 B1–B6」，实际 B3 / B4 / B6 均只部分闭合；:147 写「current 切换不再经 effect cleanup 瞬时清 `voiceActive`」，但 P-R2-1 证明换句仍有 false→true（只是来源变成了 `:103-106` 旧闭包，不再是 cleanup）。
+- Round 1 的非阻塞项仍未做：`VoiceStage.tsx:91-95` 的 `console.log`、`voice.ts:11,16` 只写不读的 `lastSeq`、§4.2「第 i / n 条」与结果弹窗 `autoFocus`。
+
+### 5. 评审结论
+
+- **RFC Adherence**：NEEDS WORK —— B3 / B4 残留，AC1 / AC4 / AC5 / AC7 的回归锁仍缺（B7）。
+- **RULES Compliance**：NEEDS WORK —— API-1（共享 Zod schema 缺）、TEST-1（B7）。
+- **Security**：PASS（未重开，Round 1 结论不变）。
+- **Performance**：PASS（未重开；B5 的 AI 等待已移除）。
+- **Maintainability**：NEEDS WORK —— 多数计划的 voice 测试仍是 `planned`，M-R2-1 / 2 / 3 全绿。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 2 的门禁全绿（typecheck / lint / format / build / 115 files / 1073 tests + meta 7 / 35、e2e 18 passed、selfplay 1 局），B1、B2 与 B5 已闭合；但 B3 的 `utterance.onerror` 在 `autoAdvance=false` 时仍不报 `off`，B4 的换句仍瞬时 `voiceActive=false`（探针 `[false,true]`），B6 的 API-1 共享 schema 仍缺，B7 的计划测试与回归锁仍大面积缺失。**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open（RFC-027 仍受前置约束）。**
+
+**Blocking Issues**：
+
+1. **B3 残留 / AC6** —— `utterance.onerror` 只走 `finish`，`autoAdvance=false` 时无 `off`、心跳继续（P-R2-2）；audio / 合成失败路径的回退与 AC6 冲突见 C-245。补 `onerror` → `off` 及失败路径测试。
+2. **B4 残留 / AC6 / §4.2** —— 第一条 `onend` 且队列非空时 `onActiveChange` 仍有 `false → true`（P-R2-1）；短暂输入区 / `turnStatus('ready')`。把 `voiceActive` 派生为 `current !== null || queue.length > 0`，或避免空 current 的中间 render，并加 App 级回归。
+3. **B6 残留 / API-1** —— 共享 `src/shared/` Zod schema 未实现，两端字面量仍各写一份；补 `VoiceStatusRequest` / `TurnStatusRequest` 并让路由走 Zod 校验。
+4. **B7 / TEST-1** —— 10 条计划中 9 条仍 `planned`、4 个文件不存在；M-R2-1 / 2 / 3 绿（门闸等待、编排接线、手动推进可无声失效）；F61 无测试。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 按 B3 统一 `utterance.onerror` / `audio.onerror` / 请求失败 / `play()` 拒绝的终态，并补 `autoAdvance=false` 的失败回归；按 C-245 统一两份 RFC 的失败口径。
+- 加一条「两条队列、第一条 `onend` 后 `voiceActive` 不落 false」的 App 级测试。
+- 把 `tests/server/orchestrator-voice.test.ts`（AI 不等待、`playerAction` 等待、`waitForPlayback` 只有在心跳持续时才继续）、`phase-timer` 的 gate 后计时、`voice-queue` 的点击/Enter/空格/队列空 `played`、`voice-visibility`、`tests/e2e/voice.spec.ts` 落到仓库并把 `Exists?` 改实际。
+- 删 `VoiceStage.tsx:91-95` 的 `console.log`；对 `lastSeq` 实现旧心跳保护或删除；修正 RFC-025 Implementation Notes 中与探针不符的两句。
