@@ -182,6 +182,29 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-027：第一句还在合成时预告下一条，且同一句只请求一次', async () => {
+    const { api } = setup();
+    const voiceAudio = vi.fn((gameId: string, seq: number) => {
+      void gameId;
+      void seq;
+      return new Promise<Blob | null>(() => undefined);
+    });
+    (api as unknown as { voiceAudio: typeof voiceAudio }).voiceAudio = voiceAudio;
+    const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+    const second = { seq: 2, seat: 3, text: '第二句', kind: 'wolf-chat' as const };
+    const props = {
+      gameId: 'g',
+      api,
+      ttsEnabled: true,
+      onCurrentChange: () => undefined,
+      onActiveChange: () => undefined,
+    };
+    const view = render(<VoiceStage {...props} announcements={[]} />);
+    view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
+    await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith('g', 2));
+    expect(voiceAudio.mock.calls.map((call) => call[1])).toEqual([1, 2]);
+  });
+
   it('RFC-027：Chrome 拒绝自动播放时保留当前句，点击后从同一句恢复', async () => {
     const { spoken, api } = setup();
     const audios: FakeAudio[] = [];

@@ -12,6 +12,23 @@ function isAutoplayBlocked(error: unknown): boolean {
   );
 }
 
+type VoiceAudioCache = Map<number, Promise<Blob | null>>;
+
+function voiceAudioFor(
+  cache: VoiceAudioCache,
+  api: ApiClient,
+  gameId: string,
+  seq: number,
+): Promise<Blob | null> {
+  let request = cache.get(seq);
+  if (request === undefined) {
+    // 预取失败与前台请求失败一样走「null → 浏览器语音」回退，不留下未处理 rejection。
+    request = api.voiceAudio(gameId, seq).catch(() => null);
+    cache.set(seq, request);
+  }
+  return request;
+}
+
 /**
  * Galgame 式语音队列（RFC-025）。
  *
@@ -49,6 +66,7 @@ export function VoiceStage({
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [playbackKind, setPlaybackKind] = useState<'browser' | 'audio' | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCache = useRef<VoiceAudioCache>(new Map());
   const blockedRef = useRef(false);
   const seen = useRef(0);
   const initialized = useRef(false);
@@ -94,6 +112,19 @@ export function VoiceStage({
   useEffect(() => {
     if (current === null && queue.length === 0) report('played');
   }, [current, queue.length]);
+
+  // LLM 往往已经提前把几条发言写好了。当前句还在合成/播放时先要后两条，
+  // 服务端会串行合成；这样长句的 15s 生成能被前一句 24s 的播放完全盖住。
+  useEffect(() => {
+    if (!ttsEnabled || typeof api.voiceAudio !== 'function') return;
+    for (const item of queue.slice(0, 2)) {
+      void voiceAudioFor(audioCache.current, api, gameId, item.seq);
+    }
+  }, [api, gameId, queue, ttsEnabled]);
+
+  useEffect(() => {
+    return () => audioCache.current.clear();
+  }, [gameId]);
 
   useEffect(() => {
     if (current === null) return;
@@ -142,8 +173,10 @@ export function VoiceStage({
     };
     if (ttsEnabled && typeof api.voiceAudio === 'function') {
       setPreparing(true);
-      void api
-        .voiceAudio(gameId, current.seq)
+      const request = voiceAudioFor(audioCache.current, api, gameId, current.seq);
+      // 本句已经开始使用，从缓存里移除；否则 resolve 出来的 Blob 会一直被 Map 持有。
+      audioCache.current.delete(current.seq);
+      void request
         .then((blob) => {
           if (cancelled || local !== token.current) return;
           if (blob === null) {
