@@ -4,7 +4,6 @@ import { buildApp } from '@server/app';
 import { ChannelRegistry } from '@server/channels/session';
 import { GameLoop } from '@server/game-loop';
 import { scriptedAgent } from '@server/ai/agent';
-import { clearVoiceTtsCache } from '@server/voice/tts';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
@@ -67,7 +66,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  clearVoiceTtsCache();
 });
 
 describe('RFC-027 · voice synthesize route', () => {

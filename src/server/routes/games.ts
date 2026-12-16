@@ -32,7 +32,7 @@ import type { GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
-import { isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
+import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
 import { voiceSynthesisRequest } from '../voice/request';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
@@ -92,6 +92,7 @@ const SHERIFF_TIMED_PHASES: ReadonlySet<string> = new Set([
 
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {
   const { registry, production, channels, loop } = options;
+  const ttsCache = createVoiceTtsCache();
 
   app.get('/api/ai-modes', async () => aiModesResponse() satisfies AiModesResponse);
 
@@ -406,7 +407,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
           message: '语音引擎未配置，已回退文字',
         });
       }
-      const result = await synthesizeVoice(built.request);
+      const result = await synthesizeVoice(built.request, { cache: ttsCache });
       if (!result.ok) {
         // RFC-027：sidecar 超时与不可用统一回退 503，不泄露内部错误。
         return reply.code(503).send({ error: result.code, message: result.message });

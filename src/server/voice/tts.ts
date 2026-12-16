@@ -15,11 +15,23 @@ export type TtsResult =
 
 const DEFAULT_TTS_URL = 'http://127.0.0.1:8765';
 const TTS_CACHE_LIMIT = 64;
-// AC-12：不用模块级 Map 当存储；普通记录只做进程内、可丢的结果缓存。
-const audioCache: Record<string, { audio: Uint8Array; contentType: string }> = Object.create(null);
 
-export function clearVoiceTtsCache(): void {
-  for (const key of Object.keys(audioCache)) delete audioCache[key];
+export interface VoiceTtsCache {
+  get(key: string): { audio: Uint8Array; contentType: string } | undefined;
+  set(key: string, value: { audio: Uint8Array; contentType: string }): void;
+}
+
+/** RFC-027 结果缓存。显式注入，作用域随 app 实例；不是隐藏的模块级存储（AC-12）。 */
+export function createVoiceTtsCache(): VoiceTtsCache {
+  const entries: Record<string, { audio: Uint8Array; contentType: string }> = Object.create(null);
+  return {
+    get: (key) => entries[key],
+    set(key, value) {
+      entries[key] = value;
+      const keys = Object.keys(entries);
+      if (keys.length > TTS_CACHE_LIMIT) delete entries[keys[0] as string];
+    },
+  };
 }
 
 export function isVoiceTtsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -31,7 +43,12 @@ export function isVoiceTtsConfigured(env: NodeJS.ProcessEnv = process.env): bool
 
 export async function synthesizeVoice(
   request: TtsRequest,
-  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    cache?: VoiceTtsCache;
+  } = {},
 ): Promise<TtsResult> {
   const env = options.env ?? process.env;
   if (!isVoiceTtsConfigured(env)) {
@@ -39,7 +56,7 @@ export async function synthesizeVoice(
   }
   const base = (env.HOWL_TTS_URL ?? '').trim().replace(/\/$/, '') || DEFAULT_TTS_URL;
   const cacheKey = `${base}\n${request.voiceId}\n${request.instruction}\n${request.text}`;
-  const cached: { audio: Uint8Array; contentType: string } | undefined = audioCache[cacheKey];
+  const cached = options.cache?.get(cacheKey);
   if (cached !== undefined) {
     return { ok: true, audio: cached.audio, contentType: cached.contentType };
   }
@@ -61,11 +78,7 @@ export async function synthesizeVoice(
     }
     const audio = new Uint8Array(await response.arrayBuffer());
     const contentType = response.headers.get('content-type') ?? 'audio/wav';
-    audioCache[cacheKey] = { audio, contentType };
-    if (Object.keys(audioCache).length > TTS_CACHE_LIMIT) {
-      const oldest = Object.keys(audioCache)[0];
-      if (oldest !== undefined) delete audioCache[oldest];
-    }
+    options.cache?.set(cacheKey, { audio, contentType });
     return {
       ok: true,
       audio,
