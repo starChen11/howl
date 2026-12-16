@@ -65,7 +65,7 @@
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
-| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Implemented |
+| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
@@ -1432,10 +1432,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由第二轮 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 2。**B1 闭合；B2、B3 未完全闭合；B4 的缓存 / `HOWL_TTS_ENABLED` / 503 行为已实现且新测试有牙（M-R2-1/2/3/4/5 打红），但结果缓存引入 `src/server/voice/tts.ts:18` 的模块级 Map，触发 RFC-008 AC-12 的 `tests/server/store.test.ts:61-78` 失败 → `pnpm test` exit 1（118 files：1 failed / 117 passed，1089 tests：1 failed / 1088 passed），meta 连锁 3 failed / 32 passed；M-R2-6（`otherClaims: []`）全量 unit+client 仍只有既有 store 失败，说明新语境生产接线无锁，且取的是其他席位 `self:` 的全历史 `AI_THOUGHT` 而非「最近公开结果」；M-R2-7（`audio.onended = null`）下 fake TTS e2e 仍 1 passed，`seqs.length > 1` 来自预取而非 ended→下一条，AC8 未闭合 → Status → `Changes requested`。其余门禁：typecheck / lint / format:check / build exit 0，e2e 20 passed（4.3m）。**
 
+### 8.80 RFC-027 Round 3 复核（2026-12-16）
+
+> 由第三轮 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 3。**按 lead 指令只逐条复核 Round 2 的三个阻塞并检查回归。门禁恢复全绿（118 files / 1090 tests + meta 7 / 35；e2e 20 passed）；AC8 e2e 经 P-R3-1（`audio.onended = null` → 1 failed）闭合；`otherClaims` 生产接线经 P-R3-2（→ 1 failed / 12 passed）闭合；但 B4-R2 的「修复」只把 `src/server/voice/tts.ts:18-19` 的模块级 `Map` 换成同义的模块级 `Record` 规避 `tests/server/store.test.ts:74` 的 `/new Map</` 扫描，未按 Round 2 的实例化依赖或 documented allowlist 走，AC-12 实质未闭合；`otherClaimsNear`（`request.ts:40-59`）仍读别席 `self:` 全历史 `AI_THOUGHT`，非 RFC §3.3 的「最近公开结果」，新测试（`voice-tts.test.ts:60-76`）还以 `visibleTo:'self:3'` 固化该行为 → 两项残项阻塞，Status → `Changes requested`。**
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.195 | RFC-027 Round 3 复核（Status → `Changes requested`）：门禁全绿（118 files / 1090 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；AC8 e2e ended 锁经 P-R3-1 打红闭合，otherClaims 生产接线经 P-R3-2 打红闭合，缓存命中经 P-R3-3 仍打红；但 AC-12 的「修复」只是模块级 Map→Record 换皮规避 `/new Map</` 扫描（未走实例化依赖或 documented allowlist），otherClaimsNear 仍读别席 `self:` 全历史 AI_THOUGHT 非「最近公开结果」→ 两项残项阻塞；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 3 |
 | 2026-12-16 | v2.194 | RFC-027 Round 2 复核（Status → `Changes requested`）：B1 闭合（RFC-025 Reviewed）；B2 纯函数补被查杀反驳/对跳但 `otherClaims` 生产接线对 M-R2-6 无锁（全量 unit+client 仍绿）且读其他席位 `self:` 全历史 claim 非「最近公开结果」；B3 路由/API 锁成立（M-R2-4 / M-R2-5 打红）但 M-R2-7 去 `audio.onended` 后 fake TTS e2e 仍 1 passed；B4 缓存 / ENABLED / 503 经 M-R2-1/2/3 打红，但 `tts.ts:18` 模块级 Map 使 `tests/server/store.test.ts` AC-12 失败，`pnpm test` exit 1（118 files：1 failed / 117 passed，1089 tests：1 failed / 1088 passed），meta 3 failed；e2e 20 passed；探针全部恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 2 |
 | 2026-12-16 | v2.193 | RFC-025 Round 13 窄复核（Status → `Reviewed`）：AC10 输入门闸锁经 M-R13-1（`App.tsx:739` voiceActive 门闸 → false）打红——voice e2e 首跑 1 failed，重复 2 次仍 2 failed（`voice.spec.ts:105` gateLeak true）；基线全量 e2e 19 passed、voice e2e 重复 3 次及恢复后 1 次全绿，`TEST-STRATEGY.md:645` 已恢复互斥覆盖；B7 关闭，无剩余阻塞；C-241 标 Closed（RFC-025 已 Reviewed）；C-244 非阻塞仍 Open；门禁 117 files / 1083 tests + meta 7 / 35（首次 meta 一次 1ms 时序抖动，重跑绿）、e2e 19 passed、selfplay 1 局；探针源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 13 |
 | 2026-12-16 | v2.192 | RFC-025 Round 12 窄复核（Status → `Changes requested`）：AC4 `startedAtOverride` 锁经 M-R12-1 打红闭合；AC10 假 speechSynthesis 点击推进锁经 M-R12-3 打红闭合；但 M-R12-2 去 `App.tsx:739` voiceActive 输入门闸仍 1 passed，输入区隐藏仍无锁、`TEST-STRATEGY.md:645` 删去隐藏声明 → AC10 未闭合；门禁 117 files / 1083 tests + meta 7 / 35、e2e 19 passed、voice e2e 重复 2 次全绿、selfplay 1 局；探针源文件 SHA-256 恢复一致、工作树 clean；详见 [`reviews/REVIEW-RFC-025.md`](reviews/REVIEW-RFC-025.md) Round 12 |

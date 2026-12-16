@@ -283,3 +283,94 @@ Round 1 的基线是 114 files / 1067 tests + meta 7 files / 35 tests 全绿；�
 - 缓存：并发同句合并（single-flight）；FIFO → LRU 或加 TTL；明确 64 条上限的依据。
 - 文档：`TEST-STRATEGY.md:692` 的 AC3 行未提新测试；RFC-027 Implementation Notes 未记 Round 2 的修改（语境输入、缓存、ENABLED、503、测试）；Round 1 非阻塞 C-242（12 vs 8）仍未处理。
 - `direction.ts:42` 的注释「不读未公开信息」与当前 `otherClaimsNear` 行为不符，需随 B2 一起修。
+
+## Round 3 -- 2026-12-16
+
+- **评审对象**：HEAD `adafc39`（Round 2 之后相关提交：`08e7dbb`、`7a1b0da`、`9428aff`、`adafc39`）
+- **复核范围**：按 lead 指令逐条复核 Round 2 的三个阻塞（AC-12 缓存门禁、AC8 e2e ended→下一条、otherClaims 生产接线与来源），并检查本轮修复是否引入回归；已闭合项不重开
+- **评审方式**：全新上下文；只读仓库并实跑与变异探针；未改实现、未 commit
+- **最终结论**：**Changes requested**
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS；开始与所有探针恢复后 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test
+ Test Files  118 passed (118)
+      Tests  1090 passed (1090)
+
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e → 20 passed (4.5m)（Chromium 18 + Firefox 2，exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+（exit 0）
+```
+
+Round 2 时为 118 files / 1089 tests（1 failed）+ meta 35（3 failed）+ e2e 20 passed；本轮 unit/client 增至 1090 tests（新增 1 条 otherClaims 接线测试），全部门禁恢复全绿，e2e 仍 20 passed。
+
+### 2. Round 2 阻塞逐条复核
+
+| Round 2 阻塞 | 本轮结论 |
+|---|---|
+| 1. B4-R2 / AC-12 缓存门禁 | **未闭合（阻塞）**——门禁恢复绿，但只是把 `Map` 换成同义的模块级 `Record` 以绕过 `/new Map</` 静态扫描，实质未修 |
+| 2. B3-R2 / AC8 e2e ended→下一条 | **CLOSED**——新断言经 P-R3-1 打红 |
+| 3. B2-R2 / otherClaims 生产接线与来源 | **部分闭合（残项阻塞）**——生产接线锁已有牙（P-R3-2 打红）；来源仍是别席 `self:` 的全历史 `AI_THOUGHT`，未改 |
+
+**B4-R2 —— 门禁绿了，但 AC-12 的实质未闭合（阻塞）。**
+`src/server/voice/tts.ts:18-19` 现在是 `const audioCache: Record<...> = Object.create(null)`；相对 Round 2 的 `new Map(...)`，语义、生命周期、64 条上限（`:64-68`）都没变，仍是进程级、无 game/session 作用域、无释放挂钩的可变存储。它从红变绿的唯一原因是 `tests/server/store.test.ts:74` 的扫描只匹配 `/new Map</`；该测试 `:61-78` 的既有 allowlist（bus / channels / truth / usage）没有 `voice/tts.ts`，本轮也没有新增 allowlist 项或同步任何 RFC/文档说明。Round 2 明确要求「移入按 app/实例创建并释放的依赖，或走有记录的 allowlist 裁决——不能以修测试为名悄悄放宽 AC-12」，两条路都没走。这属于换数据结构规避静态门禁，仍是阻塞：请按 Round 2 的两条路之一落地（app/registry 实例作用域、可注入、可释放的缓存；或在 `store.test.ts` 的 allowlist 里写明理由并同步 RFC-008/RFC-027 文档，说明它是非权威、可丢、有界的结果缓存），然后重跑全部门禁。
+
+**B3-R2 —— CLOSED。**
+`tests/e2e/voice-tts.spec.ts:36-42` 在第一个合成请求后抓 `stage.innerText()` 为 `before`，解锁点击后断言它变化；预取只发请求不改台词，不再被 `seqs.length > 1` 冒充。探针 **P-R3-1**：`src/client/components/VoiceStage.tsx:210` 的 `audio.onended = finish;` 改成 `audio.onended = null;` → `pnpm exec playwright test tests/e2e/voice-tts.spec.ts --project=chromium` **1 failed**（Timeout 15000ms，`innerText` 停在「7 号·今晚刀他·播放中 · 还有 1 条 · 点击 / Enter 继续」）。恢复后定向 e2e 重跑 1 passed（本轮基线全量 e2e 20 passed）。ended → 下一条现在有回归锁。
+
+**B2-R2 —— 接线锁 CLOSED；来源仍 OPEN（阻塞）。**
+- 接线：新增 `tests/server/voice-tts.test.ts:60-76`，用座位 3 的 `seer` 查杀声明给座位 2 的 SPEECH 定向，断言 instruction 含「被查杀后的反驳」。探针 **P-R3-2**：`src/server/voice/request.ts:97` 的 `otherClaims: otherClaimsNear(...)` 改成 `otherClaims: []` → `vitest run --project unit tests/server/voice-tts.test.ts tests/server/voice-profiles.test.ts` **1 failed / 12 passed**，锁有效。
+- 来源未改：`src/server/voice/request.ts:40-59` 的 `otherClaimsNear` 仍扫描 `seq` 之前**全部**席位的 `AI_THOUGHT`，没有 `isVisibleTo(...)`、没有 phase/当轮、没有近期窗口；这些事件的 `visibleTo` 是 `self:<seat>`（`src/server/llm/thought.ts:37`、`src/server/orchestrator.ts:1017`）。新测试本身就构造 `visibleTo: 'self:3'` 的隐藏事件、以 `playerSeat: 1` 断言其改变语气——等于把 Round 2 指出的「用玩家不可见的信息生成 TTS 语气」固化成了测试期望。RFC §3.3 的输入是「该席 `AI_THOUGHT.claim`、当轮阶段与**最近公开结果**」，不是别席的私有内心声明。本轮相关源码改动只有 `direction.ts:42` 的注释（删掉「不读未公开信息」），行为与范围都没改。
+- 仍需：从公开/玩家可见事件（`isVisibleTo(event, record.playerSeat, state)`）取「当轮/近期」语境，或改读公开的指控/对跳来源；并补「私有/跨 phase 的 claim 不改变 instruction」的断言。若坚持用别席私有 AI_THOUGHT，须按 `/manage-changes` 改 RFC §3.3 的输入口径，说明为何不构成泄漏。
+
+### 3. 本轮变异探针与恢复
+
+每次探针用 Python `assert s.count(old) == 1` 断言注入成功；源码先备份到 `/tmp/rfc027-review-r3/backup/`，跑完 `cp` 恢复并逐一 `sha256sum` 一致；恢复后 `git status --porcelain` 为空，无 commit，定向 4 files / 21 tests 通过。
+
+| 探针 | 注入 | 定向测试 | 结果 |
+|---|---|---|---|
+| P-R3-1（AC8） | `VoiceStage.tsx:210` `audio.onended = finish;` → `audio.onended = null;` | `playwright test tests/e2e/voice-tts.spec.ts --project=chromium` | **1 failed**（15s timeout，停在「播放中」；有效红锁） |
+| P-R3-2（B2 接线） | `request.ts:97` `otherClaims: otherClaimsNear(record, seq, speakerSeat)` → `otherClaims: []` | vitest unit voice-tts + voice-profiles | **1 failed / 12 passed**（有效红锁） |
+| P-R3-3（缓存命中锁） | `tts.ts:43` `if (cached !== undefined)` → `if (false && cached !== undefined)` | vitest unit voice-tts + voice-synth-route | **2 failed / 9 passed**（有效红锁） |
+
+### 4. 回归检查
+
+- 全量门禁全绿：typecheck / lint / format:check / build exit 0；unit+client 118 files / 1090 tests；meta 7 files / 35 tests；e2e 20 passed；selfplay 1 局 exit 0。
+- `git diff --stat 2aa01f3..HEAD` 只触达 `RFCS.md`、RFC-027、REVIEW-RFC-027、`src/server/voice/tts.ts`、`src/server/voice/direction.ts`（仅注释）、`tests/e2e/voice-tts.spec.ts`、`tests/server/voice-tts.test.ts`。`tests/server/store.test.ts` 未改（没有被放宽）；上一轮已闭合的 api / voiceTts / 503 / ENABLED 锁仍在全量套件中通过；B1（RFC-025 仍 Reviewed）未回退。
+- 非阻塞文档漂移仍在：`TEST-STRATEGY.md:692` 的 AC3 行未提新增的被查杀/对跳测试；RFC-027 Implementation Notes 没有 Round 3 修改记录；C-242（12 vs 8 档案）仍 Open。
+
+### 5. 评审维度
+
+- **RFC Adherence — FAIL**：B2-R2 来源仍违反 RFC §3.3「最近公开结果」的口径，且读的是玩家不可见的 `self:` 事件。
+- **RULES Compliance — FAIL**：AC-12「不自建存储」的实质未落，修复仅规避静态扫描；AC8 与接线锁已闭合。
+- **Security — NEEDS WORK**：TTS instruction 仍由其他席位的私有 `AI_THOUGHT` 派生（instruction 不回传客户端，不是直接内容泄漏，但属于用不可见信息影响玩家可感知的语气）。
+- **Performance — PASS**：缓存行为与 Round 2 相同（64 条、FIFO、无 TTL）；无新增问题。
+- **Maintainability — NEEDS WORK**：静态门禁被换皮绕过；文档漂移未清。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: High**
+
+**Summary**：门禁恢复全绿（118 files / 1090 tests + meta 7 / 35；e2e 20 passed），AC8 的 e2e ended→下一条已由 P-R3-1 打红锁住、otherClaims 生产接线已由 P-R3-2 打红锁住，缓存命中锁在 Record 改写后仍有效。但 B4-R2 只是将模块级 `Map` 换成同义的模块级 `Record` 以绕开 `/new Map</` 扫描，未按 Round 2 的实例化依赖或 documented allowlist 修复；`otherClaimsNear` 仍读取别席 `self:` 的全历史 `AI_THOUGHT`，不是「最近公开结果」，新测试还把该行为固化。两项残项阻塞，Status 应为 `Changes requested`。
+
+**Blocking Issues**：
+
+1. **B4-R2 未闭合 / AC-12** — `src/server/voice/tts.ts:18-19` 的模块级 `Record` 缓存与 Round 2 的模块级 `Map` 同义，仅因 `tests/server/store.test.ts:74` 只扫 `/new Map</` 而过；无实例作用域/释放，也无 allowlist 或文档裁决。
+2. **B2-R2 残项 / RFC §3.3** — `src/server/voice/request.ts:40-59` 的 `otherClaimsNear` 仍扫全历史、别席 `visibleTo: self:<seat>` 的 `AI_THOUGHT`（`thought.ts:37`、`orchestrator.ts:1017`）；`tests/server/voice-tts.test.ts:60-76` 用 `visibleTo:'self:3'` 固化该行为，而非 RFC 的「最近公开结果」。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 路由级再补 403（别人的狼聊）、跨会话 404、伪造 `text` 字段被忽略三条。
+- 缓存：并发同句 single-flight；FIFO → LRU 或 TTL；补 64 条上限依据。
+- 文档：`TEST-STRATEGY.md:692` AC3 行、RFC-027 Implementation Notes Round 3 记录、C-242（12 vs 8）。
