@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadPhaseTimers } from '@server/config/phase-timers';
+import { loadPhaseTimers, timeoutForPhase, type PhaseTimers } from '@server/config/phase-timers';
 import { phaseTimer } from '@server/project/timer';
 
 const NOW = 1_700_000_000_000;
@@ -42,6 +42,15 @@ describe('阶段倒计时（每个相位、跨天）', () => {
     ['DAY_VOTE_RUNOFF', 120],
     ['DAY_HUNTER_SHOOT', 120],
     ['DAY_LAST_WORDS', 120],
+    ['DAY_SHERIFF_SIGNUP', 120],
+    ['DAY_SHERIFF_SPEECH', 120],
+    ['DAY_SHERIFF_WITHDRAW', 120],
+    ['DAY_SHERIFF_VOTE', 120],
+    ['DAY_SHERIFF_PK', 120],
+    ['DAY_SHERIFF_RUNOFF', 120],
+    ['DAY_BADGE_TRANSFER', 120],
+    ['DAY_SHERIFF_ORDER', 120],
+    ['DAY_SHERIFF_FINAL_SPEECH', 120],
   ])('%s 有倒计时且上限为 %i 秒', (phase, total) => {
     const timer = phaseTimer(record([phaseChanged(phase, NOW - 3_000)]), phase, {}, NOW);
     expect(timer).not.toBeNull();
@@ -126,6 +135,46 @@ describe('RFC-021 · 环境变量覆盖', () => {
     expect(() => loadPhaseTimers({ HOWL_DAY_VOTE_MS: '0' })).toThrow(/HOWL_DAY_VOTE_MS/);
     expect(() => loadPhaseTimers({ HOWL_LAST_WORDS_MS: 'abc' })).toThrow(/HOWL_LAST_WORDS_MS/);
     expect(() => loadPhaseTimers({ HOWL_LAST_WORDS_MS: '0' })).toThrow(/HOWL_LAST_WORDS_MS/);
+  });
+});
+
+describe('RFC-022 · 警长相位倒计时可配置', () => {
+  const SHERIFF_TIMER_ENV = [
+    ['DAY_SHERIFF_SIGNUP', 'HOWL_SHERIFF_SIGNUP_MS', 'sheriffSignupMs'],
+    ['DAY_SHERIFF_SPEECH', 'HOWL_SHERIFF_SPEECH_MS', 'sheriffSpeechMs'],
+    ['DAY_SHERIFF_WITHDRAW', 'HOWL_SHERIFF_WITHDRAW_MS', 'sheriffWithdrawMs'],
+    ['DAY_SHERIFF_VOTE', 'HOWL_SHERIFF_VOTE_MS', 'sheriffVoteMs'],
+    ['DAY_SHERIFF_PK', 'HOWL_SHERIFF_PK_MS', 'sheriffPkMs'],
+    ['DAY_SHERIFF_RUNOFF', 'HOWL_SHERIFF_RUNOFF_MS', 'sheriffRunoffMs'],
+    ['DAY_BADGE_TRANSFER', 'HOWL_BADGE_TRANSFER_MS', 'badgeTransferMs'],
+    ['DAY_SHERIFF_ORDER', 'HOWL_SHERIFF_ORDER_MS', 'sheriffOrderMs'],
+    ['DAY_SHERIFF_FINAL_SPEECH', 'HOWL_SHERIFF_FINAL_SPEECH_MS', 'sheriffFinalSpeechMs'],
+  ] as const satisfies readonly (readonly [string, string, keyof PhaseTimers])[];
+
+  it.each(SHERIFF_TIMER_ENV)(
+    '%s 读取 %s 并作用于 timeoutForPhase 与 phaseTimer',
+    (phase, envName, key) => {
+      const env = { [envName]: '37000' } as NodeJS.ProcessEnv;
+      const timers = loadPhaseTimers(env);
+      expect(timers[key]).toBe(37000);
+      expect(timeoutForPhase(phase, timers)).toBe(37000);
+
+      const timer = phaseTimer(record([phaseChanged(phase, NOW - 1_000)]), phase, env, NOW);
+      expect(timer?.totalSeconds).toBe(37);
+      expect(timer?.remainingSeconds).toBe(36);
+    },
+  );
+
+  it.each(SHERIFF_TIMER_ENV)('%s 的 %s 非法值明确报错', (_phase, envName) => {
+    expect(() => loadPhaseTimers({ [envName]: 'abc' } as NodeJS.ProcessEnv)).toThrow(
+      new RegExp(envName),
+    );
+    expect(() => loadPhaseTimers({ [envName]: '0' } as NodeJS.ProcessEnv)).toThrow(
+      new RegExp(envName),
+    );
+    expect(() => loadPhaseTimers({ [envName]: '-5' } as NodeJS.ProcessEnv)).toThrow(
+      new RegExp(envName),
+    );
   });
 });
 

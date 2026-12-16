@@ -27,7 +27,7 @@ import {
 import { replay } from '@engine/replay';
 import { step } from '@engine/step';
 
-import { anyRoleSeat, run } from '../fixtures/night';
+import { anyRoleSeat, nightTrace, roleSeat, run } from '../fixtures/night';
 import {
   sheriffSignupTrace,
   signupSeats,
@@ -740,6 +740,162 @@ describe('AC-13 · 竞选期狼人自曝：吞警徽、公布死讯、入夜', (
     expect(shot.phase).toBe('NIGHT_WOLF_CHAT');
     expect(shot.day).toBe(2);
   });
+
+  it('Round 1 B1 · 首夜被女巫毒死的狼在竞选期自曝：不重复 PLAYER_DIED，仍公布死讯并入夜', () => {
+    let current = nightTrace(20_261_117).state;
+    const wolf = roleSeat(current, 'wolf');
+    const villager = current.seats.find((seat) => seat.role === 'villager')?.seat;
+    if (villager === undefined) throw new Error('没有可刀的村民');
+
+    current = run(current, { type: 'WOLF_KILL', ts: 345, seat: wolf, target: villager }).state;
+    const seer = roleSeat(current, 'seer');
+    current = run(current, { type: 'SEER_CHECK', ts: 346, seat: seer, target: wolf }).state;
+    const witch = roleSeat(current, 'witch');
+    current = run(current, {
+      type: 'WITCH_ACT',
+      ts: 347,
+      seat: witch,
+      potion: 'poison',
+      target: wolf,
+    }).state;
+    expect(current.phase).toBe('DAY_SHERIFF_SIGNUP');
+
+    // 修复前：self-expose 已经让座位出局，DAY_ANNOUNCE 又按 state.night 重算毒杀并再发
+    // 一次 PLAYER_DIED，applyPlayerDied 抛「PLAYER_DIED 重复」，合法动作把 step 打崩。
+    const exposed = step(current, { type: 'SELF_EXPOSE', ts: 348, seat: wolf });
+    const wolfDeaths = exposed.events.filter(
+      (event) => event.type === 'PLAYER_DIED' && event.payload.seat === wolf,
+    );
+    expect(wolfDeaths).toHaveLength(1);
+    expect(wolfDeaths[0]?.payload).toEqual(expect.objectContaining({ cause: 'self-expose' }));
+
+    const started = exposed.events.find((event) => event.type === 'DAY_STARTED');
+    expect(started?.type).toBe('DAY_STARTED');
+    if (started?.type !== 'DAY_STARTED') throw new Error('没有 DAY_STARTED');
+    // 自曝者已公开出局，首夜死讯只公布另一名夜里被刀的死者。
+    expect(started.payload.diedLastNight).toEqual([villager]);
+
+    const finished = skipLastWords(exposed.state).state;
+    expect(finished.phase).toBe('NIGHT_WOLF_CHAT');
+    expect(finished.day).toBe(2);
+    expect(finished.seats.find((seat) => seat.seat === wolf)?.alive).toBe(false);
+    expect(finished.seats.find((seat) => seat.seat === villager)?.alive).toBe(false);
+  });
+});
+
+describe('AC-7 · 首夜猎人开枪后的定序基准', () => {
+  it('Round 1 B4 · 首夜猎人被刀并枪杀他人 → 按 ≥2 名当日死者，以警长为基准', () => {
+    const hunter = anyRoleSeat(atSignup().state, 'hunter');
+    const at = atSignup({ killTarget: hunter });
+    const sheriff = villagerSeat(at.state, [hunter]);
+    const signed = signupSeats(at.state, [sheriff]).state;
+    const spoken = speakCandidates(signed);
+    const shootPhase = respondWithdrawals(spoken, () => false);
+    expect(shootPhase.phase).toBe('NIGHT_HUNTER_SHOOT');
+    expect(sheriffSeatOf(shootPhase)).toBe(sheriff);
+
+    const shotTarget = shootPhase.seats.find(
+      (seat) => seat.alive && seat.seat !== hunter && seat.seat !== sheriff,
+    )?.seat;
+    if (shotTarget === undefined) throw new Error('没有可开枪目标');
+    const shot = step(shootPhase, {
+      type: 'HUNTER_SHOOT',
+      ts: 333,
+      seat: hunter,
+      target: shotTarget,
+    }).state;
+    expect(shot.phase).toBe('DAY_SHERIFF_ORDER');
+    expect(shot.seats.find((seat) => seat.seat === shotTarget)?.alive).toBe(false);
+
+    const alive = shot.seats
+      .filter((seat) => seat.alive)
+      .map((seat) => seat.seat)
+      .sort((a, b) => a - b);
+    const clockwise = alive.find((seat) => seat > sheriff) ?? alive[0];
+    const counterclockwise = [...alive].reverse().find((seat) => seat < sheriff) ?? alive.at(-1);
+
+    // 修复前只读 DAY_STARTED 的 lastNightDeaths=[hunter]，基准错误地落在死者身上。
+    expect(sheriffOrderOptions(shot)).toEqual([
+      { startSeat: clockwise, direction: 'clockwise' },
+      { startSeat: counterclockwise, direction: 'counterclockwise' },
+    ]);
+  });
+});
+
+describe('Round 1 B5 · 狼警长自曝必须立即进入移交 / 撕徽', () => {
+  function wolfSheriffAtVote(): { state: GameState; sheriff: SeatId } {
+    const at = atSignup();
+    const sheriff = anyRoleSeat(at.state, 'wolf');
+    const signed = signupSeats(at.state, [sheriff]).state;
+    const spoken = speakCandidates(signed);
+    let current = respondWithdrawals(spoken, () => false);
+    expect(current.phase).toBe('DAY_SHERIFF_ORDER');
+    expect(sheriffSeatOf(current)).toBe(sheriff);
+
+    const option = sheriffOrderOptions(current)[0];
+    if (option === undefined) throw new Error('没有可选顺序');
+    current = step(current, {
+      type: 'SHERIFF_ORDER',
+      ts: 560,
+      seat: sheriff,
+      startSeat: option.startSeat,
+      direction: option.direction,
+    }).state;
+    for (let guard = 0; guard < 20 && current.phase === 'DAY_SPEECH'; guard += 1) {
+      const seat = currentSpeaker(current);
+      if (seat === undefined) break;
+      current = step(current, { type: 'SPEECH_SKIP', ts: 561, seat }).state;
+    }
+    expect(current.phase).toBe('DAY_SHERIFF_FINAL_SPEECH');
+    current = step(current, { type: 'SPEECH_SKIP', ts: 562, seat: sheriff }).state;
+    expect(current.phase).toBe('DAY_VOTE');
+    return { state: current, sheriff };
+  }
+
+  it('DAY_VOTE 自曝 → DAY_BADGE_TRANSFER，移交后才入夜', () => {
+    const { state, sheriff } = wolfSheriffAtVote();
+    const exposed = step(state, { type: 'SELF_EXPOSE', ts: 563, seat: sheriff });
+
+    expect(exposed.state.phase).toBe('DAY_BADGE_TRANSFER');
+    expect(exposed.state.sheriffSeat).toBe(sheriff);
+    expect(exposed.state.badge).toBe('held');
+    expect(exposed.state.seats.find((seat) => seat.seat === sheriff)?.alive).toBe(false);
+    expect(
+      exposed.events.some(
+        (event) => event.type === 'PHASE_CHANGED' && event.payload.to === 'DAY_BADGE_TRANSFER',
+      ),
+    ).toBe(true);
+
+    const successor = exposed.state.seats.find((seat) => seat.alive && seat.seat !== sheriff)?.seat;
+    if (successor === undefined) throw new Error('没有接任者');
+    const transferred = step(exposed.state, {
+      type: 'BADGE_TRANSFER',
+      ts: 564,
+      seat: sheriff,
+      target: successor,
+    }).state;
+    expect(transferred.phase).toBe('NIGHT_WOLF_CHAT');
+    expect(transferred.sheriffSeat).toBe(successor);
+    expect(transferred.badge).toBe('held');
+    expect(transferred.day).toBe(2);
+  });
+
+  it('DAY_VOTE 自曝后撕徽 → 本局不再有警长，随即入夜', () => {
+    const { state, sheriff } = wolfSheriffAtVote();
+    const exposed = step(state, { type: 'SELF_EXPOSE', ts: 565, seat: sheriff });
+    expect(exposed.state.phase).toBe('DAY_BADGE_TRANSFER');
+
+    const torn = step(exposed.state, {
+      type: 'BADGE_TRANSFER',
+      ts: 566,
+      seat: sheriff,
+      target: 'tear',
+    }).state;
+    expect(torn.phase).toBe('NIGHT_WOLF_CHAT');
+    expect(torn.sheriffSeat).toBeNull();
+    expect(torn.badge).toBe('destroyed');
+    expect(torn.day).toBe(2);
+  });
 });
 
 describe('AC-15 · 竞选、票权与移交全部进入事件流且可重放', () => {
@@ -1087,6 +1243,7 @@ describe('AC-7 · 发言顺序基准（纯函数）', () => {
       const options = sheriffOrderOptions({
         ...state,
         lastNightDeaths: deaths.filter((seat): seat is SeatId => seat !== undefined),
+        deathsToday: deaths.filter((seat): seat is SeatId => seat !== undefined),
       });
       expect(options).toHaveLength(2);
       // 两个起点都不能是警长本人。
@@ -1099,7 +1256,7 @@ describe('AC-7 · 发言顺序基准（纯函数）', () => {
     const dead = state.seats.find((seat) => seat.alive && seat.seat !== sheriff)?.seat;
     if (dead === undefined) throw new Error('没有可作死者的座位');
 
-    const options = sheriffOrderOptions({ ...state, lastNightDeaths: [dead] });
+    const options = sheriffOrderOptions({ ...state, lastNightDeaths: [dead], deathsToday: [dead] });
     expect(options).toHaveLength(2);
     const alive = state.seats
       .filter((seat) => seat.alive)
@@ -1261,7 +1418,7 @@ describe('RFC-022 · 非法动作与事件流完整性', () => {
 
     expect(() =>
       step(
-        { ...deadSeatState, badgeTransferFrom: 'DAY_VOTE' },
+        { ...deadSeatState, badgeTransferFrom: 'DAY_SHERIFF_ORDER' },
         { type: 'BADGE_TRANSFER', ts: 633, seat: dead, target: 'tear' },
       ),
     ).toThrow(InvalidEventStreamError);

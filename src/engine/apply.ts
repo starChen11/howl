@@ -266,6 +266,7 @@ function applyPhaseChanged(state: GameState, payload: { from: Phase; to: Phase }
     delete next.sheriffOrder;
     delete next.speechDirection;
     delete next.lastNightDeaths;
+    delete next.deathsToday;
     delete next.dayAnnounced;
     delete next.badgeTransferFrom;
     delete next.lastWords;
@@ -417,6 +418,7 @@ function applyDayStarted(
     ...withoutPendingDeaths(state),
     speech: { startSeat: payload.speechStartSeat, spoken: [] },
     lastNightDeaths: [...payload.diedLastNight].sort((a, b) => a - b),
+    deathsToday: [...payload.diedLastNight].sort((a, b) => a - b),
     dayAnnounced: true,
   };
   // 每天的方向从顺时针重新开始；警长若选了顺序，`SHERIFF_ORDER_CHOSEN` 会再覆盖。
@@ -569,6 +571,12 @@ function applyPlayerDied(
   // 它们不属于下一夜的死讯，而且 `DAY_STARTED` 已经消费过本轮死讯。
   if (state.dayAnnounced !== true && payload.cause !== 'self-expose') {
     next.pendingDeaths = [...(state.pendingDeaths ?? []), seatId];
+  }
+  // 死讯已公布后的死亡（首夜延后落地的死亡、枪杀、放逐、自曝等）也要计入「当天
+  // 全部死者」：警长定序在枪杀后仍要据此区分单死 / 多人死亡。`DAY_STARTED` 已经放入
+  // 昨夜死者，所以这里去重；首夜的延迟 `PLAYER_DIED` 因此不会重复计数。
+  if (state.dayAnnounced === true && !(state.deathsToday ?? []).includes(seatId)) {
+    next.deathsToday = [...(state.deathsToday ?? []), seatId];
   }
   return next;
 }

@@ -92,7 +92,16 @@ export function dayAnnounceEntry(state: GameState): EventDraft[] {
 
   if (firstNight) {
     const resolution = resolveNight(nightParamsOf(state));
-    for (const death of resolution.deaths) {
+    // 竞选期自曝会先把自曝者写成 `PLAYER_DIED(self-expose)`；此时 `state.night` 里仍留着
+    // 同一座位的毒杀目标，直接重算会再发一次 `PLAYER_DIED` 抛「已经出局」。首夜结算
+    // 只对此刻仍存活的目标生效，已因自曝出局的座位也不再进入首夜遗言 / hunter 标记。
+    const freshDeaths = resolution.deaths.filter((death) => isAlive(state, death.seat));
+    const freshSeats = new Set(freshDeaths.map((death) => death.seat));
+    const freshEffects = resolution.effects.filter(
+      (effect) =>
+        effect.type !== 'kill' || (effect.target !== null && freshSeats.has(effect.target)),
+    );
+    for (const death of freshDeaths) {
       deferredDeaths.push({
         type: 'PLAYER_DIED',
         // 死因仍不公开：公开的死讯由 `DAY_STARTED.diedLastNight` 承担（没有 cause）。
@@ -100,13 +109,13 @@ export function dayAnnounceEntry(state: GameState): EventDraft[] {
         payload: { seat: death.seat, cause: death.cause },
       });
     }
-    afterDeaths = applyEffects(state, resolution.effects, DEATH_APPLIERS);
+    afterDeaths = applyEffects(state, freshEffects, DEATH_APPLIERS);
     // `resolveNight` 的顺序就是结算顺序；`DAY_STARTED` 会重新按座位排序（C-31）。
-    afterDeaths = { ...afterDeaths, pendingDeaths: resolution.deaths.map((death) => death.seat) };
-    hunterKilledByWolf = resolution.deaths.some(
+    afterDeaths = { ...afterDeaths, pendingDeaths: freshDeaths.map((death) => death.seat) };
+    hunterKilledByWolf = freshDeaths.some(
       (death) => death.cause === 'wolf' && seatAt(state, death.seat).role === 'hunter',
     );
-    firstNightDeaths.push(...resolution.deaths.map((death) => death.seat));
+    firstNightDeaths.push(...freshDeaths.map((death) => death.seat));
   }
 
   const { seat, rng } = speechStartOf(afterDeaths);

@@ -598,6 +598,96 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<DeadlineRe
   });
 }
 
+/**
+ * 一次**成功** AI 决策的审计尾部：`DEGRADED`（如需要）→ `AI_THOUGHT`（RFC-014 / AC-15）。
+ *
+ * 普通路径与上警 / 退水的预取批量路径都必须走这里——之前批量路径直接 `submit` 后删
+ * 缓存，跳过了这段，导致 9 条表态 0 条复盘理由（RFC-022 Round 1 B2）。
+ */
+async function appendDecisionAudit(
+  registry: GameRegistry,
+  record: GameRecord,
+  input: {
+    seat: number;
+    phase: string;
+    decision: AgentDecision;
+    decisionSeq: number;
+    degraded: boolean;
+    timedOut: boolean;
+  },
+): Promise<GameRecord> {
+  let next = record;
+  const { seat, phase, decision, decisionSeq } = input;
+
+  if (input.degraded) {
+    next = await registry.appendEvents(next, [
+      {
+        gameId: next.gameId,
+        seq: next.events.length + 1,
+        ts: Date.now(),
+        type: 'DEGRADED',
+        visibleTo: 'public',
+        payload: {
+          seat,
+          reason: input.timedOut ? 'timeout' : 'model-error',
+          phase,
+          ...(decision.action?.type === 'SPEECH' ? { fallbackText: decision.action.text } : {}),
+        },
+      } as EventEnvelope,
+    ]);
+  }
+
+  // 推理落盘（RFC-014 AC-3）：只写结构化 `reason`，供复盘逐条比对。
+  if (decision.thought !== undefined && decision.action !== undefined) {
+    const decided = decision.action;
+    const rawTarget = 'target' in decided ? decided.target : undefined;
+    // `AI_THOUGHT.target` 只接座位或弃权；`tear` 之类的选择走 `detail`（RFC-022 复盘）。
+    const thoughtTarget =
+      typeof rawTarget === 'number'
+        ? rawTarget
+        : rawTarget === 'abstain'
+          ? 'abstain'
+          : decided.type === 'SHERIFF_ORDER'
+            ? decided.startSeat
+            : undefined;
+    const detail =
+      decided.type === 'SHERIFF_SIGNUP'
+        ? decided.run
+          ? '上警'
+          : '不上警'
+        : decided.type === 'SHERIFF_WITHDRAW'
+          ? decided.withdraw
+            ? '退水'
+            : '留在警上'
+          : decided.type === 'BADGE_TRANSFER' && decided.target === 'tear'
+            ? '撕毁警徽'
+            : decided.type === 'SHERIFF_ORDER'
+              ? `方向：${decided.direction === 'clockwise' ? '顺时针' : '逆时针'}`
+              : undefined;
+    next = await registry.appendEvents(next, [
+      {
+        gameId: next.gameId,
+        seq: next.events.length + 1,
+        ts: Date.now(),
+        type: 'AI_THOUGHT',
+        visibleTo: `self:${seat}`,
+        payload: {
+          reason: decision.thought.reason,
+          decisionSeq,
+          seat,
+          phase,
+          decisionAction: decided.type,
+          ...(thoughtTarget === undefined ? {} : { target: thoughtTarget }),
+          ...(detail === undefined ? {} : { detail }),
+          ...(decision.thought.claim === undefined ? {} : { claim: decision.thought.claim }),
+        },
+      } as EventEnvelope,
+    ]);
+  }
+
+  return next;
+}
+
 export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResult> {
   const { registry, session, input, decide } = deps;
   const maxSteps = deps.maxSteps ?? 500;
@@ -643,6 +733,17 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
             const result = await registry.submit(session, latest, cached.action, latestState.seq);
             if (result.ok) {
               record = result.record;
+              const rejected = result.events.some((event) => event.type === 'REJECTED');
+              if (!rejected) {
+                record = await appendDecisionAudit(registry, record, {
+                  seat: key,
+                  phase: state.phase,
+                  decision: cached,
+                  decisionSeq: result.version,
+                  degraded: cached.degraded === true || cached.timedOut === true,
+                  timedOut: cached.timedOut === true,
+                });
+              }
               delete voteBatch[key];
             }
           }
@@ -963,71 +1064,14 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
         });
       }
     }
-    if (degraded || action.degraded === true) {
-      record = await registry.appendEvents(record, [
-        {
-          gameId: record.gameId,
-          seq: record.events.length + 1,
-          ts: Date.now(),
-          type: 'DEGRADED',
-          visibleTo: 'public',
-          payload: {
-            seat,
-            reason: timedOut ? 'timeout' : 'model-error',
-            phase: state.phase,
-            ...(action.action?.type === 'SPEECH' ? { fallbackText: action.action.text } : {}),
-          },
-        },
-      ]);
-    }
-
-    // 推理落盘（RFC-014 AC-3）：只写结构化 `reason`，供复盘逐条比对。
-    if (action.thought !== undefined) {
-      const decided = action.action;
-      const rawTarget = 'target' in decided ? decided.target : undefined;
-      // `AI_THOUGHT.target` 只接座位或弃权；`tear` 之类的选择走 `detail`（RFC-022 复盘）。
-      const thoughtTarget =
-        typeof rawTarget === 'number'
-          ? rawTarget
-          : rawTarget === 'abstain'
-            ? 'abstain'
-            : decided.type === 'SHERIFF_ORDER'
-              ? decided.startSeat
-              : undefined;
-      const detail =
-        decided.type === 'SHERIFF_SIGNUP'
-          ? decided.run
-            ? '上警'
-            : '不上警'
-          : decided.type === 'SHERIFF_WITHDRAW'
-            ? decided.withdraw
-              ? '退水'
-              : '留在警上'
-            : decided.type === 'BADGE_TRANSFER' && decided.target === 'tear'
-              ? '撕毁警徽'
-              : decided.type === 'SHERIFF_ORDER'
-                ? `方向：${decided.direction === 'clockwise' ? '顺时针' : '逆时针'}`
-                : undefined;
-      record = await registry.appendEvents(record, [
-        {
-          gameId: record.gameId,
-          seq: record.events.length + 1,
-          ts: Date.now(),
-          type: 'AI_THOUGHT',
-          visibleTo: `self:${seat}`,
-          payload: {
-            reason: action.thought.reason,
-            decisionSeq: result.version,
-            seat,
-            phase: state.phase,
-            decisionAction: decided.type,
-            ...(thoughtTarget === undefined ? {} : { target: thoughtTarget }),
-            ...(detail === undefined ? {} : { detail }),
-            ...(action.thought.claim === undefined ? {} : { claim: action.thought.claim }),
-          },
-        } as EventEnvelope,
-      ]);
-    }
+    record = await appendDecisionAudit(registry, record, {
+      seat,
+      phase: state.phase,
+      decision: action,
+      decisionSeq: result.version,
+      degraded: degraded || action.degraded === true,
+      timedOut,
+    });
 
     steps += 1;
     if (action.action.type === 'SPEECH_SKIP') skipped += 1;

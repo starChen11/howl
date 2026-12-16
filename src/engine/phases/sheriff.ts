@@ -196,7 +196,9 @@ export function sheriffOrderOptions(state: GameState): SheriffOrderOption[] {
   const sheriff = sheriffSeatOf(state);
   if (sheriff === null) return [];
 
-  const deaths = state.lastNightDeaths ?? [];
+  // 「昨夜死亡」按规则要含 hunter 开枪打死的枪口死者（RFC-022 §3.2 / Round 1 B4）：
+  // 只读 `lastNightDeaths` 会漏掉死讯公布后才发生的枪杀，单死 / 多人基准算错。
+  const deaths = state.deathsToday ?? state.lastNightDeaths ?? [];
   const base = deaths.length === 1 ? deaths[0] : sheriff;
   if (base === undefined) return [];
 
@@ -511,7 +513,15 @@ const badgeTransfer: ActionHandlerFor<'BADGE_TRANSFER'> = (state, action) => {
     });
   }
 
-  if (from === 'DAY_LYNCH' || from === 'DAY_HUNTER_SHOOT') {
+  // 白天自曝也是当日死亡：从当前白天相位进入移交，所以来源是自曝发生的相位。
+  // 移交 / 撕徽后同样直接入夜（而不是回到发言或定序）。
+  if (
+    from === 'DAY_LYNCH' ||
+    from === 'DAY_HUNTER_SHOOT' ||
+    from === 'DAY_SPEECH' ||
+    from === 'DAY_VOTE' ||
+    from === 'DAY_PK_SPEECH'
+  ) {
     drafts.push(...enterNight('DAY_BADGE_TRANSFER'));
     return drafts;
   }

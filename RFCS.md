@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.208 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
+> 版本 v2.209 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -60,7 +60,7 @@
 | [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Reviewed |
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Spec changed |
-| [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Changes requested |
+| [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Implemented |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
@@ -1502,10 +1502,15 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由 `/review-rfc 022` 执行；完整证据见 [`reviews/REVIEW-RFC-022.md`](reviews/REVIEW-RFC-022.md) Round 1。**首次评审，HEAD `6b7c7a7`；实现 `bebb363` / `06766e7`；评审前工作树 clean。门禁：build / typecheck / lint / format:check exit 0，unit+client 118 files / 1103 tests + meta 7 / 35、unit 覆盖率 94.94 / 87.96 / 97.24 / 95.92、e2e 20 passed（4.5m）、selfplay 3 局。结论：`Changes requested`（5 条阻塞）。** AC13 遇到合法边界：首夜被女巫毒死的狼在 `DAY_SHERIFF_SIGNUP` 自曝 → `selfExpose` 先发 `PLAYER_DIED(self-expose)`，`DAY_ANNOUNCE` 又从 `state.night` 重算毒死并第二次发同一座位 → `applyPlayerDied` 抛「PLAYER_DIED 重复」，合法动作把 `step` 打崩（P-A / B1）。AI 上警 / 退水由 `orchestrator.ts:629-648` 直接批量提交并删除缓存，绕过 `:985-1029` 的 `AI_THOUGHT` 写入；P-D 实测 `calls=9 signup=9 thought=0`，§6 / AC15 的复盘理由丢失（B2）。AC14 只有默认 120 秒测试，测试里无 `HOWL_SHERIFF_*`；M1 让 `HOWL_SHERIFF_SIGNUP_MS` 失效后全量 unit+client 120 files / 1107 tests（含临时探针）仍全绿（B3，TEST-1）。首夜猎人开枪后的枪口死者不计入 `lastNightDeaths`，6 号警长看到的是死亡猎人 5 号左右起点而非警长左右起点（P-C / B4）。狼警长白天自曝后直接进 `NIGHT_WOLF_CHAT`，`sheriffSeat` 仍为死者、`badge=held`，没有移交 / 撕徽（P-B / B5）。探针测试已删除，`src/server/config/phase-timers.ts` / `src/engine/phases/sheriff.ts` 哈希恢复、工作树 clean，无 `git commit`。
 
+### 8.91 RFC-022 Round 1 阻塞修复（2026-12-16）
+
+> 按 lead 指令修复 `reviews/REVIEW-RFC-022.md` Round 1 的 5 条阻塞，不改评审结论。**B1** `DAY_ANNOUNCE` 首夜结算先排除已因竞选期自曝出局的座位（含 kill 效果、首夜遗言与 hunter 标记）；首夜被毒的狼在 `DAY_SHERIFF_SIGNUP` 自曝不再第二次产出 `PLAYER_DIED`，新增 `tests/engine/sheriff.test.ts`「Round 1 B1」回归锁（修复前 `step` 抛「座位 2 已经出局，PLAYER_DIED 重复」）。**B2** 抽出 `appendDecisionAudit`（成功提交 → `DEGRADED` → `AI_THOUGHT`），`DAY_SHERIFF_SIGNUP` / `DAY_SHERIFF_WITHDRAW` 并发预取后的批量提交与普通成功路径共用；新增两条 `runGame` 集成锁，AI 上警 / 退水逐条写入 `AI_THOUGHT`（`decisionSeq` / `detail`）。**B3** `tests/server/phase-timer.test.ts` 新增「RFC-022 · 警长相位倒计时可配置」：9 个新相位默认 120 秒、9 个 `HOWL_*_MS` 覆盖（`timeoutForPhase` / `phaseTimer`）、非法值抛错。**B4** 新增 `GameState.deathsToday`（`DAY_STARTED` 初始化 + 死讯公布后追加死亡），`sheriffOrderOptions` 改用当天全部死亡；「Round 1 B4」回归锁验证首夜 hunter 被刀并枪杀他人后以警长为基准（修复前 6 号、修复后 7 号起点）。**B5** 自曝致死且死者是警长时 `selfExposeDraft` 转入 `DAY_BADGE_TRANSFER`，`BADGE_TRANSFER` 接受 `DAY_SPEECH` / `DAY_VOTE` / `DAY_PK_SPEECH` 来源并在移交 / 撕徽后入夜；「Round 1 B5」两条回归锁覆盖移交与撕徽。**RFC-022 Status** 由 `Changes requested` 改为 **`Implemented`**（待 Round 2 复核）。门禁：`pnpm typecheck` exit 0、`pnpm lint` exit 0、`pnpm format:check` exit 0；受影响 unit 14 files / 217 tests passed；全量 unit+client 118 files / 1136 tests passed。未改 `reviews/`。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.209 | RFC-022 Round 1 五条阻塞修复（Status → `Implemented`）：B1 首夜被毒的狼竞选期自曝不再重复 `PLAYER_DIED`；B2 AI 上警 / 退水批量提交写入 `AI_THOUGHT`（`decisionSeq` / `detail`）；B3 9 个 `HOWL_*_MS` 警长倒计时永久覆盖 + 非法值；B4 `deathsToday` 让 hunter 枪杀后定序按 ≥2 人以警长为基准；B5 狼警长自曝立即进入 `DAY_BADGE_TRANSFER`，移交 / 撕徽后入夜；新增 `tests/engine/sheriff.test.ts`、`tests/server/sheriff-integration.test.ts`、`tests/server/phase-timer.test.ts` 回归锁；typecheck / lint / format 通过，受影响 unit 14 files / 217 tests、全量 unit+client 118 files / 1136 tests passed |
 | 2026-12-16 | v2.208 | RFC-022 Round 1 首次评审（Status → `Changes requested`）：门禁 build / typecheck / lint / format:check exit 0，unit+client 118 files / 1103 tests + meta 7 / 35、coverage 98 / 901（94.94 / 87.96 / 97.24 / 95.92）、e2e 20 passed、selfplay 3 局；**B1** 首夜被毒的狼竞选期自曝重复 `PLAYER_DIED` 抛错；**B2** AI 上警/退水批量提交丢失 `AI_THOUGHT`（`calls=9 signup=9 thought=0`）；**B3** AC14 可配置倒计时无永久测试（M1 后 120/1107 全绿）；**B4** 首夜猎人枪杀后定序仍按旧 `lastNightDeaths`；**B5** 狼警长自曝绕过警徽移交；探针测试已删、源码 SHA-256 恢复、工作树 clean；详见 [`reviews/REVIEW-RFC-022.md`](reviews/REVIEW-RFC-022.md) Round 1 |
 | 2026-12-16 | v2.207 | RFC-020 Round 2 复核（Status → `Reviewed`）：按 lead 指令只复核 Round 1 唯一阻塞 B1；新增 AC5 永久 `runGame` 集成锁在变异去掉 `isPlayerPhase` 的 PK 分支后 **2 failed / 15 passed**（相位清单 + AC5 回归锁），恢复后 SHA-256 一致、17 passed、工作树 clean；门禁 typecheck / lint / format:check / build exit 0，unit 98 files / 901 tests（94.94 / 87.96 / 97.24 / 95.92）、`pnpm test` 118 files / 1103 tests + meta 7 / 35、e2e 20 passed、selfplay 1 局；无剩余阻塞，N1–N7 / C-252 非阻塞未动；详见 [`reviews/REVIEW-RFC-020.md`](reviews/REVIEW-RFC-020.md) Round 2 |
 | 2026-12-16 | v2.206 | RFC-020 Round 1 阻塞 B1 修复后再次送审（Status → `Implemented`）：新增 AC5 永久 `runGame` 集成锁（PK `input.read(kind='speech')` → 玩家席不走 `decide` → `DAY_VOTE_RUNOFF` `input.read(kind='vote')`），`isPlayerPhase` 相位清单补 `DAY_PK_SPEECH`；变异去掉 PK 分支 → orchestrator 测试 2 failed / 15 passed，恢复后 17 passed；typecheck exit 0，unit 98 files / 901 tests，`pnpm test` 118 files / 1103 tests + meta 7 files / 35 tests；TEST-STRATEGY AC5 回填；N1–N7 与 C-252 未动；详见 [`reviews/REVIEW-RFC-020.md`](reviews/REVIEW-RFC-020.md) Round 1 |

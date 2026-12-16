@@ -241,6 +241,12 @@ export interface GameState {
 
   /** 最后一次 `DAY_STARTED` 公布的昨夜死者（按座位升序）。警长选起点时要用。 */
   lastNightDeaths?: SeatId[];
+  /**
+   * 当天截至此刻的全部死者（`DAY_STARTED` 的昨夜死亡 + 已发生的白天枪杀等）。
+   * 警长定序要按「昨夜死亡恰好 1 人 / ≥2 人」判断基准——hunter 开枪后的枪口死者也算，
+   * 所以不能只读 `lastNightDeaths` 的快照（RFC-022 §3.2）。
+   */
+  deathsToday?: SeatId[];
   /** 本天是否已经公布过死讯（首夜死亡延后落地后，开枪阶段要据此判断天亮是否已发生）。 */
   dayAnnounced?: boolean;
   /** 进入 `DAY_BADGE_TRANSFER` 时来自哪个阶段：决定移交后回白天还是入夜。 */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { GameState, SeatId } from '@shared/domain';
+import type { GameEvent } from '@shared/events';
 
 import { buildApp } from '@server/app';
 import { ChannelRegistry } from '@server/channels/session';
@@ -602,6 +603,143 @@ describe('RFC-022 · AI 降级覆盖竞选发言', () => {
 
     expect(result.record.events.some((event) => event.type === 'DEGRADED')).toBe(true);
     expect(result.record.events.some((event) => event.type === 'SHERIFF_SPEECH')).toBe(true);
+  });
+});
+
+describe('RFC-022 AC-15 · AI 上警 / 退水决策写入 AI_THOUGHT', () => {
+  type ThoughtPayload = {
+    reason: string;
+    seat: number;
+    phase?: string;
+    decisionAction?: string;
+    decisionSeq: number;
+    detail?: string;
+    target?: unknown;
+  };
+  type SignupEvent = Extract<GameEvent, { type: 'SHERIFF_SIGNUP' }>;
+  type WithdrawEvent = Extract<GameEvent, { type: 'SHERIFF_WITHDRAWN' }>;
+  type ThoughtEvent = Extract<GameEvent, { type: 'AI_THOUGHT' }>;
+
+  it('AI 上警成功表态逐条写入 AI_THOUGHT（含 decisionSeq / detail）', async () => {
+    const { registry, session, record } = await createGame(15, 1);
+    const victim = registry.stateOf(record).seats.find((seat) => seat.role === 'villager')?.seat;
+    if (victim === undefined) throw new Error('没有可刀的村民');
+    const at = await nightToElection(registry, session, record, victim);
+    const candidates: SeatId[] = [2, 3];
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: at.gameId,
+      input: {
+        async read() {
+          return { kind: 'speak' as const, text: 'no' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      maxSteps: 1,
+      decide: async ({ seat, phase }) => {
+        if (phase !== 'DAY_SHERIFF_SIGNUP') return { action: undefined };
+        return {
+          action: {
+            type: 'SHERIFF_SIGNUP',
+            ts: 1,
+            seat: seat as never,
+            run: candidates.includes(seat as SeatId),
+          },
+          thought: { reason: `signup-${seat}` },
+        };
+      },
+    });
+
+    expect(registry.stateOf(result.record).phase).toBe('DAY_SHERIFF_SPEECH');
+    const signups = result.record.events.filter(
+      (event): event is SignupEvent => event.type === 'SHERIFF_SIGNUP',
+    );
+    expect(signups).toHaveLength(9);
+    const thoughts = result.record.events.filter(
+      (event): event is ThoughtEvent =>
+        event.type === 'AI_THOUGHT' &&
+        (event.payload as { decisionAction?: string }).decisionAction === 'SHERIFF_SIGNUP',
+    );
+    expect(thoughts).toHaveLength(8);
+
+    for (const thought of thoughts) {
+      const payload = thought.payload as ThoughtPayload;
+      const signup = signups.find((event) => event.payload.seat === payload.seat);
+      if (signup === undefined) throw new Error(`没有座位 ${payload.seat} 的上警事件`);
+      expect(payload.phase).toBe('DAY_SHERIFF_SIGNUP');
+      expect(payload.reason).toBe(`signup-${payload.seat}`);
+      expect(payload.decisionSeq).toBe(signup.seq);
+      expect(payload.detail).toBe(signup.payload.run ? '上警' : '不上警');
+      expect(payload.target).toBeUndefined();
+    }
+  });
+
+  it('AI 退水 / 留在警上成功表态逐条写入 AI_THOUGHT（含 decisionSeq / detail）', async () => {
+    const { registry, session, record } = await createGame(15, 1);
+    const roles = registry.stateOf(record).seats;
+    const candidates: SeatId[] = [2, 3];
+    const victim = roles.find(
+      (seat) => seat.role === 'villager' && !candidates.includes(seat.seat),
+    )?.seat;
+    if (victim === undefined) throw new Error('没有可刀的村民');
+
+    let current = await nightToElection(registry, session, record, victim);
+    current = await signupAll(registry, session, current, candidates);
+    current = await allCandidatesSpeak(registry, session, current);
+    expect(registry.stateOf(current).phase).toBe('DAY_SHERIFF_WITHDRAW');
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: current.gameId,
+      input: {
+        async read() {
+          return { kind: 'skip' as const };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      maxSteps: 1,
+      decide: async ({ seat, phase }) => {
+        if (phase !== 'DAY_SHERIFF_WITHDRAW') return { action: undefined };
+        return {
+          action: { type: 'SHERIFF_WITHDRAW', ts: 1, seat: seat as never, withdraw: false },
+          thought: { reason: `withdraw-${seat}` },
+        };
+      },
+    });
+
+    expect(registry.stateOf(result.record).phase).toBe('DAY_SHERIFF_VOTE');
+    const withdrawn = result.record.events.filter(
+      (event): event is WithdrawEvent => event.type === 'SHERIFF_WITHDRAWN',
+    );
+    expect(withdrawn).toHaveLength(2);
+    const thoughts = result.record.events.filter(
+      (event): event is ThoughtEvent =>
+        event.type === 'AI_THOUGHT' &&
+        (event.payload as { decisionAction?: string }).decisionAction === 'SHERIFF_WITHDRAW',
+    );
+    expect(thoughts).toHaveLength(2);
+
+    for (const thought of thoughts) {
+      const payload = thought.payload as ThoughtPayload;
+      const withdraw = withdrawn.find((event) => event.payload.seat === payload.seat);
+      if (withdraw === undefined) throw new Error(`没有座位 ${payload.seat} 的退水事件`);
+      expect(payload.phase).toBe('DAY_SHERIFF_WITHDRAW');
+      expect(payload.reason).toBe(`withdraw-${payload.seat}`);
+      // decisionSeq 是动作提交后的 state.seq；最后一位退水表态还会带出进入投票的
+      // PHASE_CHANGED，所以它可能比 SHERIFF_WITHDRAWN 事件晚一步。
+      expect(payload.decisionSeq).toBeGreaterThanOrEqual(withdraw.seq);
+      expect(payload.decisionSeq).toBeLessThan(thought.seq);
+      expect(result.record.events.find((event) => event.seq === payload.decisionSeq)?.type).toMatch(
+        /^(SHERIFF_WITHDRAWN|PHASE_CHANGED)$/,
+      );
+      expect(payload.detail).toBe('留在警上');
+      expect(payload.target).toBeUndefined();
+    }
   });
 });
 

@@ -386,3 +386,24 @@ tests/shared/votes.test.ts
 - 未上警的玩家在警下投票阶段已用浏览器复现，投影 `isVoter=true`、投票面板正常出现。
 
 - 2026-12-04 修复：上警/退水并发预取后，AI 决策曾要等玩家先行动才写入；现在预取完成立即批量提交，玩家未表态时也能先看到其余 8 人的举手。浏览器实测：模型返回后 8 条表态一次出现，玩家点“不上警”后立即进入竞选发言。
+
+## 15. Implementation Notes（2026-12-16 · Round 1 阻塞修复）
+
+**Status**: Implemented（等待 Round 2 复核）
+
+按 lead 指令修复 `reviews/REVIEW-RFC-022.md` Round 1 的 5 条阻塞；未改评审结论。
+
+- **B1（AC13 / AC1）**：`DAY_ANNOUNCE` 的首夜结算先排除已经因竞选期自曝出局的座位（`isAlive` 过滤死亡与 kill 效果），并同步排除其首夜遗言名单与 hunter 标记；首夜被毒的狼在 `DAY_SHERIFF_SIGNUP` 自曝不再第二次产出 `PLAYER_DIED`（旧行为：`step` 抛「座位 2 已经出局，PLAYER_DIED 重复」）。回归锁：`tests/engine/sheriff.test.ts`「Round 1 B1」。
+- **B2（AC15 / §6）**：抽出 `appendDecisionAudit`（成功提交 → `DEGRADED` → `AI_THOUGHT`），`DAY_SHERIFF_SIGNUP` / `DAY_SHERIFF_WITHDRAW` 并发预取后的批量提交与普通成功路径共用；AI 上警 / 退水的 `AI_THOUGHT` 含 `decisionSeq` 与 `detail`（`上警` / `不上警`、`退水` / `留在警上`）。回归锁：`tests/server/sheriff-integration.test.ts` 两条 `runGame` 集成用例（「RFC-022 AC-15 · AI 上警 / 退水决策写入 AI_THOUGHT」）。
+- **B3（AC14 / TEST-1）**：`tests/server/phase-timer.test.ts` 新增「RFC-022 · 警长相位倒计时可配置」：9 个新相位的默认 120 秒、9 个 `HOWL_*_MS` 覆盖（`timeoutForPhase` + `phaseTimer`）、非法值明确抛错。
+- **B4（AC7 / §3.2）**：新增 `GameState.deathsToday`（`DAY_STARTED` 以昨夜死者初始化，死讯公布后追加 `PLAYER_DIED`，包括 hunter 枪杀）；`sheriffOrderOptions` 改读当天全部死亡，≥2 人时以警长为基准。回归锁：`tests/engine/sheriff.test.ts`「Round 1 B4」。
+- **B5（RUL-18 / §3.3）**：自曝致死且死者是警长时，`selfExposeDraft` 转入 `DAY_BADGE_TRANSFER`；`BADGE_TRANSFER` 接受自曝来源（`DAY_SPEECH` / `DAY_VOTE` / `DAY_PK_SPEECH`）并在移交或撕徽后直接入夜。回归锁：`tests/engine/sheriff.test.ts`「Round 1 B5」两条（移交、撕徽）。
+
+### 验证（2026-12-16）
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm typecheck` | exit 0 |
+| 受影响 unit 集合（14 files） | 217 passed |
+| `pnpm lint` | exit 0 |
+| `pnpm format:check` | exit 0 |

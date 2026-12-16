@@ -1,10 +1,10 @@
-import type { GameState } from '@shared/domain';
+import type { GameState, SeatId } from '@shared/domain';
 import { EFFECT_ORDER } from '@shared/effects';
 
 import { seatAt } from '../queries';
 import { rejectionDraft } from '../reject';
 import type { ActionHandlerFor, EventDraft } from '../step';
-import { isElectionActionPhase } from './sheriff';
+import { isElectionActionPhase, sheriffSeatOf } from './sheriff';
 import { phaseChangedDraft } from './visibility';
 import { applyEffects } from '../effects';
 import { DEATH_APPLIERS } from '../resolve/deaths';
@@ -22,7 +22,7 @@ import { checkWin } from '../win';
  * 竞选期间自曝是唯一例外（RFC-022 §2.2）：先中止竞选、本局无警长，**仍然公布首夜死讯**
  * 并处理开枪，然后才入夜。这条路径由 `DAY_ANNOUNCE` 的自动推进接住。
  */
-export function selfExposeDraft(state: GameState): EventDraft[] {
+export function selfExposeDraft(state: GameState, exposedSeat?: SeatId): EventDraft[] {
   if (isElectionActionPhase(state.phase)) {
     return [
       {
@@ -32,6 +32,11 @@ export function selfExposeDraft(state: GameState): EventDraft[] {
       },
       phaseChangedDraft(state.phase, 'DAY_ANNOUNCE'),
     ];
+  }
+  // 警长被任何方式杀死后都要移交 / 撕徽（RUL-18 / RFC-022 §3.3）；自曝也是死亡，
+  // 不能直接入夜把死亡警长留到次日。
+  if (exposedSeat !== undefined && sheriffSeatOf(state) === exposedSeat) {
+    return [phaseChangedDraft(state.phase, 'DAY_BADGE_TRANSFER')];
   }
   return [phaseChangedDraft(state.phase, 'NIGHT_WOLF_CHAT')];
 }
@@ -89,7 +94,7 @@ const selfExpose: ActionHandlerFor<'SELF_EXPOSE'> = (state, action) => {
     drafts.push({ type: 'GAME_ENDED', visibleTo: 'public', payload: win });
     return drafts;
   }
-  drafts.push(...selfExposeDraft(state));
+  drafts.push(...selfExposeDraft(afterDeath, action.seat));
   return drafts;
 };
 
