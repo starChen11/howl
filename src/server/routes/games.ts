@@ -408,9 +408,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       }
       const result = await synthesizeVoice(built.request);
       if (!result.ok) {
-        return reply
-          .code(result.code === 'TTS_TIMEOUT' ? 504 : 503)
-          .send({ error: result.code, message: result.message });
+        // RFC-027：sidecar 超时与不可用统一回退 503，不泄露内部错误。
+        return reply.code(503).send({ error: result.code, message: result.message });
       }
       return reply
         .header('content-type', result.contentType)

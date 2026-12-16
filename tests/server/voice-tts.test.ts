@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { stateWithRoles, FIXTURE_ROLES } from '../fixtures/states';
-import { synthesizeVoice } from '@server/voice/tts';
+import { clearVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '@server/voice/tts';
 import { voiceSynthesisRequest } from '@server/voice/request';
 import { PERSONAS } from '@engine/personas';
 import { voiceProfileForPersona } from '@server/voice/profiles';
@@ -117,6 +117,7 @@ describe('RFC-027 · sidecar client', () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) expect([...ok.audio]).toEqual([1, 2, 3]);
 
+    clearVoiceTtsCache();
     const failed = await synthesizeVoice(
       { text: '你好', voiceId: 'voice-blunt', instruction: '自然' },
       {
@@ -125,6 +126,41 @@ describe('RFC-027 · sidecar client', () => {
       },
     );
     expect(failed).toMatchObject({ ok: false, code: 'TTS_ERROR' });
+  });
+
+  it('同一 voiceId / instruction / text 命中结果缓存，换 instruction 会重新请求', async () => {
+    clearVoiceTtsCache();
+    let called = 0;
+    const fetchImpl = (async () => {
+      called += 1;
+      return new Response(new Uint8Array([called]), { headers: { 'content-type': 'audio/wav' } });
+    }) as unknown as typeof fetch;
+    const request = { text: '缓存测试', voiceId: 'voice-blunt', instruction: '自然' };
+    const env = { HOWL_TTS_URL: 'http://127.0.0.1:8765' };
+    await synthesizeVoice(request, { env, fetchImpl });
+    await synthesizeVoice(request, { env, fetchImpl });
+    expect(called).toBe(1);
+    await synthesizeVoice({ ...request, instruction: '激动' }, { env, fetchImpl });
+    expect(called).toBe(2);
+  });
+
+  it('HOWL_TTS_ENABLED=0 关闭合成；=1 时使用默认本地地址', async () => {
+    expect(
+      isVoiceTtsConfigured({ HOWL_TTS_URL: 'http://127.0.0.1:8765', HOWL_TTS_ENABLED: '0' }),
+    ).toBe(false);
+    expect(isVoiceTtsConfigured({ HOWL_TTS_ENABLED: '1' })).toBe(true);
+    let url = '';
+    await synthesizeVoice(
+      { text: '默认地址', voiceId: 'voice-blunt', instruction: '自然' },
+      {
+        env: { HOWL_TTS_ENABLED: '1' },
+        fetchImpl: (async (input: string) => {
+          url = String(input);
+          return new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/wav' } });
+        }) as unknown as typeof fetch,
+      },
+    );
+    expect(url).toBe('http://127.0.0.1:8765/synthesize');
   });
 });
 
