@@ -4,7 +4,7 @@
 **Depends on**: RFC-025
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-21, RUL-24
 **Complexity**: Large
-**Status**: Changes requested
+**Status**: Implemented
 
 ---
 
@@ -145,3 +145,11 @@
 - 回归：Chromium e2e 16/16 通过；补装缺失的 Firefox binary 后 Firefox 2/2 通过。
   新增 `tests/security/voice-isolation.test.ts`（shared 无 voiceId/HOWL_TTS、AI 路径无
   voice 引用、client 源码无 TTS 地址）。实现完成，RFC 状态置 `Implemented`，待独立评审。
+
+
+### 2026-12-16 Round 2 修复
+
+- `voiceDirection` 新增被查杀反驳/对跳语境并把 `otherClaims` 接入 `voiceSynthesisRequest`；`voice-tts.test.ts` 补接线锁。
+- `voice-synth-route.test.ts` 覆盖 `voiceTts`、WAV、缓存、503 超时/离线、400/404；`api.test.ts` 锁 `voiceAudio` 的 Blob 返回。
+- `tests/e2e/voice-tts.spec.ts` 用真实参考 WAV 做 fake TTS，断言 `audio.ended` 后当前台词确实推进。
+- 缓存改为普通记录对象（AC-12 guard）；超时统一 503；`HOWL_TTS_ENABLED` 可用。
