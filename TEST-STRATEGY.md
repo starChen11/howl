@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.26 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 / `RFCS.md` v2.176 · 最后更新 2026-12-15
+> 版本 v1.27 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.201 · 最后更新 2026-12-16
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -514,10 +514,10 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 2 | 同上：三票各不同 → `WOLF_VOTE_REVEALED.tied` 非空、进入 `NIGHT_WOLF_RUNOFF` | unit | existing | Must |
 | 3 | 同上：重投投并列者以外 → `INVALID_RUNOFF_TARGET`，相位不变 | unit | existing | Must |
 | 4 | 同上：重投僵持 → 取最小席位，对局继续 | unit | existing | Must |
-| 5 | 同上：重复票 / 投队友 / 非狼投票 三种拒绝码 | unit | existing | Must |
-| 6 | `tests/server/project/*`：好人投影不含 `WOLF_VOTE_*` 事件 | integration | existing | Must |
-| 7 | `tests/server/orchestrator.test.ts`：玩家是狼时被问且提交 `WOLF_VOTE` | integration | existing | Must |
-| 8 | `tests/client/shoot.test.tsx`：投票界面显示实时票型；重投只有并列者；投完显示等待态 | unit(jsdom) | existing | Must |
+| 5 | 同上：未确认可改、确认锁定；`WOLF_VOTE_LOCKED` / `NO_WOLF_VOTE` / `WOLF_KILL_WOLF` / `NOT_YOUR_TURN`；未确认票不计票 | unit | existing | Must |
+| 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-vote-visibility.test.ts`：票型事件仅狼可见（含 `WOLF_VOTE_CONFIRMED` 的狼 / 民 / 死者投影矩阵） | unit + integration | existing | Must |
+| 7 | `tests/server/wolf-chat-room.test.ts`：玩家是狼时随时选择/确认；等待开始后才提交的未确认票，超时自动确认当前选择（普通轮 / 重投） | integration | existing | Must |
+| 8 | `tests/client/shoot.test.tsx`：投票界面显示实时票型并区分未确认/已确认；重投只有并列者；投完显示等待态 | unit(jsdom) | existing | Must |
 | 10 | `tests/server/llm/to-action.test.ts`：`kill` 在 `NIGHT_WOLVES` 与 `NIGHT_WOLF_RUNOFF` 都翻译成 `WOLF_VOTE` | unit | existing | Must |
 | 11 | `tests/server/orchestrator.test.ts`：LLM 形状的决策在重投也能推进，不停住 | integration | existing | Must |
 | 9 | `tests/engine/wolf-vote.test.ts`：旧 `WOLF_KILL` 仍能推进（兼容） | unit | existing | Should |
@@ -549,7 +549,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 1 | `tests/engine/wolf-vote.test.ts`：未确认可改，其他人可见 | unit | existing | Must |
 | 2 | 同上：确认后锁定，再改被拒 | unit | existing | Must |
 | 3 | 同上：只计确认票；全员确认立即结算 | unit | existing | Must |
-| 4 | 编排/引擎：10 秒到自动确认（由服务端超时逻辑覆盖） | integration | partial | Must |
+| 4 | `tests/server/wolf-chat-room.test.ts`：到点自动确认当前选择（普通轮 / 重投，含等待开始后才写入的选择） | integration | existing | Must |
 | 5 | `tests/engine/wolf-vote.test.ts`：重投不能弃权 | unit | existing | Must |
 | 6 | `tests/client/shoot.test.tsx`：选择→确认两步；票型区分确认状态 | unit(jsdom) | existing | Must |
 | 7 | `tests/server/orchestrator.test.ts`：玩家确认后不再被询问 | integration | existing | Must |

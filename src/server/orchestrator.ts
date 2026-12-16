@@ -1181,22 +1181,18 @@ async function playerAction(
       (phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF') &&
       (input.kind === 'timeout' || input.kind === 'skip')
     ) {
-      // 只看「本夜」的票：上一夜的 WOLF_VOTE_CAST 还在 privateEvents 里。
-      let nightStart = 0;
-      ctx.privateEvents.forEach((event, index) => {
-        if (event.type === 'WOLF_VOTE_REVEALED' || event.type === 'WOLF_KILL_CHOSEN') {
-          nightStart = index + 1;
-        }
-      });
-      const own = ctx.privateEvents
-        .slice(nightStart)
-        .find(
-          (event) =>
-            event.type === 'WOLF_VOTE_CAST' && (event.payload as { seat: number }).seat === seat,
-        );
-      if (own !== undefined) {
+      // 等输入时的 `ctx` 是进入等待前的快照：玩家可能在等待开始后才经路由提交
+      // WOLF_VOTE（确认后才会唤醒等待）。这里必须重读最新状态，才能自动确认
+      // 当前选择，而不是用旧快照把它覆盖成弃权（P-TIMEOUT / RUL-15）。
+      const latestRecord = await deps.registry.getGame(gameId);
+      const latestState =
+        latestRecord === undefined ? undefined : deps.registry.stateOf(latestRecord);
+      const own = latestState?.wolfVotes?.find((vote) => vote.seat === seat);
+      if (own !== undefined && own.confirmed === false) {
         return { action: { type: 'WOLF_VOTE_CONFIRM', ts: now(), seat: seat as never } };
       }
+      // 已经确认（路由先确认、超时晚到）就不再重复提交，让主循环重读后继续。
+      if (own !== undefined) return null;
       const fallback =
         phase === 'NIGHT_WOLF_RUNOFF'
           ? (ctx.legalTargets.find((target) => typeof target === 'number') ?? 'abstain')

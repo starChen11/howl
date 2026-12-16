@@ -83,7 +83,7 @@
 
 建议接受；实现前新增 RUL-15、RFC-019，并更新 RFC-017 的契约。先补 TEST-STRATEGY 再写代码。
 
-**Decision: pending**
+**Decision: accepted（2026-11-23）** —— Q-013-1 选 (a) 超时自动确认当前选择；Q-013-2 只统计已确认票。
 
 ## 6. 执行记录
 
@@ -92,3 +92,11 @@
 - 编排允许玩家在投票阶段随时选择/确认；AI 逐只选择并确认；超时自动确认。
 - 界面改为「选 N 号 → 确认」，票型区分未确认/已确认。
 - 真实模型：每条狼发言后重新思考，结论相同不重复（每夜最多 3 条）。
+
+## 7. 同步收口（2026-12-16，RFC-017 Round 3）
+
+按本请求已接受的 Q-013-1 / Q-013-2 与 `RULES.md` 的 RUL-15（RUL-17 覆盖默认时长）收口：
+
+- 修订 `RULES.md` RUL-14 的「投票超时按弃权」，改为引用 RUL-15 / RUL-17；同步 `RFC-018` 和 `RFC-017` 正文到 `confirmed` / `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED` / 超时自动确认契约，删除不存在的 `WOLF_VOTE_DUPLICATE` 引用（C-250 / C-251）。
+- 修复 `src/server/orchestrator.ts` 超时分支读取等待前旧 `ctx` 的缺陷（P-TIMEOUT）：改为重读最新 `state.wolfVotes` 再决定 `WOLF_VOTE_CONFIRM`；补未确认票过滤、`WOLF_VOTE_CONFIRMED` 可见性、普通轮和重投超时自动确认的永久回归锁。
+- RFC-017 Status 回置 `Implemented` 供再次送审；未重跑独立评审。

@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.200 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.201 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -55,7 +55,7 @@
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
-| [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Changes requested |
+| [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Implemented |
 | [RFC-018](RFCs/RFC-018-wolf-night-chat-room.md) | 狼队夜间讨论改为限时聊天室 | F9, F10, F26 | Large | Reviewed |
 | [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Changes requested |
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Implemented |
@@ -1467,15 +1467,18 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 | # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
 |---|---|---|---|
-| **C-250** | `RULES.md:255` **RUL-14**「投票阶段……超时按**弃权**处理」与 `RULES.md:254` **RUL-15**「超时未确认者由服务端**自动确认当前选择**（没有选择则弃权）」对同一合法路径给出相反结果；RUL-17 只换数字（`RULES.md:252` 还写「超时语义不变」）；`RFC-018` 同样仍写超时弃权（`:18,43,71,90,114`）。`RFCS.md` Open conflicts 此前没有这条；实现按 RUL-15（`src/server/orchestrator.ts:1191-1203`） | **阻塞 RFC-017 的规格一致性**、阻塞 RFC-019：需 `/manage-changes` 修订 RUL-14（并同步 RFC-018 / RFC-019）或登记明确权威裁定；不能静默以 RUL-15 覆盖 RUL-14 | `RULES.md:252-256`、`RFCs/RFC-018...:18,43,71,90,114`、`changes/CHANGE-REQUEST-013.md:79`、`src/server/orchestrator.ts:1191-1203`、`reviews/REVIEW-RFC-017.md` Round 3 B-R3-2 |
-| **C-251** | RFC-017 正文自 `e88ca23`（2026-11-23 10:24）后未改，仍是 RUL-13 旧规格：§2.1（`:22-26`）无自由选择/确认/超时；§2.2（`:39-40`）仍 `WOLF_VOTE {seat,target}`「每名狼一次」、无 `WOLF_VOTE_CONFIRM`；§2.3（`:46-51`）缺 `confirmed` 与 `WOLF_VOTE_CONFIRMED`；AC-5（`:76`）引用全仓已不存在的 `WOLF_VOTE_DUPLICATE`；§5（`:84`）仍「每人每晚一句」。CR-013 §5 要求「并更新 RFC-017 的契约」，实际只把 Status 改成 `Spec changed`（`0ac3468`） | **阻塞 RFC-017**：同步 §2.1–§2.4、AC-5/7/8、§5、Rules 头、§8；不重开已关闭旧项，只改这次规格变更触及的契约 | `RFCs/RFC-017-wolf-team-vote.md:5,22-26,39-40,46-51,55-56,76,78,84,92-99,112-115`、`src/shared/actions.ts:57-58`、`src/shared/events.ts:235-236`、`src/shared/domain.ts:198`、`src/engine/phases/night.ts:327-334,372-380`、`changes/CHANGE-REQUEST-013.md:84`、`reviews/REVIEW-RFC-017.md` Round 3 B-R3-1 |
+| **C-250** | `RULES.md:255` **RUL-14**「投票阶段……超时按**弃权**处理」与 `RULES.md:254` **RUL-15**「超时未确认者由服务端**自动确认当前选择**（没有选择则弃权）」对同一合法路径给出相反结果；RUL-17 只换数字（`RULES.md:252` 还写「超时语义不变」）；`RFC-018` 同样仍写超时弃权（`:18,43,71,90,114`）。`RFCS.md` Open conflicts 此前没有这条；实现按 RUL-15（`src/server/orchestrator.ts:1191-1203`） | **阻塞 RFC-017 的规格一致性**、阻塞 RFC-019：需 `/manage-changes` 修订 RUL-14（并同步 RFC-018 / RFC-019）或登记明确权威裁定；不能静默以 RUL-15 覆盖 RUL-14 | `RULES.md:252-256`、`RFCs/RFC-018...:18,43,71,90,114`、`changes/CHANGE-REQUEST-013.md:79`、`src/server/orchestrator.ts:1191-1203`、`reviews/REVIEW-RFC-017.md` Round 3 B-R3-2 **已修复（2026-12-16，待复核）**：按既有 `CHANGE-REQUEST-013`（Accepted，Q-013-1 选自动确认）与 RUL-15 / RUL-17 为权威，同步 RUL-14（v1.14）、RFC-018 与 RFC-017 的投票超时语义：未确认者自动确认当前选择，没有选择才弃权，重投不能弃权 |
+| **C-251** | RFC-017 正文自 `e88ca23`（2026-11-23 10:24）后未改，仍是 RUL-13 旧规格：§2.1（`:22-26`）无自由选择/确认/超时；§2.2（`:39-40`）仍 `WOLF_VOTE {seat,target}`「每名狼一次」、无 `WOLF_VOTE_CONFIRM`；§2.3（`:46-51`）缺 `confirmed` 与 `WOLF_VOTE_CONFIRMED`；AC-5（`:76`）引用全仓已不存在的 `WOLF_VOTE_DUPLICATE`；§5（`:84`）仍「每人每晚一句」。CR-013 §5 要求「并更新 RFC-017 的契约」，实际只把 Status 改成 `Spec changed`（`0ac3468`） | **阻塞 RFC-017**：同步 §2.1–§2.4、AC-5/7/8、§5、Rules 头、§8；不重开已关闭旧项，只改这次规格变更触及的契约 | `RFCs/RFC-017-wolf-team-vote.md:5,22-26,39-40,46-51,55-56,76,78,84,92-99,112-115`、`src/shared/actions.ts:57-58`、`src/shared/events.ts:235-236`、`src/shared/domain.ts:198`、`src/engine/phases/night.ts:327-334,372-380`、`changes/CHANGE-REQUEST-013.md:84`、`reviews/REVIEW-RFC-017.md` Round 3 B-R3-1 **已修复（2026-12-16，待复核）**：RFC-017 §2.1–§2.4、AC-5/7/8、§5、Rules 头与 §8 已同步 `confirmed` / `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED` / 超时自动确认；删除 `WOLF_VOTE_DUPLICATE`，改用现行拒绝码 |
 
 **B-R3-3**（超时自动确认读旧 `ctx`，P-TIMEOUT 实测目标 → abstain）与 **B-R3-4**（M-R3-1 12/12、M-R3-2 14/14、M-R3-3 19/19 全绿）见 `reviews/REVIEW-RFC-017.md` Round 3。**RFC-017 Status** 由 `Spec changed` 改为 **`Changes requested`**（`RFCS.md:58`）。
+
+**2026-12-16 修复（待复核）**：B-R3-3 的投票超时分支改为重读最新 `state.wolfVotes` 再决定 `WOLF_VOTE_CONFIRM`（P-TIMEOUT 普通轮 / 重投均有永久回归锁）；B-R3-4 已补未确认票计票过滤、`WOLF_VOTE_CONFIRMED` 可见性 / 投影矩阵、超时自动确认分支的回归锁；**RFC-017 Status** 由 `Changes requested` 改为 **`Implemented`**（`RFCS.md:58`）。
 
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.201 | RFC-017 Round 3 四条阻塞修复后再次送审（Status → `Implemented`）：按既有 CR-013（RUL-15 / RUL-17 为权威）同步 RUL-14、RFC-018、RFC-017（`confirmed` / `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED` / 超时自动确认；删除 `WOLF_VOTE_DUPLICATE`）；修复 `playerAction` 超时读旧 `ctx`（P-TIMEOUT）并补未确认票计票过滤、确认事件可见性、普通轮 / 重投超时自动确认的永久回归锁；typecheck exit 0，`vitest --project unit` 98 files / 894 tests；C-250 / C-251 标已修待复核 |
 | 2026-12-16 | v2.200 | RFC-017 Round 3 Spec changed 窄复核（Status → `Changes requested`）：只查 CR-013 / RFC-018 / RUL-15 规格变更；门禁 typecheck / lint / format:check / build exit 0，unit 118 files / 1089 tests + meta 7 / 35、e2e 20 passed、coverage 98 / 889、selfplay 1 局；**B-R3-1** RFC-017 正文仍是旧契约（C-251）；**B-R3-2 / C-250** RUL-14 vs RUL-15 超时语义冲突；**B-R3-3** P-TIMEOUT 实测超时把已选目标写成 abstain；**B-R3-4** M-R3-1/2/3 回归锁缺失 → 不能恢复 Reviewed；探针从 `/tmp/howl-rfc017-r3/backup/` 恢复、SHA-256 一致、临时探针已删除、工作树 clean；详见 [`reviews/REVIEW-RFC-017.md`](reviews/REVIEW-RFC-017.md) Round 3 |
 | 2026-12-16 | v2.199 | RFC-019 Round 1 首次评审（Status → `Changes requested`）：门禁 typecheck / lint / format:check / build exit 0，unit 98 files / 889 + meta 7 files / 35、e2e 20 passed、selfplay 1 局；**B1** AC4 超时自动确认用旧 `ctx`，玩家选择被写成 abstain（P-TIMEOUT）；**B2–B4** AC3/AC6/AC8 回归锁缺失（M1/M3/M4/M5 全绿）；**B5** 重投不继承（C-249）；**B6** RFC-017 仍 `Spec changed`；**B7** 脚本准备 0 秒冲突（C-248）；探针全部恢复、源文件 SHA-256 一致、工作树 clean；详见 [`reviews/REVIEW-RFC-019.md`](reviews/REVIEW-RFC-019.md) Round 1 |
 | 2026-12-16 | v2.198 | RFC-027 Round 6 复核（Status → `Reviewed`）：C-247 的 `/manage-changes` 闭环经 `04c8885` 补齐（PRD FR-49 v0.11 + D56 + 变更记录、FEATURES F65 AC3、CR-022 §8、RFC §3.3/AC3）；残留检索无现行相反要求，`voiceDirection` / `claimNear` 仍只读该发言者自己的 claim + phase；门禁全绿（118 files / 1089 tests + meta 7 / 35；e2e 20 passed；selfplay 1 局）；本轮 `src` / `tests` / `TEST-STRATEGY.md` 无 diff，C-247 → Closed，无剩余阻塞；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 6 |

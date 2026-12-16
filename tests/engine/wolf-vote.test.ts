@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { applyEvent } from '@engine/apply';
 import { step } from '@engine/step';
+import { tallyWolfVotes } from '@engine/phases/night';
+import { isVisibleTo } from '@shared/visibility';
 import { goodTarget, nightStart, roleSeat, run } from '../fixtures/night';
 
 /**
@@ -185,6 +187,42 @@ describe('RUL-13 · 事件的可见性与跨夜清理', () => {
     if (kill !== undefined) expect(kill.visibleTo).toBe('wolves');
   });
 
+  it('WOLF_VOTE_CONFIRMED 只对狼可见（真实 step 事件，狼 / 民 / 死者）', () => {
+    const state = nightStart();
+    const pack = wolves(state);
+    const voter = pack[0] as number;
+    const target = goodTarget(state);
+    const tentative = run(state, {
+      type: 'WOLF_VOTE',
+      ts: 1,
+      seat: voter as never,
+      target,
+      confirmed: false,
+    });
+    const confirmed = run(tentative.state, {
+      type: 'WOLF_VOTE_CONFIRM',
+      ts: 2,
+      seat: voter as never,
+    });
+    const event = confirmed.events.find((candidate) => candidate.type === 'WOLF_VOTE_CONFIRMED');
+    if (event === undefined) throw new Error('确认动作没有产出 WOLF_VOTE_CONFIRMED');
+
+    expect(event.visibleTo).toBe('wolves');
+    for (const wolf of pack) {
+      expect(isVisibleTo(event, wolf as never, confirmed.state)).toBe(true);
+    }
+    const villager = state.seats.find((seat) => seat.alive && seat.role === 'villager')?.seat;
+    if (villager === undefined) throw new Error('夹具缺少存活村民');
+    expect(isVisibleTo(event, villager, confirmed.state)).toBe(false);
+    const deadState = {
+      ...confirmed.state,
+      seats: confirmed.state.seats.map((seat) =>
+        seat.seat === villager ? { ...seat, alive: false, diedSeq: confirmed.state.seq + 1 } : seat,
+      ),
+    };
+    expect(isVisibleTo(event, villager, deadState)).toBe(false);
+  });
+
   it('进入新一夜会清空 wolfVotes / wolfRunoff', () => {
     const state = nightStart();
     const withVotes = { ...state, wolfVotes: [{ seat: 2, target: 3 }], wolfRunoff: [3] } as never;
@@ -279,17 +317,50 @@ describe('RUL-15 · 自由投票与确认', () => {
       ts: 3,
       seat: b,
       target: other as never,
+      confirmed: false,
     }).state;
     const last = run(current, {
       type: 'WOLF_VOTE',
       ts: 4,
       seat: c,
       target: other as never,
+      confirmed: false,
     });
-    // a 投 1 票、b/c 都投 other → other 胜出；未确认阶段不参与统计
-    expect(last.events.find((event) => event.type === 'WOLF_KILL_CHOSEN')?.payload).toEqual({
+    // a 已确认 1 票；b/c 只是未确认意向：不唱票，也不推进。
+    expect(
+      last.events.some(
+        (event) => event.type === 'WOLF_VOTE_REVEALED' || event.type === 'WOLF_KILL_CHOSEN',
+      ),
+    ).toBe(false);
+    expect(last.state.phase).toBe('NIGHT_WOLVES');
+
+    // 确认 b 后仍差 c：不能把「2 票领先」当成已结算。
+    const afterB = run(last.state, { type: 'WOLF_VOTE_CONFIRM', ts: 5, seat: b });
+    expect(afterB.state.phase).toBe('NIGHT_WOLVES');
+    const afterC = run(afterB.state, { type: 'WOLF_VOTE_CONFIRM', ts: 6, seat: c });
+    // a 确认 target、b/c 确认 other → other 2:1 胜出。
+    expect(afterC.events.find((event) => event.type === 'WOLF_KILL_CHOSEN')?.payload).toEqual({
       target: other,
     });
-    expect(last.state.phase).not.toBe('NIGHT_WOLVES');
+    expect(afterC.state.phase).not.toBe('NIGHT_WOLVES');
+  });
+
+  it('计票过滤器不吃未确认票：未确认的意向不计入最高票', () => {
+    const state = nightStart();
+    const pack = wolves(state);
+    const [a, b, c] = pack as [never, never, never];
+    const target = goodTarget(state);
+    const other = state.seats.find(
+      (seat) => seat.alive && seat.role !== 'wolf' && seat.seat !== target,
+    )?.seat as number;
+
+    const outcome = tallyWolfVotes(state, [
+      { seat: a, target, confirmed: true },
+      { seat: b, target: other as never, confirmed: false },
+      { seat: c, target: other as never, confirmed: false },
+    ]);
+
+    // 过滤掉未确认票后只有 target 一票；若把未确认票算进去，other 会 2:1 胜出。
+    expect(outcome.winner).toBe(target);
   });
 });

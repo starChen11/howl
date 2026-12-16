@@ -170,7 +170,7 @@ const wolfKill: ActionHandlerFor<'WOLF_KILL'> = (state, action) => {
 };
 
 /** 狼队投票的唱票结果（RUL-13 / RUL-15）：只统计已确认的票。 */
-function tallyWolfVotes(
+export function tallyWolfVotes(
   state: GameState,
   votes: readonly { seat: SeatId; target: SeatId | 'abstain'; confirmed?: boolean }[],
 ): { winner?: SeatId; tied?: SeatId[]; allAbstain?: boolean } {

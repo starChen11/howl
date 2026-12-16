@@ -203,3 +203,176 @@ describe('RFC-018 B1 · 重投超时不能弃权', () => {
     expect(casts.some((payload) => payload.target !== 'abstain')).toBe(true);
   }, 20_000);
 });
+
+describe('RUL-15 · 投票超时自动确认当前选择（P-TIMEOUT）', () => {
+  it('等待开始后才写入未确认选择 → 超时自动确认，目标不被覆盖成弃权', async () => {
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 3,
+      playerSeat: 1,
+    });
+    const target = 2;
+    let injected = false;
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: {
+        async read() {
+          const latest = await registry.getGame(record.gameId);
+          if (latest === undefined) throw new Error('对局在等待期间消失');
+          const state = registry.stateOf(latest);
+          if (state.phase === 'NIGHT_WOLVES' && !injected) {
+            injected = true;
+            const submitted = await registry.submit(
+              session,
+              latest,
+              {
+                type: 'WOLF_VOTE',
+                ts: Date.now(),
+                seat: 1,
+                target,
+                confirmed: false,
+              } as never,
+              state.seq,
+            );
+            expect(submitted.ok).toBe(true);
+            return { kind: 'timeout', text: '' };
+          }
+          if (state.phase === 'NIGHT_WOLF_CHAT') return { kind: 'skip' };
+          return { kind: 'timeout', text: '' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      decide: scriptedAgent,
+      wolfChatMs: 20,
+      wolfReadyMs: 0,
+      wolfVoteMs: 20,
+      phaseTimers: { ...DEFAULT_PHASE_TIMERS, wolfChatMs: 20, wolfVoteMs: 20 },
+      maxSteps: 30,
+    });
+
+    expect(injected).toBe(true);
+    const casts = result.record.events
+      .filter((event) => event.type === 'WOLF_VOTE_CAST')
+      .map(
+        (event) => event.payload as { seat: number; target: string | number; confirmed: boolean },
+      );
+    expect(casts).toContainEqual({ seat: 1, target, confirmed: false });
+    expect(casts.some((cast) => cast.seat === 1 && cast.target === 'abstain')).toBe(false);
+    expect(
+      result.record.events.some(
+        (event) =>
+          event.type === 'WOLF_VOTE_CONFIRMED' && (event.payload as { seat: number }).seat === 1,
+      ),
+    ).toBe(true);
+
+    const revealed = result.record.events.find((event) => event.type === 'WOLF_VOTE_REVEALED');
+    const finalVote = (
+      revealed?.payload as {
+        votes: { seat: number; target: string | number; confirmed: boolean }[];
+      }
+    ).votes.find((vote) => vote.seat === 1);
+    expect(finalVote).toMatchObject({ target, confirmed: true });
+  }, 20_000);
+
+  it('重投等待中写入未确认选择 → 超时自动确认，不被第一个并列者覆盖', async () => {
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 3,
+      playerSeat: 1,
+    });
+    let injectedTarget: number | undefined;
+
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: {
+        async read() {
+          const latest = await registry.getGame(record.gameId);
+          if (latest === undefined) throw new Error('对局在等待期间消失');
+          const state = registry.stateOf(latest);
+          if (state.phase === 'NIGHT_WOLF_CHAT' || state.phase === 'NIGHT_WOLVES') {
+            return { kind: 'skip' };
+          }
+          if (state.phase === 'NIGHT_WOLF_RUNOFF' && injectedTarget === undefined) {
+            const tied = state.wolfRunoff ?? [];
+            const target = tied[1];
+            if (target === undefined) throw new Error('重投没有两个并列者');
+            injectedTarget = target;
+            const submitted = await registry.submit(
+              session,
+              latest,
+              {
+                type: 'WOLF_VOTE',
+                ts: Date.now(),
+                seat: 1,
+                target,
+                confirmed: false,
+              } as never,
+              state.seq,
+            );
+            expect(submitted.ok).toBe(true);
+            return { kind: 'timeout', text: '' };
+          }
+          return { kind: 'timeout', text: '' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      decide: async (input) => {
+        if (input.phase === 'NIGHT_WOLVES' || input.phase === 'NIGHT_WOLF_RUNOFF') {
+          const candidates = input.ctx.legalTargets
+            .filter((candidate) => typeof candidate === 'number')
+            .map((candidate) => Number(candidate))
+            .filter((candidate) => candidate !== input.seat)
+            .filter((candidate) => !input.ctx.knowledge.teammates.includes(candidate as never));
+          const target = candidates[input.seat === 4 ? 0 : 1] ?? candidates[0];
+          return target === undefined
+            ? { action: undefined }
+            : {
+                action: {
+                  type: 'WOLF_VOTE',
+                  ts: Date.now(),
+                  seat: input.seat as never,
+                  target: target as never,
+                  confirmed: true,
+                },
+              };
+        }
+        return scriptedAgent(input);
+      },
+      wolfChatMs: 20,
+      wolfReadyMs: 0,
+      wolfVoteMs: 20,
+      phaseTimers: { ...DEFAULT_PHASE_TIMERS, wolfChatMs: 20, wolfVoteMs: 20 },
+      maxSteps: 40,
+    });
+
+    expect(injectedTarget).toBeDefined();
+    const reveals = result.record.events.filter((event) => event.type === 'WOLF_VOTE_REVEALED');
+    expect(reveals).toHaveLength(2);
+    const votes = (
+      reveals[1]?.payload as {
+        votes: { seat: number; target: string | number; confirmed: boolean }[];
+      }
+    ).votes;
+    expect(votes.find((vote) => vote.seat === 1)).toMatchObject({
+      target: injectedTarget,
+      confirmed: true,
+    });
+    expect(
+      result.record.events.some(
+        (event) =>
+          event.type === 'WOLF_VOTE_CONFIRMED' && (event.payload as { seat: number }).seat === 1,
+      ),
+    ).toBe(true);
+  }, 20_000);
+});
