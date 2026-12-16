@@ -362,9 +362,15 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
   });
 
   app.post<{ Params: { id: string } }>('/api/games/:id/voice', async (request, reply) => {
-    const body = request.body as { status?: unknown; seq?: unknown };
-    if (body.status !== 'playing' && body.status !== 'played' && body.status !== 'off') {
+    const body = request.body as { status?: unknown; seq?: unknown } | undefined;
+    if (body?.status !== 'playing' && body?.status !== 'played' && body?.status !== 'off') {
       return reply.code(400).send(validationError('status 只能是 playing / played / off'));
+    }
+    if (
+      body.seq !== undefined &&
+      (typeof body.seq !== 'number' || !Number.isInteger(body.seq) || body.seq < 0)
+    ) {
+      return reply.code(400).send(validationError('seq 必须是非负整数'));
     }
     const { session } = await resolveSession(registry, request, reply, production);
     const record = await registry.getGame(request.params.id);
@@ -373,10 +379,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     }
     channels
       .voiceFor(record.gameId)
-      .status(
-        body.status,
-        typeof body.seq === 'number' && Number.isInteger(body.seq) ? body.seq : 0,
-      );
+      .status(body.status, typeof body.seq === 'number' ? body.seq : 0);
     return reply.send({ ok: true });
   });
 
@@ -424,8 +427,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
   // 真人回合的「现在能不能操作」门闸：语音结束了不能立刻开始扣时，还要等阻塞弹窗
   // 关闭且输入区真的可用。blocked 同时是心跳；15 秒无心跳由 TurnGate 自动放行。
   app.post<{ Params: { id: string } }>('/api/games/:id/turn', async (request, reply) => {
-    const body = request.body as { status?: unknown };
-    if (body.status !== 'ready' && body.status !== 'blocked') {
+    const body = request.body as { status?: unknown } | undefined;
+    if (body?.status !== 'ready' && body?.status !== 'blocked') {
       return reply.code(400).send(validationError('status 只能是 ready / blocked'));
     }
     const { session } = await resolveSession(registry, request, reply, production);

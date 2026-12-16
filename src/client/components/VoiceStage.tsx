@@ -103,8 +103,14 @@ export function VoiceStage({
   useEffect(() => {
     onActiveChange(current !== null);
     onCurrentChange(current);
-    return () => onActiveChange(false);
   }, [current, onActiveChange, onCurrentChange]);
+
+  useEffect(() => {
+    return () => {
+      onActiveChange(false);
+      onCurrentChange(null);
+    };
+  }, [onActiveChange, onCurrentChange]);
 
   // 队列长度不能放进播报 effect 的依赖：把下一条从 queue 移到 current 会改变
   // queue.length，若此时依赖它，React 会先 cancel 当前句再重启同一句，
@@ -143,18 +149,6 @@ export function VoiceStage({
     let audio: HTMLAudioElement | null = null;
     let objectUrl: string | null = null;
     let utterance: SpeechSynthesisUtterance | null = null;
-    // 浏览器语音在后台标签/无声卡/某些系统上可能永远不触发 onend；
-    // 用文本长度估一个兜底时长，超时自动推进，避免和服务端一起卡住。
-    const watchdog = setTimeout(
-      () => {
-        if (local === token.current && autoAdvanceRef.current && blockedRef.current === false) {
-          setCurrent(null);
-        }
-      },
-      ttsEnabled
-        ? Math.min(120_000, Math.max(15_000, current.text.length * 300))
-        : Math.min(60_000, Math.max(8_000, current.text.length * 300)),
-    );
     const finish = () => {
       if (local === token.current && autoAdvanceRef.current) setCurrent(null);
     };
@@ -164,12 +158,23 @@ export function VoiceStage({
         setPreparing(false);
         setPlaybackKind('browser');
       }
-      utterance = speakAnnouncement(
-        current.text,
-        current.seat,
-        window.speechSynthesis?.getVoices() ?? [],
-        finish,
-      );
+      try {
+        utterance = speakAnnouncement(
+          current.text,
+          current.seat,
+          window.speechSynthesis?.getVoices() ?? [],
+          finish,
+        );
+      } catch {
+        utterance = null;
+      }
+      if (utterance === null) {
+        // 浏览器不支持或被策略拒绝：不再挂着 playing 心跳，退出 Galgame 语音流，
+        // 让后面的文字输入/事件继续走（autoAdvance=false 时也一样）。
+        report('off');
+        setQueue([]);
+        setCurrent(null);
+      }
     };
     if (ttsEnabled && typeof api.voiceAudio === 'function') {
       setPreparing(true);
@@ -209,7 +214,6 @@ export function VoiceStage({
     return () => {
       cancelled = true;
       clearInterval(heartbeat);
-      clearTimeout(watchdog);
       if (utterance !== null) window.speechSynthesis?.cancel();
       if (audio !== null) {
         audio.onended = null;
