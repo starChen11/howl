@@ -201,3 +201,74 @@ calls=9 signup=9 thought=0 phase=DAY_SPEECH
 **Overall Risk Level: High。**
 
 **Summary**：RFC-022 的多数主路径已经落地：首夜死亡延迟与投影保密、9 人竞选、退水、警下投票、平票 PK/重投、半票整数计分、常规定序/归票、移交/撕徽均有直接测试，门禁、覆盖率、unit+client 1103、meta 35、e2e 20、selfplay 3 局全绿。但本轮发现三条能直接影响合法对局的缺陷：被毒杀的狼在上警阶段自曝会因重复 `PLAYER_DIED` 抛错（B1），警长自曝绕过移交（B5），首夜猎人开枪后定序基准仍按开枪前的死亡快照（B4）；另外 AI 上警/退水的成功决策完全丢失 `AI_THOUGHT`（B2），AC14 的「可配置倒计时」没有永久测试（B3）。按 TEST-1 与 AC13/AC7/§6 的明确验收口径，本轮不能置 `Reviewed`，**Status 应为 `Changes requested`**。
+
+## Round 2 -- 2026-12-16
+
+> **评审会话**：Round 2 独立 subagent（`reviewer-rfc-022-r2`），全新上下文；没有参与 RFC-022 的实现。按 lead 指令只复核 Round 1 的 B1–B5 是否闭合（含新增状态字段与回归锁）以及是否引入新回归；Round 1 已通过的条目未重查。HEAD `17f48bf`（`fix(rfc-022): close Round 1 sheriff review blockers`），评审开始前工作树 clean；本轮未 `git commit`。
+
+### 1. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`。
+
+```text
+$ pnpm build → exit 0（client 155 modules / server 81 modules，dist/server/index.js 325.31 kB）
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm test → unit+client 118 files / 1136 tests passed；meta 7 files / 35 tests passed（exit 0）
+$ pnpm exec vitest run --project unit --coverage → 98 files / 934 tests passed；All files 94.98 | 87.99 | 97.27 | 95.95（exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=42 → 成 1 / 败 0；狼人胜率 100.0%；平均 158.0 条事件（exit 0）
+$ pnpm test:e2e → 13 passed / 7 failed（6.6m；exit 1）
+```
+
+- 本轮 e2e **没有全绿**：失败为 `browsers.spec.ts:12`（chromium 与 firefox 各一）、`game.spec.ts:51`、`:188`、`:222`、`:452`、`voice-tts.spec.ts:12`。快照全部卡在「当前发言」语音对话框（`播放中 · 还有 1 条`）致 `waitForMyTurn` 45s 超时或遗言输入框未出现。无并发负载的全量重跑仍为同一 7 条（13 passed / 6.6m），不是一次抖动。
+- 已排除 17f48bf 回归：在父提交 `6b7c7a7` 的临时 worktree 上单跑同一失败用例 `browsers.spec.ts:12`（chromium）→ 同样 45.6s 超时、同样快照（第 1 夜 / 最后 3 秒 / 当前发言 播放中）。`17f48bf` 没有改 `src/client`；这是当前环境的既有语音 / turnGate 基线问题，不归因本轮修复，不计阻塞。worktree 已删除。Round 1 记录的 e2e 20 passed 本轮未能复现，如实记录。
+- 一次 coverage 与 e2e 并行时 `tests/server/turn-gate.test.ts:78` 的时序断言偶发失败（`expected 1 to be less than or equal to 0`）；该文件单跑与无并发复跑均通过（98 files / 934 tests 全绿），与 17f48bf 无关。
+
+### 2. B1–B5 逐条复核（含永久回归锁）
+
+| 阻塞 | 判定 | 修复点与永久证据 | 变异探针 |
+|---|---|---|---|
+| **B1** | **Closed** | `src/engine/phases/day.ts:98-118` 用 `isAlive(state, death.seat)` 过滤首夜 `resolution.deaths`，再用 `freshSeats` 过滤 kill effects；`pendingDeaths` / hunter 标记 / `firstNightDeaths`（遗言）同源。`tests/engine/sheriff.test.ts:744-783` 断言被毒狼在竞选期自曝只有 1 条 `PLAYER_DIED(self-expose)`、`diedLastNight=[villager]`、day 2 入夜且两人均出局。 | **M-R2-1** 把该 filter 改成恒 true → `tests/engine/sheriff.test.ts` **1 failed / 47 passed**：`InvalidEventStreamError: 座位 2 已经出局，PLAYER_DIED 重复`。 |
+| **B2** | **Closed** | `src/server/orchestrator.ts:607-686` 抽出 `appendDecisionAudit`，批量分支 `:738-745` 与普通成功路径 `:1067-1075` 共用（DEGRADED → AI_THOUGHT 同一顺序、同一 payload 构造）。`tests/server/sheriff-integration.test.ts:609-746` 两条 `runGame` 锁：上警 8 条 AI 逐条 `AI_THOUGHT`（`decisionSeq === signup.seq`、`detail` 上警/不上警、`phase`、`reason`）；退水 2 条（`detail` 留在警上、`decisionSeq` 指向动作/相位事件）。 | **M-R2-2** 禁用批量分支的审计调用（条件改恒假）→ 该文件 **2 failed / 8 passed**：`expected [] to have length 8`、`expected [] to have length 2`。 |
+| **B3** | **Closed** | `tests/server/phase-timer.test.ts:45-53` 把 9 个警长相位加入默认 120s 清单；`:141-175` 新增 `RFC-022 · 警长相位倒计时可配置`：9 个 `HOWL_*_MS`（含 `HOWL_BADGE_TRANSFER_MS`）逐一验证 `loadPhaseTimers` → `timeoutForPhase` → `phaseTimer`（37s→36s）；9 个变量 `abc` / `0` / `-5` 均抛错。 | **M-R2-3** 把 `HOWL_SHERIFF_SIGNUP_MS` 的读取替换回默认值 → 该文件 **2 failed / 52 passed**：`expected 120000 to be 37000`、`expected [Function] to throw`。 |
+| **B4** | **Closed** | 新状态字段 `deathsToday`（`src/shared/domain.ts:244-249`）在 `DAY_STARTED` 以 `diedLastNight` 初始化（`src/engine/apply.ts:421`），死讯公布后的 `PLAYER_DIED` 追加（`:578-580`，由事件折叠、按座位去重），入夜清空（`:269`）；`sheriffOrderOptions` 改读 `deathsToday ?? lastNightDeaths`（`src/engine/phases/sheriff.ts:201`）。`tests/engine/sheriff.test.ts:786-823` 锁定首夜猎人被刀并枪杀他人后，6 号警长的选项为警长左右存活者（7 号起点）。字段是可选派生值，未进 `project()`，无信息泄漏。 | **M-R2-4** 读取改回 `lastNightDeaths` → 该文件 **1 failed / 47 passed**：`startSeat 6` 应为 `7`；**M-R2-4b** 禁用 `applyPlayerDied` 的 `deathsToday` 追加 → 同一条 B4 **1 failed / 47 passed**（同一断言）。 |
+| **B5** | **Closed** | `src/engine/phases/self-expose.ts:38-41` 在 `sheriffSeatOf(state) === exposedSeat` 时进 `DAY_BADGE_TRANSFER`（`:97` 传 `action.seat`）；`src/engine/phases/sheriff.ts:518-524` 将 `DAY_SPEECH` / `DAY_VOTE` / `DAY_PK_SPEECH` 纳入「移交 / 撕徽后入夜」来源（正好覆盖 `SELF_EXPOSE` 的全部 3 个白天合法相位）。`tests/engine/sheriff.test.ts:855-898` 两条：DAY_VOTE 自曝 → 移交（新警长、day 2）／撕徽（`sheriffSeat` null、`badge` destroyed）。 | **M-R2-5** 禁用该分支 → 该文件 **2 failed / 46 passed**：`expected 'NIGHT_WOLF_CHAT' to be 'DAY_BADGE_TRANSFER'`。 |
+
+- 既有断言没有被削弱：测试只给两处 `sheriffOrderOptions` 纯函数夹具补 `deathsToday`（与 `lastNightDeaths` 同值），并把非法 `badgeTransferFrom` 的例子从 `DAY_VOTE` 换成 `DAY_SHERIFF_ORDER`（前者现在已是合法来源）；没有删除或跳过断言。
+- 新增字段只在 `dayAnnounced === true` 后追加、`NIGHT_WOLF_CHAT` 时删除；由 `applyEvent` 折叠，`replay` 一致（AC-15 replay 锁与全量 unit 通过），`project()` 白名单不含它（SEC-5 未开新面）。未见新回归。
+- `git diff 6b7c7a7..17f48bf --stat`：12 个文件（engine 4 + orchestrator + domain，3 个测试文件与 3 个文档）；`src/client` 无 diff。
+
+### 3. 变异探针与恢复
+
+全部探针都在 17f48bf 的代码上注入、跑完立即从 `/tmp/rfc022-r2-probe*.bak` 用 `cp` 恢复（未用 `git checkout` / `git restore`，没有 `git commit`）。逐文件 SHA-256 探针前后一致：
+
+```text
+0290c4bccd2b5a80ff0463df82c9c3ecd86744f5141c0a754347201c7fb5a4ac  src/engine/phases/day.ts
+de99745f65ddb4c0e89d2bb60e31b90f64ae92121be30dc75d074ddf377c34e0  src/server/orchestrator.ts
+407a05418e137112c1b073e90290c2aee65862ad754b70d4360e0803da6144a7  src/server/config/phase-timers.ts
+9de16d8daeb3eca332db2f8f9863e128b196f433556bd756039a7579599fd84d  src/engine/phases/sheriff.ts
+8f2c610c819e2a29ea1988fee8ac17253572a9f5e4ebe1c50f745f9341fce041  src/engine/apply.ts
+2b7753ccd554303c3837594823838a30c1e1b5402572d8518bbb383384a4aca5  src/engine/phases/self-expose.ts
+```
+
+恢复后 `git status --porcelain` 为空；上述 6 个文件 `git hash-object` 均等于 `git rev-parse HEAD:<path>`。重跑 3 个受影响测试文件 **3 files / 112 tests passed**。其余临时文件（parent worktree、备份）已移除；本轮评审只写文档，未改代码。
+
+### 4. 各维度结论（仅本轮复核范围）
+
+- **RFC Adherence — PASS**：B1–B5 五条全部闭合，且每条都有「去掉修复即打红」的永久回归锁；实现符合 Round 1 要求的口径（§2.2 / §3.2 / §3.3 / §6 / AC7 / AC13 / AC14 / AC15）。
+- **RULES Compliance — PASS**：RUL-18 的自曝死亡流程、TEST-1 的永久回归锁已补齐；`deathsToday` 是 `applyEvent` 折叠出的可选派生字段（ARCH-3 / C-18），RUL-1 的胜负顺序未被改动。
+- **Security — PASS**：新字段不进入 `project()`；`PLAYER_DIED` / 可见性未改；`AI_THOUGHT` 仍只对 `self:<seat>` 可见（新增写入只覆盖原本已成功提交的 AI 决策，且 payload 只含原有 `reason` / `claim` 等结构化字段）。未见新泄漏面。
+- **Performance — PASS**：新计算只是 9 元素的数组过滤与 `includes`，无新增网络或模型调用；批量审计每席位最多多 2 条事件。
+- **Maintainability — PASS**：普通路径与上警/退水批量路径共用 `appendDecisionAudit`，消除了 Round 1 的「绕过常规出口」结构问题；TEST-STRATEGY 的 AC7 / AC13 / AC14 / AC15 行与回归锁一致。
+- **Blocking Issues**：无。
+
+### 5. Overall Risk Level, Summary
+
+**Overall Risk Level：Low**
+
+**Summary**：Round 2 只复核 Round 1 的 B1–B5。五条全部闭合：B1 首夜被毒的狼竞选期自曝不再重复 `PLAYER_DIED`（M-R2-1 打红）；B2 上警/退水批量成功路径经共享 `appendDecisionAudit` 写 `AI_THOUGHT`（M-R2-2 打红 2 条）；B3 9 个警长相位的 `HOWL_*_MS` 覆盖与非法值有永久测试（M-R2-3 打红 2 条）；B4 `deathsToday` 让 hunter 枪杀后的定序按 ≥2 名当日死者以警长为基准（M-R2-4 / 4b 打红）；B5 狼警长白天自曝立即进移交/撕徽（M-R2-5 打红 2 条）。门禁 typecheck / lint / format:check / build、unit+client 118 files / 1136 tests、meta 7 / 35、unit coverage 98 / 934、selfplay 1 局全过；e2e 本轮 7 条失败经父提交 worktree 同用例复现，属当前环境既有语音 / turnGate 基线问题，不是 17f48bf 的回归。**无剩余阻塞，RFC-022 Status → `Reviewed`**。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions**（非阻塞，未重开 Round 1 项）：建议另行排查本轮 e2e 在「当前发言」语音对话框上卡住的既有环境基线问题（父提交 `6b7c7a7` 同样复现，不应记在 RFC-022 身上）。

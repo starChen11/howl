@@ -389,7 +389,7 @@ tests/shared/votes.test.ts
 
 ## 15. Implementation Notes（2026-12-16 · Round 1 阻塞修复）
 
-**Status**: Implemented（等待 Round 2 复核）
+**Status**: Reviewed（Round 2 复核通过）
 
 按 lead 指令修复 `reviews/REVIEW-RFC-022.md` Round 1 的 5 条阻塞；未改评审结论。
 
@@ -407,3 +407,5 @@ tests/shared/votes.test.ts
 | 受影响 unit 集合（14 files） | 217 passed |
 | `pnpm lint` | exit 0 |
 | `pnpm format:check` | exit 0 |
+
+**Round 2 复核（2026-12-16）**：B1–B5 全部闭合、无新阻塞；RFC-022 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-022.md` Round 2。
