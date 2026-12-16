@@ -4,7 +4,7 @@
 **Depends on**: RFC-011, RFC-012, RFC-018
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-20, RUL-21
 **Complexity**: Large
-**Status**: Changes requested
+**Status**: Implemented
 
 ## 1. 摘要
 
@@ -167,3 +167,5 @@ POST /api/games/:id/voice
   覆盖点击/Enter/空格，断言 `cancel()` 被调用；新增 `speak()` 抛错立即 off 的用例。
 - Round 7 送审补充：cancel 断言改为次数 2（advance + cleanup）；心跳跨过 15 秒截止线
   后仍 pending（验证续期）；orchestrator 源码守卫先剥注释再匹配。
+- Round 8 送审补充：新增 `voice-visibility.test.ts`（狼聊只对狼、预言家信息不可见），
+  TEST-STRATEGY 第 7 行改为 existing，RFC-025 测试统计改为 10 | 6 | 4。
