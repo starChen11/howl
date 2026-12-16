@@ -222,8 +222,9 @@ export interface VoteRevealedPayload {
 /**
  * 事件全集的信封约束（DATA-2）。
  *
- * 本 RFC 定义全集与扩展规则：**各 RFC 只增加成员，不得改写既有成员的 payload**。
- * 新增成员要同时更新 `src/shared/schemas.ts` 里的 payload schema。
+ * RFC-001 §2.3 定义全集与扩展规则：后续 RFC 可以新增成员；改写既有成员的 payload
+ * 必须在 RFC-001 §8.9 登记（现行 4 处：PLAYER_DIED.cause、VOTE_REVEALED、AI_THOUGHT、
+ * DEGRADED），并同时更新 `src/shared/schemas.ts` 里的 payload schema。
  */
 export interface GameEventMap {
   GAME_STARTED: GameStartedPayload;
@@ -235,7 +236,7 @@ export interface GameEventMap {
   WOLF_VOTE_CONFIRMED: { seat: SeatId };
   /** 唱票结果：`tied` 非空表示进入重投。 */
   WOLF_VOTE_REVEALED: {
-    votes: { seat: SeatId; target: SeatId | 'abstain' }[];
+    votes: { seat: SeatId; target: SeatId | 'abstain'; confirmed?: boolean }[];
     tied?: SeatId[];
   };
   SEER_CHECKED: { target: SeatId; result: 'wolf' | 'not-wolf' };

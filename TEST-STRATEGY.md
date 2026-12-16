@@ -150,7 +150,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 |---|---|---|---|---|
 | 1 | `tests/meta/commands.test.ts`（5 例）：跑 `typecheck` / `lint` / `vitest --project unit` / `build`，再用 3999 端口起 `pnpm start` 探活并关掉。内层用 `--project unit` 避免递归（T-4） | integration | existing: tests/meta/commands.test.ts | Must |
 | 2、3、4 | `tests/meta/tsconfig.test.ts`：`package.json` 三个字段、三份配置存在与 `moduleResolution`/`target`、`include` 边界、别名与 `configs/alias.ts` 一致；五个严格开关用**两向夹具**证明（开启必失败、关闭必通过，C-11 已推翻原文方向） | unit | existing: tests/meta/tsconfig.test.ts + tests/meta/fixtures/ | Must |
-| 5、7 | `tests/shared/domain.test.ts`（`PHASES` 恰 14 且逐项相等、`expectTypeOf<Phase>()` 等值）+ `tests/shared/events.test.ts`（`EventEnvelope` 三字段缺失夹具） | unit | existing: domain.test.ts, events.test.ts | Must |
+| 5、7 | `tests/shared/domain.test.ts`（`PHASES` 恰 27 且逐项相等、`expectTypeOf<Phase>()` 等值）+ `tests/shared/events.test.ts`（`EventEnvelope` 三字段缺失夹具） | unit | existing: domain.test.ts, events.test.ts | Must |
 | 6 | `tests/shared/effects.test.ts`：省略 `target` 编译失败、`target: null` 合法、四个分区边界（C-12 由三改四）+ `expectTypeOf<typeof EFFECT_ORDER>()` 字面量断言 | unit | existing: tests/shared/effects.test.ts | Must |
 | 8 | `tests/shared/terms.test.ts`：13 条键与标签逐项等于 PRD 术语表、`ROLE_LABELS` 5 项顺序等于 `ROLES` | unit | existing: tests/shared/terms.test.ts | Must |
 | 9 | `tests/security/no-hardcoded-terms.test.ts`：扫 `src/**/*.{ts,tsx}`（排除 `terms.ts`），身份名集合从 `ROLE_LABELS` 反查 | security | existing: tests/security/no-hardcoded-terms.test.ts | Must |
@@ -163,6 +163,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | F2（评审新增） | `tests/shared/actions.test.ts`：`WITCH_ACT` 三种非法组合在类型与 Zod 两侧都被拒、三种合法组合通过 | unit | existing: tests/shared/actions.test.ts | Must |
 | F7（评审新增） | `domain.test.ts`（`SEAT_IDS` / `ROLES` / `FACTION_OF` / `FACTIONS` / `WIN_MODES`）、`effects.test.ts`（`EFFECT_SOURCES`）、`events.test.ts`（`SELF_VISIBILITY_PREFIX`） | unit | existing: 三个文件 | Should |
 | CR-003（变更） | `tests/shared/events.test.ts`：三个 payload 形状——`REJECTED.actionType` 非法值编译失败、`VOTE_CAST` 缺 `seat` 编译失败、`AI_THOUGHT` 顶层 `claimedRole` 编译失败、嵌套 `claim` 通过 | unit | existing: tests/shared/events.test.ts | Must |
+| C-254 / C-255（Round 5） | 现行共享契约 27 `Phase` / 18 `Action['type']` / 39 `GameEventMap` 的集合断言（`domain.test.ts`、`actions.test.ts`、`events.test.ts`）；`tests/shared/events.test.ts` 用 `expectTypeOf` 锁 `WOLF_VOTE_REVEALED.votes[].confirmed?: boolean`，并构造带 / 不带 `confirmed` 的两个 `GameEvent` | unit | existing: 三个 shared 测试文件 | Must |
 
 **依赖与夹具**：无前置。`tests/meta/` 会起子进程，两个 wait 超时分别是 30s（`start`）与 60s（`dev`），单例上限 180s。
 

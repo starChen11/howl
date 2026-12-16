@@ -4,6 +4,7 @@
 **Depends on**: none
 **Rules**: OPS-1, OPS-2, OPS-4, OPS-5, STYLE-1, STYLE-2, STYLE-3, STYLE-5, ARCH-2, API-1, UI-2, DOC-2
 **Complexity**: Low
+**Status**: Implemented
 > 关联需求：NFR-2、NFR-11
 
 ---
@@ -43,6 +44,8 @@ tests/       跨模块测试与 Playwright 用例
 
 所有跨层类型定义在 `src/shared/`。该目录**以类型与 `as const` 常量为主**，只有 `visibility.ts`（可见性判定）与 `schemas.ts`（Zod 校验）两处运行时逻辑，均为 `ARCH-2` 的例外，见 `RFCS.md` C-13。
 
+**现行规模（Round 5 同步，2026-12-17）**：`Phase` **27** 个取值、`Action` **18** 个 `type`（19 个联合分支，`WITCH_ACT` 分两支）、`GameEventMap` **39** 个事件 type。三者的运行时清单分别是 `PHASES`、`ACTION_TYPES`、`GAME_EVENT_TYPES`，测试要求它们与类型联合双向等值。共享契约由 RFC-017（狼队投票）、RFC-018（夜聊准备）、RFC-019（确认票）、RFC-020（PK 发言）、RFC-022（警长与警徽）、RFC-024（遗言）扩展而来；逐项登记见 §8.9。
+
 #### `src/shared/domain.ts`
 
 ```ts
@@ -54,13 +57,17 @@ export const FACTION_OF: Record<Role, Faction> = {
   wolf: 'wolf', seer: 'good', witch: 'good', hunter: 'good', villager: 'good',
 } as const;
 
-export type Phase =
-  | 'LOBBY'
-  | 'NIGHT_WOLF_CHAT' | 'NIGHT_WOLVES' | 'NIGHT_SEER' | 'NIGHT_WITCH'
-  | 'NIGHT_RESOLVE' | 'NIGHT_HUNTER_SHOOT'
-  | 'DAY_ANNOUNCE' | 'DAY_SPEECH' | 'DAY_VOTE' | 'DAY_VOTE_RUNOFF'
-  | 'DAY_LYNCH' | 'DAY_HUNTER_SHOOT'
-  | 'FINISHED';
+export const PHASES = [
+  'LOBBY',
+  'NIGHT_WOLF_CHAT', 'NIGHT_WOLVES', 'NIGHT_WOLF_RUNOFF', 'NIGHT_SEER',
+  'NIGHT_WITCH', 'NIGHT_RESOLVE', 'NIGHT_HUNTER_SHOOT',
+  'DAY_SHERIFF_SIGNUP', 'DAY_SHERIFF_SPEECH', 'DAY_SHERIFF_WITHDRAW', 'DAY_SHERIFF_VOTE',
+  'DAY_SHERIFF_PK', 'DAY_SHERIFF_RUNOFF', 'DAY_SHERIFF_RESULT',
+  'DAY_ANNOUNCE', 'DAY_LAST_WORDS', 'DAY_BADGE_TRANSFER', 'DAY_SHERIFF_ORDER',
+  'DAY_SPEECH', 'DAY_SHERIFF_FINAL_SPEECH', 'DAY_VOTE', 'DAY_PK_SPEECH',
+  'DAY_VOTE_RUNOFF', 'DAY_LYNCH', 'DAY_HUNTER_SHOOT', 'FINISHED',
+] as const;
+export type Phase = (typeof PHASES)[number];
 
 export interface Seat {
   seat: SeatId;
@@ -87,12 +94,14 @@ export interface GameState {
 }
 ```
 
+`Phase` 现行 27 个取值以上面的 `PHASES` 为准：RFC-017 加 `NIGHT_WOLF_RUNOFF`；RFC-020 加 `DAY_PK_SPEECH`；RFC-022 加 9 个 `DAY_SHERIFF_*`（`SIGNUP` / `SPEECH` / `WITHDRAW` / `VOTE` / `PK` / `RUNOFF` / `RESULT` / `ORDER` / `FINAL_SPEECH`）与 `DAY_BADGE_TRANSFER`；RFC-024 加 `DAY_LAST_WORDS`。
+
 **派生字段（C-18 的裁决）**：`GameState` 可以包含由事件折叠出的**派生字段**——发言 cursor、票箱、药水位、夜聊提交集合等。它们必须同时满足两条：
 
 1. **只由 `applyEvent` 写入**，且写入逻辑能从事件 payload 完整重算，不得依赖调用时的外部信息；
 2. 它们是事件的**物化视图**，不是第二权威；与事件流冲突时以事件流为准（`DATA-3`）。
 
-因此「不在 `state` 里另存」的准确含义是**不在 `state` 里另存不可重建的副本**。`ARCH-3` 禁止的仍然是 `Map` / `Set` / `Date` / 类实例，不是普通数组。
+因此「不在 `state` 里另存」的准确含义是**不在 `state` 里另存不可重建的副本**。`ARCH-3` 禁止的仍然是 `Map` / `Set` / `Date` / 类实例，不是普通数组。当前 `GameState` 的派生字段（`night`、`potionsUsed`、`speech`、`votes`、`runoff`、`wolfChat`、`wolfVotes`、`wolfReady`、`sheriff*`、`lastWords` 等）的完整形状见 `src/shared/domain.ts`。
 
 **本 RFC 不预设这些字段的形状**：谁是相关事件的拥有者，谁就在加事件的同时加字段与 `applyEvent` 分支（药水位 → RFC-003，cursor 与票箱 → RFC-004，夜聊提交集合 → RFC-005）。RFC-001 只定规则，因为形状取决于那些 RFC 的结算逻辑。
 
@@ -100,13 +109,16 @@ export interface GameState {
 
 #### `src/shared/actions.ts`
 
-`Action` 是判别联合，`type` 为判别键。**每个 action 必带 `ts`**（引擎不读时钟，ARCH-4）。
+`Action` 是判别联合，`type` 为判别键。**每个 action 必带 `ts`**（引擎不读时钟，ARCH-4）。现行 18 个 `type` 取值（19 个联合分支）如下，`ACTION_TYPES` 在运行时逐项列出它们，并由测试与 `Action['type']` 双向等值。
 
 ```ts
 export type Action =
   | { type: 'START'; ts: number; seed: number; mode: WinMode; playerSeat: SeatId }
   | { type: 'WOLF_CHAT'; ts: number; seat: SeatId; text: string }
+  | { type: 'WOLF_READY'; ts: number; seat: SeatId }
   | { type: 'WOLF_KILL'; ts: number; seat: SeatId; target: SeatId }
+  | { type: 'WOLF_VOTE'; ts: number; seat: SeatId; target: SeatId | 'abstain'; confirmed?: boolean }
+  | { type: 'WOLF_VOTE_CONFIRM'; ts: number; seat: SeatId }
   | { type: 'SEER_CHECK'; ts: number; seat: SeatId; target: SeatId }
   | { type: 'WITCH_ACT'; ts: number; seat: SeatId; potion: 'heal' | 'poison'; target: SeatId }
   | { type: 'WITCH_ACT'; ts: number; seat: SeatId; potion: 'none' }
@@ -114,10 +126,23 @@ export type Action =
   | { type: 'SPEECH'; ts: number; seat: SeatId; text: string }
   | { type: 'SPEECH_SKIP'; ts: number; seat: SeatId }
   | { type: 'VOTE'; ts: number; seat: SeatId; target: SeatId | 'abstain' }
-  | { type: 'SELF_EXPOSE'; ts: number; seat: SeatId };
+  | { type: 'SELF_EXPOSE'; ts: number; seat: SeatId }
+  | { type: 'SHERIFF_SIGNUP'; ts: number; seat: SeatId; run: boolean }
+  | { type: 'SHERIFF_WITHDRAW'; ts: number; seat: SeatId; withdraw: boolean }
+  | { type: 'SHERIFF_VOTE'; ts: number; seat: SeatId; target: SeatId | 'abstain' }
+  | { type: 'BADGE_TRANSFER'; ts: number; seat: SeatId; target: SeatId | 'tear' }
+  | {
+      type: 'SHERIFF_ORDER';
+      ts: number;
+      seat: SeatId;
+      startSeat: SeatId;
+      direction: SpeechDirection;
+    };
 ```
 
 约束：`WITCH_ACT` 的 `potion: 'none'` 与「没有 `target`」配套、`'heal'` / `'poison'` 必须带 `target`。**一条 `target?: SeatId` 表达不出这条约束**，所以类型拆成上面两条分支（C-16）；Zod 侧用 `.refine` 表达同一条语义，两侧都要拒绝。`HUNTER_SHOOT` 省略 `target` 表示放弃开枪；`VOTE.target: 'abstain'` 表示弃权。
+
+新增动作的来源：`WOLF_READY` 来自 RFC-018；`WOLF_VOTE`（`confirmed?: boolean`，省略按 `true`）与 `WOLF_VOTE_CONFIRM` 来自 RFC-017 / RFC-019（RFC-017 的 `WOLF_KILL` 保留兼容但不再是产品流程）；`SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER`（`target: 'tear'` = 撕徽）/ `SHERIFF_ORDER`（`startSeat` + `direction`）来自 RFC-022。
 
 #### `src/shared/events.ts`
 
@@ -151,27 +176,98 @@ export type GameEvent = {
 export const GAME_EVENT_TYPES = [...] as const satisfies readonly GameEventType[];
 ```
 
-事件 `type` 必须是下面这个联合的成员（DATA-2），payload 形状由 `GameEventMap` 约束。本 RFC 定义**全集与扩展规则**，各 RFC 只增加成员、不得改写既有成员的 payload：
+事件 `type` 必须是下面这个联合的成员（DATA-2），payload 形状由 `GameEventMap` 约束。本 RFC 定义**全集与扩展规则**：
+
+- 后续 RFC 可以**新增** `GameEventMap` 成员（同时补 `GAME_EVENT_TYPES` 与 `src/shared/schemas.ts` 的 payload schema）。
+- 既有成员的 payload **不得静默改写**。确需扩宽时，必须由拥有该事件的 RFC 明确裁定、在本节与 §8.9 登记，并同步 `src/shared/events.ts` 与 `src/shared/schemas.ts`。现行已登记的既有 payload 扩展共 **4** 处：
+  1. `PLAYER_DIED.cause`：联合追加 `'self-expose'`（RUL-4 修订：自曝立即出局）；
+  2. `VOTE_REVEALED`：追加可选 `countedVotes?`（每位投票者的折算半票）与 `sheriffSeat?`（投票时的警长快照）（RFC-022）；
+  3. `AI_THOUGHT`：追加 `seat`（RFC-014 D-2）与可选 `phase?` / `decisionAction?` / `target?`（RFC-014 §9.x）、`detail?`（RFC-022）；`seat` 是必填，因为复盘不能从 `visibleTo` 反解席位；
+  4. `DEGRADED`：追加可选 `reason?` / `phase?` / `fallbackText?`（RFC-026）。
+- 除这 4 处已登记扩展外，不得改写既有成员的 payload。4 处扩展里新增的字段只有 `AI_THOUGHT.seat` 是必填，其余均为可选；可选字段缺省时仍按旧语义处理（如 `VOTE_REVEALED` 缺 `countedVotes` 时回退原始票等权计票）。
+
+现行 `GameEventMap`（**39** 个成员，与 `src/shared/events.ts` 当前定义等价；下面把 `GameStartedPayload` / `DayStartedPayload` / `VoteRevealedPayload` / `Sheriff*Payload` / `LastWords*Payload` 等具名别名展开为字段字面量）：
 
 ```ts
 export interface GameEventMap {
-  GAME_STARTED: GameStartedPayload;      // RFC-002
-  REJECTED: { actionType: Action['type']; code: string; message: string };  // RFC-002（CR-003 C1）
-  WOLF_KILL_CHOSEN: { target: SeatId };  // RFC-003
+  GAME_STARTED: {
+    seed: number;
+    mode: WinMode;
+    playerSeat: SeatId;
+    roles: Role[];
+    personas: (string | null)[];
+  };
+  REJECTED: { actionType: Action['type']; code: string; message: string }; // RFC-002（CR-003 C1）
+  WOLF_KILL_CHOSEN: { target: SeatId }; // RFC-003
+  WOLF_VOTE_CAST: { seat: SeatId; target: SeatId | 'abstain'; confirmed: boolean }; // RFC-017 / RFC-019
+  WOLF_VOTE_CONFIRMED: { seat: SeatId }; // RFC-019
+  WOLF_VOTE_REVEALED: {
+    votes: { seat: SeatId; target: SeatId | 'abstain'; confirmed?: boolean }[];
+    tied?: SeatId[];
+  };
   SEER_CHECKED: { target: SeatId; result: 'wolf' | 'not-wolf' };
   WITCH_POTION_USED: { potion: 'heal' | 'poison'; target: SeatId };
-  PLAYER_DIED: { seat: SeatId; cause: 'wolf' | 'poison' | 'lynch' | 'shoot' };
+  PLAYER_DIED: { seat: SeatId; cause: 'wolf' | 'poison' | 'lynch' | 'shoot' | 'self-expose' };
   HUNTER_SHOOT: { seat: SeatId; target: SeatId | null };
-  DAY_STARTED: DayStartedPayload;        // RFC-004
+  DAY_STARTED: { day: number; diedLastNight: SeatId[]; speechStartSeat: SeatId }; // RFC-004
+  NIGHT_STARTED: { day?: number };
   SPEECH: { seat: SeatId; text: string };
   SPEECH_SKIPPED: { seat: SeatId };
   VOTE_CAST: { seat: SeatId; target: SeatId | 'abstain' };
-  VOTE_REVEALED: { votes: { seat: SeatId; target: SeatId | 'abstain' }[] };
+  VOTE_REVEALED: {
+    votes: { seat: SeatId; target: SeatId | 'abstain' }[];
+    countedVotes?: { seat: SeatId; target: SeatId | 'abstain'; halfVotes: number }[];
+    sheriffSeat?: SeatId | null;
+  };
+  WOLF_READY_MARKED: { seat: SeatId }; // RFC-018
   WOLF_CHAT_POSTED: { seat: SeatId; text: string; round: 'night-chat' };
   SELF_EXPOSE: { seat: SeatId };
-  AI_THOUGHT: { reason: string; claim?: Claim; decisionSeq: number };  // RFC-006 / RFC-007（CR-003 C3）
+
+  /* RFC-022 · 警长竞选与警徽（13 个） */
+  SHERIFF_ELECTION_STARTED: { day: number };
+  SHERIFF_SIGNUP: { seat: SeatId; run: boolean };
+  SHERIFF_CANDIDATES: { candidates: SeatId[] };
+  SHERIFF_SPEECH: { seat: SeatId; text: string };
+  SHERIFF_SPEECH_SKIPPED: { seat: SeatId };
+  SHERIFF_WITHDRAWN: { seat: SeatId; withdraw: boolean };
+  SHERIFF_VOTE_CAST: { seat: SeatId; target: SeatId | 'abstain' };
+  SHERIFF_VOTE_REVEALED: {
+    votes: { seat: SeatId; target: SeatId | 'abstain' }[];
+    round: 'initial' | 'runoff';
+    tied?: SeatId[];
+  };
+  SHERIFF_ELECTED: { seat: SeatId };
+  SHERIFF_ELECTION_FAILED: {
+    reason:
+      | 'no-candidates'
+      | 'all-withdrawn'
+      | 'no-voters'
+      | 'no-valid-votes'
+      | 'double-tie'
+      | 'self-exposed';
+  };
+  BADGE_TRANSFERRED: { from: SeatId; to: SeatId };
+  BADGE_DESTROYED: { seat: SeatId };
+  SHERIFF_ORDER_CHOSEN: { startSeat: SeatId; direction: SpeechDirection };
+
+  /* RFC-024 · 首夜与放逐遗言（3 个） */
+  LAST_WORDS_STARTED: { day: number; seats: SeatId[]; mode: 'first-night' | 'exile' };
+  LAST_WORDS: { seat: SeatId; text: string };
+  LAST_WORDS_SKIPPED: { seat: SeatId };
+
+  PHASE_CHANGED: { from: Phase; to: Phase };
+  AI_THOUGHT: {
+    reason: string;
+    claim?: Claim;
+    decisionSeq: number;
+    seat: SeatId;
+    phase?: Phase;
+    decisionAction?: string;
+    target?: SeatId | 'abstain';
+    detail?: string;
+  };
   GAME_ENDED: { result: 'wolf' | 'good'; condition: string };
-  DEGRADED: { seat: SeatId };
+  DEGRADED: { seat: SeatId; reason?: string; phase?: string; fallbackText?: string };
 }
 export type GameEventType = keyof GameEventMap;
 ```
@@ -188,9 +284,11 @@ export interface Claim {
 }
 ```
 
+`SpeechDirection = 'clockwise' | 'counterclockwise'` 在 `src/shared/domain.ts`；上表的 `round: 'initial' | 'runoff'`、失败原因枚举、`mode: 'first-night' | 'exile'` 分别是该文件的 `SheriffVoteRound`、`SheriffElectionFailureReason`、`LastWordsMode`，`countedVotes` 的元素是 `src/shared/votes.ts` 的 `CountedVote`。`GameStartedPayload` / `DayStartedPayload` / `VoteRevealedPayload` / `Sheriff*Payload` / `LastWords*Payload` 等具名别名也仍由 `src/shared/events.ts` 导出，测试按这些名字引用。
+
 > **payload 形状的权威来源是拥有该事件的 RFC**（`GAME_STARTED` → RFC-002，`DAY_STARTED` → RFC-004，`AI_THOUGHT` 的 `claim` → RFC-006）。本文件负责「同一份形状只有一处定义」；形状本身由那些 RFC 裁定。CR-003 修的就是这条规则没被遵守时发生的事：`REJECTED.actionType` 写成 `string`、`AI_THOUGHT.claim` 写成 `unknown`，而下游 RFC 各写了第三、第四种形状。
 
-**Zod 归属**：`src/shared/schemas.ts` 为每个 payload 导出对应的 Zod schema，并导出 `EventSchema` / `ActionSchema`（API-1 / NFR-14）。服务端校验入站 action、校验出站事件与响应。
+**Zod 归属**：`src/shared/schemas.ts` 为每个 payload 导出对应的 Zod schema，并导出 `EventSchema` / `ActionSchema`（API-1 / NFR-14）。服务端校验入站 action、校验出站事件与响应。`PAYLOAD_SCHEMAS` 当前覆盖全部 **39** 个事件类型（键集合由 `tests/shared/schemas.test.ts` 锁定）。
 
 #### `src/shared/effects.ts`
 
@@ -288,7 +386,7 @@ export const ROLE_LABELS = { wolf: '狼人', ... } as const;
 2. `package.json` 含 `"packageManager": "pnpm@10.33.0"`、`"engines": { "node": ">=22.13.0" }`、`"type": "module"`
 3. 三份 tsconfig 存在，且 `pnpm typecheck` 的模式 `moduleResolution` 为 `bundler`、`target` 为 `ES2022`
 4. `tsconfig.json` 开启 `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、`noImplicitOverride`、`verbatimModuleSyntax`，且五个选项的任一项被关闭时 `pnpm typecheck` 会报错（用一次反向验证证明）
-5. `src/shared/domain.ts` 导出的 `Phase` 联合恰含 §2.3 列出的 **14** 个取值（`LOBBY`、6 个 `NIGHT_*`、`DAY_ANNOUNCE`/`DAY_SPEECH`/`DAY_VOTE`/`DAY_VOTE_RUNOFF`/`DAY_LYNCH`/`DAY_HUNTER_SHOOT`、`FINISHED`）；`WITCH_ACT` 的 `potion` 只允许三个取值
+5. `src/shared/domain.ts` 导出的 `Phase` 联合恰含 §2.3 列出的 **27** 个取值（`LOBBY`、7 个 `NIGHT_*`、9 个 `DAY_SHERIFF_*`、`DAY_ANNOUNCE`、`DAY_LAST_WORDS`、`DAY_BADGE_TRANSFER`、`DAY_SPEECH`、`DAY_VOTE`、`DAY_PK_SPEECH`、`DAY_VOTE_RUNOFF`、`DAY_LYNCH`、`DAY_HUNTER_SHOOT`、`FINISHED`）；`WITCH_ACT` 的 `potion` 只允许三个取值。§2.3 的 `Action['type']` 恰 **18** 个、`GameEventMap` 恰 **39** 个成员，分别与 `ACTION_TYPES` / `GAME_EVENT_TYPES` 双向等值（`tests/shared/actions.test.ts`、`events.test.ts`）
 6. `src/shared/effects.ts` 的 `Effect` 中 `target` 为必填（类型层面：去掉该字段会编译失败），且 `order` 的分区常量（0/100/900）以 `as const` 导出
 7. `src/shared/events.ts` 的 `EventEnvelope` 中 `visibleTo` 为必填，`seq` 与 `gameId` 均为必填
 8. `src/shared/terms.ts` 导出 `TERMS` 与 `ROLE_LABELS`，`TERMS` 的键集合包含 PRD 术语表的 13 个条目对应的键；`TermKey` 能穷举这些键
@@ -343,7 +441,7 @@ export const ROLE_LABELS = { wolf: '狼人', ... } as const;
 ### 8.3 补充决定（未改任何验收标准）
 
 - **`GameStartedPayload` / `DayStartedPayload` 定义在 `src/shared/events.ts`**。§2.3 的 `GameEventMap` 引用了这两个名字却没定义，不定义就编译不过；字段按 RFC-002 §2 与 RFC-004 §2 原样搬入。跨层类型只能有一个归属。
-- **`SeatId` / `Phase` / `WITCH_POTIONS` 由 `as const` 数组派生**。AC-5 要在**运行时**数出「`Phase` 恰好 14 个取值」，纯类型擦除后数不出来。
+- **`SeatId` / `Phase` / `WITCH_POTIONS` 由 `as const` 数组派生**。AC-5 要在**运行时**数出「`Phase` 恰好 27 个取值」，纯类型擦除后数不出来；`ACTION_TYPES`（18）与 `GAME_EVENT_TYPES`（39）同样是运行时数组，并与类型联合双向等值。
 - **`FACTION_OF` / `ROLE_LABELS` 用 `as const satisfies Record<Role, …>`**：保留字面量类型的同时，漏掉一个身份会直接编译失败。
 - **三份 tsconfig 分层**：`tsconfig.server.json` 的 `lib` 不含 DOM、`tsconfig.client.json` 的 `types` 为空。「引擎不碰 DOM、前端不碰 Node」由编译器守着，而不是靠人看。`pnpm typecheck` 三条都跑。
 - **`allowImportingTsExtensions`**：Vite 的配置加载器要求显式扩展名，三个 config 用 `./configs/alias.ts`；源码里仍是 extensionless（`import { buildApp } from './app'`）。
@@ -382,7 +480,7 @@ export const ROLE_LABELS = { wolf: '狼人', ... } as const;
 | 2 | `tests/meta/tsconfig.test.ts` · `package.json` 的 `packageManager` / `engines.node` / `type` | PASS |
 | 3 | `tests/meta/tsconfig.test.ts` · 三份配置存在、`moduleResolution: bundler`、`target: ES2022`、子配置不覆盖 `moduleResolution`/`target` **以及全部五个严格开关**、`include` 各自划清边界（server 不含 client、client 不含 server、都含 shared）、**别名与 `configs/alias.ts` 逐项一致** | PASS |
 | 4 | `tests/meta/tsconfig.test.ts` · 五个开关全开 + **五份两向夹具**（开启必失败、关闭必通过）。见 C-11 | PASS |
-| 5 | `tests/shared/domain.test.ts` · `PHASES` 恰 14 项且逐项等于 RFC 列表；`WITCH_POTIONS` 恰 3 项；`NIGHT_MOON` 用 `@ts-expect-error` 证明联合封闭；**`expectTypeOf<Phase>().toEqualTypeOf<(typeof EXPECTED_PHASES)[number]>()`** 让「只加类型成员」也会编译失败（评审 M1） | PASS |
+| 5 | `tests/shared/domain.test.ts` · `PHASES` 恰 27 项且逐项等于 RFC 列表；`WITCH_POTIONS` 恰 3 项；`NIGHT_MOON` 用 `@ts-expect-error` 证明联合封闭；**`expectTypeOf<Phase>().toEqualTypeOf<(typeof EXPECTED_PHASES)[number]>()`** 让「只加类型成员」也会编译失败（评审 M1）；`tests/shared/actions.test.ts` 锁 18 个 `ACTION_TYPES`、`tests/shared/events.test.ts` 锁 39 个 `GAME_EVENT_TYPES` | PASS |
 | 6 | `tests/shared/effects.test.ts` · 省略 `target` 的夹具编译失败、`target: null` 合法、四个分区边界 + 升序等价于 RUL-8/RUL-1；**`expectTypeOf<typeof EFFECT_ORDER>()` 断言四个字面量**，删掉 `as const` 会编译失败（评审 M2） | PASS |
 | 7 | `tests/shared/events.test.ts` · 三个字段各有一份缺失夹具（`@ts-expect-error`） | PASS |
 | 8 | `tests/shared/terms.test.ts` · 13 条键与标签逐项等于 PRD 术语表；`TERMS[key]` 的类型索引本身就是穷举断言；`ROLE_LABELS` 5 项且顺序等于 `ROLES` | PASS |
@@ -401,6 +499,7 @@ export const ROLE_LABELS = { wolf: '狼人', ... } as const;
 |---|---|---|
 | **F1 / C-15** 事件 type 与 payload 静态绑定 | `src/shared/events.ts` 的 `GameEvent` 映射类型 + `GAME_EVENT_TYPES`；`EventEnvelope` 的默认 `type` 收紧为 `GameEventType`；`EventSchema` 用 `z.enum(GAME_EVENT_TYPES)`。`tests/shared/events.test.ts` 里有「未知 type」「错误 payload」两份夹具与 `expectTypeOf<keyof GameEventMap>()` 的双向等值断言；评审的 M11 探针（直接用 `EventEnvelope` 写假 type）现在编译失败 | PASS |
 | **F2 / C-16** `WITCH_ACT` 的 potion/target 配对 | 类型拆成两条分支、Zod 加 `.refine`；`tests/shared/actions.test.ts` 覆盖三种非法组合（类型层 `@ts-expect-error` + `ActionSchema` 拒绝）与三种合法组合 | PASS |
+| **C-255（Round 5）** `WOLF_VOTE_REVEALED.votes[].confirmed` | `src/shared/events.ts` 的 `votes` 项补 `confirmed?: boolean`；`tests/shared/events.test.ts` 用 `expectTypeOf` 锁 `confirmed` 为 `boolean | undefined`，并有带 / 不带该字段的两个 `GameEvent` 夹具 | PASS |
 
 **全量输出**（Round 3 修复后实跑，非转述）：
 
@@ -503,8 +602,40 @@ Round 3 的结论是「代码与 16 条 AC 都是好的，Round 2 的 B1 / B3 / 
 
 非阻塞项也顺手清掉了：`.tsx` 的 ESLint 等级（M8）、`playwright.config.ts` 的 `baseURL` 与注释、`commands.test.ts` 的 T-2→T-4 与 `VERIFICATION`→§8.5、`tsconfig.test.ts` 过强的用例名并补上 `include` 断言、`configs/alias.ts` 那句「测试会断言」（现在真的有测试了）、`FACTION_OF` 等契约常量断言（F7）。**未做**：F8 的全量术语扫描，理由见 §8.6。
 
-### 8.9 Spec changed（CHANGE-REQUEST-011 / RFC-017）
+### 8.9 Spec changed（CHANGE-REQUEST-011 / RFC-017 起；Round 5 同步现行共享契约）
 
 **狼队击杀改为狼队投票**（RUL-13）：`NIGHT_WOLVES` 现在接受 `WOLF_VOTE`（每名存活狼一票），
 新增 `WOLF_VOTE_CAST` / `WOLF_VOTE_REVEALED` 事件与 `NIGHT_WOLF_RUNOFF` 相位；`WOLF_KILL`
 保持兼容但不再是产品流程。相关契约（动作表、相位表、事件流）由 RFC-017 重新定义。
+
+其后同一批共享契约（§2.3 的 `Phase` / `Action` / `GameEventMap` / `GameState`）继续被以下 RFC 扩展；Round 5 按代码现行实现补记（现行 **27 / 18 / 39**）：
+
+| RFC | 共享契约扩展（现行） |
+|---|---|
+| **RFC-018** | `WOLF_VOTE.target` 从 `SeatId` 扩为 `SeatId \| 'abstain'`，`wolfVotes` 同步；新增 `WOLF_READY` 动作、`WOLF_READY_MARKED` 事件、`GameState.wolfReady`。 |
+| **RFC-019** | `WOLF_VOTE.confirmed?: boolean`；新增 `WOLF_VOTE_CONFIRM` 动作、`WOLF_VOTE_CONFIRMED` 事件；`WOLF_VOTE_CAST.confirmed: boolean`；`wolfVotes[].confirmed?`；`WOLF_VOTE_REVEALED.votes[].confirmed?`（Zod 自 RFC-019 起允许，TS 类型由本轮 C-255 补齐）。 |
+| **RFC-020** | 新增 `DAY_PK_SPEECH` 相位（仍复用 `SPEECH` / `SPEECH_SKIP` / `SELF_EXPOSE`）；同一批修复让 `AI_THOUGHT` 带可选 `phase?` / `decisionAction?` / `target?`（RFC-014 §9.x 已记）。 |
+| **RFC-022** | 新增 5 个动作：`SHERIFF_SIGNUP`、`SHERIFF_WITHDRAW`、`SHERIFF_VOTE`、`BADGE_TRANSFER`、`SHERIFF_ORDER`；13 个事件：`SHERIFF_ELECTION_STARTED`、`SHERIFF_SIGNUP`、`SHERIFF_CANDIDATES`、`SHERIFF_SPEECH`、`SHERIFF_SPEECH_SKIPPED`、`SHERIFF_WITHDRAWN`、`SHERIFF_VOTE_CAST`、`SHERIFF_VOTE_REVEALED`、`SHERIFF_ELECTED`、`SHERIFF_ELECTION_FAILED`、`BADGE_TRANSFERRED`、`BADGE_DESTROYED`、`SHERIFF_ORDER_CHOSEN`；10 个相位：9 个 `DAY_SHERIFF_*` 加 `DAY_BADGE_TRANSFER`；警长 / 警徽相关 `GameState` 字段（`sheriffSeat`、`badge`、`sheriffSignups`、`sheriffCandidates`、`sheriffVoters`、`sheriffWithdrawals`、`sheriffWithdrawn`、`sheriffVotes`、`sheriffRunoff`、`sheriffSpeech`、`sheriffFinalSpeechDone`、`sheriffElectionFailure`、`sheriffOrder`、`speechDirection`、`lastNightDeaths`、`deathsToday`、`dayAnnounced`、`badgeTransferFrom`）与 `SpeechDirection` / `SheriffBadgeState` / `SheriffVoteRound` / `SheriffElectionFailureReason` / `CountedVote` 类型；`VOTE_REVEALED` 的 `countedVotes?` / `sheriffSeat?` 与 `AI_THOUGHT.detail?`。 |
+| **RFC-024** | 新增 `DAY_LAST_WORDS` 相位；3 个事件 `LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`；`GameState.lastWords`（`LastWordsContext`）与 `LastWordsMode`；`LAST_WORDS_STARTED` 的公开 payload 只有 `day` / `seats` / `mode`（CR-023 后不含 `hunterShotPending`）。 |
+
+**既有 payload 的 4 处扩展**（§2.3 已写进规则，逐项登记）：
+
+| # | 事件 | 扩展 | 来源 |
+|---|---|---|---|
+| 1 | `PLAYER_DIED` | `cause` 追加 `'self-expose'` | RUL-4 修订（自曝立即出局） |
+| 2 | `VOTE_REVEALED` | 追加 `countedVotes?`、`sheriffSeat?` | RFC-022 §13.4 |
+| 3 | `AI_THOUGHT` | 加 `seat`；再追加 `phase?` / `decisionAction?` / `target?` / `detail?` | RFC-014 D-2、§9.x；RFC-022 |
+| 4 | `DEGRADED` | 追加 `reason?` / `phase?` / `fallbackText?` | RFC-026（CR-021） |
+
+### 8.10 评审回应（Round 5 · Changes requested → 本轮修复）
+
+Round 5 窄复核（`reviews/REVIEW-RFC-001.md`）只有两条阻塞：**C-254**（§2.3 仍是 14 / 10 / 17 的旧契约，AC-5 / §8.3 / §8.5 仍写 14，payload 规则与现行 4 处扩展相反，§8.9 只记 RFC-017）与 **C-255**（`WOLF_VOTE_REVEALED.votes[].confirmed` 的 TS 类型缺失）。本轮按 lead 指令修复，**未改 `reviews/` 的评审结论**。
+
+| 评审项 | 处理 | 证据 |
+|---|---|---|
+| **C-254** | §2.3 的 `Phase` 同步为 `PHASES` 的 **27** 个取值；`Action` 补全 **18** 个 `type`（19 个联合分支）；`GameEventMap` 补全 **39** 个成员（含 RFC-022 的 13 个警长事件与 RFC-024 的 3 个遗言事件）。payload 扩展规则改为「可新增成员；改写既有 payload 须由拥有者 RFC 裁定，并在本节 / §8.9 登记」，逐项登记 4 处扩展。§8.9 补记 RFC-018 / 019 / 020 / 022 / 024 的共享契约扩展。AC-5、§8.3、§8.5 的数字同步；`TEST-STRATEGY.md:153`、`tests/shared/domain.test.ts:45` 的用例名与 `tests/shared/schemas.test.ts:71` 的旧「14 个阶段」用例名同步。 | §2.3、AC-5、§8.3、§8.5、§8.9、`TEST-STRATEGY.md`；`src/shared/domain.ts:5` 的注释同步为 27 |
+| **C-255** | `src/shared/events.ts` 的 `WOLF_VOTE_REVEALED.votes` 项补 `confirmed?: boolean`（与 `WolfVoteRevealedPayloadSchema` / `GameState.wolfVotes` 同形）。`tests/shared/events.test.ts` 新增 `C-255 · WOLF_VOTE_REVEALED.votes[].confirmed` 类型级回归测试：`expectTypeOf<GameEventMap['WOLF_VOTE_REVEALED']['votes'][number]['confirmed']>()` 等值于 `boolean | undefined`，并构造带 / 不带 `confirmed` 的两个 `GameEvent`。 | `src/shared/events.ts`、`tests/shared/events.test.ts` |
+
+**验证（实跑，2026-12-17）**：`pnpm typecheck` → exit 0；`pnpm exec vitest run --project unit tests/shared/domain.test.ts tests/shared/actions.test.ts tests/shared/events.test.ts tests/shared/schemas.test.ts` → 4 files / 38 tests passed；`pnpm exec vitest run --project unit` → 100 files / 953 tests passed；`pnpm lint` → exit 0；`pnpm format:check` → exit 0。
+
+**RFC-001 Status** 由 `Changes requested` 改回 **`Implemented`**。

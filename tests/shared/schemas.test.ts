@@ -68,7 +68,7 @@ describe('HUNTER_SHOOT', () => {
 });
 
 describe('PHASE_CHANGED', () => {
-  it('from / to 必须是 14 个阶段之一', () => {
+  it('from / to 必须是 27 个阶段之一', () => {
     expect(
       PhaseChangedPayloadSchema.safeParse({ from: 'NIGHT_WITCH', to: 'NIGHT_RESOLVE' }).success,
     ).toBe(true);

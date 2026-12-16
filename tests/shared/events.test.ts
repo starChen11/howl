@@ -261,6 +261,38 @@ describe('CR-003 · 三个 payload 的形状', () => {
   });
 });
 
+/**
+ * C-255（Round 5 窄复核）：`WOLF_VOTE_REVEALED.votes` 的 TS 类型必须与 RFC-017 §2.3、
+ * Zod `WolfVoteRevealedPayloadSchema` 与运行时一致——每一项都有可选的 `confirmed`。
+ * 这条 `expectTypeOf` 在字段缺失时是编译错误（评审的 tsc 探针曾报 TS2339）。
+ */
+describe('C-255 · WOLF_VOTE_REVEALED.votes[].confirmed', () => {
+  it('votes 的每一项都有可选的 confirmed 字段（类型级回归）', () => {
+    expectTypeOf<GameEventMap['WOLF_VOTE_REVEALED']['votes'][number]['confirmed']>().toEqualTypeOf<
+      boolean | undefined
+    >();
+
+    const confirmed: GameEvent = {
+      gameId: 'g',
+      seq: 1,
+      ts: 0,
+      type: 'WOLF_VOTE_REVEALED',
+      visibleTo: 'wolves',
+      payload: { votes: [{ seat: 1, target: 2, confirmed: true }] },
+    };
+    const inherited: GameEvent = {
+      gameId: 'g',
+      seq: 2,
+      ts: 0,
+      type: 'WOLF_VOTE_REVEALED',
+      visibleTo: 'wolves',
+      payload: { votes: [{ seat: 1, target: 2 }] },
+    };
+
+    expect([confirmed, inherited]).toHaveLength(2);
+  });
+});
+
 describe('F7 · 可见性前缀', () => {
   it('SELF_VISIBILITY_PREFIX 是 self:', () => {
     expect(SELF_VISIBILITY_PREFIX).toBe('self:');

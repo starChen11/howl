@@ -42,7 +42,7 @@ const EXPECTED_PHASES = [
 ] as const;
 
 describe('AC-5 · Phase 的取值集合', () => {
-  it('恰好 27 个取值，且与 RFC 列出的取值逐项一致', () => {
+  it('恰好 27 个取值，且与 RFC-001 §2.3 的 PHASES 逐项一致', () => {
     expect(PHASES).toHaveLength(27);
     expect([...PHASES]).toEqual([...EXPECTED_PHASES]);
     expect(new Set(PHASES).size).toBe(27);
