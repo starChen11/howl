@@ -136,7 +136,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-022 完整警长竞选与警徽 | 16 | 16 | 0 |
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
-| RFC-025 语音播报同步与 Galgame 界面 | 10 | 0 | 10 |
+| RFC-025 语音播报同步与 Galgame 界面 | 10 | 5 | 5 |
 | **合计** | **310** | **204** | **16** |
 
 **覆盖率**：300 / 300 条验收标准都有对应的测试行（由脚本逐 RFC 比对"验收标准编号集合"与"表格 Criterion 列"得出，无遗漏、无越界引用）。
@@ -637,7 +637,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 2 | `tests/server/voice-gate.test.ts`：playing 心跳持续时等待；`played` 后放行 | server | existing | Must |
 | 3 | `tests/server/voice-gate.test.ts`：15 秒无心跳自动放行；先静默 16 秒再 wait 也立即超时 | server | existing | Must |
 | 4 | `tests/server/phase-timer.test.ts`：放行后玩家计时从头开始，不把播报时间算入 | server | planned | Must |
-| 5 | `tests/client/voice-stage.test.tsx`：点击/Enter 停当前并播下一条；队列空发 played | client | existing | Must |
+| 5 | `tests/client/voice-stage.test.tsx`：点击/Enter/空格停当前并播下一条；队列空发 played | client | existing | Must |
 | 6 | `tests/client/voice-stage.test.tsx`：无语音能力、`speak()` 抛错、`onerror` 立即 off，并退出舞台 | client | existing | Must |
 | 7 | `tests/server/voice-visibility.test.ts`：狼聊只给狼；预言家/女巫私有信息不进入他人语音 | server | planned | Must |
 | 8 | `tests/engine/**`：引擎不 import DOM/网络，语音改动不改变引擎测试 | engine | planned | Must |
