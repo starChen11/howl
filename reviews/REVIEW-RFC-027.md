@@ -1,0 +1,179 @@
+# REVIEW-RFC-027 · RFC-027 Round 1 独立评审
+
+- **评审日期**：2026-12-16
+- **评审对象**：HEAD `a1995c5`；RFC-027 提交 `633aba6`、`ed1b599`、`1c53a8b`、`6d87f46`、`15ed0aa`、`a1995c5`
+- **评审依据**：`PRD.md`、`FEATURES.md`、`RULES.md`、`RFCs/RFC-027-ai-voice-persona-delivery.md`、`TEST-STRATEGY.md`、`changes/CHANGE-REQUEST-022.md`
+- **评审方式**：全新上下文；只读仓库并实跑；未把实现者的 Implementation Notes 当作证据
+- **最终结论**：**Changes requested**
+
+## Round 1 -- 2026-12-16
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；开始与所有探针恢复后 `git status --porcelain` 均为空。未做 `git commit`。
+
+```text
+$ pnpm typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+（无诊断，exit 0）
+
+$ pnpm lint
+> eslint .
+（无诊断，exit 0）
+
+$ pnpm format:check
+> prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+（exit 0）
+
+$ pnpm test
+ Test Files  114 passed (114)
+      Tests  1067 passed (1067)
+
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（unit/client 与 meta 均 exit 0；含 tests/meta/coverage.test.ts）
+
+$ pnpm build
+vite v8.3.8 building client environment for production...
+✓ 155 modules transformed.
+...
+vite v8.3.8 building ssr environment for production...
+✓ 81 modules transformed.
+...
+✓ built in 29ms
+（exit 0）
+
+$ pnpm test:e2e
+Running 18 tests using 1 worker
+...
+  18 passed (4.1m)
+（Chromium 16 + Firefox 2，exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+（exit 0；RFC 未改引擎，仅作冒烟）
+```
+
+- 首次 `pnpm test`、`pnpm build`、`pnpm test:e2e` 与探针全部恢复后的复跑：`pnpm test` 仍 114 files / 1067 tests + meta 7 files / 35 tests，`pnpm test:e2e` 仍 18 passed（4.0m）。
+- 另跑 `grep -RIl --exclude='*.map' -E 'HOWL_TTS|127\.0\.0\.1:8765|8765|voiceId|voiceProfile' dist/client`：无匹配；`voiceTts` 只出现在 `dist/client/assets/App-*.js`。这是 AC6 的本轮实测补充。
+- 本地 `127.0.0.1:8765` 没有 sidecar 在跑，本轮没有重跑真实 CosyVoice 合成或 RTF 实测；这部分只能是 Implementation Notes 的自述，不能当作独立验证。
+- `src/engine/` 在 RFC-027 的提交范围内为零改动。
+
+### 2. Product Type 与检查范围
+
+`PRD.md:20-22` 的 Product Type 是 **game（主）+ web app（交付形态）**。按这两类检查玩家可见行为、可追溯需求、测试、安全隔离与浏览器主路径。mobile app、library/SDK、CLI、service/API、data pipeline 没有独立交付物，相关专项检查 N/A；平台认证、帧预算、手柄、存档、账号、SEO、离线与多端同步同样按 PRD 的显式跳过表不适用。
+
+### 3. 逐条验收标准矩阵
+
+| AC | 结论 | 行为与“会红”的证据 |
+|---|---|---|
+| 1 TTS 音频替代系统音色 | **PARTIAL** | `tests/client/voice-stage.test.tsx:129-183` 断言 `voiceAudio(gameId, seq)`、使用 `new Audio`/blob URL、`spoken === []`、`onended` 后清空当前句；M1 禁用 TTS 分支 → **2 failed / 4 passed**。但这是 mock 掉 `ApiClient` 之后的组件测试：真实 `ApiClient.voiceAudio` 与 `voiceTts` 接线没有被锁——M3 让 `voiceAudio` 永远返回 null，整套测试仍全绿；M5 让 GET 永远返回 `voiceTts:false`，unit+client 仍 114 files / 1067 tests 全绿。 |
+| 2 8 个 AI 声线不同且固定，玩家不播 | **PARTIAL** | `tests/server/voice-profiles.test.ts:8-18` 断言 12 张档案 id 唯一、同人格返回同一对象；`tests/server/voice-tts.test.ts:29-40,131-137` 断言座位 2 用 `voice-careful`、seat persona 接线存在。**但**没有测试从真实开局走一遍校验 8 个 AI 各自的 `voiceProfileId` 互不相同；`TEST-STRATEGY.md:689` 自己写“座位分配接线待实现”。玩家本人合成走 `request.ts:61-63` 拒绝，但没有独立测试证明即使该座位有 persona 也仍拒绝。 |
+| 3 人格/语境 instruction 不同 | **FAIL** | `voiceDirection` 只收 `{ personaId, phase, claim? }`（`direction.ts:29-33,40-57`），不接收 PRD/RFC 要求的“最近公开结果”，看不到其他席位的指控或对跳信息；因此“被查杀后的反驳”和“对跳”没有可区分的输入，只有 `DAY_PK_SPEECH` / `DAY_SHERIFF_PK` 这类阶段文案。测试只覆盖普通白天、遗言、夜聊与自己的 claim（`tests/server/voice-profiles.test.ts:21-45`），没有 AC3 列举的对跳/被查杀反驳/归票分支；M2 把查杀判断改坏虽有 2 条红，但补不上未实现的语境。 |
+| 4 超时/500/离线回退且不挂 | **FAIL** | 组件在 `voiceAudio` 返回 null 时会调 `speakAnnouncement`（`voice-stage.test.tsx:271-285`），`synthesizeVoice` 的 500 单测也有（`voice-tts.test.ts:120-128`）。但没有任何测试走 500/超时/离线 → 路由 → `voiceAudio` → 浏览器回退的完整链；没有测试验证语音门闸/心跳/下一句队列在失败下不挂。更直接的是超时路由返回 `504`，而 RFC §3.4 写的是 `503`（`src/server/routes/games.ts:414`）。 |
+| 5 只合成本玩家可见的发言；404/403；不信客户端文本 | **PARTIAL** | `tests/server/voice-tts.test.ts:60-83` 对 helper 测了别人的狼聊 403、自己的发言 400、非发言 400、缺 seq 404；M4 禁用 `isVisibleTo` → **1 failed / 5 passed**，helper 的可见性锁有效。没有路由级测试（`grep -RIn 'voice/synthesize' tests` 无结果），没有测试带 `text` 字段的伪造 body 被忽略，也没有测会话校验/游戏归属。 |
+| 6 事件流/LLM prompt/client build 隔离 | **PASS**（本轮实测） | `tests/security/voice-isolation.test.ts` 扫 `src/shared`、`src/server/ai`、`src/client` 的 voice 标识并通过；本轮直接扫构建产物也未见 `HOWL_TTS`、`8765`、`voiceId`、`voiceProfile`。`src/engine` 零改动。测试只扫源码、不扫 dist，是本条测试覆盖的余量，非当前行为缺陷。 |
+| 7 旧语音/队列/门闸回归 | **PASS** | `pnpm test` 含既有 `voice-gate` / `turn-gate` / `voice-stage` / `voice.test`；`pnpm test:e2e` 两条浏览器共 18 passed。文本模式没有新增回归。 |
+| 8 fake TTS sidecar 全链 | **FAIL** | `tests/e2e/` 只有 `browsers.spec.ts` 与 `game.spec.ts`，没有任何 voice/tts 用例；`tests/e2e/voice-tts.spec.ts` 不存在，`TEST-STRATEGY.md:695` 仍标 `planned`。`voice-stage.test.tsx:129-183` 只有一条 announcement，触发 `onended` 后只断言当前句消失，**没有断言下一条被播**。因此「发言 → 请求 → WAV → ended → 下一条」的完整链没有自动化证据。 |
+
+### 4. 评审维度
+
+#### 4.1 RFC Adherence — **FAIL**
+
+**B1 · 硬规则 2：RFC-027 的前置 RFC-025 仍未完成（阻塞）**
+
+- `RFCs/RFC-027...:4` 写 `Depends on: RFC-025`；`RFCS.md:66` 的 RFC-025 仍是 **In progress**，`RFCs/RFC-025-voice-playback-sync.md:7` 也写 In progress，`reviews/` 下没有 `REVIEW-RFC-025.md`。
+- 这不是无人知晓：`changes/CHANGE-REQUEST-022.md:90` 明确写“**先补 RFC-025 的收尾**……先把它补齐/评审”。RFC-027 的 Implementation Notes 没有记录用户对跳过前置的明确豁免，`RFCS.md §8` 也没有对应登记。
+- 按 `AGENTS.md` 硬规则 2，`In progress` 不是 `Implemented` 或 `Reviewed`，不能开工，更不能把 RFC-027 标为 `Reviewed`。先完成并评审 RFC-025，或由用户明确豁免并写入 RFC/冲突表。
+
+**B2 · AC3：人格 + 上下文指令没有覆盖 RFC 点名要区分的语境（阻塞）**
+
+- `voiceDirection` 的入参只有 `personaId` / `phase` / `claim`（`src/server/voice/direction.ts:29-33`）。`claim` 是发言者**自己**的结构化声明（`src/shared/events.ts:104-108` 只有 role/checks/accuses），所以它能区分“我跳预言家/我报查杀”，却不能区分“我被人查杀后反驳”或“我在和另一个预言家对跳”；`request.ts` 也从未把最近公开结果传进来。
+- RFC §3.3 的输入明确包含“当轮阶段与**最近公开结果**”，AC3 明确列出普通发言、对跳、被查杀反驳、归票、遗言五种要产生不同 instruction 的语境。现在“对跳”最多借用平票 PK 的阶段文案，“被查杀反驳”没有输入可表达；测试 `tests/server/voice-profiles.test.ts:21-45` 也只测普通白天、遗言、夜聊和自身 claim，没有对跳/被查杀反驳/归票。
+- 需要补：把结构化的“最近公开结果/他人指控/对跳”纳入 `voiceDirection` 的输入与分支，并让每条 AC3 列举的语境都有可断言测试。若认为第一版只做 `phase + claim` 即可，必须走 `/manage-changes` 改验收口径并取得用户同意，不能由实现 silently 缩小。
+
+**B3 · AC4 / AC8 / TEST-1：全链测试缺失，且实际接线可被改坏后门禁仍全绿（阻塞）**
+
+- `tests/e2e/voice-tts.spec.ts` 不存在；`TEST-STRATEGY.md:695` 自己仍写 `planned`。`tests/e2e/` 对 voice/tts 零搜索命中；现有 `voice-stage.test.tsx:129-183` 只有一条 announcement，`onended` 后没有“下一条”断言。
+- 真实路由没有测试：全仓 `tests/` 中没有 `voice/synthesize` 或 `voiceTts`。实际路由 `src/server/routes/games.ts:383-423` 的 400/403/404、503/504 及 `voiceTts: isVoiceTtsConfigured()`（`:206`）都没有锁。
+- 两个变异探针说明这不是“多补一条小断言”：
+  - **M3**：把 `ApiClient.voiceAudio` 的 `return await response.blob()` 改成 `return null` 后，`pnpm test` **114 files / 1067 tests + meta 7 files / 35 tests 全部通过**。
+  - **M5**：把 GET 的 `voiceTts: isVoiceTtsConfigured()` 改成 `voiceTts: false` 后，unit+client **114 files / 1067 tests 全部通过**。
+- 因此 AC1 的传输/开关接线、AC4 的 500/超时/离线回退链、AC8 的 fake TTS 全链都没有回归保护；这也违反 `RULES.md:193` 的 TEST-1。需要按 `TEST-STRATEGY.md` 落地 `voice-tts.spec.ts`（fake sidecar + Chromium 主路径），并补路由级集成断言以锁住上述接线。
+
+**B4 · 设计契约缺口：没有结果缓存、缺 `HOWL_TTS_ENABLED`、超时返回 504（阻塞）**
+
+以下都是 RFC 第 3 节的明确行为，Implementation Notes 没有把它们登记为“未做/偏差”：
+
+- **结果缓存不存在**：RFC §3.1 要求“结果按 `voiceId + instruction + text` 缓存；相同句不重复合成”。`src/server/voice/tts.ts:20-61` 每次都直接 `fetch`；`services/voice/mlx_server.py:41,73-79` 的 `_refs` 只缓存参考音频，`synthesize` 每次都 `model.generate`；`services/voice/server.py` 连参考缓存都没有。`VoiceStage.tsx:176-178` 的 Promise Map 只复用进行中的请求，`delete(current.seq)` 后同一句再次出现仍会重新合成。没有缓存测试。
+- **环境变量契约不成立**：RFC §3.1 列了 `HOWL_TTS_ENABLED` 与默认 `HOWL_TTS_URL=http://127.0.0.1:8765`；全仓没有任何代码读取 `HOWL_TTS_ENABLED`，`tts.ts:25-28` 在 URL 未设置时直接 `TTS_UNAVAILABLE`，`.env.example:26-28` 也没有 `ENABLED`。这意味着现状是“设 URL 才启用”，不是 RFC 写的配置面，且未按 DOC-1 记偏差。
+- **超时 HTTP 契约不符**：RFC §3.4 规定“离线/超时 → `503`（带明确 code）”，`src/server/routes/games.ts:414` 对 `TTS_TIMEOUT` 返回 `504`，其他错误才 `503`。客户端不看状态码所以回退不被阻断，但 API 合同和断言缺失。
+
+**N1 · 12 个声线档案 vs RFC 的 8 个档案（非阻塞，但需同步）**
+
+RFC §3.1/§3.2 和 AC2 的文案是 8 个内置声线；实现 `src/server/voice/profiles.ts:15-78` 有 12 个，`tests/server/voice-profiles.test.ts:9` 断言等于 `PERSONAS.length`。每局 `assignPersonas` 仍只抽 8 个不同人格，实际 8 席不重声线，因此功能等价且覆盖更多人格；但数量契约与测试期望已和 RFC 不同，Implementation Notes 只写“12 人格 → 12 档案”没有写用户同意。下一次修订/`manage-changes` 需要把 RFC 改成 12，或说明为何保留 8 的旧措辞。
+
+#### 4.2 RULES Compliance — **FAIL**
+
+- **TEST-1**：AC 1/2/4/5/8 的测试只覆盖 helper 或 mock，或仍为 `planned`；B2–B3 的事实、M3/M5 的全绿证明不满足“每条 AC 有自动化测试或在测试计划说明不可自动化”。`TEST-STRATEGY.md:688-695` 的多行 `partially` / `planned` 就是自认。
+- **DOC-1**：缺失的结果缓存、`HOWL_TTS_ENABLED`、超时 503 与 12 vs 8 的档案数均未在 `## Implementation Notes` 记为偏离/未完成/用户同意。
+- **DOC-2**：`services/voice/requirements.txt` 与 `requirements-mlx.txt` 的 Python/MLX 依赖（含 `mlx-audio-plus 0.1.8`）没有在 `RULES.md §2` 依赖表登记核对日期；`voice:sidecar` / `voice:sidecar:pytorch` / `voice:references` 也没有登记到 §3 固定命令集合（OPS-2）。
+- **ARCH-1 / ARCH-9 / SEC-1 / SEC-5 / RUL-21 / RUL-24**：未改 `src/engine/`；新增产物只在 server/client；无密钥进入前端。可见性 helper 的锁有效（M4 会红），构建产物本轮扫描无 TTS 地址/声线字段。此部分 PASS。
+- **测试文件名/计划文案**：`TEST-STRATEGY` 仍把 AC2 写“座位分配接线待实现”，但实现已接线；这是计划与实现不同步（非阻塞文档，不能替代上面缺的接线测试）。
+
+#### 4.3 Security — **PASS**
+
+- `voiceSynthesisRequest` 先查事件存在与类型，再以 `isVisibleTo(event, record.playerSeat, state)` 拒绝越权（`src/server/voice/request.ts:48-55`）；M4 禁用后现有 403 用例变红。请求体只取 `seq`，没有读取客户端文本；sidecar 的 `voiceId` 来自 `state.seats` 的人格，不从客户端传入。
+- 没有发现新增的身份/死因/夜聊内容泄漏路径：事件流没有 audio/voice 字段；`AI_THOUGHT.claim` 只用于服务端选 instruction，客户端从未收到 instruction。路径穿越检查在 `server.py` / `mlx_server.py` 的 `_reference` 中（拒绝 `/` 与 `..`）。
+- 声明：没有做独立渗透测试或审查真实 sidecar 模型服务的安全边界；本轮只审查仓库内代码与构建产物。非阻塞细节：`tts.ts:51-60` 把 `cause.message` 作为错误 message 返回给客户端，建议只回受控 code/固定文案，避免本机细节进用户响应。
+
+#### 4.4 Performance — **NEEDS WORK**
+
+- 结果缓存缺失（B4）：相同文本/声线/instruction 在后续轮次、刷新、多局中都会重新走整句神经合成；在 MLX 每次 3.8–4.0 秒（自述）的基线前，这不是微优化。
+- sidecar 用全局 `_inference_lock` 串行推理（`mlx_server.py:43,102`）；客户端会预取 queue 前两条且没有 abort（`VoiceStage.tsx:118-123`），用户点“下一条”/切局后旧请求仍占着串行队列，可能让下一句排队。建议至少加客户端 abort/服务端去重，并把结果缓存放在 sidecar 或 Node 内存层。
+- 单次 `currentPhaseForSeq` / `claimNear` 是事件流 O(n) 扫描；一局几十到几百条事件，本身不构成问题，但在播放热路径每次请求都扫。可后续用索引，不是阻塞。
+
+#### 4.5 Maintainability — **NEEDS WORK**
+
+- **B3 的测试盲区**：M3/M5 说明现有测试套件无法防止音频 HTTP 响应或总开关被改回死路；`tests/server/voice-tts.test.ts` 只测 helper，`tests/client/voice-stage.test.tsx` mock 掉 `ApiClient`。这会让后续回归“全绿但功能已断”。
+- `claimNear`（`request.ts:31-38`）取 `seq` 之后**第一条同席 AI_THOUGHT**，不检查 phase，也没有 `decisionSeq` 绑定；降级发言没有自己的 `AI_THOUGHT` 时，会把未来轮次/未来动作的 claim 拿来给当前句子选语气。建议绑定本次 `SPEECH` 的 thought（或限制同一 phase 与 decisionSeq）；补一条“无本次 thought 时不借用未来 claim”的测试。
+- `VoiceStage.tsx:257-270` 的 `resumeBlockedAudio` 在用户点击后 `audio.play()` 抛出非 `NotAllowedError` 时只 `setAudioBlocked(false)`，`blockedRef` 仍为 true 且不会调用浏览器语音回退，watchdog 的自动推进继续被挡住；属于边缘失败路径，建议在拒绝时调用 `useBrowserSpeech()` 并复位 blockedRef。类似地，`request.ts:31-38` 的 claim 借用问题应在 AC3 修复时一起收口。
+- 文档漂移（非阻塞）：`RULES.md:118-119` 还写 RUL 23 条 / 合计 88 条，但 v1.13 已新增 RUL-24（应为 24 / 89）；`TEST-STRATEGY.md:3` 的来源版本仍写 RFCS v2.176（本轮开始前已是 v2.178）。建议下一次 docs 同步更新。
+- 另：相对 CR-022 §3.4 的“**可见的『语音引擎不可用，已回退』提示**”，实现只有静默回退到 `speechSynthesis`/空默认。RFC 3.5 未把它写成 AC，因此此处列为非阻塞；若 CR 的承诺仍有效，应补一条轻量可见提示或在 RFC 里说明缩窄并取得同意。
+
+### 5. 变异探针与恢复
+
+每次探针都用 Python `assert s.count(old) == 1` 断言注入目标存在（不是 no-op）；源码备份在 `/tmp/rfc027-review/backup/`，探针后 `cp` 恢复并逐个 `cmp -s` 通过（未用 `git checkout`/`git restore`，没有 commit）。恢复后 `git status --porcelain` 为空，随后重跑全量 `pnpm test` 与 `pnpm test:e2e` 均通过（见 §1）。
+
+| 探针 | 注入（目标已断言存在） | 定向测试 | 结果 |
+|---|---|---|---|
+| M1（AC1/AC4） | `src/client/components/VoiceStage.tsx` 将 TTS 主分支条件改为 `false && …` | `vitest run --project client tests/client/voice-stage.test.tsx` | **2 failed / 4 passed**（`voiceAudio` 没被调用、Autoplay 用例失败；有效红锁） |
+| M2（AC3） | `src/server/voice/direction.ts` 将 `check.result === 'wolf'` 改成 `'not-wolf'` | `vitest run --project unit tests/server/voice-profiles.test.ts tests/server/voice-tts.test.ts` | **2 failed / 7 passed**（两个“查杀”断言失败；有效红锁） |
+| M3（AC1/AC4/AC8） | `src/client/api.ts` 将 `return await response.blob()` 改为 `return null` | `pnpm test` | **exit 0；114 files / 1067 tests + meta 7 files / 35 tests 全绿**（接线无锁） |
+| M4（AC5） | `src/server/voice/request.ts` 将 `isVisibleTo` 守卫条件改成 `false && …` | `vitest run --project unit tests/server/voice-tts.test.ts` | **1 failed / 5 passed**（403 用例失败；有效红锁） |
+| M5（AC1/AC2） | `src/server/routes/games.ts` 将 `voiceTts: isVoiceTtsConfigured()` 改为 `voiceTts: false` | `vitest run --project unit --project client --maxWorkers=2` | **exit 0；114 files / 1067 tests 全绿**（总开关没有回归锁） |
+
+补充静态/行为检查（未改仓库）：`grep -RIn 'voice/synthesize\\|voiceTts' tests` 无命中；`tests/e2e` 没有 voice/tts 文本；`grep -RIn 'HOWL_TTS_ENABLED' src services .env.example` 无实现。`curl http://127.0.0.1:8765/health` 连接失败，说明本轮无法用真实 sidecar 复核 AC1/性能自述。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: High**
+
+**Summary（2–3 句）**：构建、类型、lint、格式、114 个 unit/client 文件（1067 tests）+ 7 个 meta 文件（35 tests）与 18 条跨浏览器 e2e 全绿，mock `Audio` 的组件路径、12 张声线档案、可见性 helper 与构建隔离都有有效红锁。但前置 RFC-025 仍是 `In progress`，AC3 的语境输入与测试缺失，AC4/AC8 的 HTTP/fake-sidecar 全链没有任何测试（M3/M5 全绿证明接线可无声坏掉），缓存、`HOWL_TTS_ENABLED` 与超时 503 也未按 RFC 落地。本轮不能 `Reviewed`，状态应为 `Changes requested`。
+
+**Blocking Issues**：
+
+1. **B1 / 硬规则 2** — RFC-027 依赖的 RFC-025 仍是 `In progress` 且无评审；CR-022 还明确要求先补完 RFC-025。`RFCS.md:66`、`RFCs/RFC-025...:7`、`changes/CHANGE-REQUEST-022.md:90`。
+2. **B2 / AC3** — `voiceDirection` 只接受 `personaId + phase + claim`，不接最近公开结果/他人指控，无法区分“被查杀反驳”“对跳”；对应测试也缺。`src/server/voice/direction.ts:29-33,40-57`、`tests/server/voice-profiles.test.ts:21-45`。
+3. **B3 / AC4、AC8、TEST-1** — 没有 `tests/e2e/voice-tts.spec.ts`，没有路由级测试，`onended` 用例不检查下一条；M3 和 M5 分别让 HTTP 响应永远 null、总开关永远 false，全部测试仍绿。`TEST-STRATEGY.md:688-695`、`tests/e2e/`。
+4. **B4 / RFC §3.1、§3.4** — 没有结果缓存；没有 `HOWL_TTS_ENABLED`；未按 RFC 的 503 返回超时（实际 504）。`src/server/voice/tts.ts:20-61`、`services/voice/mlx_server.py:41-119`、`src/server/routes/games.ts:414`、`.env.example:26-28`。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 把 12 个内置声线 vs RFC 的 8 个档案同步到规格/变更记录，或让测试改为只断言“每局抽出的 8 个声线唯一”；现在断言 12 全部唯一但没走开局。
+- `claimNear` 绑定本次发言的 thought；不要从未来轮次拿 claim。`resumeBlockedAudio` 非 `NotAllowedError` 失败时应回退并复位 `blockedRef`。
+- 结果缓存与取消：对 `voiceAudio` 请求加 AbortSignal，或服务端缓存/去重，避免预取与跳句后旧推理占住 `_inference_lock`。
+- 真实 sidecar 的 `/health`、缓存命中、超时 503 路由可各补一条独立服务测试；CR-022 的“可见回退提示”若仍要求，补上 UI 并在 RFC 写明。
+- 同步 `RULES.md` 的 RUL 计数与依赖/命令登记，以及 `TEST-STRATEGY.md` 的版本头与 `Exists?` 列。

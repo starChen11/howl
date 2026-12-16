@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.178 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
+> 版本 v2.179 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.13 · 最后更新 2026-12-16
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -65,7 +65,7 @@
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Implemented |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60, F61 | Large | In progress |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
-| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Implemented |
+| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
 
@@ -1338,10 +1338,20 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 |---|---|---|---|
 | **C-239** | RFC-024 声明的直接前置是 **RFC-004** 与 RFC-022。RFC-022 已是 `Implemented`，但 RFC-004 在 `RFCS.md` 的 Status 是 **`Spec changed`**，按 `AGENTS.md` 硬规则 2 字面上不满足「前置必须是 `Implemented` / `Reviewed`」。RFC-004 的代码早已落地，且后续 RFC-005/017/019/020/022 都在其上继续扩展；本次只新增 `DAY_LAST_WORDS` 插入点，不改 RFC-004 的验收口径 | **按用户明确指令实施**：用户在本轮直接要求完整实现 RFC-024、更新文档并提交，确认了 10 条遗言规则；RFC-004 的既有路径（夜间结算、`DAY_ANNOUNCE`、`DAY_LYNCH`、警徽移交、胜负判定）都有回归测试。此条为流程状态记录，不是代码缺陷；若 RFC-004 后续变更，RFC-024 需同步复核 | `RFCs/RFC-024-last-words.md` 头部、`RFCS.md` §2 状态表、`TEST-STRATEGY.md` RFC-024 小节、`changes/CHANGE-REQUEST-018.md` |
 
+### 8.65 RFC-027 Round 1 评审登记的开放冲突（2026-12-16）
+
+> 由 `/review-rfc 027` 登记；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 1。**RFC-027 本轮有 4 项阻塞，Status = `Changes requested`。**
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-241** | RFC-027 声明 `Depends on: RFC-025`，但 `RFCS.md:66` 的 RFC-025 仍是 `In progress`，且 `reviews/` 没有 `REVIEW-RFC-025.md`；`changes/CHANGE-REQUEST-022.md:90` 要求先补 RFC-025 的收尾。RFC-027 的 Implementation Notes 没有用户豁免记录 | **阻塞 RFC-027**：先让 RFC-025 进入 `Implemented` 并独立评审为 `Reviewed`，或把用户的明确豁免写入 RFC/冲突表。按 `AGENTS.md` 硬规则 2 当前不能把 RFC-027 置 `Reviewed` | `RFCs/RFC-027-ai-voice-persona-delivery.md:4`、`RFCS.md:66`、`RFCs/RFC-025-voice-playback-sync.md:7`、`changes/CHANGE-REQUEST-022.md:90`、`reviews/REVIEW-RFC-027.md` B1 |
+| **C-242** | RFC-027 §3.1/§3.2 与 AC2 写 8 个内置声线档案，实现是 12 个（`src/server/voice/profiles.ts:15-78`、`Implementation Notes:101-102`）；每局仍只抽 8 个不同人格，声线仍互不相同，但数量契约未同步 | **非阻塞**：由 `/manage-changes` 或规格修订把 8 改成 12（并把 AC2 的测试期望写清），或明确保留 8 的旧口径 | `RFCs/RFC-027-ai-voice-persona-delivery.md:35,40-42,85`、`src/server/voice/profiles.ts:15-78`、`tests/server/voice-profiles.test.ts:8-18` |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-16 | v2.179 | RFC-027 Round 1 评审（Status → `Changes requested`）：门禁全绿（114 files / 1067 tests + meta 7 / 35；e2e 18 passed），但前置 RFC-025 仍是 `In progress`、AC3 语境输入与测试缺失、AC4/AC8 的 HTTP/fake-sidecar 全链没有测试锁（M3/M5 全绿）、缓存/`HOWL_TTS_ENABLED`/超时 503 契约未落地；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) |
 | 2026-12-15 | v2.176 | RFC-027 接通本地 CosyVoice 3 sidecar 与 `voiceAudio` 路由/客户端音频路径；首句真实 WAV 已验证，M2 CPU 合成 RTF≈4.4，待性能与评审收尾 |
 | 2026-12-15 | v2.175 | RFC-027 开始实现（Status → In progress）：声线档案与语境演绎指令模块已落地，TTS sidecar/路由/客户端音频队列待做 |
 | 2026-12-15 | v2.174 | CR-022：新增 RFC-027（F65，Large，Planned）——本地 CosyVoice 3 sidecar、8 个内置声线、人格/语境 instruction、`<audio>` 队列；参考音频为里程碑 B |
