@@ -763,3 +763,103 @@ $ git diff --name-only 7ff6929..HEAD -- src tests TEST-STRATEGY.md
 - 补 `audio.onerror` / 非 `NotAllowedError` 的 `play()` 拒绝回退浏览器语音的常驻测试，以及「浏览器语音也失败 → off」的终态锁。
 - 按 TEST-STRATEGY 落 orchestrator 行为测试（AI 不等、`playerAction` 等待、心跳保持、15 秒放行）、phase-timer 的 gate 后计时、voice-queue 的点击/Enter/空格/队列空 `played`、voice-visibility、e2e，并把 `Exists?` 改实际。
 - 处理 Round 1 起遗留的 console.log / 未用 `lastSeq` /「第 i / n 条」/ ResultModal autoFocus / `/timer` 起点差异。
+
+## Round 7 -- 2026-12-16
+
+**复核对象**：HEAD `23b2ec8`（Round 6 复核点 `f8b5480`；新增 `8377fa5` 两个测试文件的补充与 `23b2ec8` 重新送审）。**窄复核**：按 lead 指令只逐条复核 Round 6 列出的 B7 测试缺口；B1 / B2 / B4 / B5 / B6 与 C-245 / C-246 已闭合，本轮不重开。**结论：仍为 `Changes requested`**——本轮新增的三项断言有牙：心跳等待期间未 settle、空格分支、`speak()` 抛错；但 5/10 仍 planned，AC2 心跳续期与 AC5 的 cancel 锁仍漏，F61 及 TEST-STRATEGY 的其余 Round 6 缺口均未动。
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，Node `v22.22.2`，pnpm `10.33.0`；HEAD `23b2ec8`，开工时与探针全部恢复后 `git status --porcelain` 均为空；本轮未做 `git commit`。
+
+```text
+$ pnpm typecheck
+（无诊断，exit 0）
+
+$ pnpm lint
+（无诊断，exit 0）
+
+$ pnpm format:check
+All matched files use Prettier code style!（exit 0）
+
+$ pnpm build
+（client + server 均 built，exit 0）
+
+$ pnpm test
+ Test Files  116 passed (116)
+      Tests  1078 passed (1078)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+
+$ pnpm test:e2e
+  18 passed (4.1m)
+（exit 0）
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒
+```
+
+- `git diff --name-only f8b5480..HEAD -- src` 与 `-- TEST-STRATEGY.md` 均为空。`git diff --name-status f8b5480..HEAD -- tests TEST-STRATEGY.md` 只有 `tests/client/voice-stage.test.tsx`、`tests/server/voice-gate.test.ts` 两处测试改动（`8377fa5`）；其余改动只有 `e364152` 的上一轮评审文档与 `23b2ec8` 的重新送审文档（`RFCS.md`、`RFCs/RFC-025-voice-playback-sync.md`、`reviews/REVIEW-RFC-025.md`），无产品源码变更。
+- 测试数字 116 files / 1078 tests（比 Round 6 多 1 条：`speak()` 抛错）+ meta 7 / 35；e2e 18 passed；selfplay 1 局。未做真实声卡实听。
+
+### 2. Round 6 的 B7 逐条复核
+
+**未闭合。** Round 6 点名的三项新增断言本轮有牙（M-R7-1 / 3 / 6 打红），但 B7 整体仍缺 5/10 planned、F61 等；逐条如下：
+
+| Round 6 缺口 | 本轮事实（HEAD） | 判定 |
+|---|---|---|
+| AC1：orchestrator 行为测试缺失；只有可被注释绕过的 wait 源码守卫 | `tests/server/orchestrator-voice.test.ts` 仍不存在；`TEST-STRATEGY.md:636` 仍 `planned`。M-R7-5 注释掉 `src/server/orchestrator.ts:1077` 的 wait 后 `voice-wait-placement.test.ts` 仍 **1 passed** | ❌ |
+| AC2：只断言 `played` 后 resolve，中途不查 pending（M-R6-1） | `tests/server/voice-gate.test.ts:16-33` 新增 `settled` 标记，5s / 10s 各断言仍为 `false`；M-R7-6 把到期条件改 `if (true)` → **1 failed / 3 passed**，Round 6 点名的 M-R6-1 已闭合。但用例只在 5s 心跳后再走到 10s，从未跨过 15s；M-R7-4 让心跳不再刷新 `lastSeen` → **4 passed**，心跳续期仍无锁 | ⚠️ 部分 |
+| AC4：phase-timer 无 voice / gate 后计时断言 | `grep -nEi 'voice\|VoiceGate\|startedAtOverride' tests/server/phase-timer.test.ts` 无命中；`TEST-STRATEGY.md:639` 仍 `planned` | ❌ |
+| AC5：空格分支无锁（M-R6-2） | 用例扩成 3 条消息，点击→第二条、Enter→第三条、空格清掉第三条；M-R7-1 删 `VoiceStage.tsx:322` 的 `' '` 分支 → **1 failed / 12 passed**，空格分支已锁。但 `TEST-STRATEGY.md:640` 的计划行仍只写「点击/Enter」，删掉的空格要求仍未恢复 | ✅ 行为 / ❌ 计划 |
+| AC5：「停当前」的 cancel 断言仍无锁（M-R6-3） | 新增 `const cancel = vi.spyOn(...); expect(cancel).toHaveBeenCalled()`（`tests/client/voice-stage.test.tsx:242,265`），M-R7-2 删 `VoiceStage.tsx:267` 的 advance 内 `cancel()` 后仍 **13 passed**。原因是换句时 `useEffect` 清理在 `VoiceStage.tsx:233` 也调 `cancel()`；该断言被 cleanup 满足，不能区分 advance 自己的取消调用 | ⚠️ 断言在但无区分力 |
+| AC6：`speak()` 抛错分支无锁（M-R6-5） | 新增 `tests/client/voice-stage.test.tsx:186-202`：`speak()` 抛错时不崩、`voiceStatus('g','off',0)`、退出舞台。M-R7-3 把 `VoiceStage.tsx:175-177` 的 catch 改成 rethrow → **1 failed / 12 passed**，该分支已锁；此前已接受的无语音 / `onerror` 两条仍通过 | ✅ |
+| AC7：voice-visibility 缺失 | `tests/server/voice-visibility.test.ts` 仍不存在；`TEST-STRATEGY.md:642` 仍 `planned` | ❌ |
+| AC8：引擎行仍 `planned` | 未改；`TEST-STRATEGY.md:643` 仍 `planned`，本轮全量套件绿不等于该行已回填 | ❌ |
+| AC10：e2e 语音流程缺失 | `tests/e2e/voice.spec.ts` 仍不存在；`TEST-STRATEGY.md:645` 仍 `planned` | ❌ |
+| F61 / C-243：`SpeechRecognition` 无自动化 | 无新测试；`grep -rn "SpeechRecognition" tests` 无命中，`SpeechInput` 仍只在组件 / a11y 渲染测试出现；C-243 仍 Open | ❌ |
+| TEST-STRATEGY 总览数字仍不符 | `TEST-STRATEGY.md:139` 仍为 `10 \| 0 \| 10`，与本节 5 existing / 5 planned 不符；`TEST-STRATEGY.md` 本轮无 diff | ❌ |
+
+**5/10 仍 `planned`**：第 1、4、7、8、10 行（`TEST-STRATEGY.md:636-645`）。Round 6 已接受的第 3、9 行及本轮新闭环的第 6 行不再重查；AC2 / AC5 仍是部分覆盖。**F61（C-243）仍无任何自动化验证。**
+
+变异探针（目标串均先断言恰好 1 处；探针后源码从 `/tmp/review-rfc025-r7-backup/` 恢复；三文件 SHA-256 逐个核对 OK，`git status --porcelain` 为空；恢复后定向复跑 3 files / 18 tests 全绿）：
+
+| 探针 | 注入 | 定向测试 | 结果 | 判定 |
+|---|---|---|---|---|
+| M-R7-1 | `VoiceStage.tsx:322` 去掉 `event.key === ' '` | `tests/client/voice-stage.test.tsx` | **1 failed / 12 passed** | AC5 空格分支已锁 |
+| M-R7-2 | `VoiceStage.tsx:267` 删 advance 内的 `window.speechSynthesis?.cancel()` | `tests/client/voice-stage.test.tsx` | **13 passed** | cancel 断言仍被 `:233` cleanup 满足 |
+| M-R7-3 | `VoiceStage.tsx:175-177` 的 catch 改 rethrow | `tests/client/voice-stage.test.tsx` | **1 failed / 12 passed** | AC6 `speak()` 抛错已锁 |
+| M-R7-4 | `voice.ts:18` 的 `lastSeen` 只在首次设置（心跳不续期） | `tests/server/voice-gate.test.ts` | **4 passed** | 心跳跨 15s 续期仍无锁（本轮新缺口） |
+| M-R7-5 | 注释 `orchestrator.ts:1077` 的 `await deps.voiceGate?.waitForPlayback();` | `tests/server/voice-wait-placement.test.ts` | **1 passed** | 源码 wait 守卫仍可绕过（同 M-R6-6） |
+| M-R7-6 | `voice.ts:38` 到期条件改 `if (true)`（同 M-R6-1） | `tests/server/voice-gate.test.ts` | **1 failed / 3 passed** | M-R6-1 已闭合 |
+
+**补充说明**：M-R7-4 的 5s 心跳后只再推进 5s（总时长 10s）就 `played`，因此测不到心跳是否把 15s 截止时间往后延；要让「正常长语音不被固定时长切断」有锁，应在一次心跳后推进到 16s 以上并断言 Promise 仍不 settle，再 `played`。M-R7-2 则要区分 `advance()` 的同步取消与 effect cleanup 的取消；若 team 认为同一 commit 的 cleanup 已等价，应把这条登记为等价变异并去掉重复调用，而不是用 `toHaveBeenCalled()` 冒充已覆盖。
+
+### 3. 冲突与文档
+
+- **C-243 仍 Open**（F61 无 AC / 无测试，B7）；**C-244 仍 Open**（§2 措辞澄清未做）；**C-241 仍 Open**：RFC-025 仍不能置 `Reviewed`，RFC-027 继续受前置约束。C-245 / C-246 已在 Round 6 确认 Closed，不重开。
+- 本轮未发现新冲突。`23b2ec8` 只把 RFC-025 状态改回 `Implemented` 并补了 Round 6 送审说明；本轮复核按 B7 未闭合改回 `Changes requested`，并把 `RFCS.md` 升到 v2.187（补 Round 7 登记与变更历史）。实现方没有更新 `TEST-STRATEGY.md`，5/10 planned、总览 `10 | 0 | 10` 与第 5 行漏掉空格仍是未收口的文档簿记。
+- 非阻塞、仍待处理（沿用 Round 6，不重开）：`VoiceStage.tsx:91-95` 的生产 `console.log`、`voice.ts:11,16` 只写不读的 `lastSeq`、§4.2「第 i / n 条」、`ResultModal.tsx:41` autoFocus、`GET /api/games/:id/timer` gate 后起点差异、`audio.onerror` / 非 `NotAllowedError` 的 `play()` 拒绝 / 浏览器语音也失败→off 终态无常驻测试，以及 `RFC-025:17` / `CR-022:61` / PRD FR-49 / FEATURES F65 AC5 的残留旧措辞。
+
+### 4. 评审结论
+
+- **RFC Adherence**：NEEDS WORK —— B7 未闭合：5/10 planned，AC2 心跳续期 / AC5 cancel 仍漏，F61 无测试，Round 6 的 TEST-STRATEGY 簿记未改；本轮新闭环的是 AC2 的即时放行断言、AC5 空格分支与 AC6 `speak()` 抛错。
+- **RULES Compliance**：NEEDS WORK —— TEST-1（B7）。
+- **Security**：PASS（未重开，沿用 Round 1 结论）。
+- **Performance**：PASS（未重开，沿用 Round 1 结论）。
+- **Maintainability**：NEEDS WORK —— M-R7-2 / 4 / 5 仍绿；cancel 断言被 cleanup 遮盖；AC2 尚未跨过 15s 截止时间。
+
+**Overall Risk Level: High**
+
+**Summary**：Round 7 门禁全绿（typecheck / lint / format / build；116 files / 1078 tests + meta 7 / 35；e2e 18 passed；selfplay 1 局；`src` 无 diff）。`8377fa5` 新增的未 settle 断言、空格分支与 `speak()` 抛错用例都经变异验证有牙；但 B7 仍未闭合：5/10 仍 planned，F61 无自动化，phase-timer / visibility / e2e / orchestrator 行为测试仍缺，M-R7-5 仍可注释绕过 wait 守卫。新增的 cancel 断言被 effect cleanup 满足，心跳续期也仍无锁。**不能置 `Reviewed`；RFC-025 / RFCS.md 状态回到 `Changes requested`，C-241 继续 Open。**
+
+**Blocking Issues**：
+
+1. **B7 / TEST-1** —— `TEST-STRATEGY.md` 5/10 仍 `planned`（1、4、7、8、10）；`orchestrator-voice.test.ts`、`voice-visibility.test.ts`、`e2e/voice.spec.ts` 仍缺，`phase-timer.test.ts` 仍无 voice 断言；F61（C-243）无测试；M-R7-5（wait 源码守卫 1 passed）仍可绕过。AC2 的 M-R6-1 已修，但 M-R7-4（心跳不续期 4 passed）证明 15s 长语音仍无锁；AC5 的 M-R6-2 已修，但 M-R7-2（删 advance 内 cancel 13 passed）仍无区分力，且 `TEST-STRATEGY.md:640` 未恢复「空格」要求、`:139` 总览数字仍错。本轮新闭合：M-R7-1 / 3 / 6 打红。
+
+**Improvement Suggestions（非阻塞）**：
+
+- 给 AC2 补「跨过 15s 仍 pending」：一次 `playing` 心跳后 `advanceTimersByTimeAsync(16_000)` 再断言 `settled === false`，然后 `played`；或循环 3 次 5s 心跳后断言仍未 settle。
+- 给 cancel 一个可区分断言：用 `mockClear` 后按动作检查取消次数 / 旧 utterance 状态，或接受 cleanup 等价并删除 `advance()` 里的重复 cancel；同时把 `TEST-STRATEGY.md:640` 的计划文本补回「点击 / Enter / 空格」。
+- 回填 `TEST-STRATEGY.md:139` 的 RFC-025 总览为 10 / 5 / 5（或按实际重新计数），并补 AC1 / 4 / 7 / 8 / 10、F61 的测试或走 `/manage-changes` 明确调整范围。
