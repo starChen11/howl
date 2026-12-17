@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.221 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.222 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -42,7 +42,7 @@
 | [RFC-001](RFCs/RFC-001-project-scaffold-and-shared-contracts.md) | 工程骨架与共享契约 | F43 | Low | Reviewed |
 | [RFC-002](RFCs/RFC-002-engine-core-state-events-seed-effects.md) | 引擎内核：状态机、事件流、种子与效果管道 | F2, F7, F38, F44 | High | Reviewed |
 | [RFC-003](RFCs/RFC-003-roles-night-phase-and-strict-rules.md) | 板子分配、夜晚阶段与严格规则 | F1, F3, F8 | Medium | Reviewed |
-| [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Spec changed |
+| [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Changes requested |
 | [RFC-005](RFCs/RFC-005-wolf-self-expose-and-night-chat.md) | 狼人自曝与夜间私聊 | F9, F10 | Medium | Spec changed |
 | [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Spec changed |
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Spec changed |
@@ -1576,10 +1576,22 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 
 > 由 `/review-rfc 002` 执行；完整证据见 [`reviews/REVIEW-RFC-002.md`](reviews/REVIEW-RFC-002.md) Round 6。**按 lead 指令只复核 Round 5 的 C-256 / C-257 是否闭合与 `7ca8a25` 是否引入回归，旧已通过项不重查。** 评审时 HEAD `7ca8a25`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，定向 3 files / 44 tests、首轮 unit+client 120 files / 1173 tests 全绿，单跑 coverage 962 tests / 95.98% lines / 87.97% branches；**C-256 Closed**（`SAMPLE_ACTIONS_BY_TYPE` 18 个 action 全覆盖，`satisfies Record<Action['type'], Action>` 编译期穷举：删 `WOLF_READY` → tsc exit 2 / TS1360；`reduce` 对 `SHERIFF_SIGNUP` 的上一轮逃逸探针现在 1 failed / 26 passed）；**C-257 Closed**（RFC-002 §2.8 的 10 / 5 / 13 delta、半票 2 / 3、`pendingDeaths`、警长派生状态与 §6 / §8.4–§8.7、TEST-STRATEGY、旧注释同步 27 / 18 / 39，脚本反查一致、无旧计数残留）。环境记录：首轮 meta coverage 子进程在系统高负载下 180s 超时，另一次全量重跑有 2 条无关 unit 用例 5s 超时；单跑 coverage 与 meta coverage 均通过，非本次改动回归。**0 条阻塞 → RFC-002 Status = `Reviewed`**。
 
+### 8.104 RFC-004 Round 5 窄复核（Spec changed 后，2026-12-17）
+
+> 由 `/review-rfc 004` 执行；完整证据见 [`reviews/REVIEW-RFC-004.md`](reviews/REVIEW-RFC-004.md) Round 5。**按 lead 指令只核对导致 `Spec changed` 的共享契约 / 引擎变更（CR-014 / RFC-020 的 PK 发言，CR-016 / RFC-022 的警长 / 1.5 票 / 定序 / 归票 / 移交，CR-018 / RFC-024 的遗言，以及并入后的 27 / 18 / 39 共享契约），Round 1–3 已关闭旧项不重查。** 评审时 HEAD `3813167`，工作树 clean；门禁 typecheck / lint / format:check / build exit 0，定向 7 files / 113 tests 全绿；全量 unit+client 首轮 1 failed / 119 passed files（`tests/server/turn-gate.test.ts:78` 的 1ms 计时抖动，与 RFC-004 无关；单文件复跑 7/7 passed），meta 7 / 35 passed；未跑 e2e / selfplay / coverage。**结论：Changes requested，不能恢复 `Reviewed`。**
+
+| # | 冲突 | 处理 / 待裁决 | 状态与痕迹 |
+|---|---|---|---|
+| **C-258** | **RFC-004 正文仍是 Round 3 的旧规格。** 自 `c95dd80` 起只新增 8 行（§8.10 `:287-289` 与 CR-016 一行 `:291-293`）：§2.3 `:48` 仍写 Phase 14 个（现行 `PHASES` 27），§2.2 `:42` / AC-1 `:108` 仍写单一顺时针（现行有 `DAY_SHERIFF_ORDER` 方向 / 起点与 `DAY_SHERIFF_FINAL_SPEECH` 归票），§2.3 `:53` / AC-8 `:116` 仍写平票直接 `DAY_VOTE_RUNOFF`（现行先 `DAY_PK_SPEECH`），§2.4 `:63-66` 漏掉 `DAY_LAST_WORDS`、`DAY_BADGE_TRANSFER` 与警长流程，§2.3 未提 1.5 票 / `countedVotes` / `sheriffSeat`，`Rules` 头 `:5` 缺 RUL-16 / 18 / 19 且仍列已 `[REMOVED]` 的 RUL-10。`TEST-STRATEGY.md:231,235,239` 的 RFC-004 行同样还是旧计划 | **阻塞 RFC-004**：把 CR-014 / 016 / 018 的 delta 收进 RFC-004 §2.1–§2.5 / AC-1 / AC-6 / AC-8 / Rules 头 / §8（不重开 RFC-020 / 022 / 024 已通过结论）；`TEST-STRATEGY.md` 的 RFC-004 行同步并交叉引用新 RFC 小节 | `RFCs/RFC-004...:5,19,42,48,53,63-66,108,114,116,191-207,287-293`、`src/shared/domain.ts:48-86`、`src/engine/phases/vote.ts:144,267-268`、`src/engine/phases/day.ts:187-232,267-275`、`src/engine/phases/lynch.ts:47-55`、`src/shared/votes.ts:11-15`、`src/shared/events.ts:216-220`、`RULES.md:250-253`、`TEST-STRATEGY.md:231-243`；`reviews/REVIEW-RFC-004.md` Round 5 **Open** |
+| **C-259** | `TEST-STRATEGY.md:231` 仍写「16 条 AC + 1 条 C-31 补充」，`:235` 的 1–4 行仍写单一循环，`:239` 的 8–9 行仍写并列进重投，且无 PK / 1.5 票 / 归票 / 遗言 / 警长选序行；同一节因此描述的是已不存在的旧行为（RFC-020 / 022 / 024 的测试行只在各自小节） | **阻塞 RFC-004**：与 C-258 同一提交回填 RFC-004 的 TEST-STRATEGY 行，至少改写 `:235` / `:239` 并对 delta 交叉引用 RFC-020 / 022 / 024 小节 | `TEST-STRATEGY.md:231-245`、`reviews/REVIEW-RFC-004.md` Round 5 **Open** |
+
+**代码 / RULES 对账通过**：`RUL-16` / `RUL-18` / `RUL-19` 与现行 `vote.ts` / `day.ts` / `sheriff.ts` / `last-words.ts` 一致；`PHASES` / `ACTION_TYPES` / `GAME_EVENT_TYPES` 实测 27 / 18 / 39。反向探针：平票去掉 PK 直达重投 → `tests/engine/vote.test.ts` 2 failed / 10 passed；警长半票 3→2 → `tests/shared/votes.test.ts` + `tests/engine/sheriff.test.ts` 3 failed / 49 passed；探针均从 `/tmp/rfc004-r5-probe/` 恢复、源文件 SHA-256 一致、工作树 clean。未改 `src/` / `tests/` / `RULES.md` / `PRD.md` / `FEATURES.md`，未 commit。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.222 | RFC-004 Round 5 窄复核（Spec changed 后，Status → `Changes requested`）：只核对 CR-014 / 016 / 018 的共享契约 / 引擎 delta；代码与 RULES 一致（探针 PK 直达重投 → vote 2 failed / 10；半票 3→2 → 2 files 3 failed / 49；均恢复 SHA-256 一致、工作树 clean），但 RFC-004 正文仍写 14 phase / 单一顺时针 / 平票直接重投 / 没有遗言或警长流程（`c95dd80..HEAD` 只新增 8 行）——**C-258**；`TEST-STRATEGY.md` 的 RFC-004 行仍是旧计划——**C-259**。门禁 typecheck / lint / format:check / build exit 0，定向 7 files / 113 tests 全绿；全量 unit+client 首轮 1 failed / 119 passed files（turn-gate 1ms 计时抖动，单跑 7/7 passed），meta 7 / 35 passed；未跑 e2e / selfplay / coverage；不能恢复 `Reviewed`；详见 [`reviews/REVIEW-RFC-004.md`](reviews/REVIEW-RFC-004.md) Round 5 |
 | 2026-12-17 | v2.221 | RFC-002 Round 6 窄复核（Status → `Reviewed`）：C-256 / C-257 均闭合；18 个 action 样本 + `satisfies Record<Action['type'], Action>` 编译期穷举（删 `WOLF_READY` → tsc exit 2 / TS1360）与 `ACTION_TYPES` 运行期等值锁；`reduce` 对 `SHERIFF_SIGNUP` 的探针 1 failed / 26 passed（探针恢复 SHA-256 一致）；RFC-002 §2.8 / §6 / §8.4–§8.7 与 TEST-STRATEGY / 旧注释同步 27 / 18 / 39；门禁 typecheck / lint / format:check / build exit 0，定向 3 files / 44 tests、首轮 unit+client 120 files / 1173 tests、单跑 coverage 962 tests（95.98 / 87.97）；meta 的 coverage 子进程曾因机器高负载 180s 超时，单跑通过（环境记录，非回归）；详见 [`reviews/REVIEW-RFC-002.md`](reviews/REVIEW-RFC-002.md) Round 6 |
 | 2026-12-17 | v2.220 | RFC-002 Round 5 阻塞修复（Status → `Implemented`）：C-256 AC-1 的 `SAMPLE_ACTIONS` 补全到 18 个 action（编译期穷举 + 反向探针 SHERIFF_SIGNUP 1 failed / 26 passed）；C-257 RFC-002 §2.8 写 CR-016 / RFC-022 delta（10 phase / 5 action / 13 event、countedVotes 半票、pendingDeaths、警长派生状态），§6 / §8.4–§8.6 / TEST-STRATEGY / 旧注释同步到 27 / 18 / 39 与现行数字；typecheck exit 0、受影响 3 files / 44 tests、unit+client 120 files / 1173 tests + meta 7 / 35、coverage 95.98 / 87.97；未改 reviews；详见 §8.102 |
 | 2026-12-17 | v2.219 | RFC-002 Round 5 窄复核（Spec changed 后，Status → `Changes requested`）：只核对共享契约 / 引擎变化；typecheck / lint / format:check / build exit 0，unit+client 120 files / 1164 tests + meta 7 / 35、coverage 95.98 / 87.97；**C-256** AC-1 action 样本仍 10 个漏 8 个现行 action，`reduce` 仅对 `SHERIFF_SIGNUP` 改坏后 1164 tests 仍绿（探针恢复，SHA-256 一致）；**C-257** RFC-002 正文 / §8.4–§8.6 / TEST-STRATEGY 仍写 14 phase / 10 action / 空 handler 与旧覆盖率，CR-016 只在 §8 末留一行；不能恢复 `Reviewed`；详见 [`reviews/REVIEW-RFC-002.md`](reviews/REVIEW-RFC-002.md) Round 5 |

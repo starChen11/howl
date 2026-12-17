@@ -741,3 +741,112 @@ REALISH {"day":2,"diedLastNight":[3,7],"speechStartSeat":4}
 - **Round 1 / 2 已关闭项**：按用户要求本轮不重查；它们的证据保留在对应轮次，不构成本轮的「已验证」声明。
 
 **本次评审对仓库的改动**：追加本 Round 3 到 `reviews/REVIEW-RFC-004.md`；把 `RFCS.md` 的 RFC-004 状态改为 `Reviewed`，C-31 标为 Closed（并修正该行此前的 5 单元格结构），版本 +1 并追加变更历史。没有改 `src/`、`tests/`、`RULES.md`、`PRD.md`、`FEATURES.md`；没有 commit；所有变异探针已恢复，`git status --porcelain` 只剩这两个文档文件。
+
+---
+
+## Round 5 -- 2026-12-17（Spec changed 后窄复核）
+
+> 按 lead 的指令执行 `/review-rfc 004`：**只核对导致 RFC-004 `Spec changed` 的共享契约 / 引擎变更**——CR-014 / RFC-020 的放逐平票 PK 发言，CR-016 / RFC-022 的警长、半票、定序 / 归票、警徽移交，CR-018 / RFC-024 的首夜与放逐遗言——以及并入后的现行 27 / 18 / 39 共享契约，是否与 RFC-004 正文、RULES、代码和测试一致。Round 1–3 已关闭旧项不重查。
+> 评审时 HEAD `3813167`，工作树 clean（开始时与结束时）。权威顺序：`PRD.md > FEATURES.md > RULES.md > RFC > 计划`。
+> **结论：Changes requested · Overall Risk Level: Medium。不能恢复 `Reviewed`。** 现行代码与 RULES 的新流程一致，新流程的测试也能被反向探针打红；但 **RFC-004 正文仍是 2026-11-18 的旧规格**，与 CR-014 / 016 / 018 之后的 RULES、代码、已有 RFC 直接矛盾。这是文档阻塞，不是要求重开已通过的 RFC-020 / 022 / 024。
+
+### R5.1 门禁实跑（真实）
+
+本机 macOS / Node 22 / pnpm 10.33.0，评审期间未提交、未改 `src/`（探针除外，均已恢复）。
+
+```
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style! exit 0
+$ pnpm build        → vite client + server build OK, exit 0
+
+$ pnpm exec vitest run --project unit \
+    tests/engine/day.test.ts tests/engine/vote.test.ts tests/engine/lynch.test.ts \
+    tests/engine/win.test.ts tests/engine/full-game.test.ts \
+    tests/engine/sheriff.test.ts tests/engine/last-words.test.ts
+  → Test Files 7 passed (7) · Tests 113 passed (113)
+
+$ pnpm test
+  → 首轮 unit+client：Test Files 1 failed | 119 passed (120)；
+    Tests 1 failed | 1172 passed (1173)；Duration 1027.92s
+    唯一失败：tests/server/turn-gate.test.ts:78（expected 1 to be <= 0；计时边界 1ms 抖动，
+    与 RFC-004 的契约 / 引擎无关；`pnpm test` 因 `&&` 未继续跑 meta）
+  → 单文件复跑 tests/server/turn-gate.test.ts：7 passed (7)
+
+$ pnpm exec vitest run --project meta
+  → Test Files 7 passed (7) · Tests 35 passed (35)
+```
+
+未跑 e2e / selfplay / 覆盖率（本轮只读文档与既有契约，未改运行时；且 lead 只要求窄复核）。`pnpm test` 首轮的那一条 timing 失败按环境抖动记录，不当作 RFC-004 回归；没有声称全套 `pnpm test` 一次全绿。
+
+### R5.2 对账：现行契约 vs RFC-004 正文
+
+现行共享契约（`pnpm exec tsx` 实测）：`PHASES.length === 27`、`ACTION_TYPES.length === 18`、`GAME_EVENT_TYPES.length === 39`。RFC-001 Round 6 已把 27 / 18 / 39 同步，RFC-004 没有跟上。
+
+| # | 现行共享契约 / 引擎（证据） | RFC-004 正文现状（证据） | 判定 |
+|---|---|---|---|
+| 1 | `PHASES` 27 个（`src/shared/domain.ts:48-86`）；新增的白天相关相位包括 `DAY_SHERIFF_SIGNUP`、`DAY_SHERIFF_SPEECH`、`DAY_SHERIFF_WITHDRAW`、`DAY_SHERIFF_VOTE`、`DAY_SHERIFF_PK`、`DAY_SHERIFF_RUNOFF`、`DAY_SHERIFF_RESULT`、`DAY_LAST_WORDS`、`DAY_BADGE_TRANSFER`、`DAY_SHERIFF_ORDER`、`DAY_SHERIFF_FINAL_SPEECH`、`DAY_PK_SPEECH`；`transitions.ts` 覆盖全部 27 | §2.3 `:48` 仍写「`Phase` 保持 RFC-001 AC-5 的 **14 个**」； §2.2 / §2.4 只列 `DAY_SPEECH` / `DAY_VOTE` / `DAY_LYNCH` / `DAY_HUNTER_SHOOT` | **硬数字错、相位集不完整**（14 → 27） |
+| 2 | 首夜 `NIGHT_RESOLVE` 进入 `DAY_SHERIFF_SIGNUP`（`src/engine/phases/night.ts:83-94`），首夜死亡延后到 `DAY_ANNOUNCE` 才落地（`dayAnnounceEntry` 的 `firstNight` 分支）；之后才是 `DAY_ANNOUNCE` → `DAY_STARTED` | §2.1 `:19` 仍写「夜晚结算完成后进入 `DAY_ANNOUNCE`…立即产出 `DAY_STARTED`」 | 流程缺口：漏掉首夜竞选、首夜死亡延后、以及 `DAY_LAST_WORDS` |
+| 3 | `speechOrder` 按 `speechDirection` / `SHERIFF_ORDER_CHOSEN` 定起点方向（`src/engine/phases/day.ts:187-232`；`apply.ts:182-189` 覆盖 `speech.startSeat` 与 `speechDirection`）；`DAY_SPEECH` 正常轮转后警长再进 `DAY_SHERIFF_FINAL_SPEECH`（`day.ts:267-275`）；PK 只允许并列者（`day.ts:213-223`） | §2.2 `:42` 与 AC-1 `:108` 仍写「发言顺序为**单一顺时针循环**，每轮恰好遍历所有存活席位一次」；没有警长定序 / 归票、没有 PK 范围 | 对无警长回退路径成立，但被写成无条件规则；与 RUL-18 / RFC-022 §3.2 矛盾 |
+| 4 | 放逐票按半票整数折算：普通票 2、警长 3（`src/shared/votes.ts:11-15`）；`VOTE_REVEALED` 新增 `countedVotes` 与 `sheriffSeat` 快照（`src/shared/events.ts:216-220`；`src/engine/phases/vote.ts:115-124`）；平票按折算半票判 | §2.3 `:48` 只说「payload 为完整票型」；AC-6 `:114` 只断言全部投票者与 `abstain`；全文没有 1.5 票 / `countedVotes` / `sheriffSeat` | 漏掉 RUL-18 的 1.5 票与 `VOTE_REVEALED` 现行 payload |
+| 5 | 首轮平票先 `DAY_PK_SPEECH`，并列者各说完才进 `DAY_VOTE_RUNOFF`（`src/engine/phases/vote.ts:144,267-268`；RFC-020 §2） | §2.3 表 `:53` 与 AC-8 `:116` 仍写「并列最高票 → 进入 `DAY_VOTE_RUNOFF`」「出现并列最高票时进入重投」，直接跳过 PK 发言 | **直接矛盾**（RUL-16 / RFC-020） |
+| 6 | 放逐死亡后先第一次 `checkWin`，未终局则进入 `DAY_LAST_WORDS`（`src/engine/phases/lynch.ts:47-55`）；遗言结束后才分流 `DAY_HUNTER_SHOOT` / `DAY_BADGE_TRANSFER` / 入夜（`src/engine/phases/last-words.ts:110-155`）；警长死亡还要移交 / 撕徽、归票阶段等 | §2.4 `:63-66` 的步骤 3 仍写「未分出胜负且出局者是猎人 → 进入 `DAY_HUNTER_SHOOT`」（没有 `DAY_LAST_WORDS`，也没有 `DAY_BADGE_TRANSFER` / `DAY_SHERIFF_ORDER`） | **直接矛盾**（RUL-19 / RUL-18） |
+| 7 | RULES 已含 `RUL-16`（`RULES.md:253`）、`RUL-18`（`:251`）、`RUL-19`（`:250`）；`RUL-10` 已是 `[REMOVED]`（`:243`） | RFC-004 头部 `:5` 的 `Rules` 列表仍是 `RUL-1, RUL-2, RUL-9, RUL-10, RUL-12`：缺 16 / 18 / 19，仍列已移除的 RUL-10 | Rules 元数据过期 |
+| 8 | `TEST-STRATEGY.md:231` 的 RFC-004 小节写「16 条 AC + 1 条 C-31 补充」，`:235`「发言序列单循环不重不漏」，`:239`「并列进重投」；表里没有 PK / 1.5 票 / 归票 / 遗言 / 警长选序的任何行（这些只在 RFC-020 / 022 / 024 自己的小节） | 同一份计划中 RFC-004 行与现行引擎相反 | TEST-STRATEGY 的 RFC-004 行也停在旧规格 |
+| 9 | RFC-004 在 Round 3 基线 `c95dd80` 之后只新增 8 行：§8.10（`:287-289`，CR-014）和末尾的 `CHANGE-REQUEST-016 / RFC-022` 一行（`:291-293`）；`git diff --numstat c95dd80..HEAD -- RFCs/RFC-004...` = `8 0`。§8.4 文件清单、§8.5 的 AC 证据表（`:191-207`）仍是旧证据 | 没有 CR-016 / CR-018 的 Implementation Notes，也没有记录 27 / 18 / 39；DOC-1 的「偏离须记入 Implementation Notes」不满足 | 实施记录缺口（DOC-1） |
+
+#### R5.2.1 代码与 RULES 一侧是对得上的（不是本轮阻塞）
+
+- `RUL-16` 的 PK → 重投：`vote.ts:144`（平票分流）、`vote.ts:267-268`（PK 说完进重投）、`vote.ts:153-163`（重投不能弃权 / 非并列者拒绝），有 `tests/engine/vote.test.ts` 的 `RUL-16 · 平票后的 PK 发言` 用例。
+- `RUL-18` 的 1.5 票 / 警长定序 / 归票 / 移交：`src/shared/votes.ts:11-15`、`src/engine/phases/day.ts:225-232,267-275`、`src/engine/phases/sheriff.ts` 与 `tests/engine/sheriff.test.ts`（48 tests）覆盖；测试名包含「原始票数打平时，警长的 1.5 票让目标唯一最高」「方向写入事件；警长正常轮转发言后额外归票一次」「首夜警长死亡：公布死讯后移交」等。
+- `RUL-19` 的遗言顺序：`src/engine/phases/lynch.ts:55`、`last-words.ts:110-155`、`tests/engine/last-words.test.ts`（16 tests）覆盖首夜 / 放逐 / 猎人 / 终局跳过等路径。
+- 现行共享契约计数已由 RFC-001 Round 6 定为 27 phase / 18 action / 39 event，与 `PHASES` / `ACTION_TYPES` / `GAME_EVENT_TYPES` 实测一致；本轮的错在 RFC-004 还引用旧的 14。
+
+#### R5.2.2 反向探针（确认新契约的测试有牙，探针已恢复）
+
+| 探针 | 注入 | 结果 | 恢复 |
+|---|---|---|---|
+| M-R5-1 | `src/engine/phases/vote.ts:144` 把平票去向从 `DAY_PK_SPEECH` 改成 `DAY_VOTE_RUNOFF` | `tests/engine/vote.test.ts` → **2 failed / 10 passed** | `cp` 备份恢复，SHA-256 `31ceb1cf…5265b` 前后一致；`git diff --quiet` |
+| M-R5-2 | `src/shared/votes.ts:11` 把 `SHERIFF_HALF_VOTES = 3` 改成 `2` | `tests/shared/votes.test.ts` + `tests/engine/sheriff.test.ts` → 2 files，**3 failed / 49 passed** | 恢复，SHA-256 `d5b5a7fd…7503` 前后一致；`git diff --quiet` |
+
+两条探针证明「平票先 PK」「警长 1.5 票」的新契约有会红的回归锁。全部探针结束后 `git status --porcelain` 为空。
+
+### R5.3 维度结论
+
+| 维度 | 结论 | 说明 |
+|---|---|---|
+| 1. RFC 符合度 | **NEEDS WORK（阻塞）** | 新引擎行为本身对得现行 RFC-020 / 022 / 024 与 RULES；但 RFC-004 自身的 §2.1–§2.5、AC 1 / 6 / 8、Rules 头与 §8.5 仍是旧规格，不能作为现行契约而不产生矛盾。 |
+| 2. RULES 合规 | **NEEDS WORK（DOC-1）** | RUL-16 / 18 / 19 的代码与测试通过（上方探针），但 RFC-004 的 Rules 头缺新规则且仍列 `[REMOVED]` RUL-10；Implementation Notes 没有记录 CR-016 / CR-018 的落地证据。 |
+| 3. 安全 | **PASS** | 本轮只看已变更的日间契约；没有新发现泄漏。C-31（死因顺序）是已关闭旧项，本轮不重开。 |
+| 4. 性能 | **N/A** | 本轮无新运行时改动；引擎仍是 9 席纯函数。 |
+| 5. 可维护性 | **NEEDS WORK（阻塞）** | 同一行为现在有三个文档口径：现行代码 / RULES 与 RFC-020/022/024 一致，而 RFC-004 和 TEST-STRATEGY 的 RFC-004 小节是旧口径。 |
+
+**跳过的检查（显式）**：Round 1–3 已关闭的 C-31 / C-32 / C-33 与旧 AC 行为不重查；PRD Product Type 是 game + web app，本 RFC 无 UI / HTTP / LLM / 存储 / 浏览器路径，A11Y / 响应式 / 首屏 / SEO / 认证 / Playwright 冒烟仍 N/A（与 Round 1–3 相同）。e2e / selfplay / coverage 未跑，已在 R5.1 说明。
+
+### R5.4 阻塞项（必须修复才能恢复 `Reviewed`）
+
+#### B-R5-1 / C-258（阻塞）· RFC-004 正文未同步 CR-014 / 016 / 018 后的现行契约
+
+**证据**：R5.2 表第 1–7 项。`git diff --numstat c95dd80..HEAD -- RFCs/RFC-004...` = `8 0`——自 Round 3 以来只追加了 §8.10 一句和 CR-016 一行标题，没有任何 §2 / §5 的正文修改。当前 `RULES.md` 的 RUL-16 / 18 / 19、`PHASES` 27 个、`vote.ts:144` 的 PK 分流、`lynch.ts:55` 的遗言都是已合入并已由 RFC-020 / 022 / 024 复核过的现行事实；RFC-004 仍写 14 phase、「单一顺时针」、平票直接重投、放逐猎人直接开枪。
+
+**修法（必须）**：
+
+1. §2.1 写清首夜「NIGHT_RESOLVE → DAY_SHERIFF_SIGNUP … → DAY_ANNOUNCE」与首夜死亡延后；`DAY_STARTED.speechStartSeat` 只是无警长默认值；
+2. §2.2 改为现行：警长 `DAY_SHERIFF_ORDER` 定起点 / 方向、正常轮转后 `DAY_SHERIFF_FINAL_SPEECH` 归票、`DAY_PK_SPEECH` 仅并列者（引用 RUL-18 / RUL-16，不重写它们）；
+3. §2.3 把平票分支改为 `DAY_PK_SPEECH → DAY_VOTE_RUNOFF`；补 1.5 票（半票整数）与 `VOTE_REVEALED.countedVotes` / `sheriffSeat`；AC-6 / AC-8 / AC-9 同步；
+4. §2.4 在第一次胜负判定后补 `DAY_LAST_WORDS`（RUL-19）以及遗言结束后的 `DAY_HUNTER_SHOOT` / `DAY_BADGE_TRANSFER` / `DAY_SHERIFF_ORDER` 分流（RUL-18）；
+5. §2.3 `:48` 的「14 个」改为现行 27 phase（并说明新增相位）；AC-1 加「无警长回退」限定 / 改为现行规则或显式转由 RUL-18 管辖；
+6. `Rules` 头补 `RUL-16` / `RUL-18` / `RUL-19`，删已移除的 `RUL-10`；§8 加 CR-014 / 016 / 018 的 Implementation Notes（至少写清 delta、证据与现行 AC 口径），§8.5 的旧证据表同步或标为历史；
+7. 不重开 RFC-020 / 022 / 024 的已通过结论；本改动只是把它们的 delta 收进 RFC-004 的现行规范。
+
+#### B-R5-2 / C-259（阻塞）· `TEST-STRATEGY.md` 的 RFC-004 行仍是旧计划
+
+`TEST-STRATEGY.md:231` 仍写「16 条 AC + 1 条 C-31 补充」，`:235` 的 1–4 行仍写单一循环，`:239` 的 8–9 行仍写「并列进重投」；没有 PK / 1.5 票 / 归票 / 遗言 / 警长选序的 RFC-004 行。RFC-020 / 022 / 024 各自新增的测试行存在于别的小节，不能替代本节仍指向旧行为的行。需要与 B-R5-1 同一提交回填（至少把 `:235` / `:239` 改到现行，并在本节加一行「CR-014 / 016 / 018 的 delta 见 RFC-020 / 022 / 024 小节」的交叉引用）。
+
+### R5.5 非阻塞 / 遗留
+
+- `FEATURES.md:65-66` 的 F4 AC-1 / F5 AC-4 仍写「单一顺时针循环」「平票…重投」——与 C-252（RFC-020 Round 1 起 Open）同源，仍待 `/manage-changes` 同步；不属于本轮新阻塞。
+- `RFC-004 §3` 的交付物表与 `§8.4` 的文件清单未列 `src/engine/phases/sheriff.ts` / `last-words.ts`，同属正文同步时可一并补。
+- `RFCS.md` 的 C-33（F7 效果插入点）仍按既有记录 Open，非本轮范围。
+
+**本次评审对仓库的改动**：追加本 Round 5 到 `reviews/REVIEW-RFC-004.md`；把 `RFCS.md` 中 RFC-004 的 Status 由 `Spec changed` 改为 `Changes requested`，新增 §8.104 / C-258 / C-259 与变更历史（版本 +1）。没有改 `src/` / `tests/` / `RULES.md` / `PRD.md` / `FEATURES.md`；没有 commit；两条变异探针已恢复并为 SHA-256 一致；`git status --porcelain` 只剩这两个文档文件。
