@@ -1140,3 +1140,100 @@ PRD Product Type 为 **game（主）+ web app（交付形态）**。本轮只改
 - **Blocking Issues**：C-265（RFC-006 正文 / AC 未同步）、C-266（TEST-STRATEGY RFC-006 小节未同步）、C-267（`DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 无回归锁）。
 - **Improvement Suggestions**：N-R5-1 ~ N-R5-3；既有非阻塞 C-53 / C-57 / C-58 保持原状、本轮不重查。
 - **本次评审对仓库的改动**：仅追加本 Round 5 到本文件、更新 `RFCS.md`（RFC-006 Status → `Changes requested`；新增 C-265 / C-266 / C-267；新增 §8.113 与变更历史 v2.231）。未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-006 正文 / `FEATURES.md`；探针已恢复、工作树除本轮评审文档外干净；没有 `git commit`。
+
+## Round 6 -- 2026-12-17（C-265 / C-266 / C-267 闭环窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-006-r6`，全新上下文；未参与 RFC-006 的实现或此前轮次评审。
+> **评审时 HEAD**：`42544bc`（`fix(rfc-006): close Round 5 narrow review blockers`）；评审前与探针恢复后 `git status --porcelain` 均为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 5 的 **C-265 / C-266 / C-267** 是否闭合，并确认 `42544bc` 无回归；Round 1–5 已通过旧项不重查。
+> **结论**：**三条全部 Closed · 0 条阻塞 · Overall Risk Level: Low → RFC-006 Status = `Reviewed`。**
+> 权威顺序：`PRD.md > FEATURES.md > RULES.md > RFC > 计划`。
+
+### R6.1 门禁与变更面（实跑）
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0（dist/server/index.js 328.77 kB）
+
+$ pnpm test
+  → unit+client: Test Files 123 passed (123) · Tests 1195 passed (1195)
+  → meta:       Test Files   7 passed (7)   · Tests   35 passed (35)
+  → exit 0
+```
+
+`42544bc` 是 `6 files changed, 417 insertions(+), 65 deletions(-)`：RFC-006、TEST-STRATEGY、RFCS.md 与 3 个单测文件（新增 `tests/server/llm/schema.test.ts`）——**无 `src/` / `RULES.md` 改动**，未改运行时。未跑 e2e / selfplay / coverage：本轮变更面只有文档与单测（沿用 Round 5 的窄复核口径）。
+
+### R6.2 C-265 对账（Closed）
+
+| # | Round 5 要求 | 复核结果 |
+|---|---|---|
+| 1 | §2.2 与 `schema.ts` 同步 | `RFCs/RFC-006...:41-59` 已是 19 个 action + `direction` + `reason` 截断到 200 + `speech` 不在 schema 限长，与 `src/server/llm/schema.ts:9-59` 一致。 |
+| 2 | §2.3 `DecisionContext` / 三参 `toAction` / 完整映射表 | `:70-108` 与 `src/server/llm/to-action.ts:15-22,38-101,103-247` 一致：`kill` 两个狼票相位 → `WOLF_VOTE`、`ready → WOLF_READY`、6 个 sheriff action、5 个投票相位的 `vote` 分派、`abstain` 两个首轮 + 3 个拒绝相位、6 个发言相位、`shoot` 无 target、`expose` 9 相位、`order` 的 `orderOptions` 兜底口径。 |
+| 3 | §2.4 prompt 契约 | `:117-129` 已改为 `buildSystemPrompt({ personaId, mode })`，写明 sheriff 上下文 / `speech` / `lastWords` / `PENDING_HINTS`（18 个，除遗留 `kill`）；与 `src/server/llm/prompts/base.ts:16-20,256-275,347-467` 一致。 |
+| 4 | §2.5 / §2.1 / Rules 头 | `CallMetaPhase = ProjectedPhase \| 'POSTMORTEM'`（`:134`）、`maxOutputTokens` 20480 与 `LLM_MAX_OUTPUT_TOKENS`（`:30,36`）、Rules 头 RUL-13 ~ 19（`:5`）均与 `meta.ts:10,18`、`config.ts:20-28,59`、`RULES.md` 一致。 |
+| 5 | §5 AC-15 ~ 22 与 §8 证据表 | `:193-200` 的 8 条新 AC 覆盖上述 delta；§8.3（`:242-249`）/ §8.4（`:251-276`）/ §8.5（`:278-284`）已回填现行文件、证据与缺口，旧 55 files / 458 tests 标为历史。AC 引用的测试文件均存在。 |
+
+**判定**：§1–§5 与 §8 不再有 Round 5 的旧 LLM 决策口径；C-265 闭合。
+
+### R6.3 C-266 对账（Closed）
+
+- `TEST-STRATEGY.md:278-310` 的 RFC-006 小节已重写为「既有计划行 AC-1 ~ 14」8 行 + 「新增 delta 计划行 AC-15 ~ 22」8 行 = **22 条 AC / 16 行**，`:120` 汇总同步为 `22 | 16 | 0`，头部版本 **v1.36**。
+- 旧 Test 列的不存在文件名 `retry.test.ts` / `meta.test.ts` / `prompt-identity.test.ts` 已删（只在「已删」注记中提到）；从本节提取的 8 个 `tests/.../*.test.ts` 路径全部存在（`llm-isolation`、`last-words`、`client`、`complete-text`、`prompts`、`schema`、`thought`、`to-action`）。
+- 8 行 delta 与 RFC-006 AC-15 ~ 22 一一对应，覆盖 19 action / `direction`、`kill → WOLF_VOTE`、`ready`、6 个 sheriff action、`vote` / `abstain` 分派、6 个发言相位（含 `DAY_LAST_WORDS` / `DAY_SHERIFF_FINAL_SPEECH`）、`shoot` 无 target、`expose` 9 相位与 prompt 提示。
+
+**判定**：C-266 闭合。
+
+### R6.4 C-267 与新增回归锁探针（实跑，全部已恢复）
+
+| 探针 | 改动（单一回退） | 结果 | 结论 |
+|---|---|---|---|
+| **M-R6-1** | `src/server/llm/to-action.ts:63-70` 的 `speak` / `skip` 允许相位删去 `DAY_SHERIFF_FINAL_SPEECH` | `tests/server/llm/to-action.test.ts` **1 failed / 27 passed**（`:355` 断言失败：`阶段 DAY_SHERIFF_FINAL_SPEECH 不接受动作 speak`） | **红**：C-267 映射锁有牙 |
+| **M-R6-2** | `src/server/llm/prompts/base.ts:273` 删 `PENDING_HINTS['sheriff-final-speech']` | `tests/server/llm/prompts.test.ts` **2 failed / 25 passed**（具体提示用例 + 18 项循环各 1 红） | **红**：pending 提示锁有牙 |
+| **M-R6-3** | `src/server/llm/schema.ts:30` 删 `tear` | `tests/server/llm/schema.test.ts` **1 failed / 2 passed** | **红**：AC-15 的 19 action 锁有牙 |
+| **M-R6-4** | `src/server/llm/to-action.ts:44` 删 `NIGHT_WOLF_RUNOFF` 的 `kill` 允许相位 | `tests/server/llm/to-action.test.ts` **1 failed / 27 passed**（`:168-176`） | **红**：AC-16 有牙 |
+| **M-R6-5** | `src/server/llm/to-action.ts:236` 删 `vote` 的 `DAY_SHERIFF_RUNOFF` 分派 | `tests/server/llm/to-action.test.ts` **1 failed / 27 passed**（`:390-395`） | **红**：AC-18 有牙 |
+
+探针前备份 `/tmp/rfc006-r6-backup/`（`to-action.ts` / `prompts/base.ts` / `schema.ts`）；每次用 `cp -p` 恢复后 `shasum -a 256 -c` 三份均 OK：
+
+```text
+646fd55f09a74fdecb9c84cd600bb255825ed6df03a52eb3360586f00220fff0  src/server/llm/to-action.ts
+b13315c752be77bbe971ff65d41a548f7ac0e0c47fffb488ea28572ae2f0208f  src/server/llm/prompts/base.ts
+b571c765ac051e5ee1d5fc10d22652863a178d6f3ba91b637662ac50e7bfb3ce  src/server/llm/schema.ts
+```
+
+恢复后 `to-action.test.ts` + `prompts.test.ts` + `schema.test.ts` → **3 files / 58 tests passed**，`git status --porcelain` 为空。
+
+### R6.5 无回归 / 文档核对
+
+- `42544bc` 未改 `src/`、`RULES.md`、`FEATURES.md`；探针也只碰上述 3 个源文件并已恢复（SHA-256 与备份一致）。门禁实跑如上，与修复提交 `§8.114` 的「123 files / 1195 tests + meta 7 / 35」一致。
+- 修复提交的 3 个单测文件都只新增断言（未改既有断言的期望），`to-action.test.ts` 28 条、`prompts.test.ts` 27 条、`schema.test.ts` 3 条；`prompts.test.ts:150` 的旧用例名已改为「列出 19 个可选动作与当前待决事项」（N-R5-3 关闭）。
+- 本轮未在 RFC-006 / `TEST-STRATEGY.md` 的 RFC-006 小节发现仍指向不存在文件的 Test 引用；未发现新的 RULES 冲突。
+- Round 5 的 N-R5-1（`order` 方向回退）、N-R5-2（`PENDING_HINTS` 缺 `kill`，`pendingForPhase` 不产出该值）与既有 C-53 / C-57 / C-58 保持非阻塞 Open，本轮不重查。
+
+### R6.6 非阻塞观察（不阻塞 `Reviewed`）
+
+1. **N-R6-1**：AC-22 写「对**每个** `PendingDecision` 输出对应的 `PENDING_HINTS`」，而 §2.4 / 代码 / 测试是 18 个（遗留 `kill` 无提示；`pendingForPhase` 不产出 `kill`，不可达）。建议把 AC-22 改成「每个可达 `PendingDecision`（18 个，不含遗留 `kill`）」，与 §2.4（`:127`）及 `tests/server/llm/prompts.test.ts:528-570` 一致。不影响实现或本轮闭合判定。
+2. **N-R6-2**：`§8.114` / RFC-006 `§8.11` 记的修复探针数字是中间态：`M-R5-1 1 failed / 25 passed`、恢复后 `2 files / 53 tests`。以最终测试文件计，实际为 **1 failed / 27 passed** 与 **2 files / 55 tests**（`to-action.test.ts` 28 + `prompts.test.ts` 27）；本轮已复跑并在 R6.4 记录正确数字，建议下次改该段时顺手更正。
+3. **N-R6-3**：`tests/server/llm/schema.test.ts:35-38` 只断言列出的 19 个 action 被接受，注释里「多一个也会红」并未被断言锁住（只额外点名了 `dance`）。可补一条枚举全集长度断言；属测试加固建议，非阻塞。
+
+### R6.7 评审维度（仅本轮窄范围）
+
+PRD Product Type 为 **game（主）+ web app（交付形态）**。本轮 `42544bc` 只改文档与单测，未改 UI、浏览器、存储、真实网络；UI / 响应式 / 无障碍 / 首屏 / e2e / selfplay 检查显式 N/A（未跑）。
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **PASS** | C-265 / C-266 / C-267 均闭合；RFC-006 §1–§5 / AC-15 ~ 22 / §8 与现行 `schema.ts` / `to-action.ts` / `prompts/base.ts` / `config.ts` / `meta.ts` 对账一致，无旧契约残留。 |
+| 2. RULES COMPLIANCE | **PASS（范围内）** | 未改运行时；Rules 头补 RUL-13 ~ 19，未发现新冲突。 |
+| 3. SECURITY | **N/A（本轮）** | 无运行时 / 可见性 / HTTP / LLM 调用安全改动；未重开旧安全项。 |
+| 4. PERFORMANCE | **N/A（本轮）** | 无运行时路径变化。 |
+| 5. MAINTAINABILITY | **PASS** | 新 AC 与回归锁落地且探针有牙；仅 N-R6-1 ~ 3 文档 / 测试措辞建议。 |
+
+### R6.8 结论与状态
+
+- **Overall Risk Level: Low**
+- **Summary**：C-265 的 RFC-006 正文 / AC / §8 已按现行 19-action LLM 决策契约同步；C-266 的 `TEST-STRATEGY.md` RFC-006 小节已重写为 22 条 AC / 16 行（v1.36）；C-267 的 `DAY_SHERIFF_FINAL_SPEECH` speak/skip 与 `sheriff-final-speech` pending 提示锁实跑打红（1 failed / 27 passed、2 failed / 25 passed），新增 schema / 映射锁也有牙。门禁全绿、无 `src/` 改动、探针已恢复，未见回归。
+- **Blocking Issues**：无。
+- **Improvement Suggestions**：N-R6-1 / N-R6-2 / N-R6-3（均非阻塞）。
+- **本次评审对仓库的改动**：仅追加本 Round 6 到本文件、更新 `RFCS.md`（RFC-006 Status → `Reviewed`；C-265 / C-266 / C-267 标 Round 6 Closed；新增 §8.115 与变更历史 v2.233）。未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-006 正文 / `FEATURES.md`；探针已恢复、工作树除本轮评审文档外干净；没有 `git commit`。
