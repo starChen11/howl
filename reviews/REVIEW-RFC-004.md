@@ -850,3 +850,101 @@ $ pnpm exec vitest run --project meta
 - `RFCS.md` 的 C-33（F7 效果插入点）仍按既有记录 Open，非本轮范围。
 
 **本次评审对仓库的改动**：追加本 Round 5 到 `reviews/REVIEW-RFC-004.md`；把 `RFCS.md` 中 RFC-004 的 Status 由 `Spec changed` 改为 `Changes requested`，新增 §8.104 / C-258 / C-259 与变更历史（版本 +1）。没有改 `src/` / `tests/` / `RULES.md` / `PRD.md` / `FEATURES.md`；没有 commit；两条变异探针已恢复并为 SHA-256 一致；`git status --porcelain` 只剩这两个文档文件。
+
+---
+
+## Round 6 -- 2026-12-17（Round 5 阻塞修复后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-004-r6`，全新上下文；未参与 RFC-004 的实现或此前轮次评审。
+> **评审时 HEAD**：`4f694aeb82052c745427aed0bcd1cec4fa3b3669`（`fix(rfc-004): close Round 5 narrow review blockers`）；评审前 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 5 的 **C-258**（RFC-004 正文 / 共享契约同步）与 **C-259**（`TEST-STRATEGY.md` 的 RFC-004 小节）是否闭合，以及 `4f694ae` 是否引入回归。Round 1–3 / Round 5 已通过旧项不重查。
+> **结论**：**`Reviewed`**，C-258 / C-259 均闭合，0 条阻塞。
+> **整体风险**：**Low**。
+
+Product Type 沿用 PRD 的 **game（主）+ web app（交付形态）**。本轮 `4f694ae` 只改 3 个 Markdown 文件（`RFCS.md`、`RFCs/RFC-004…md`、`TEST-STRATEGY.md`），无运行时 / UI / HTTP / LLM 变化；显式跳过 UI、响应式、无障碍、浏览器兼容矩阵与性能检查。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `4f694ae`，工作树 clean。以下为本轮实跑（非转述）：
+
+```text
+$ pnpm typecheck → EXIT 0
+$ pnpm lint → EXIT 0
+$ pnpm format:check → All matched files use Prettier code style! → EXIT 0
+$ pnpm build → EXIT 0
+$ pnpm exec vitest run --project unit \
+    tests/engine/{day,vote,lynch,win,full-game,sheriff,last-words}.test.ts \
+    tests/shared/{votes,domain,actions,events}.test.ts
+  → Test Files 11 passed (11) · Tests 146 passed (146) → EXIT 0
+$ pnpm test（首轮）→ unit+client：Test Files 1 failed | 119 passed (120) ·
+    Tests 1 failed | 1172 passed (1173)；唯一失败 tests/server/turn-gate.test.ts:78
+    （expected 1 to be <= 0；与 Round 5 同一条 1ms 计时抖动，与 RFC-004 无关）
+$ pnpm exec vitest run --project unit tests/server/turn-gate.test.ts → 7 passed (7)
+$ pnpm exec vitest run --project meta（单跑首轮）→ 1 failed | 6 passed files ·
+    2 failed | 33 passed（tests/meta/coverage.test.ts 读取覆盖率汇总失败）
+$ pnpm exec vitest run --project meta（重跑）→ 7 files / 35 tests passed → EXIT 0
+$ pnpm test（重跑）→ unit+client 120 files / 1173 tests passed；
+    meta 7 files / 35 tests passed → EXIT 0
+```
+
+未跑 e2e / selfplay。本轮 `4f694ae` 是纯文档提交，未注入变异探针；Round 5 的 PK / 半票两条反向探针仍是最近一次行为有牙的证据（未重查）。没有代码被改，`git status --porcelain` 在写评审记录前为空。
+
+### 1. 逐条复核
+
+#### 1.1 C-258（阻塞 → **Closed**）
+
+| Round 5 检查点 | 本轮核对结果 |
+|---|---|
+| 1 · 27 phase / 18 action / 39 event 与新增相位 | §2.3 `:61` 已改「27 个 `Phase`、18 个 `Action['type']`（19 个联合分支）、39 个 `GameEventMap` 成员」；列出的 13 个新增相位（`NIGHT_WOLF_RUNOFF`、`DAY_PK_SPEECH`、9 个 `DAY_SHERIFF_*`、`DAY_BADGE_TRANSFER`、`DAY_LAST_WORDS`）全部在 `PHASES`（`src/shared/domain.ts:48-77`，实测 27 项）；14 + 13 = 27。脚本实测 `PHASES.length === 27`、`ACTION_TYPES.length === 18`、`GAME_EVENT_TYPES.length === 39`；`Action` 19 分支（`WITCH_ACT` 两支）与 RFC-001 §2.3 一致 |
+| 2 · 首夜竞选与死亡延后 | §2.1 `:19` 写入 `NIGHT_RESOLVE → DAY_SHERIFF_SIGNUP → … → DAY_SHERIFF_RESULT → DAY_ANNOUNCE`；`:21` 写明首夜在 `DAY_ANNOUNCE` 才落死亡 / 出 `DAY_STARTED`、先判胜负、再有遗言；`:29` / `:33` 把 `speechStartSeat` 限定为无警长默认 / 回退值；与 `src/engine/phases/day.ts:91-168` 一致 |
+| 3 · 发言顺序（警长定序、归票、PK 范围、无警长回退） | §2.2 `:45-55` 的表覆盖 `DAY_SHERIFF_ORDER` → `DAY_SPEECH` → `DAY_SHERIFF_FINAL_SPEECH` → `DAY_VOTE`，`DAY_PK_SPEECH` 仅 `runoff` 并列者；`:52-53` 给出定序选项与无警长回退；AC-1 `:134` 已带「无警长回退」限定。与 `day.ts:185-275`、`sheriff.ts:195-212` 一致 |
+| 4 · 1.5 票 / `countedVotes` / `sheriffSeat` | §2.3 `:62` 写明半票整数（普通 2、警长 3）、`{ votes, countedVotes?, sheriffSeat? }` 与缺省回退；AC-6 `:140` 同步。与 `src/shared/votes.ts:10-11`、`src/shared/events.ts:216-220`、`apply.ts:368-408` 一致 |
+| 5 · 平票先 PK 再重投 | §2.3 `:68` 写「首轮并列最高票 → `DAY_PK_SPEECH`（仅并列者各发言一次）→ `DAY_VOTE_RUNOFF`」；AC-8 `:142` 同步；与 `vote.ts:144` 一致 |
+| 6 · 遗言 + 警徽移交 + 后续分流 | §2.4 `:76-86` 写「第一次判定 → `DAY_LAST_WORDS` → `DAY_HUNTER_SHOOT` / `DAY_BADGE_TRANSFER` / 入夜」、首夜遗言与 `NIGHT_HUNTER_SHOOT` / `DAY_SHERIFF_ORDER` / `DAY_SPEECH` 分流；AC-12 / 13 `:146-147` 同步；与 `last-words.ts:94-155`、`lynch.ts:35-55`、`night.ts:590-625` 一致 |
+| 7 · Rules 头 | `:5` 已含 `RUL-16` / `RUL-18` / `RUL-19`、不再列 `RUL-10`（`RULES.md:250-253` 三条均在，`RUL-10` 为 `[REMOVED]`） |
+| 8 · TEST-STRATEGY | 见 1.2（C-259） |
+| 9 · Implementation Notes / 文件清单 / 旧证据表 | §8.10–§8.13 `:319-357` 写 CR-014 / 016 / 018 delta 与证据；§3 `:111-122`、§8.4 `:212-213` 已补 `sheriff.ts` / `last-words.ts`；§8.5 `:217` 标「首次实现与 Round 1–3 的验收记录」为历史，`:221-237` 按现行 AC 口径回填；§8.6 `:251` 标历史并指向 §8.13 |
+
+补充：RFC-004 正文里「14 个」「单一顺时针」「直接重投」等旧口径已无残留（Round 1–3 的历史记录除外）；新增的 `RUL-16` / `RUL-18` / `RUL-19` 表述与 `RULES.md` 原文一致。
+
+#### 1.2 C-259（阻塞 → **Closed**）
+
+| Round 5 检查点 | 本轮核对结果 |
+|---|---|
+| 标题 / AC 计数 | `TEST-STRATEGY.md:231` 已改「16 条 AC + AC-4b；现行 27 phase / 18 action / 39 event」，`:233` 标明 1–4 为无警长回退口径 |
+| 旧行改写 | `:237` 1–4 加「无警长回退」；`:243-244` 8 / 9 改为「首轮平票 → PK → 重投」「按 `halfVotes` 判」 |
+| 补 delta 行 | `:238` 警长定序 / 归票；`:241` 1.5 票 / `countedVotes` / `sheriffSeat` / 缺省等权回退；`:243` PK；`:249` 遗言；`:251` 警长死亡 / 徽移交 |
+| 交叉引用 | `:252` 指向 RFC-020（5 条 AC）/ RFC-022（16 条 AC）/ RFC-024（12 条 AC）；三节均在 `:574` / `:594` / `:636` |
+| 引用的测试存在 | `tests/engine/sheriff.test.ts`（AC-6 / AC-7 用例）、`tests/engine/vote.test.ts`（`RUL-16 · 平票后的 PK 发言`）、`tests/engine/last-words.test.ts` 等；`tests/fixtures/sheriff.ts` 存在；`:256` 补夹具有效 |
+
+#### 1.3 无回归
+
+- `git diff --stat a177043..4f694ae`：仅 3 个文件（`RFCS.md` 17 行变化、`RFCs/RFC-004…md` 150、`TEST-STRATEGY.md` 22），**没有 `src/` / `tests/` / `RULES.md` / `PRD.md` / `FEATURES.md` 改动**。
+- 门禁见 §0：typecheck / lint / format:check / build 全 exit 0；定向 11 / 146；全量重跑 `pnpm test` unit+client 120 / 1173 + meta 7 / 35，exit 0。
+- 首轮的两处失败均为已记录的计时 / 覆盖率汇总抖动：`turn-gate.test.ts:78` 单跑 7/7、整条 `pnpm test` 重跑全绿；meta 重跑 35/35。与 `4f694ae` 的 3 个文档文件无关。
+- 工作树在写评审记录前 `git status --porcelain` 为空；未 commit；本轮没有改 `src/` / `tests/`（所以无探针需要恢复）。
+
+### 2. 评审维度
+
+| 维度 | Verdict（仅本轮范围） | 依据 |
+|---|---|---|
+| 1. RFC ADHERENCE | **PASS** | C-258 / C-259 闭合；RFC-004 正文、AC、Implementation Notes 与现行 27 / 18 / 39 和 RUL-16 / 18 / 19 一致 |
+| 2. RULES COMPLIANCE | PASS（范围内） | DOC-1 的 Implementation Notes 已补 CR-014 / 016 / 018 delta 与证据；Rules 头对齐现行 RULES |
+| 3. SECURITY | N/A（本轮） | 没有运行时 / 输入面变化 |
+| 4. PERFORMANCE | N/A（本轮） | 没有运行时路径变化 |
+| 5. MAINTAINABILITY | **PASS** | 正文、TEST-STRATEGY、RFC-001 共享契约与代码 / 测试口径一致，旧证据表标历史 |
+
+### 3. 总体结论
+
+**Overall Risk Level：Low**
+
+**Summary**：`4f694ae` 逐项关闭了 Round 5 的 C-258（RFC-004 §2.1–§2.5、AC-1 / 6 / 8 / 9 / 12 / 13、Rules 头、§3、§8.4、§8.5、§8.10–§8.13 按现行 27 / 18 / 39 与 CR-014 / 016 / 018 同步）和 C-259（TEST-STRATEGY 的 RFC-004 小节重写并交叉引用 RFC-020 / 022 / 024），与 `RULES.md`、`PHASES` / `ACTION_TYPES` / `GAME_EVENT_TYPES`、`votes.ts` / `vote.ts` / `day.ts` / `last-words.ts` 一致。门禁全绿（全量重跑 unit+client 120 / 1173 + meta 7 / 35），无新阻塞，**恢复 `Reviewed`**。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions**（非阻塞，留档，不影响 Reviewed）：
+
+1. §2.1 `:21` / §8.12 `:343` 的「未终局则进入 `DAY_LAST_WORDS`」省略了「有首夜死亡时」这个前置；实际无首夜死亡时不会进 `DAY_LAST_WORDS`（`day.ts:150` 只在 `firstNightDeaths.length > 0` 时）。下次同步可补半句。
+2. AC-12 `:146` 的「事件流中……不含 `DAY_LAST_WORDS`」中的 `DAY_LAST_WORDS` 是相位名（遗言事件是 `LAST_WORDS_STARTED`）；`lynch.test.ts:85-113` 直接断言的是 `state.phase === 'FINISHED'` 与无 `HUNTER_SHOOT`，`last-words.test.ts:374-384` 另有 `at.lastWords === undefined`。表述可精确为「未进入 `DAY_LAST_WORDS`（无 `LAST_WORDS_STARTED`）」，或补一条直接断言。
+
+**本次评审对仓库的改动**：追加本 Round 6 到 `reviews/REVIEW-RFC-004.md`；把 `RFCS.md` 中 RFC-004 的 Status 由 `Implemented` 改为 `Reviewed`，新增 §8.106、C-258 / C-259 的 Round 6 Closed 标记与变更历史（版本 +1）；在 RFC-004 末尾追加一行 Round 6 复核记录。没有改 `src/` / `tests/` / `RULES.md` / `PRD.md` / `FEATURES.md`；没有 commit；本轮没有变异探针，工作树只剩这三处评审文档改动。
