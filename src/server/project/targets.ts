@@ -4,7 +4,7 @@ import type { PendingDecision } from '@shared/project';
 import { activeCandidatesOf, sheriffOrderOptions, votersOf } from '@engine/phases/sheriff';
 
 /**
- * 本阶段允许指向的目标集合（RFC-007 §2.2 / §2.9）。
+ * 本阶段允许指向的目标集合（RFC-007 §2.2 / §2.8）。
  *
  * 它是**投影的一部分**：AI 只能从这份清单里选，otherwise 引擎会拒绝。清单本身也是信息——
  * 比如投票阶段多一个「弃权」，重投阶段只有并列者（RUL-2）。

@@ -21,7 +21,7 @@ export type PendingDecision =
   | 'chat'
   // RFC-024：遗言复用 speak / skip，但决策点单独标记。
   | 'last-words'
-  // RFC-022 新增决策点。服务端尚未接入时可以不产出这些值（向后兼容）。
+  // RFC-022 的警长竞选、警徽、定序与归票决策点；`project()` 已按相位产出这些值。
   | 'sheriff-signup'
   | 'sheriff-speech'
   | 'sheriff-withdraw'
@@ -134,8 +134,9 @@ export interface ProjectedContext {
   /**
    * 警长与警徽（RFC-022 §13.6）。
    *
-   * 这些字段对**所有观察者**可见：警长是公开标志，不是身份牌。服务端投影正在接入
-   * （RFC-022 的编排层部分），因此当前保持可选，旧投影器不填也不会破坏类型。
+   * 这些字段对**所有观察者**可见：警长是公开标志，不是身份牌。服务端 `project()` 对
+   * 所有观察者都产出这三键（非竞选时 `sheriff.phase` 为 `null`）；类型上保持可选，
+   * 以兼容旧投影器与客户端断言。
    */
   sheriffSeat?: SeatId | null;
   badge?: SheriffBadgeState;

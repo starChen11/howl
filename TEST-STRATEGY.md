@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.34 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.226 · 最后更新 2026-12-17
+> 版本 v1.35 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.229 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -118,7 +118,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-004 白天与胜负 | 16 | 8 | 0 |
 | RFC-005 自曝与夜聊 | 16 | 11 | 0 |
 | RFC-006 LLM 客户端 | 14 | 8 | 0 |
-| RFC-007 投影与注入 | 16 | 10 | 0 |
+| RFC-007 投影与注入 | 23 | 17 | 0 |
 | RFC-008 会话与存储 | 16 | 9 | 0 |
 | RFC-009 人格与打法 | 11 | 7 | 1 |
 | RFC-010 流式与降级 | 12 | 7 | 1 |
@@ -294,6 +294,10 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-007: 上下文投影与注入隔离
 
+> 2026-12-17（C-263）按现行投影契约重写：**旧行 AC-1 ~ 16 / C-28 沿用 Round 3 已留档口径，本轮不重查**（其 `existing` 声明是旧记录，见下方注记）；**新增 AC-17 ~ 23 的 7 行**是 RFC-017 / 019 / 020 / 022 / 024 与 `7c76b52` 的投影 delta，均由 `project()` 的真实 state / events 验证。交叉引用 RFC-017 / 019 / 020 / 022 / 024 小节；不重开它们的评审结论。现行契约见 RFC-007 §2.2 / §2.8。
+
+既有计划行（Round 1–3 留档，本轮不重查）：
+
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
 | 1 | `tests/server/project/purity.test.ts`：同输入两次深相等、不改入参；不构造 LLM 客户端即可调用 | unit | existing: tests/server/project + tests/server/inject | Must |
@@ -308,11 +312,25 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 16 | `tests/server/inject/current-speech.test.ts`：传 `excludeSeq` 后该 `SPEECH` 不在 `publicEvents`，封装槽位使用其文本 | unit | existing: tests/server/project + tests/server/inject | Must |
 | C-28（评审） | `tests/server/project/night-visibility.test.ts`：死 seer / 死 witch 的跳过夜与 hunter 开枪夜，断言非相关观察者拿到的 `phase` 是公共阶段、`aliveSeats` / `deadSeats` 不含当夜未公开死亡；`state.phase` 的内部子阶段不出现在投影里 | unit | existing: tests/server/project + tests/server/inject | Must |
 
+新增行（C-263，本轮实核）：
+
+| Criterion | Test | Level | Exists? | Priority |
+|---|---|---|---|---|
+| 17 | `tests/server/sheriff-projection.test.ts:109-127`：`sheriffSeat` / `badge` / `sheriff` 公开视图（`candidates` / `voters` / `isCandidate` / `isVoter`），`sheriff` 不含 `sheriffVotes`；`tests/server/project/speech-projection.test.ts` 另断言非竞选 `sheriff.phase === null` | unit | existing: tests/server/sheriff-projection.test.ts + tests/server/project/speech-projection.test.ts | Must |
+| 18 | `tests/server/sheriff-projection.test.ts:21-69` + `tests/server/sheriff-integration.test.ts:481-523`：竞选期 `aliveSeats` 9 / `deadSeats` `[]` / 无 `DAY_STARTED` / `PLAYER_DIED`；公布后 `aliveSeats` 8 且 `deadSeats` 含死者 | unit + integration | existing: tests/server/sheriff-projection.test.ts + tests/server/sheriff-integration.test.ts | Must |
+| 19 | `tests/server/sheriff-projection.test.ts:129-171`：`sheriff-vote` → `[2, 3, 'abstain']`；`sheriff-runoff` → `[2, 3]`；`badge-transfer` 排除自己与已出局者；`sheriffOrderOptions` 与 `legalTargets` 的 `startSeat` 集一致；`tests/server/project/speech-projection.test.ts` 断言无指向的 `sheriff-*` 决策点返回 `[]` | unit | existing: tests/server/sheriff-projection.test.ts + tests/server/project/speech-projection.test.ts | Must |
+| 20 | `tests/server/wolf-vote-visibility.test.ts:18-73`：`wolfVoteOpen` / `wolfCandidates` 只对存活狼，好人两键 `undefined`；候选不含狼与死者、重投只含 `[2, 3]`；`legalTargets` 的 wolf-vote / wolf-runoff 分支沿用 M-R4-5 的间接锁 | unit | existing: tests/server/wolf-vote-visibility.test.ts | Must |
+| 21 | `tests/server/last-words.test.ts:234-293`：`lastWords` 的 `seats` / `spoken` / `current` / `selfSpoken` / `mode`；`legalTargets` 对 `last-words` 为 `[]`；9 个观察者的投影无 `hunterShotPending` 等猎人身份标记（RFC-024 AC-12） | unit | existing: tests/server/last-words.test.ts | Must |
+| 22 | `tests/server/project/speech-projection.test.ts`（本轮新增）：经 `project()` 从真实 state / events 断言 `SpeechContext` 的 `order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `sheriffFinalAfter` / `next`；覆盖 `DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`；有存活警长时 `sheriffFinalAfter === true` / `next === 'DAY_SHERIFF_FINAL_SPEECH'` | unit | existing: tests/server/project/speech-projection.test.ts（本轮新增，C-264） | Must |
+| 23 | `tests/server/project/pending-decision.test.ts`（本轮新增）：19 个非空 `PendingDecision` + `null` 共 20 个值经 `project()` 原样回显；`speech-projection.test.ts` 覆盖非竞选 `sheriff.phase === null` 与可选字段缺省；`pnpm typecheck` 覆盖 `ProjectedPhase` / 可选字段类型 | unit | existing: tests/server/project/pending-decision.test.ts + tests/server/project/speech-projection.test.ts | Must |
+
 > **RFC-007 Round 1 评审（2026-11-18）**：上表多行标 `existing`，实际只有 `tests/server/project/project.test.ts` 与 `tests/server/inject/injection.test.ts`；1000 局面属性测试、C-28 的 `tests/server/project/night-visibility.test.ts`、AC-4 / AC-5 / AC-6 / AC-7 / AC-15 等断言缺失或不能变红（M1~M5、M7 全绿）。补齐前不要把对应行改回 `existing`。详见 `reviews/REVIEW-RFC-007.md` §2.3 / §8。
 >
 > **RFC-007 Round 2 复核（2026-11-18）**：`night-visibility.test.ts` 已存在，AC-4~7 的精确用例可被 K1~K4 打红；但 AC-2 的 1000 局面属性测试、AC-8 / AC-9 的独立折叠对照（`tests/server/project/partition.test.ts`）、AC-15 的 `AI_THOUGHT` 投影用例仍缺；C-28 的 `aliveSeats` 也未断言（M3 全绿）。详见 `reviews/REVIEW-RFC-007.md` Round 2 §1.5 / §4。
 >
 > **RFC-007 Round 3 复核（2026-11-18）**：`tests/server/project/partition.test.ts` 与 `tests/server/project/thought.test.ts` 已落地，分别被 M6b / M5 打红；C-28 的 `aliveSeats` / `legalTargets` 夜间方向与 `FINISHED` 终局揭示已有可红回归锁（M3 / M4 / M4b / M7）。仍缺：AC-2 的 1000 局面属性测试（`property.test.ts` 不存在）；`aliveSeats` / `legalTargets` 的反方向（天亮 / 放逐后已知死者必须移出）无锁（M8 / M9 全绿）；重投分支未排除观察者自己、无测试。详见 `reviews/REVIEW-RFC-007.md` Round 3 §1-§3。
+>
+> **RFC-007 Round 4 阻塞修复（2026-12-17）**：C-263 重写本节；旧 AC-1 ~ 16 / C-28 的 `existing` 声明照录 Round 1–3 记录（其中 `property.test.ts` 等缺口按上方注记仍未补齐；本轮旧项不重查），与新增 AC-17 ~ 23 的 7 行 delta 计划分开。来源为 RFC-017 / 019 / 020 / 022 / 024 与 `7c76b52`；C-264 的 `SpeechContext` 回归锁见 AC-22。
 
 ## RFC-008: 会话、状态存储与刷新恢复
 
@@ -501,6 +519,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.35 | RFC-007 Round 4 阻塞修复回填（C-263）：RFC-007 小节按现行投影契约重写——旧 AC-1 ~ 16 / C-28 留档不重查，新增 AC-17 ~ 23 的 7 行 delta 计划（警长公开视图 / 首夜死讯不泄露 / sheriff `legalTargets` / 狼队投票可见性 / `lastWords` / `SpeechContext` 5 相位全字段 / `PendingDecision` 全集与缺省口径）；汇总表 16 / 10 → 23 / 17 |
 | 2026-12-17 | v1.34 | RFC-005 Round 3 阻塞修复回填（C-261）：RFC-005 小节按现行 RUL-14 / RUL-4 / RFC-018 / 020 / 022 重写为 16 条 AC、11 行计划（多条 `WOLF_CHAT` / `WOLF_READY` / `EMPTY_WOLF_CHAT` / 9 个可自曝相位 / 自曝立即出局 + `GAME_ENDED` / 竞选自曝 / 警长移交 / `DAY_PK_SPEECH`）；汇总表 14 → 16、7 → 11 |
 | 2026-12-17 | v1.33 | RFC-004 Round 5 阻塞修复回填（C-259）：RFC-004 计划行同步现行 27 / 18 / 39 与 CR-014 / 016 / 018——无警长回退的 AC-1、PK（`DAY_PK_SPEECH` → `DAY_VOTE_RUNOFF`）、1.5 票 / `countedVotes` / `sheriffSeat`、警长定序 / 归票 / 移交、`DAY_LAST_WORDS` 各补一行；交叉引用 RFC-020 / 022 / 024 小节 |
 | 2026-12-17 | v1.32 | RFC-002 Round 5 阻塞修复回填：AC-1 改为 18 种 action（`SAMPLE_ACTIONS_BY_TYPE` 编译期穷举，补 8 种）；AC-9 phase 数 14 → 27；基线 unit+client 120 files / 1173 tests + meta 7 / 35 |
