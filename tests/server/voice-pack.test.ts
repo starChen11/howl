@@ -337,6 +337,13 @@ describe('RFC-029 AC4 · manifest 校验：任一条不合法就整包不可用'
       const result = loadVoicePack(dir);
       expect(result.ok).toBe(false);
       expect('pack' in result).toBe(false);
+      if (!result.ok) {
+        // 错误原因会进启动日志：不能带转写、完整 manifest 或绝对路径。
+        expect(result.reason).not.toContain(dir);
+        for (const entry of readManifest(VOICE_PACK_DIR).entries) {
+          expect(result.reason).not.toContain(entry.transcript);
+        }
+      }
     });
   }
 
