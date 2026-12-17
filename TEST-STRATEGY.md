@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.35 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.229 · 最后更新 2026-12-17
+> 版本 v1.36 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.232 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -117,7 +117,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-003 板子与夜晚 | 16 | 10 | 0 |
 | RFC-004 白天与胜负 | 16 | 8 | 0 |
 | RFC-005 自曝与夜聊 | 16 | 11 | 0 |
-| RFC-006 LLM 客户端 | 14 | 8 | 0 |
+| RFC-006 LLM 客户端 | 22 | 16 | 0 |
 | RFC-007 投影与注入 | 23 | 17 | 0 |
 | RFC-008 会话与存储 | 16 | 9 | 0 |
 | RFC-009 人格与打法 | 11 | 7 | 1 |
@@ -277,18 +277,35 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-006: LLM 接入与结构化决策
 
+> 2026-12-17（C-266）按现行 LLM 决策契约重写：AC 1–14 的 Test 列按实际落地文件回填（重试 / schema / meta / prompt-identity 的旧文件名改为 `client.test.ts` / 本轮新增 `schema.test.ts` / `prompts.test.ts` / `llm-isolation.test.ts` 等）；**新增 AC-15 ~ 22 的 8 行 delta 计划**覆盖 RFC-017 / 018 / 019 / 020 / 022 / 024 与 CR-020 / 021 的 19 action、`kill → WOLF_VOTE`、`ready`、6 个 sheriff action、PK / 遗言 / 警长归票的发言相位、`shoot` / `expose` 与 prompt 提示。完整的引擎 / 投影契约见 RFC-017 / 018 / 019 / 020 / 022 / 024 各自小节，不重开它们的评审结论。
+
+既有计划行（AC-1 ~ 14；Test 列按实际落地回填）：
+
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 字面量只出现在 `client.ts`；断言 `DEEPSEEK_API_KEY` 只被 `config.ts` 读取；构造带敏感内容的 500 响应，断言错误 message 不含原文 | security | existing: tests/server/llm + tests/security | Must |
-| 4、5 | `tests/server/llm/retry.test.ts`：假 `fetch` 依次返回超时/网络错误/429/5xx，断言各重试一次；4xx 不重试；环境变量覆盖生效 | unit | existing: tests/server/llm + tests/security | Must |
-| 6 | 同上：同一 `(gameId, seat)` 同一决策轮次内，重试后只产生一个 action | unit | existing: tests/server/llm + tests/security | Must |
-| 7、8 | `tests/server/llm/schema.test.ts`：缺 `reason` 被拒；校验失败后第二次请求消息中含首次错误文本 | unit | existing: tests/server/llm + tests/security | Must |
-| 9、10 | `tests/server/llm/to-action.test.ts`：`vote`+合法 target → `VOTE`；非法 target → `{reject}`；`abstain` → `target:'abstain'`；`speak`+空文本 → `{reject}`；非猎人阶段 `shoot` → `{reject}` | unit | existing: tests/server/llm + tests/security | Must |
-| 11 | `tests/security/prompt-identity.test.ts`：`buildSystemPrompt` 输出断言不含 `human`/`真人`/`你是 AI`/`助手`/`玩家是用户` | security | existing: tests/server/llm + tests/security | Must |
-| 12、13 | `tests/server/llm/meta.test.ts`：断言 `CallMeta` 13 个字段齐全；`attempt` 在重试时递增；业务代码除 `config.ts` 外无 `'deepseek-flash'` 字面量 | unit | existing: tests/server/llm + tests/security | Must |
-| 14 | 同上：假 `fetch` 返回固定 JSON，断言 `Decision` 被解析且 `CallMeta` 被写 | unit | existing: tests/server/llm + tests/security | Should |
+| 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文 | security + unit | existing: tests/security/llm-isolation.test.ts + tests/server/llm/client.test.ts | Must |
+| 4、5 | `tests/server/llm/client.test.ts`：`LLM_TIMEOUT_MS` / `LLM_MAX_RETRIES` / `LLM_MAX_OUTPUT_TOKENS` 覆盖生效与默认值；超时 / 网络错误 / 429 / 5xx 各重试一次；4xx 不重试 | unit | existing: tests/server/llm/client.test.ts | Must |
+| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型 | unit | existing: tests/server/llm/client.test.ts | Must |
+| 7、8 | `tests/server/llm/schema.test.ts`（本轮新增）：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本 | unit | existing: tests/server/llm/schema.test.ts + tests/server/llm/client.test.ts | Must |
+| 9、10 | `tests/server/llm/to-action.test.ts`：`vote` + 合法 / 非法 target、`abstain`、`speak` 空文本 reject、`shoot` 非开枪相位 reject；现行 delta 见 AC-16 ~ 20 | unit | existing: tests/server/llm/to-action.test.ts | Must |
+| 11 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt` 输出断言不含 `human` / `真人` / `你是 AI` / `助手` / `玩家是用户`（有人格 / 无人格两种） | unit | existing: tests/server/llm/prompts.test.ts | Must |
+| 12、13 | `tests/server/llm/client.test.ts`：`CallMeta` 13 个字段齐全、重试时 `attempt` 递增；`tests/security/llm-isolation.test.ts`：`deepseek-flash` 只在 `config.ts` | unit + security | existing: tests/server/llm/client.test.ts + tests/security/llm-isolation.test.ts | Must |
+| 14 | `tests/server/llm/client.test.ts`：假 `fetch` 返回固定 JSON → 解析出 `Decision` 且 `CallMeta` 被写入；`tests/server/llm/thought.test.ts`：`AI_THOUGHT` 产出与 `claim` 原样带入；`complete-text.test.ts`：赛后文本调用 | unit | existing: tests/server/llm/client.test.ts + tests/server/llm/thought.test.ts + tests/server/llm/complete-text.test.ts | Must |
 
-> **RFC-006 Round 1 评审（2026-11-18）**：本表仍全部为 `proposed`，与落地不符——实际用例在 `tests/server/llm/{client,to-action,prompts}.test.ts` 与 `tests/security/llm-isolation.test.ts`。AC-5 的「网络错误 / 429 各重试一次」与 AC-6 的「重试不重复 action」没有用例；`.tsx` 未被 `collectTypeScriptFiles` 扫描，AC-1 / AC-2 / AC-13 对 `src/client/main.tsx` 是空断言。详见 `reviews/REVIEW-RFC-006.md` §2 / §3 / B6。补齐前不要把对应行改回 `existing`。
+新增 delta 计划行（C-266，本轮实核）：
+
+| Criterion | Test | Level | Exists? | Priority |
+|---|---|---|---|---|
+| 15 | `tests/server/llm/schema.test.ts`（本轮新增）：19 个 `DecisionSchema.action` 全部通过；`direction` 两个取值 / 未知值被拒；`reason` 超 200 被截断而非拒绝、`speech` 在 schema 层不限长 | unit | existing: tests/server/llm/schema.test.ts | Must |
+| 16 | `tests/server/llm/to-action.test.ts`：`kill` 在 `NIGHT_WOLVES` / `NIGHT_WOLF_RUNOFF` → `WOLF_VOTE`（非 `WOLF_KILL`）；`NIGHT_WOLF_CHAT` 的 `ready` → `WOLF_READY` | unit | existing: tests/server/llm/to-action.test.ts | Must |
+| 17 | 同上：`signup` / `no-signup` → `SHERIFF_SIGNUP`；`withdraw` / `stay` → `SHERIFF_WITHDRAW`；`order` + `direction` → `SHERIFF_ORDER`；`tear` → `BADGE_TRANSFER('tear')` | unit | existing: tests/server/llm/to-action.test.ts | Must |
+| 18 | 同上：sheriff 投票 / 重投 `vote` → `SHERIFF_VOTE`、首轮 `abstain` → `SHERIFF_VOTE('abstain')`；`DAY_BADGE_TRANSFER` 的 `vote` → `BADGE_TRANSFER`、`abstain` 拒；`DAY_VOTE` 的 vote / abstain → `VOTE`；两种重投 `abstain` 被拒 | unit | existing: tests/server/llm/to-action.test.ts | Must |
+| 19 | 同上 + `tests/server/last-words.test.ts`：6 个发言相位（含 `DAY_LAST_WORDS` / `DAY_SHERIFF_FINAL_SPEECH`）的 `speak` / `skip` 都合法、非发言相位被拒；空文本拒、300 字截断（本轮补 `DAY_SHERIFF_FINAL_SPEECH` 与 6 相位锁） | unit | existing: tests/server/llm/to-action.test.ts + tests/server/last-words.test.ts | Must |
+| 20 | `tests/server/llm/to-action.test.ts`：`shoot` 无 target → 不开枪；`expose` 9 个相位合法 | unit | existing: tests/server/llm/to-action.test.ts | Must |
+| 21 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt({ personaId, mode })` 人格 / 胜利条件 / 禁词；`buildUserMessage` 的 `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords` 与 19 action 全集 | unit | existing: tests/server/llm/prompts.test.ts + tests/server/last-words.test.ts | Must |
+| 22 | 同上：`PENDING_HINTS` 18 项逐条断言，含 `sheriff-final-speech`「警长归票发言用 speak 或 skip」、`last-words`「发表遗言用 speak；放弃遗言用 skip」、`wolf-vote` 的 kill 提示（本轮新增） | unit | existing: tests/server/llm/prompts.test.ts | Must |
+
+> **RFC-006 Round 5 阻塞修复（2026-12-17）**：C-266 重写本节；AC 1–14 的计划行按 `client.test.ts` / `to-action.test.ts` / `prompts.test.ts` / `thought.test.ts` / `complete-text.test.ts` / `last-words.test.ts` / `llm-isolation.test.ts` 回填，新增 AC-15 ~ 22 的 8 行 delta 计划；不存在的 `retry.test.ts` / `meta.test.ts` / `prompt-identity.test.ts` 引用已删，`schema.test.ts` 由本轮新增文件承接。详细证据见 `RFCs/RFC-006-llm-client-and-structured-decisions.md` §8.11 与 `reviews/REVIEW-RFC-006.md` Round 5。
 
 ---
 
@@ -519,6 +536,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.36 | RFC-006 Round 5 阻塞修复回填（C-266）：RFC-006 小节按现行 LLM 决策契约重写——AC 1–14 的 Test 列回填实际文件，新增 AC-15 ~ 22 的 8 行 delta 计划（19 action `DecisionSchema` / `direction`、`kill → WOLF_VOTE`、`ready`、6 个 sheriff action、vote / abstain 分派、6 个发言相位、shoot 无 target / expose 9 相位、prompt 的 sheriff / speech / lastWords / pending 提示）；汇总表 14 / 8 → 22 / 16 |
 | 2026-12-17 | v1.35 | RFC-007 Round 4 阻塞修复回填（C-263）：RFC-007 小节按现行投影契约重写——旧 AC-1 ~ 16 / C-28 留档不重查，新增 AC-17 ~ 23 的 7 行 delta 计划（警长公开视图 / 首夜死讯不泄露 / sheriff `legalTargets` / 狼队投票可见性 / `lastWords` / `SpeechContext` 5 相位全字段 / `PendingDecision` 全集与缺省口径）；汇总表 16 / 10 → 23 / 17 |
 | 2026-12-17 | v1.34 | RFC-005 Round 3 阻塞修复回填（C-261）：RFC-005 小节按现行 RUL-14 / RUL-4 / RFC-018 / 020 / 022 重写为 16 条 AC、11 行计划（多条 `WOLF_CHAT` / `WOLF_READY` / `EMPTY_WOLF_CHAT` / 9 个可自曝相位 / 自曝立即出局 + `GAME_ENDED` / 竞选自曝 / 警长移交 / `DAY_PK_SPEECH`）；汇总表 14 → 16、7 → 11 |
 | 2026-12-17 | v1.33 | RFC-004 Round 5 阻塞修复回填（C-259）：RFC-004 计划行同步现行 27 / 18 / 39 与 CR-014 / 016 / 018——无警长回退的 AC-1、PK（`DAY_PK_SPEECH` → `DAY_VOTE_RUNOFF`）、1.5 票 / `countedVotes` / `sheriffSeat`、警长定序 / 归票 / 移交、`DAY_LAST_WORDS` 各补一行；交叉引用 RFC-020 / 022 / 024 小节 |

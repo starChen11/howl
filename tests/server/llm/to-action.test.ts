@@ -102,6 +102,16 @@ describe('AC-10 · 发言与开枪', () => {
 
     expect(result).toEqual({ action: { type: 'HUNTER_SHOOT', ts: 100, seat: 3, target: 1 } });
   });
+
+  it('shoot 有 target 但不在 legalTargets → reject', () => {
+    const result = toAction(
+      decision({ action: 'shoot', target: 8 }),
+      { ...BASE, phase: 'NIGHT_HUNTER_SHOOT', legalTargets: [1] },
+      100,
+    );
+
+    expect(result).toEqual({ reject: expect.stringContaining('不在本阶段的合法清单里') });
+  });
 });
 
 describe('其余动作', () => {
@@ -236,6 +246,9 @@ describe('RFC-022 · 警长相关动作', () => {
     expect(toAction({ action: 'abstain', reason: '都不满意' }, ctx, 1)).toEqual({
       action: { type: 'SHERIFF_VOTE', ts: 1, seat: 5, target: 'abstain' },
     });
+    expect(toAction({ action: 'vote', reason: '投 9', target: 9 }, ctx, 1)).toEqual({
+      reject: expect.stringContaining('不在本阶段的合法清单里'),
+    });
     expect(
       toAction(
         { action: 'abstain', reason: '想弃权' },
@@ -309,6 +322,126 @@ describe('RFC-022 · 警长相关动作', () => {
     });
     expect(toAction({ action: 'expose', reason: '自曝' }, ctx, 1)).toEqual({
       action: { type: 'SELF_EXPOSE', ts: 1, seat },
+    });
+  });
+
+  it('6 个 sheriff action 在不对应的相位被拒', () => {
+    const ctx: DecisionContext = { seat, phase: 'DAY_VOTE', day: 1, legalTargets: [2] };
+    for (const action of ['signup', 'no-signup', 'withdraw', 'stay', 'order', 'tear'] as const) {
+      expect(toAction({ action, reason: '错相位' }, ctx, 1), action).toEqual({
+        reject: expect.stringContaining(`不接受动作 ${action}`),
+      });
+    }
+  });
+});
+
+describe('RFC-024 / RFC-022 · 六个发言相位', () => {
+  const seat = 3 as SeatId;
+  const SPEECH_PHASES = [
+    'DAY_SPEECH',
+    'DAY_PK_SPEECH',
+    'DAY_LAST_WORDS',
+    'DAY_SHERIFF_SPEECH',
+    'DAY_SHERIFF_PK',
+    'DAY_SHERIFF_FINAL_SPEECH',
+  ] as const;
+
+  it('DAY_SHERIFF_FINAL_SPEECH 接受 speak / skip（6 个发言相位同锁）', () => {
+    for (const phase of SPEECH_PHASES) {
+      const ctx = { seat, phase, day: 1, legalTargets: [] };
+      expect(
+        toAction({ action: 'speak', reason: '归票', speech: `请投 2 号（${phase}）` }, ctx, 1),
+        phase,
+      ).toMatchObject({ action: { type: 'SPEECH', text: `请投 2 号（${phase}）` } });
+      expect(toAction({ action: 'skip', reason: '过' }, ctx, 1), phase).toEqual({
+        action: { type: 'SPEECH_SKIP', ts: 1, seat },
+      });
+    }
+  });
+
+  it('非发言相位的 speak / skip 被拒', () => {
+    const ctx: DecisionContext = {
+      seat,
+      phase: 'DAY_VOTE',
+      day: 1,
+      legalTargets: [1, 2],
+    };
+    expect(toAction({ action: 'speak', reason: '插话', speech: '说话' }, ctx, 1)).toEqual({
+      reject: expect.stringContaining('不接受动作 speak'),
+    });
+    expect(toAction({ action: 'skip', reason: '跳过' }, ctx, 1)).toEqual({
+      reject: expect.stringContaining('不接受动作 skip'),
+    });
+  });
+});
+
+describe('RFC-022 · vote / abstain 的完整分派', () => {
+  const seat = 5 as SeatId;
+
+  it('5 个投票相位的 vote 分别落到 VOTE / SHERIFF_VOTE / BADGE_TRANSFER', () => {
+    const phases = [
+      ['DAY_VOTE', 'VOTE'],
+      ['DAY_VOTE_RUNOFF', 'VOTE'],
+      ['DAY_SHERIFF_VOTE', 'SHERIFF_VOTE'],
+      ['DAY_SHERIFF_RUNOFF', 'SHERIFF_VOTE'],
+      ['DAY_BADGE_TRANSFER', 'BADGE_TRANSFER'],
+    ] as const;
+
+    for (const [phase, type] of phases) {
+      const ctx: DecisionContext = { seat, phase, day: 1, legalTargets: [2] };
+      expect(toAction({ action: 'vote', reason: '投 2', target: 2 }, ctx, 1), phase).toEqual({
+        action: { type, ts: 1, seat, target: 2 },
+      });
+    }
+  });
+
+  it('abstain 只在首轮合法；两种重投与警徽移交都被拒', () => {
+    for (const phase of ['DAY_VOTE', 'DAY_SHERIFF_VOTE'] as const) {
+      const ctx = { seat, phase, day: 1, legalTargets: ['abstain'] as (SeatId | 'abstain')[] };
+      expect(toAction({ action: 'abstain', reason: '弃权' }, ctx, 1), phase).toEqual({
+        action: {
+          type: phase === 'DAY_VOTE' ? 'VOTE' : 'SHERIFF_VOTE',
+          ts: 1,
+          seat,
+          target: 'abstain',
+        },
+      });
+    }
+
+    for (const phase of ['DAY_VOTE_RUNOFF', 'DAY_SHERIFF_RUNOFF', 'DAY_BADGE_TRANSFER'] as const) {
+      const ctx = { seat, phase, day: 1, legalTargets: ['abstain'] as (SeatId | 'abstain')[] };
+      expect(toAction({ action: 'abstain', reason: '弃权' }, ctx, 1), phase).toEqual({
+        reject: expect.stringContaining('不能弃权'),
+      });
+    }
+  });
+});
+
+describe('RFC-022 · expose 的 9 个相位', () => {
+  const seat = 3 as SeatId;
+  const EXPOSE_PHASES = [
+    'DAY_SPEECH',
+    'DAY_PK_SPEECH',
+    'DAY_VOTE',
+    'DAY_SHERIFF_SIGNUP',
+    'DAY_SHERIFF_SPEECH',
+    'DAY_SHERIFF_WITHDRAW',
+    'DAY_SHERIFF_VOTE',
+    'DAY_SHERIFF_PK',
+    'DAY_SHERIFF_RUNOFF',
+  ] as const;
+
+  it('9 个相位都接受 expose，其他相位被拒', () => {
+    for (const phase of EXPOSE_PHASES) {
+      const ctx = { seat, phase, day: 1, legalTargets: [] };
+      expect(toAction({ action: 'expose', reason: '自曝' }, ctx, 1), phase).toEqual({
+        action: { type: 'SELF_EXPOSE', ts: 1, seat },
+      });
+    }
+
+    const denied = { seat, phase: 'DAY_LAST_WORDS' as const, day: 1, legalTargets: [] };
+    expect(toAction({ action: 'expose', reason: '自曝' }, denied, 1)).toEqual({
+      reject: expect.stringContaining('不接受动作 expose'),
     });
   });
 });

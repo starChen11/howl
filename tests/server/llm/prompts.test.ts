@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProjectedContext } from '@shared/project';
+import type { PendingDecision, ProjectedContext } from '@shared/project';
 
 import { ROLE_LABELS } from '@shared/terms';
 
@@ -153,12 +153,33 @@ describe('B3 · 用户消息要带上对局内容，而不只是事件类型', (
     expect(message).not.toContain('- SPEECH\n');
   });
 
-  it('列出 12 个可选动作与当前待决事项', () => {
+  it('列出 19 个可选动作与当前待决事项', () => {
     const message = buildUserMessage(CTX);
 
     expect(message).toContain('可选动作');
-    expect(message).toContain('kill');
-    expect(message).toContain('chat');
+    for (const action of [
+      'kill',
+      'check',
+      'heal',
+      'poison',
+      'none',
+      'vote',
+      'abstain',
+      'speak',
+      'skip',
+      'shoot',
+      'expose',
+      'chat',
+      'ready',
+      'signup',
+      'no-signup',
+      'withdraw',
+      'stay',
+      'order',
+      'tear',
+    ]) {
+      expect(message).toContain(action);
+    }
     expect(message).toContain('当前需要你做出：check 决策');
   });
 
@@ -501,5 +522,50 @@ describe('RFC-026 · 警徽流语义与去模板化提示', () => {
     expect(prompt).toContain('引用一两条最关键的原话、票型或查验结果');
     expect(prompt).toContain('避免连续使用');
     expect(prompt).toContain('听后面的');
+  });
+});
+
+describe('RFC-022 / RFC-024 · PendingDecision 的动作提示', () => {
+  const HINTS: [PendingDecision, string][] = [
+    ['chat', '狼聊用 chat，把话写在 speech 字段'],
+    ['wolf-vote', '狼队投票用 kill + target 投给存活非狼席位，不要用 vote'],
+    ['wolf-runoff', '狼队重投用 kill + target 投给并列者，不能弃权'],
+    ['check', '查验用 check + target'],
+    ['witch', '用药用 heal 或 poison + target，也可以 none'],
+    ['vote', '放逐投票用 vote + target，也可以 abstain 弃权'],
+    ['shoot', '开枪用 shoot + target，也可以不给 target 表示不开枪'],
+    ['speak', '普通发言用 speak（正文写 speech），也可以 skip'],
+    ['sheriff-signup', '上警表态用 signup（上警）或 no-signup（不上警）'],
+    ['sheriff-speech', '竞选发言用 speak 或 skip'],
+    ['sheriff-withdraw', '退水用 withdraw，留在警上用 stay'],
+    ['sheriff-vote', '警长投票用 vote 指向候选人，或 abstain 弃权'],
+    ['sheriff-pk', 'PK 发言用 speak 或 skip'],
+    ['sheriff-runoff', '重投用 vote，只能投并列者，不能弃权'],
+    ['badge-transfer', '移交警徽用 vote 指向存活玩家，撕徽用 tear'],
+    [
+      'sheriff-order',
+      '顺序用 order：target 是发言起点，direction 取 clockwise 或 counterclockwise',
+    ],
+    ['sheriff-final-speech', '警长归票发言用 speak 或 skip'],
+    ['last-words', '发表遗言用 speak；放弃遗言用 skip'],
+  ];
+
+  it('sheriff-final-speech 的 pending 提示写明 speak / skip', () => {
+    const ctx: ProjectedContext = {
+      ...CTX,
+      phase: 'DAY_SHERIFF_FINAL_SPEECH',
+      pending: 'sheriff-final-speech',
+      legalTargets: [],
+    };
+    expect(buildUserMessage(ctx)).toContain(
+      '当前需要你做出：sheriff-final-speech 决策（警长归票发言用 speak 或 skip）',
+    );
+  });
+
+  it('18 个可达 PendingDecision 各自渲染出完整的 PENDING_HINTS', () => {
+    for (const [pending, hint] of HINTS) {
+      const message = buildUserMessage({ ...CTX, pending });
+      expect(message, String(pending)).toContain(`当前需要你做出：${pending} 决策（${hint}）`);
+    }
   });
 });
