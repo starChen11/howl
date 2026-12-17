@@ -1730,3 +1730,107 @@ $ pnpm test:e2e        → 21 passed (4.7m) · exit 0
 **状态**：RFC-011 → `Changes requested`。本轮没有 `git commit`；探针源码已从 `/tmp/rfc011-r11-probes/backup/` 的文件备份恢复，五个文件 SHA-256 与探针前一致（`shasum -c` 全 `OK`），临时探针已删除，`git status --porcelain` 为空；随后只修改本文件与 `RFCS.md`。
 
 **Non-blocking**：§8.4 旧证据表 / §8.6 旧缺口与重复 §8.9（并入 C-274 的文档要求）；Round 10 的旧非阻塞项（`startSeat=2` 说明、`setTimeout(30)`、helper 的 `HUNTER_SHOOT` actor、第一位发言者 e2e、README 计数）本轮未重查、未代改。
+
+---
+
+## Round 12 — 2026-12-17（Round 11 阻塞修复后的窄复核）
+
+> 被评审提交：`ad30bd7 fix(rfc-011): close Round 11 review blockers`；评审时 HEAD `ad30bd7`，工作树 clean。
+> 评审方式：全新上下文的 subagent `reviewer-rfc-011-r12`，只读仓库文件后实跑；本会话没有写过 RFC-011 的实现代码。
+> 结论：**Reviewed**（C-274 ~ C-278 全部 Closed，无新增阻塞）
+> 范围：按 lead 指令只逐条复核 Round 11 的 C-274 ~ C-278 是否闭合、是否引入回归；Round 11 之前已关闭项与 Round 10 的旧非阻塞项不重查。
+
+### 0. STEP 0 · 实跑门禁
+
+环境：macOS · Node `v22.22.2` · pnpm `10.33.0`；评审开始与每次探针恢复后 `git status --porcelain` 为空。
+
+```text
+$ pnpm typecheck      → exit 0
+$ pnpm lint           → exit 0
+$ pnpm format:check   → All matched files use Prettier code style!（exit 0）
+$ pnpm build          → exit 0
+
+$ pnpm test
+  unit+client: Test Files 125 passed (125) · Tests 1217 passed (1217)
+  meta:        Test Files 7 passed (7) · Tests 35 passed (35)
+  → exit 0
+
+$ pnpm test:e2e        → 21 passed (4.7m) · exit 0
+
+$ pnpm exec vitest run --project unit tests/server/channel-fulfillment.test.ts tests/server/turn-gate.test.ts tests/server/speech.test.ts
+  → 3 files / 28 tests passed（探针全部恢复后复跑）
+```
+
+契约计数：`tests/shared/domain.test.ts:46` PHASES = 27、`tests/shared/actions.test.ts:43` ACTION_TYPES = 18、`tests/shared/events.test.ts:146` GAME_EVENT_TYPES = 39；`src/shared/project.ts:12-31` 的 `PendingDecision` 为 19 个值 + `null`；`src/shared/channels.ts:17-23,50-59` 与 RFC §2.3 的 `InputPrompt` / `OutputChannel` 一致。
+
+### 1. C-274 ~ C-278 逐条复核
+
+| 编号 | 判定 | 一手证据 |
+|---|---|---|
+| **C-274** 规范 / AC / Rules 头 / §8 同步 | **Closed** | Rules 头 `:5` 补 `RUL-14, 15, 17, 18, 19, 22, 23`；`§2.2 :33-42` 由 60 秒改为 RUL-17 可配置（白天 120 / 狼聊 100 / 狼票 20 + env 覆盖），并写清空 `SPEECH` 400 → `SPEECH_SKIP`、27 phase 输入、多类 action 兑现、`VoiceGate` → `TurnGate`、RUL-22；`§2.3 :44-79` 的 `InputPrompt.kind` / `read(prompt)` / `OutputChannel.thinking?/degraded?` 与 14 条兑现映射表和 `src/shared/channels.ts`、`src/server/routes/games.ts:499-590` 一致；`§4 :121`、`§6 :154`、`§8.4 :203`、`§8.6 :235` 均回写现行契约 / 语音现状。`### 8.x` 为 8.1~8.19 唯一连续（重复 8.9 已消）；RFC 内无 60 秒规范断言，只剩「原 60 秒假设已由 RUL-17 取代」的历史注记。`src/server/config/phase-timers.ts:31-50` + `src/shared/speech.ts:11`（`SPEECH_TIMEOUT_MS=120_000`）与之相符。 |
+| **C-275** TEST-STRATEGY | **Closed** | `TEST-STRATEGY.md:400-417` 重写为 17 AC / 13 行；总览 `:125` 为 `17 | 13 | 0`；按 25 个 RFC 行重算 = `330 / 243 / 6`（与 `:142` 一致）。19 个被引用的测试路径逐个 `test -f` 均存在；旧 4 个不存在文件（`id-card.test.tsx` 等）只剩「已删除」说明；旧 60 秒断言行已删。 |
+| **C-276** 七条通道兑现回归锁 | **Closed** | 新增 `tests/server/channel-fulfillment.test.ts`（362 行 / 8 tests，`:220-362`）：七条路径逐条先挂 `input.read({kind:'action',timeoutMs:2000})`、再真实 `buildApp.inject POST /api/games/:id/actions`，断言 200、无 `REJECTED`、挂起 Promise 收到预期 `PlayerInput`；另 `:326` 看 400 被拒不兑现。本轮 7 条反向变异全部打红（见 §2）。 |
+| **C-277** TurnGate 接线回归锁 | **Closed** | `tests/server/turn-gate.test.ts:131-262` 新增两条 `runGame + TurnGate` 接线：`:132` blocked 80ms 不 read / ready 后才 read（120 秒 prompt）/ `startedAtFor` 等于 `/api/games/:id` 与 `/api/games/:id/timer` 的 `startedAt`；`:212` 计时开始后 blocked → pause、ready → resume。`tests/server/channels.test.ts:85-101` 补 `HttpInputChannel.pause/resume`。删 `orchestrator.ts:1286` 的 `waitForReady` → 2 failed；删 `:1323-1324` 的 pause/resume → 1 failed（见 §2）。 |
+| **C-278** `/timer` 与 RUL-17 / `phaseTimer` 统一 | **Closed** | `src/server/routes/games.ts:104-119` 的 `viewTimer` 全相位复用 `phaseTimer(..., startedAt ?? now)`，主视图 `:204` 与 `/timer` `:325` 同一入口；`src/server/project/timer.ts:9` 返回 `startedAt`；`src/shared/speech.ts:11` 对齐 120 秒；旧的 `SHERIFF_TIMED_PHASES` 快路径已删。`tests/server/speech.test.ts:114-210` 重写：120 秒、`DAY_PK_SPEECH` 120、旧起点归零、递减、`SPEECH_SKIPPED` 回满、410；`turn-gate.test.ts:132` 还锁住 `/timer.startedAt === startedAtFor`。去掉 `viewTimer` 的 startedAt 覆盖 → 1 failed（见 §2）。 |
+
+逐条理由：
+
+- **C-274**：三处旧规格（60 秒 / 只有 `POST /actions` 的发言兑现 / `OutputChannel` 无 `thinking?`·`degraded?`）全部回写；`§8.4` 证据表与 `§8.6` 缺口已换现行版本；`Rules` 头与 `RUL-14/15/17/18/19/22/23` 对应；`§8.3` 文件清单补 `turn/voice/session/channel-fulfillment` 等。文档与代码、测试三方一致。
+- **C-275**：17 条 AC 与现行 RFC 的 17 条 AC 逐条对齐（1~17），`Exists?` 均是真路径；`D-5`（AC-3 / AC-4 界面部分归 RFC-012）仍显式标注。`330 / 243 / 6` 重算通过。
+- **C-276**：七个兑现分支在 `routes/games.ts:523-590` 仍在，且每条都有路由级锁；`WOLF_CHAT` 的反向变异同时打红 2 条（包括 `:326` 的拒绝不兑现用例，它后半段依赖阳性 `WOLF_CHAT` submit 兑现）。
+- **C-277**：`runGame(..., turnGate)` 的接线存在 `orchestrator.ts:1284-1325`；本轮分别删 `waitForReady` 与 pause/resume 都有红。`HtmlInputChannel` 的 pause/resume 单测在 `channels.test.ts:85-101` 有牙。
+- **C-278**：`/timer` 先 `resolveSession` + `session.gameIds.includes`（`:314-321`）再 `stateOf(record)`；`phaseTimer` 对 `DAY_PK_SPEECH` / 遗言 / 竞选都走可配置时长；`viewTimer` 对非玩家行动者不覆盖起点（与主视图旧逻辑一致），玩家行动者用 `startedAtFor ?? Date.now()`。120 vs 60 的旧冲突不再存在（`speech.test.ts:116-135` 直接断言 `totalSeconds === 120`、`remainingSeconds <= 120` 且主视图同值）。
+
+### 2. 变异探针（本轮实跑）与恢复
+
+全部探针从 `/tmp/rfc011-r12-probes/backup/` 的文件备份恢复（**未用 `git checkout` / `git restore`**）。探针前两文件 SHA-256：
+
+```text
+cf4791ec498721e6d121b988113183ce26fc44c6c6374c5d773f76fa797c32ce  src/server/routes/games.ts
+7243aaf9dd24b5d4bb79db24023b977b32a9a6f3692f545b78dcd20e03f37ecd  src/server/orchestrator.ts
+```
+
+| 探针 | 注入 | 定向测试 | 结果 |
+|---|---|---|---|
+| **M-R12-WOLF_CHAT** | `routes/games.ts` 的 `WOLF_CHAT` 分支短路（`if (false && accepted && …'WOLF_CHAT')`） | `channel-fulfillment.test.ts` | **2 failed / 6 passed** |
+| **M-R12-WOLF_READY** | 同上，`WOLF_READY` 分支 | 同上 | **1 failed / 7 passed** |
+| **M-R12-SHERIFF_SIGNUP** | 同上，`SHERIFF_SIGNUP` | 同上 | **1 failed / 7 passed** |
+| **M-R12-SHERIFF_WITHDRAW** | 同上，`SHERIFF_WITHDRAW` | 同上 | **1 failed / 7 passed** |
+| **M-R12-SHERIFF_VOTE** | 同上，`SHERIFF_VOTE` | 同上 | **1 failed / 7 passed** |
+| **M-R12-BADGE_TRANSFER** | 同上，`BADGE_TRANSFER` | 同上 | **1 failed / 7 passed** |
+| **M-R12-SHERIFF_ORDER** | 同上，`SHERIFF_ORDER` | 同上 | **1 failed / 7 passed** |
+| **M-R12-waitForReady** | 删 `orchestrator.ts:1286` 的 `await deps.turnGate.waitForReady(gateKey);` | `turn-gate.test.ts` | **2 failed / 7 passed** |
+| **M-R12-pause** | 删 `orchestrator.ts:1323-1324` 轮询里的 `pauseInput.pause()/resume()` | `turn-gate.test.ts` + `channels.test.ts` | **1 failed / 30 passed** |
+| **M-R12-startedAtOverride** | 把 `viewTimer` 的 `phaseTimer(..., Date.now(), startedAt ?? Date.now())` 换回 `phaseTimer(record, state.phase, timers)` | `turn-gate.test.ts` + `speech.test.ts` | **1 failed / 19 passed** |
+
+每个探针后都 `cp` 回备份并 `shasum -a 256 -c` 验证两个 `OK`；最后一次 `git status --porcelain` 为空，没有临时探针测试文件残留，**没有 `git commit`**。恢复后定向 3 files / 28 tests 复跑全绿；随后只修改本文件与 `RFCS.md`。
+
+### 3. 五个维度（本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **PASS** | C-274 已把 §1–§7 / AC / Rules 头 / §8 回写现行 27 / 18 / 39 与 `RUL-14/15/17/18/19/22/23`；AC-4 / AC-13 / AC-15 与代码一致。 |
+| 2. RULES COMPLIANCE | **PASS** | RUL-17 计时（120 s / env 覆盖）、RUL-23 门闸起算与 `pause`/`resume` 均有实现 + 锁；`TEST-1` 的回归锁（C-276 / C-277）到位；`DOC-1` 同步到位。 |
+| 3. SECURITY | **PASS（范围内）** | 新 `/timer` 仍先 `resolveSession` + `session.gameIds.includes`（`routes:314-321`）才 replays；无新投影泄漏；新测试只走带 session cookie 的真实路由。 |
+| 4. PERFORMANCE | **N/A（范围）** | 无新增网络 / DB 热路径。仅 `/timer` 从扫事件改为 `registry.stateOf(record)` 全量 replay；该端点当前无客户端消费者（grep 只有 `routes/games.ts:313` 自身）。 |
+| 5. MAINTAINABILITY | **PASS** | 新增 8 + 2 条确有牙的回归锁，重复 §8.9 已消，TEST-STRATEGY 重算一致；非阻塞建议见 §4。 |
+
+### 4. 非阻塞建议
+
+1. `viewTimer` 每次请求会调用两次 `phaseTimer`（`:110` 与只对玩家行动的 `:116`），`viewerActionActor` 在 GET 主页也抛两次（`:192`、`viewTimer` 内）。纯计算、无热路径，可合并。
+2. `/timer` 现在每请求 `registry.stateOf(record)` 做全量 `replay`（不再 O(events) 扫描）。当前无客户端消费，不计为问题；若以后轮询，建议复用主视图 state 或加缓存。
+3. `turn-gate.test.ts:132-210` 依赖墙钟（`remainingSeconds === 120`、`startedAt >= readyAt`），留了 <1 秒余量；高负载下理论存在 flake 可能。本轮全量、e2e、定向复跑均未复现。
+4. `channel-fulfillment.test.ts` 七条统一用 `kind: 'action'` 挂起输入来锁「submit 文本」；`InputPrompt.kind` 的分派由 `orchestrator.test.ts` 另行覆盖，不算缺口。
+5. Round 10 的旧非阻塞项（README 计数、`startSeat=2` 说明、`setTimeout(30)`、helper 的 `HUNTER_SHOOT` actor）本轮未重查、未代改。
+
+### 5. 结论
+
+**Overall Risk Level: Low。**
+
+门禁全绿：typecheck / lint / format:check / build exit 0；全量 unit+client **125 files / 1217 tests** + meta **7 files / 35 tests**；e2e **21 passed**。Round 11 的 5 条阻塞全部闭合且每条都有本轮独立实跑的变异探针：7 条通道兑现 7 / 7 红；删 `waitForReady` 2 failed、删 pause/resume 1 failed；去 `startedAt` 覆盖 1 failed。文档 / 测试计划 / 生产计时与 RUL-17 / RUL-23 对齐，未发现回归。
+
+**Blocking Issues**：无。C-274 ~ C-278 全部 Closed。
+
+**状态**：RFC-011 → `Reviewed`。
+
+**Non-blocking**：`viewTimer` 重复计算 actor / `phaseTimer`；`/timer` 改用全量 replay（当前无消费者）；`turn-gate` 新用例的 <1 秒墙钟余量；Round 10 旧非阻塞项未重查。
