@@ -7,6 +7,7 @@ import { ChannelRegistry } from './channels/session';
 import { StreamBus } from './stream/bus';
 import { GameRegistry } from './store/game-registry';
 import { InMemoryMetaStore, type MetaStore } from './store/meta-store';
+import { loadVoicePackFromEnv, type VoicePack } from './voice/voice-pack';
 
 /** 健康检查路径。AC-12 与 `pnpm start` 的探活都用它。 */
 export const HEALTH_PATH = '/api/health';
@@ -41,11 +42,21 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const production = options.production ?? false;
   const bus = options.bus ?? new StreamBus();
   const channels = options.channels ?? new ChannelRegistry(bus);
+  // RFC-029：buildApp 时只加载校验一次内置声线包；失败就整实例降级到 12 档人格声线。
+  const loadedVoicePack = loadVoicePackFromEnv();
+  let voicePack: VoicePack | null = null;
+  if (loadedVoicePack.ok) {
+    voicePack = loadedVoicePack.pack;
+  } else {
+    // 只记不含转写 / 绝对路径的原因；不给对局启动添阻塞。
+    console.error(`内置声线包不可用，已降级到人格声线档案：${loadedVoicePack.reason}`);
+  }
   registerGameRoutes(app, {
     registry,
     production,
     channels,
     loop: options.loop ?? null,
+    voicePack,
   });
   registerStreamRoutes(app, { registry, bus, production });
 

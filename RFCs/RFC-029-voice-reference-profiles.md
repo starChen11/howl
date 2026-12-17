@@ -4,7 +4,7 @@
 **Depends on**: RFC-025, RFC-027
 **Rules**: ARCH-1, ARCH-9, SEC-5, DATA-3, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Planned
+**Status**: Implemented
 
 ---
 
@@ -141,7 +141,7 @@ WAV 写入包中；不允许变速 / 变调 / 循环拼接。`vpack-01` … `vpa
    选段一旦确认就固化在 manifest 中，后续命令按这些坐标重做。
 3. **补静音**：`vpack-20` 源只有 3560 ms（低于 5 秒下限）。按 **(assumption) Q-029-1**：保留
    0–3560 ms 全段，尾部补 1440 ms 静音得到 5000 ms，记 `padEndMs: 1440`；转写只覆盖原话。
-4. **ASR**：对**最终截取的 WAV**（不是整条源录音）使用本机离线 Whisper 自动转写，语言中文；
+4. **ASR**：对**最终截取的 WAV**（不是整条源录音）使用本机离线 Whisper 自动转写，语言由 Whisper 自动识别（2026-12-17 实测这批 20 条入库源录音均为日语；lead 裁决按实际语言转写、不造中文文本，见 §11）；
    不联网、不需要人工填写。去首尾空白并按 Unicode 归一化，结果必须 1–500 字；为空、超限或
    ASR 失败 → 整次导入非零退出，不写清单。可把 ASR 命令作为可注入的测试边界，但 CLI 无
    「人工输入 transcript」参数。
@@ -289,8 +289,8 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
   听感相似度是主观观察，不设自动阈值；模型 1.3 GB 不进自动套件。
 - 不加载真实 ASR 模型跑普通单测：导入器的 ASR 通过可注入命令测试，manifest 的既有结果用
   文件校验。测试不联网、用 fake sidecar，不要求跑整局真实模型。
-- 前置状态：RFC-027 已回到仅含 A 阶段已实现事实的 `Implemented`（待复核；见 `RFCS.md` §2）；
-  按硬规则 2 它满足 RFC-029 的开工前置，无前置环。RFC-029 仍 `Planned`，其实现与验收按本 RFC 进行。
+- 前置状态（实现开始前）：RFC-027 已回到仅含 A 阶段已实现事实的 `Reviewed`（见 `RFCS.md` §2）；
+  按硬规则 2 它满足 RFC-029 的开工前置，无前置环。
 
 ## 8. 验收标准
 
@@ -375,3 +375,75 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
   `src/server/routes/games.ts` 的 `POST /api/games/:id/voice/synthesize`。
 - 测试计划见 `TEST-STRATEGY.md` 的 `## RFC-029` 小节。旧上传流程的 RFC-029 版本仅存于
   git 历史（2026-12-17 `1741abf`），不得据其实现。
+
+## 11. Implementation Notes
+
+### 2026-12-17 实现（Status → Implemented，待独立评审）
+
+- **生成物**：`voice-pack/manifest.json`（`schemaVersion: 1`、`packId: builtin-20`）与
+  `voice-pack/wav/vpack-01.wav` … `vpack-20.wav` 已生成并入库；`audio/` 20 个源文件字节未改。
+  20 个 WAV 均为 16 kHz / 单声道 / PCM16，`wavSha256` 与 manifest 一致。
+- **离线导入**：新增 `services/voice/prepare_voice_pack.py`（ffprobe 按内容识别 mp3/wav/m4a →
+  ffmpeg 解码 → 静音边界自动选 5–30 s → `vpack-20` 补 1440 ms 尾部静音 → 对最终 WAV 做 ASR →
+  临时目录整体替换）。默认 ASR 是同一解释器的 `services/voice/transcribe_voice.py`
+  （`openai-whisper==20231117`，已列在 `services/voice/requirements.txt`，**无新增 npm 依赖**；
+  模型 `small` 首次下载约 461 MB 到 `~/.cache/whisper`，不入库；ffprobe/ffmpeg 只在离线导入时用）。
+  可用 `--asr-command <arg>` 注入测试 ASR；CLI 无 `--in-place`、无人工 transcript 参数。
+- **实际截取坐标**：10 条 >30 s 源自动选段为 vpack-02 234–28604、05 16201–45640、
+  08 15633–43560、13 3793–33565、14 726–30119、15 17309–47248、16 2354–31800、
+  17 1646–31226、18 2985–32283、19 371–29590（ms）；`vpack-20` 为 0–3560 + pad 1440 = 5000；
+  其余 ≤30 s 的源全段使用。坐标已固化在 manifest，重跑按 manifest 的 `clipStartMs` /
+  `clipEndMs` / `padEndMs` 重做。
+- **转写语言偏差（lead 已裁决，2026-12-17）**：RFC §3.3 原文写 Whisper「语言中文」，但
+  `audio/` 的 20 条入库源录音实际是日语（ID3 标签为日本声优广播节目；Whisper `small` 对
+  20/20 条语言识别均为 `ja`，概率 0.97–1.0；强制 `language=zh` 会得到中日英混杂的乱码）。
+  按「不造假文本、转写语义只为该片段」与 lead 裁决，改为 **Whisper 自动识别语言（实际为
+  日语）** 的真实转写；§3.3 口径已同步，并在 `RFCS.md` §8.136 / C-299 登记。20 条 transcript
+  trim 后均 1–500 字，无中文伪造文本。
+- **运行时加载/抽样**：新增 `src/server/voice/voice-pack.ts`。`buildApp` 读
+  `HOWL_VOICE_PACK_DIR`（默认从 cwd 向上寻找仓库根下的 `voice-pack/`），**加载并校验一次**；
+  任一字段/文件/sha 不合法就整包不可用，`console.error` 一条不含转写与绝对路径的日志并让
+  整个 app 实例降级到旧 12 档 `voice-<persona>`；服务照常启动。有效包时
+  `voiceSynthesisRequest(record, state, seq, voiceId?)` 的第 4 个可选参数只接收已经由
+  `voiceIdForSeatInGame(pack, state, speakerSeat)` 算好的本局该席位 `vpack-NN`（不传时与
+  A 阶段逐字段一致）；路由 `POST /api/games/:id/voice/synthesize` 校验仍在（403/404/400、
+  503 回退不变），响应与响应头不带声线 id。抽样：`sha256("howl-voice-pack-v1:" + gameId)`
+  → 哈希链 32-bit 随机流（拒绝采样）→ Fisher–Yates 20 条全排列 → 前 8 条按 seat 升序给
+  `isPlayer === false` 的 8 席；只读 `gameId` / `seats[].seat` / `isPlayer`，不写
+  `GameState`、不加事件、不缓存。`GameState` 键集与事件类型数（39）未变。
+- **sidecar**：新增 `services/voice/reference_lookup.py`，`server.py` 与 `mlx_server.py` 共用同一
+  `resolve_reference`：`^vpack-(0[1-9]|1[0-9]|20)$` 只解析
+  `$HOWL_VOICE_PACK_DIR/wav/<id>.wav`（不读 manifest/transcript）；`voice-<persona>` 仍解析
+  `$HOWL_TTS_REFERENCE_DIR` 的 `.wav` + `.txt`；其它前缀/分隔符/`..`/绝对路径 400；白名单内
+  缺文件 404。两个后端都设 `model_config = ConfigDict(extra="forbid")`，请求体仍严格是
+  `{text, voiceId, instruction}`，多传 transcript/path 会被拒绝；mlx `_refs` 按 voiceId 复用
+  load_audio，未新增 `/references`、上传、清缓存或删除端点。
+- **手工冒烟（真实 CosyVoice 3 MLX 8-bit，已执行）**：`Fun-CosyVoice3-0.5B-2512-8bit` /
+  `services/voice/.venv-mlx`，同一句「大家好，我是二号，请听我说完。」+ 同一
+  instruction「自然陈述，语速中等，吐字清楚。」分别用 vpack-01 / vpack-02 合成；包装
+  `mlx_audio.tts.generate.load_audio` 观察到实际加载 `voice-pack/wav/vpack-01.wav` 与
+  `voice-pack/wav/vpack-02.wav`（各一次）。两次均 200 `audio/wav`、RIFF：vpack-01 165,164
+  bytes、SHA-256 `b19653161683385eb8b37f1c38009b4ac089b43fcb6a5762dd108b5cae99ae48`，
+  耗时 12.83 s；vpack-02 140,204 bytes、SHA-256
+  `444c4cb50a30aa0ec32b706c604fbc60cbe6de97b38d977b7c55a770621c00ba`，耗时 13.49 s；
+  两份输出字节不同。听感相似度为主观观察，不设自动阈值。模型 1.3 GB 不在自动测试里。
+- **验证（2026-12-17 实跑）**：`pnpm typecheck` exit 0；`pnpm lint` exit 0；
+  `pnpm format:check` exit 0；`pnpm exec vitest run --project unit --project client --maxWorkers=2`
+  → **134 files / 1325 tests passed**；`pnpm exec vitest run --project meta` →
+  **9 files / 50 tests passed**（含 build 的 dist/client 扫描、导入器 7 条、sidecar 7 条）；
+  `pnpm exec playwright test tests/e2e/voice-tts.spec.ts --project=chromium` → **1 passed**；
+  `pnpm build` exit 0（meta build test 内）。未启动独立评审，未改 `reviews/` 结论。
+- **本轮创建/修改的文件**：
+  - 新增：`src/server/voice/voice-pack.ts`、`services/voice/prepare_voice_pack.py`、
+    `services/voice/transcribe_voice.py`、`services/voice/reference_lookup.py`、
+    `voice-pack/manifest.json`、`voice-pack/wav/vpack-01.wav` … `voice-pack/wav/vpack-20.wav`
+    （20 个）、`tests/server/voice-pack.test.ts`、`tests/server/voice-pack-selection.test.ts`、
+    `tests/server/voice-pack-route.test.ts`、`tests/security/voice-pack-isolation.test.ts`、
+    `tests/meta/voice-pack-import.test.ts`、`tests/meta/voice-pack-sidecar.test.ts`、
+    `tests/helpers/voice-pack.ts`、`tests/meta/fixtures/voice_pack_fake_asr.py`、
+    `tests/meta/fixtures/voice_pack_sidecar_probe.py`。
+  - 修改：`src/server/voice/request.ts`、`src/server/app.ts`、`src/server/routes/games.ts`、
+    `services/voice/server.py`、`services/voice/mlx_server.py`、`services/voice/README.md`、
+    `.env.example`、`.gitignore`、`tests/meta/build.test.ts`、`TEST-STRATEGY.md`、`RFCS.md`、
+    `RFCs/RFC-029-voice-reference-profiles.md`。
+  - 提交：本轮 RFC-029 实现提交（branch `main`，见 `git log -1 --stat`）。

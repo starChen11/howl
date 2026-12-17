@@ -34,6 +34,7 @@ import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
 import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
 import { voiceSynthesisRequest } from '../voice/request';
+import { voiceIdForSeatInGame, type VoicePack } from '../voice/voice-pack';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
 export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
@@ -69,6 +70,8 @@ export interface GameRoutesOptions {
   channels: ChannelRegistry;
   /** 整局入口；没有注入时 `POST /play` 返回 501。 */
   loop: GameLoop | null;
+  /** RFC-029：启动时加载校验过的内置声线包；null 表示降级走 A 阶段人格声线。 */
+  voicePack: VoicePack | null;
 }
 
 function validationError(message: string, issues: string[] = []): ApiError {
@@ -119,7 +122,7 @@ function viewTimer(
 }
 
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {
-  const { registry, production, channels, loop } = options;
+  const { registry, production, channels, loop, voicePack } = options;
   const ttsCache = createVoiceTtsCache();
 
   app.get('/api/ai-modes', async () => aiModesResponse() satisfies AiModesResponse);
@@ -361,11 +364,28 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
       }
       const state = registry.stateOf(record);
-      const built = voiceSynthesisRequest(record, state, seq);
+      // RFC-029：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
+      // 声线 id 只发给本机 sidecar，不进响应体/响应头。
+      let packedVoiceId: string | undefined;
+      if (voicePack !== null) {
+        const speech = record.events.find((candidate) => candidate.seq === seq);
+        const speaker = (speech?.payload as { seat?: unknown } | undefined)?.seat;
+        if (typeof speaker === 'number') {
+          packedVoiceId = voiceIdForSeatInGame(voicePack, state, speaker);
+        }
+      }
+      const built = voiceSynthesisRequest(record, state, seq, packedVoiceId);
       if (!built.ok) {
         return reply.code(built.status).send({
           error: 'VOICE_NOT_AVAILABLE',
           message: built.message,
+        });
+      }
+      if (voicePack !== null && packedVoiceId === undefined) {
+        // 有效包时同一局不允许一部分 AI 用 vpack、一部分回退 voice-<persona>。
+        return reply.code(400).send({
+          error: 'VOICE_NOT_AVAILABLE',
+          message: '该发言没有音色档案',
         });
       }
       if (!isVoiceTtsConfigured()) {

@@ -26,7 +26,7 @@ import numpy as np
 import mlx.core as mx
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 MODEL_DIR = Path(
     os.environ.get(
@@ -35,6 +35,14 @@ MODEL_DIR = Path(
     )
 )
 REFERENCE_DIR = Path(os.environ.get("HOWL_TTS_REFERENCE_DIR", ROOT / "references"))
+VOICE_PACK_DIR = Path(
+    os.environ.get("HOWL_VOICE_PACK_DIR", ROOT.parent.parent / "voice-pack")
+)
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from reference_lookup import ReferenceLookupError, resolve_reference  # noqa: E402
 
 app = FastAPI(title="Howl CosyVoice 3 MLX sidecar")
 _model = None
@@ -44,6 +52,8 @@ _inference_lock = threading.Lock()
 
 
 class SynthesizeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     text: str
     voiceId: str
     instruction: str = ""
@@ -65,17 +75,19 @@ def load_model():
 
 
 def _reference(voice_id: str):
-    if not voice_id or "/" in voice_id or ".." in voice_id:
-        raise HTTPException(status_code=400, detail="invalid voiceId")
-    wav = REFERENCE_DIR / f"{voice_id}.wav"
-    if not wav.exists():
-        raise HTTPException(status_code=404, detail="voice profile reference missing")
+    """RFC-029：与 server.py 同一寻址规则；_refs 只按 voiceId 缓存加载结果。"""
+    try:
+        reference = resolve_reference(
+            voice_id, pack_dir=VOICE_PACK_DIR, reference_dir=REFERENCE_DIR
+        )
+    except ReferenceLookupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     cached = _refs.get(voice_id)
     if cached is not None:
         return cached
     from mlx_audio.tts.generate import load_audio
 
-    _refs[voice_id] = load_audio(str(wav), sample_rate=_model.sample_rate)
+    _refs[voice_id] = load_audio(str(reference.wav), sample_rate=_model.sample_rate)
     return _refs[voice_id]
 
 

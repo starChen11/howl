@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.45 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 / `RFCS.md` v2.256 · 最后更新 2026-12-17
+> 版本 v1.46 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 / `RFCS.md` v2.258 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -142,7 +142,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-029 内置真人参考音频声线包（RFC-027 里程碑 B） | 14 | 14 | 1 |
 | **合计** | **387** | **310** | **8** |
 
-**覆盖率**：387 / 387 条验收标准都有对应的测试行（按逐节表格重算；v1.44 按 CR-024 重写 RFC-029 小节后仍为 14 AC / 14 行 / 1 人工，四个合计不变）。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
+**覆盖率**：387 / 387 条验收标准都有对应的测试行（按逐节表格重算；v1.44 按 CR-024 重写 RFC-029 小节后仍为 14 AC / 14 行 / 1 人工，四个合计不变；v1.46 RFC-029 实现后 14 行全部 `existing`）。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -582,6 +582,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.46 | RFC-029 实现后回填：14 条 AC 的测试行全部 `existing`（含 AC-10 的真实 CosyVoice 3 人工冒烟，结果见 RFC-029 §11）；转写语言口径按实际源录音改为 Whisper 自动识别（日语，见 RFC-029 §11 / RFCS C-299）；引用 RFCS v2.258 |
 | 2026-12-17 | v1.45 | RFC-027 Round 7 收口（C-297 / C-298）：AC2 行回到 A 阶段已实现事实（12 个档案、`voice-<persona>` 接线、玩家自己发言不播）并保持 `existing`；B 的每局抽样等验收只在 RFC-029；RFC-029 前置说明改为 RFC-027 `Implemented`（待复核）；引用 RFCS v2.256 |
 | 2026-12-17 | v1.44 | 按 CR-024 重写 RFC-029 小节为内置真人参考音频声线包（14 AC / 14 行 / 1 人工，除既有回归外全部 planned）；新增 voice-pack manifest/导入/抽样/路由/sidecar/隔离计划；RFC-027 AC2 行补新口径指向；总览标题改、合计仍 387 / 310 / 8；引用 PRD v0.12 / FEATURES v1.6 / RULES v1.15 / RFCS v2.254 |
 | 2026-12-17 | v1.43 | 新增 RFC-029 小节（14 AC / 14 行，planned，F65 AC4）；补总览此前漏列的 RFC-026 / RFC-027 并加 RFC-029，合计 354 / 276 / 6 → 387 / 310 / 8；RFCS 引用 v2.253 |
@@ -830,23 +831,23 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-029: 内置真人参考音频声线包（RFC-027 里程碑 B）
 
-> v1.44 按 CR-024 整体重写：RFC-029 为 `Planned`，本节新测试全部 `planned`，只有复用既有回归的 AC-14 标 `existing`；AC-10 含 1 项人工冒烟。14 条 AC / 14 行；F65 是 Should，优先级均为 Should。旧上传/授权/绑定/删除计划已随重写删除，无残留。
+> v1.46 实现后回填：RFC-029 已实现（待独立评审）；本节 14 行全部 `existing`（AC-10 的自动部分 `existing`；人工 CosyVoice 3 冒烟已完成，结果见 RFC-029 §11）。转写语言按源录音实际语言自动识别（这批 20 条是日语；见 RFC-029 §11 与 RFCS C-299），不造中文文本。14 条 AC / 14 行；F65 是 Should，优先级均为 Should。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/server/voice-pack.test.ts`：读 `voice-pack/manifest.json` 断言 20 项、`id` 为 `vpack-01`…`vpack-20`、与 §3.1 的源文件一一对应、字段齐全；逐条比 `wavSha256` 与 `voice-pack/wav/<id>.wav` 字节并读 RIFF 头断言 16 kHz / mono / 16-bit；`audio/` 20 个源文件存在且有 git 跟踪；`tests/meta/voice-pack-import.test.ts` 临时目录重跑导入、输出同构 manifest（不碰旧 references） | unit + integration | planned | Should |
-| 2 | `tests/server/voice-pack.test.ts`：20 条 `durationMs` ∈ [5000,30000]，`durationMs=(clipEndMs−clipStartMs)+padEndMs` 且 `0≤clipStartMs<clipEndMs≤sourceDurationMs`；源 >30s 的正好 10 条且最终 ≤30000ms（不变速/变调）；`vpack-20` 为 `0–3560 + padEnd 1440 = 5000`；`tests/meta/voice-pack-import.test.ts` 用合成夹具证明 4.999s / 30.001s 结果使导入 exit≠0、mp3/wav/m4a 按内容均可读、源文件字节不改 | unit + integration | planned | Should |
-| 3 | `tests/meta/voice-pack-import.test.ts`：注入 fake ASR 命令，断言它读的是**截取后**的最终 WAV（比较时长/片段哈希），输出 trim 后写 `transcript`；ASR 空/失败 → 非零退出且无 manifest；真实 manifest 20 条 transcript 非空且 1–500 字。`tests/server/voice-pack-route.test.ts`：捕 `/synthesize` 请求无 transcript；静态扫描运行时无 ASR 调用 | integration + security | planned | Should |
-| 4 | `tests/server/voice-pack.test.ts`：缺/多一条、坏 id、时长越界、空 transcript、错 `wavSha256`、缺 WAV 分别使 loader 整包不可用（不取子集）；`buildApp` 用坏包仍启动并走 `voice-<persona>`，用有效包走 `vpack-*`；有效包加载后改磁盘不影响已构建实例（一次性只读） | integration | planned | Should |
-| 5 | `tests/server/voice-pack-selection.test.ts`：遍历多个 `gameId` × 座位布局：8 个 `isPlayer=false` 座位各得 1 条、8 个 `vpack-*` 互异且都在 20 条；同 `gameId` 重复调用/重放后的 state 相同；跨 `gameId` 可出现不同组合（允许偶合）；同 `gameId` 对调 role / personaId 不改变抽样；合法包才参与 | unit | planned | Should |
-| 6 | 同文件 + `tests/security/voice-pack-isolation.test.ts`：比较 `GameState` 键集/投影快照/事件类型集合，无新增 voicePack/vpack 映射字段；抽样函数只引 `gameId` 与座位序（不读 role/personaId/AI_THOUGHT）；`src/shared`、`src/client` 无 `voicePack`/`vpack-`/`HOWL_VOICE_PACK_DIR` | unit + security | planned | Should |
-| 7 | `tests/server/voice-pack-route.test.ts`：有效包走真实 `buildApp`，对 AI 可见发言 POST `{seq}` → 200 `audio/wav`；fake fetch 捕 `/synthesize` 体严格为 `{text,voiceId,instruction}`，`voiceId` 等于该席位抽样值（`vpack-*`），`text` 等于事件文本，`instruction` 与直接 `voiceDirection` 逐字相同；同席多句/多阶段不变、8 席互异；原 403/404/400 不变 | integration | planned | Should |
-| 8 | `tests/server/voice-pack-route.test.ts`：有效包时每个 AI 的 voiceId 都是 `vpack-*`、不出现 `voice-<persona>`；无包上下文 `voiceSynthesisRequest` 仍返回 `voice-careful` 等；`tests/server/voice-profiles.test.ts` 的 12 项/映射与 `voiceDirection` 旧断言全绿；启动坏包时整实例走旧路径，不混用 | integration + regression | planned | Should |
-| 9 | `tests/meta/voice-pack-sidecar.test.ts`（子进程 + fake `load_audio`）：`vpack-NN` 只解析 `HOWL_VOICE_PACK_DIR/wav/<id>.wav`；白名单外 id（`..`、`/`、`voice-` 等）→ 400，白名单内缺文件 → 404；`voice-<persona>` 仍解析 `HOWL_TTS_REFERENCE_DIR` 的 `.wav`+`.txt`；两个 sidecar 后端同规则；`/synthesize` 体不含 transcript/path，不新增 `/references` 或删除端点 | integration | planned | Should |
-| 10 | `tests/meta/voice-pack-sidecar.test.ts`：fake model 捕获 `ref_audio` 是 `voice-pack/wav/<voiceId>.wav`，字节 SHA 等于 manifest 的 `wavSha256`，不是旧 12 或默认参考；两个 vpack 得到不同输入。**人工**：真实 CosyVoice 3 用两个 vpack 对同一句合成，记录各自 reference 与不同输出到 Implementation Notes（不设听感门槛） | integration + manual | planned | Should |
-| 11 | `tests/security/voice-pack-isolation.test.ts`：`src/server/ai/`、prompt 构建与 logger 无 transcript / `vpack-` / `HOWL_VOICE_PACK_DIR` / wav 路径；`tests/meta/build.test.ts` 扫 `dist/client` 无这些串；`src/shared` 无；`app.inject(GET /voice-pack/manifest.json 或 ...wav)` → 404、`app.printRoutes` 无静态包路由；合成响应无 `voiceId` 头 | security | planned | Should |
-| 12 | `tests/security/voice-pack-isolation.test.ts` + `tests/server/voice-pack-route.test.ts`：`app.printRoutes` 无 `/api/voice-profiles*` 及新增上传/列表/绑定/删除路由；客户端源码无上传控件、file input 或 consent 文案/字段；服务端无 consent / `vref-` / `data/voice-profiles` 存储分支 | security + integration | planned | Should |
-| 13 | `tests/server/voice-pack-route.test.ts`：fake fetch 404（sidecar 缺 vpack 文件）→ 路由 503；超时/离线/500 沿用 503 `TTS_*`；`tests/client/voice-stage.test.tsx` 既有 503 → 浏览器语音 → off；这些失败路径不改 state/事件/计时；启动坏包不 500 | integration + client | planned | Should |
+| 1 | `tests/server/voice-pack.test.ts`：读 `voice-pack/manifest.json` 断言 20 项、`id` 为 `vpack-01`…`vpack-20`、与 §3.1 的源文件一一对应、字段齐全；逐条比 `wavSha256` 与 `voice-pack/wav/<id>.wav` 字节并读 RIFF 头断言 16 kHz / mono / 16-bit；`audio/` 20 个源文件存在且有 git 跟踪；`tests/meta/voice-pack-import.test.ts` 临时目录重跑导入、输出同构 manifest（不碰旧 references） | unit + integration | existing | Should |
+| 2 | `tests/server/voice-pack.test.ts`：20 条 `durationMs` ∈ [5000,30000]，`durationMs=(clipEndMs−clipStartMs)+padEndMs` 且 `0≤clipStartMs<clipEndMs≤sourceDurationMs`；源 >30s 的正好 10 条且最终 ≤30000ms（不变速/变调）；`vpack-20` 为 `0–3560 + padEnd 1440 = 5000`；`tests/meta/voice-pack-import.test.ts` 用合成夹具证明 4.999s / 30.001s 结果使导入 exit≠0、mp3/wav/m4a 按内容均可读、源文件字节不改 | unit + integration | existing | Should |
+| 3 | `tests/meta/voice-pack-import.test.ts`：注入 fake ASR 命令，断言它读的是**截取后**的最终 WAV（比较时长/片段哈希），输出 trim 后写 `transcript`；ASR 空/失败 → 非零退出且无 manifest；真实 manifest 20 条 transcript 非空且 1–500 字。`tests/server/voice-pack-route.test.ts`：捕 `/synthesize` 请求无 transcript；静态扫描运行时无 ASR 调用 | integration + security | existing | Should |
+| 4 | `tests/server/voice-pack.test.ts`：缺/多一条、坏 id、时长越界、空 transcript、错 `wavSha256`、缺 WAV 分别使 loader 整包不可用（不取子集）；`buildApp` 用坏包仍启动并走 `voice-<persona>`，用有效包走 `vpack-*`；有效包加载后改磁盘不影响已构建实例（一次性只读） | integration | existing | Should |
+| 5 | `tests/server/voice-pack-selection.test.ts`：遍历多个 `gameId` × 座位布局：8 个 `isPlayer=false` 座位各得 1 条、8 个 `vpack-*` 互异且都在 20 条；同 `gameId` 重复调用/重放后的 state 相同；跨 `gameId` 可出现不同组合（允许偶合）；同 `gameId` 对调 role / personaId 不改变抽样；合法包才参与 | unit | existing | Should |
+| 6 | 同文件 + `tests/security/voice-pack-isolation.test.ts`：比较 `GameState` 键集/投影快照/事件类型集合，无新增 voicePack/vpack 映射字段；抽样函数只引 `gameId` 与座位序（不读 role/personaId/AI_THOUGHT）；`src/shared`、`src/client` 无 `voicePack`/`vpack-`/`HOWL_VOICE_PACK_DIR` | unit + security | existing | Should |
+| 7 | `tests/server/voice-pack-route.test.ts`：有效包走真实 `buildApp`，对 AI 可见发言 POST `{seq}` → 200 `audio/wav`；fake fetch 捕 `/synthesize` 体严格为 `{text,voiceId,instruction}`，`voiceId` 等于该席位抽样值（`vpack-*`），`text` 等于事件文本，`instruction` 与直接 `voiceDirection` 逐字相同；同席多句/多阶段不变、8 席互异；原 403/404/400 不变 | integration | existing | Should |
+| 8 | `tests/server/voice-pack-route.test.ts`：有效包时每个 AI 的 voiceId 都是 `vpack-*`、不出现 `voice-<persona>`；无包上下文 `voiceSynthesisRequest` 仍返回 `voice-careful` 等；`tests/server/voice-profiles.test.ts` 的 12 项/映射与 `voiceDirection` 旧断言全绿；启动坏包时整实例走旧路径，不混用 | integration + regression | existing | Should |
+| 9 | `tests/meta/voice-pack-sidecar.test.ts`（子进程 + fake `load_audio`）：`vpack-NN` 只解析 `HOWL_VOICE_PACK_DIR/wav/<id>.wav`；白名单外 id（`..`、`/`、`voice-` 等）→ 400，白名单内缺文件 → 404；`voice-<persona>` 仍解析 `HOWL_TTS_REFERENCE_DIR` 的 `.wav`+`.txt`；两个 sidecar 后端同规则；`/synthesize` 体不含 transcript/path，不新增 `/references` 或删除端点 | integration | existing | Should |
+| 10 | `tests/meta/voice-pack-sidecar.test.ts`：fake model 捕获 `ref_audio` 是 `voice-pack/wav/<voiceId>.wav`，字节 SHA 等于 manifest 的 `wavSha256`，不是旧 12 或默认参考；两个 vpack 得到不同输入。**人工**：真实 CosyVoice 3 用两个 vpack 对同一句合成，记录各自 reference 与不同输出到 Implementation Notes（不设听感门槛） | integration + manual | existing | Should |
+| 11 | `tests/security/voice-pack-isolation.test.ts`：`src/server/ai/`、prompt 构建与 logger 无 transcript / `vpack-` / `HOWL_VOICE_PACK_DIR` / wav 路径；`tests/meta/build.test.ts` 扫 `dist/client` 无这些串；`src/shared` 无；`app.inject(GET /voice-pack/manifest.json 或 ...wav)` → 404、`app.printRoutes` 无静态包路由；合成响应无 `voiceId` 头 | security | existing | Should |
+| 12 | `tests/security/voice-pack-isolation.test.ts` + `tests/server/voice-pack-route.test.ts`：`app.printRoutes` 无 `/api/voice-profiles*` 及新增上传/列表/绑定/删除路由；客户端源码无上传控件、file input 或 consent 文案/字段；服务端无 consent / `vref-` / `data/voice-profiles` 存储分支 | security + integration | existing | Should |
+| 13 | `tests/server/voice-pack-route.test.ts`：fake fetch 404（sidecar 缺 vpack 文件）→ 路由 503；超时/离线/500 沿用 503 `TTS_*`；`tests/client/voice-stage.test.tsx` 既有 503 → 浏览器语音 → off；这些失败路径不改 state/事件/计时；启动坏包不 500 | integration + client | existing | Should |
 | 14 | 既有回归：`tests/server/voice-profiles.test.ts`、`voice-tts.test.ts`、`voice-synth-route.test.ts`、`voice-visibility.test.ts`、`tests/client/voice-stage.test.tsx`、`tests/e2e/voice-tts.spec.ts` 全绿（仅按新口径改必要 voiceId 期望）；`voice-tts` 的无包上下文旧返回、`voiceDirection`、可见性与回退链保持 | regression | existing | Should |
 
-**测试数据与替身**：直接读仓库 `voice-pack/manifest.json` 与 20 个 WAV（真实内置资源）做一致性断言；需要坏包/导入边界时复制到 `mkdtemp` 的临时目录，绝不改仓库资源。导入测试注入 fake ASR 命令，避免加载 Whisper；sidecar 测试用子进程 + fake `load_audio`/model 捕获 `ref_audio`，不用 1.3 GB 模型、不联网（沿用 RFC-027 的 fake sidecar）；真实 CosyVoice 3 冒烟只在实现验收时人工跑一次并写 Implementation Notes，听感相似度不设自动阈值。前置：RFC-025 已 `Reviewed`；RFC-027 现为 `Implemented`（A 阶段收口、待复核），按硬规则 2 满足 RFC-029 的开工前置；RFC-029 仍 `Planned`，尚无评审。
+**测试数据与替身**：直接读仓库 `voice-pack/manifest.json` 与 20 个 WAV（真实内置资源）做一致性断言；需要坏包/导入边界时复制到 `mkdtemp` 的临时目录，绝不改仓库资源。导入测试注入 fake ASR 命令，避免加载 Whisper；sidecar 测试用子进程 + fake `load_audio`/model 捕获 `ref_audio`，不用 1.3 GB 模型、不联网（沿用 RFC-027 的 fake sidecar）；真实 CosyVoice 3 冒烟只在实现验收时人工跑一次并写 Implementation Notes，听感相似度不设自动阈值。前置：RFC-025 / RFC-027 均已 `Reviewed`，按硬规则 2 满足 RFC-029 的开工前置；RFC-029 已 `Implemented`（待独立评审）。转写语言按实际源录音自动识别（日语，lead 2026-12-17 裁决）。

@@ -44,6 +44,7 @@ export function voiceSynthesisRequest(
   record: VoiceEventRecord,
   state: GameState,
   seq: number,
+  packedVoiceId?: string,
 ): VoiceRequestResult {
   const event = record.events.find((candidate) => candidate.seq === seq);
   if (event === undefined) return { ok: false, status: 404, message: '发言事件不存在' };
@@ -66,7 +67,9 @@ export function voiceSynthesisRequest(
   if (seat?.personaId === undefined || seat.personaId === null) {
     return { ok: false, status: 400, message: '该发言没有音色档案' };
   }
-  const profile = voiceProfileForPersona(seat.personaId);
+  // RFC-029：有效声线包在服务端算出本局该席位的 vpack-NN 后作为第 4 个参数传入；
+  // 不传（无包上下文 / 启动降级）时退回 A 阶段的 voice-<persona>，逐字段不变。
+  const voiceId = packedVoiceId ?? voiceProfileForPersona(seat.personaId).id;
   const phase = currentPhaseForSeq(record, seq);
   const claim = claimNear(record, seq, speakerSeat);
   const instruction = voiceDirection({
@@ -76,6 +79,6 @@ export function voiceSynthesisRequest(
   });
   return {
     ok: true,
-    request: { text: payload.text, voiceId: profile.id, instruction },
+    request: { text: payload.text, voiceId, instruction },
   };
 }

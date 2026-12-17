@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.257 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 · 最后更新 2026-12-17
+> 版本 v2.258 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -67,7 +67,7 @@
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
-| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Planned |
+| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Implemented |
 
 **复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 14、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 29 个 RFC。
 
@@ -214,6 +214,7 @@ F46 ~ F57 不进入任何 RFC：联机、AI 补位、语音通道、警长与警
 | C-21 | RFC-002 §2.4 要求「modifier 注册表随 run 配置写入 `GAME_STARTED`」以便 `replay` 重建同一组 modifier；但 §2.2 的 `GameStartedPayload`（与 RFC-001 §2.3 的同一类型）没有承载该配置的字段，且 modifier 是函数、按 `ARCH-3` 不能写入状态或 JSON | **按实现现状（v1 不注册任何 modifier）**：`step` 接受 `modifiers` 参数并经 `HandlerContext` 传给 handler，但 `GAME_STARTED` 不记录注册表，`replay` 无法重建带 modifier 的结算。v1 无可观察影响，不阻塞 RFC-002；在引入第一个 modifier 前需由 `/manage-changes` 决定「把可序列化的 modifier id / 配置写进 `GAME_STARTED`」或「扩展效果不参与 replay」 | RFC-002 §2.2 / §2.4、RFC-001 §2.3 `GameStartedPayload`、`src/engine/step.ts:38-41, 233-236`、`src/engine/effects.ts:76-87`；`reviews/REVIEW-RFC-002.md` Round 1 |
 | C-22 | RFC-002 AC-13 要求「扫描 `src/engine/` 全部 `.ts`」，但 `tests/helpers/source-scan.ts:41` 把所有以 `.` 开头的条目（**包括隐藏 `.ts` 文件**）一并跳过；实测在 `src/engine/.hidden.ts` 放 `Math.random()` 后 `rng.test.ts` 仍 11/11 绿。Round 2 已作为小 nit 登记，Round 3 复核仍未修 | **按 AC-13 的字面修（非阻塞）**：把跳过条件收窄为隐藏**目录**（`entry.isDirectory() && entry.name.startsWith('.')`），并补一条隐藏 `.ts` 用例；当前 `src/engine` 没有隐藏 `.ts`，不影响已验收行为 | RFC-002 AC-13、`tests/helpers/source-scan.ts:41`；`reviews/REVIEW-RFC-002.md` Round 2 / Round 3 | **已修（Round 3 遗留清理）**：`toPosixPath` 与跳过条件收窄为「只跳过隐藏**目录**」，隐藏 `.ts` 文件现在会被扫到；`source-scan.test.ts` 有对应回归用例。
 
+| C-299 | RFC-029 §3.3 写 Whisper 转写「语言中文」，但入库的 20 条 `audio/` 源录音实际是日语（ID3 标签为日本声优广播节目；Whisper `small` 语言识别 20/20 = `ja`，概率 0.97–1.0；强制中文只会得到中日英混杂乱码） | **lead 2026-12-17 裁决：按实际语言由 Whisper 自动识别并生成真实转写，不造中文文本**；RFC-029 §3.3 已同步为自动检测，偏差记入 §11；未改 `reviews/` | RFC-029 §3.3 / §11、§8.136 |
 > C-13 / C-14 是 RULES 措辞与 RFC 契约的冲突，C-15 / C-16 是 RFC 内部代码块与正文的冲突，C-17 是跨 RFC 的 payload 形状冲突，C-18 是跨 RFC 的状态/事件推导契约缺口，C-19 是阶段命名冲突，C-20 是文档同步，C-21 是 modifier 注册表无法写入 `GAME_STARTED` 的缺口（v1 无 modifier，非阻塞），C-22 是 AC-13 的「全部 `.ts`」与隐藏文件跳过的实际缺口（**已修**）。**C-15 / C-16 / C-17 已在 RFC-001 的实现里修正**（C-17 由 `CHANGE-REQUEST-003` 裁决）；**C-18 / C-19 已由 `CHANGE-REQUEST-004` 裁决**（Round 4 复核通过）；C-20 是非阻塞文档同步，已在该轮修完；C-13 / C-14 的最终裁决仍归 `/manage-changes`；C-21 也待 `/manage-changes` 在引入 modifier 前裁决，C-22 待下一次 RFC-002 提交或独立修复时收口。
 
 ### 8.2 依赖中的开放问题（**阻塞实现，必须由用户确认**）
@@ -1912,10 +1913,17 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 > 由 `/review-rfc 027` 执行；完整证据见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 8。**按 lead 指令只复核 Round 7 的 C-297 / C-298 是否闭合、RFC-027 能否恢复 `Reviewed`，并确认无回归；已通过旧项不重查。** 评审对象 HEAD `629f736`（Round 7 后唯一提交）；`a34ac3f..629f736` 仅 5 个文档文件，`src/` / `tests/` / `services/` / `package.json` 无 diff。**C-297 Closed**：RFC-027 §4 AC2 / AC6 已回到 A 阶段已评审口径，B 的验收全部只在 RFC-029 §8（AC1–AC14），其 14 条测试计划仍 `planned`（属 RFC-029）；**C-298 Closed**：RFC-027 置 `Implemented` 已满足硬规则 2 的开工前置，本轮按评审结论置 `Reviewed`，依赖表与内容归属均无环。门禁 typecheck / lint / format:check / build exit 0；unit+client 130 files / 1273 tests + meta 7 files / 35 tests；e2e 23 passed；selfplay 1 局；无代码 diff、无变异探针、无 commit。**无新阻塞 → RFC-027 Status = `Reviewed`。**
 
+### 8.136 RFC-029 实现（2026-12-17）
+
+> 按 lead 指令实现 RFC-029（前置 RFC-025、RFC-027 均已 `Reviewed`），未启动独立评审、未改 `reviews/` 结论。新增内置声线包生成物（`voice-pack/manifest.json` + 20 个 WAV）、离线导入器 `services/voice/prepare_voice_pack.py` 与 `transcribe_voice.py`、服务端 `src/server/voice/voice-pack.ts`（加载校验 + 每局 8 抽 8）、`buildApp` 一次加载与坏包降级、路由接线、两个 sidecar 的统一寻址；旧 12 档 `voice-<persona>` / 无包上下文兼容不变；无上传 UI / API / voice-pack 静态路由。planned 测试全部落地（`tests/server/voice-pack.test.ts`、`voice-pack-selection.test.ts`、`voice-pack-route.test.ts`、`tests/meta/voice-pack-import.test.ts`、`voice-pack-sidecar.test.ts`、`tests/security/voice-pack-isolation.test.ts` 与 build 的 dist/client 扫描），`TEST-STRATEGY.md` v1.46 的 RFC-029 14 行全部 `existing`。门禁：typecheck / lint / format:check exit 0；unit+client **134 files / 1325 tests**；meta **9 files / 50 tests**；e2e `voice-tts.spec.ts` **1 passed**。真实 MLX CosyVoice 3 用 vpack-01 / vpack-02 冒烟记录见 RFC-029 §11。
+>
+> **新登记的冲突 C-299（已由 lead 裁决）**：RFC-029 §3.3 原文写 Whisper「语言中文」，但 20 条源录音实际为日语（语言识别 20/20 = `ja`，0.97–1.0）。lead 2026-12-17 裁决按实际语言自动识别并保留真实转写、不造中文；§3.3 已同步，偏差与结果记入 RFC-029 §11，未改 PRD / FEATURES / `reviews/`。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.258 | RFC-029 实现（Status → Implemented，待评审）：`voice-pack/` 20 条实际 WAV+manifest（离线 Whisper 自动转写，实际为日语；新增 C-299，lead 裁决按实际语言）、`voice-pack.ts` 加载校验与每局 8 抽 8、`buildApp` 一次加载/坏包降级、路由与两个 sidecar 的 vpack 寻址、旧 12 档兼容；补 6 个测试文件并回填 TEST-STRATEGY v1.46 全部 existing；门禁 typecheck / lint / format:check、unit+client 134/1325、meta 9/50、e2e voice-tts 1 passed、真实 MLX CosyVoice 3 冒烟两样本；未改 reviews |
 | 2026-12-17 | v2.257 | RFC-027 Round 8 窄复核（Status → `Reviewed`）：C-297 / C-298 均 Closed——`629f736` 把 B 验收全部归 RFC-029 §8（AC1–AC14），RFC-027 §4 AC2 / AC6 回到已实现 A 阶段事实（不再含 `vpack` / 20 抽 8 / 无包降级等 B 验收）；RFC-027 置 `Implemented` 已满足 RFC-029 前置，本轮置 `Reviewed`，前置环解除。门禁 typecheck / lint / format:check / build exit 0，unit+client 130 files / 1273 tests + meta 7 files / 35 tests，e2e 23 passed，selfplay 1 局；仅文档、无代码 diff、无变异探针；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 8 |
 | 2026-12-17 | v2.256 | RFC-027 Round 7 阻塞收口（C-297 / C-298）：B 的验收只归 RFC-029；RFC-027 回到 A 阶段已实现事实（§1 / §3.1 / §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5 / Implementation Notes），§3.6 仅留 B 接口背景，Status → `Implemented`（待复核）；RFC-029 前置已满足、§4.2 旧引文与 §7 前置说明同步；TEST-STRATEGY v1.45 AC2 行回到 A 阶段并标 `existing`；CR-024 补 B 验收归属与 §3.1 / §3.4 同步清单；仅文档、无代码 diff |
 | 2026-12-17 | v2.255 | RFC-027 Round 7 窄复核（CR-024 / Spec changed 后，Status → `Changes requested`）：文字口径一致（PRD FR-50 / D57、FEATURES F65 AC4、RULES RUL-24、RFC-027 §3.1 / §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5、TEST-STRATEGY v1.44 与 RFC-029 的 14 AC / 14 行）；但新 AC2 / AC6 的 B 分支无实现、无测试（仅 RFC-029 planned），且 RFC-029 依赖 RFC-027 形成前置环 → 不能恢复 `Reviewed`，新增 **C-297 / C-298**。门禁 typecheck / lint / format:check / build exit 0，unit+client 130 files / 1273 tests + meta 7 files / 35 tests，e2e 23 passed，selfplay 1 局；无代码 diff、无变异探针；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 7 |

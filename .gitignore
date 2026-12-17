@@ -35,3 +35,7 @@ services/voice/.venv-mlx/
 services/voice/CosyVoice/
 services/voice/models/
 services/voice/references/
+
+# Python 离线工具缓存
+__pycache__/
+*.pyc

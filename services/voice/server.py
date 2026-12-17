@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -16,9 +17,14 @@ import numpy as np
 import soundfile as sf
 import torch
 from fastapi import FastAPI, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from reference_lookup import ReferenceLookupError, resolve_reference
+
 MODEL_DIR = Path(
     os.environ.get(
         "HOWL_TTS_MODEL_DIR",
@@ -26,6 +32,9 @@ MODEL_DIR = Path(
     )
 )
 REFERENCE_DIR = Path(os.environ.get("HOWL_TTS_REFERENCE_DIR", ROOT / "references"))
+VOICE_PACK_DIR = Path(
+    os.environ.get("HOWL_VOICE_PACK_DIR", ROOT.parent.parent / "voice-pack")
+)
 INSTRUCTION_PREFIX = "You are a helpful assistant. "
 INSTRUCTION_SUFFIX = "<|endofprompt|>"
 
@@ -60,19 +69,22 @@ def load_model():
 
 
 class SynthesizeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     text: str
     voiceId: str
     instruction: str = ""
 
 
 def _reference(voice_id: str) -> tuple[Path, str]:
-    if not voice_id or "/" in voice_id or ".." in voice_id:
-        raise HTTPException(status_code=400, detail="invalid voiceId")
-    wav = REFERENCE_DIR / f"{voice_id}.wav"
-    txt = REFERENCE_DIR / f"{voice_id}.txt"
-    if not wav.exists() or not txt.exists():
-        raise HTTPException(status_code=404, detail="voice profile reference missing; run prepare_references.py")
-    return wav, txt.read_text(encoding="utf-8").strip()
+    """RFC-029：vpack-NN → HOWL_VOICE_PACK_DIR；voice-* → HOWL_TTS_REFERENCE_DIR。"""
+    try:
+        reference = resolve_reference(
+            voice_id, pack_dir=VOICE_PACK_DIR, reference_dir=REFERENCE_DIR
+        )
+    except ReferenceLookupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return reference.wav, reference.text or ""
 
 
 @app.get("/health")

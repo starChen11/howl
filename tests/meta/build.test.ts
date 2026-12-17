@@ -81,4 +81,25 @@ describe('AC-13 · 构建产物', () => {
 
     expect(offenders).toEqual([]);
   });
+
+  it('dist/client 不含内置声线包标记与转写（RFC-029 AC11）', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(REPO_ROOT, 'voice-pack', 'manifest.json'), 'utf8'),
+    ) as { entries: Array<{ transcript: string }> };
+    const markers = [
+      'vpack-',
+      'voice-pack',
+      'HOWL_VOICE_PACK_DIR',
+      ...manifest.entries.map((entry) => entry.transcript.trim()),
+    ];
+    const offenders: string[] = [];
+    for (const file of walk(DIST_CLIENT)) {
+      const source = readFileSync(file, 'utf8');
+      for (const marker of markers) {
+        if (source.includes(marker))
+          offenders.push(`${relative(REPO_ROOT, file)} ← ${marker.slice(0, 24)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });

@@ -58,3 +58,52 @@ HOWL_TTS_URL=http://127.0.0.1:8765 pnpm dev
 
 `GET /health` → 模型状态；`POST /synthesize` → `audio/wav`。
 音色参考音频由 `prepare_references.py` 用 macOS 的 `say` 生成，仅作本地开发样本。
+
+## 内置真人参考音频声线包（RFC-029）
+
+`voice-pack/` 是**入库**的 20 条内置参考声线（`voice-pack/manifest.json` 与
+`voice-pack/wav/vpack-01.wav` … `vpack-20.wav`）。源录音是仓库 `audio/` 下已入库的 20 条
+mp3（只读）。运行时默认从仓库根的 `voice-pack/` 读取；Node 与两个 sidecar 共用：
+
+```bash
+HOWL_VOICE_PACK_DIR=/path/to/voice-pack   # 可选；默认 <repo>/voice-pack
+HOWL_TTS_REFERENCE_DIR=/path/to/references # 旧 A 阶段 voice-<persona> 参考；默认 services/voice/references
+```
+
+sidecar 的寻址规则：`vpack-01`…`vpack-20` 只读
+`$HOWL_VOICE_PACK_DIR/wav/<voiceId>.wav`（不读 manifest、不需要 `.txt`）；旧的
+`voice-<persona>` 仍读 `$HOWL_TTS_REFERENCE_DIR/<voiceId>.wav` + `.txt`。其它前缀、
+分隔符、`..`、绝对路径都是 400；白名单内缺文件是 404。`/synthesize` 请求体仍是
+`{ text, voiceId, instruction }`，不新增路径或 transcript 字段。合成失败沿用 503 →
+浏览器语音 → off 的回退链。
+
+### 离线重新生成（只在制作资源时运行）
+
+运行时不需要 ffmpeg / Whisper。重新生成需要：
+
+```bash
+# 1) ffmpeg / ffprobe 在 PATH 里（按容器内容识别 mp3 / wav / m4a）
+# 2) openai-whisper 已在 .venv 里（requirements.txt 已列 openai-whisper==20231117）
+# 3) 默认 ASR 模型 small 首次下载约 461MB 到 ~/.cache/whisper（不入库）；可用
+#    HOWL_WHISPER_MODEL=small|medium|... 覆盖
+services/voice/.venv/bin/python services/voice/prepare_voice_pack.py
+```
+
+默认 ASR 命令是同解释器运行 `transcribe_voice.py`（`openai-whisper`），语言由 Whisper
+**自动识别**（这 20 条源录音实际是日语；RFC-029 原文写「语言中文」与源数据不符，已按 lead
+裁决同步为自动检测并在 RFC-029 Implementation Notes / RFCS.md Open conflicts 登记）。
+要重新下载模型，确认网络可达 Hugging Face / OpenAI 模型存储；模型权重不用也不会进 git。
+
+- 不需要手工填写 transcript；CLI 没有 `--in-place` 也没有 transcript 参数。
+- 测试用 `--asr-command <arg>`（可重复）注入 fake ASR，省去加载 Whisper；例如
+  `... prepare_voice_pack.py --asr-command python3 --asr-command path/to/fake_asr.py`。
+- 只有 20 条全部成功才整体替换 `voice-pack/`（先写临时目录，失败不留半成品）；
+  已有 manifest 中的 `clipStartMs` / `clipEndMs` / `padEndMs` 是固化坐标，重跑时沿用。
+- `vpack-20` 源只有 3560ms，按 Q-029-1 尾部补 1440ms 静音到 5000ms；其余 >30s 的源按
+  静音边界自动选段并写回 manifest。
+
+Node 侧在 `buildApp` 时加载并完整校验一次（20 条、id、时长、WAV 头、sha256、转写非空）；
+任何一条不合法就整包不可用，记录一条不含转写/绝对路径的错误日志并降级到旧 12 档
+`voice-<persona>`。有效包时每局按 `gameId` 的确定性洗牌为 8 个 AI 抽 8 条互不重复的
+`vpack-NN`（同局固定、下一局可换，不写 GameState、不发事件）。声线包是只读内置资源，
+没有上传 UI 或 `/api/voice-profiles*` 端点。
