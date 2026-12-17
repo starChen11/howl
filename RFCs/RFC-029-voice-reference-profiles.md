@@ -1,370 +1,376 @@
-# RFC-029 · 参考音频声线档案（RFC-027 里程碑 B）
+# RFC-029 · 内置真人参考音频声线包（RFC-027 里程碑 B）
 
 **Features**: F65
 **Depends on**: RFC-025, RFC-027
-**Rules**: ARCH-1, ARCH-9, SEC-1, SEC-2, SEC-4, SEC-5, API-1, A11Y-1, RUL-21, RUL-24
-**Complexity**: Large
+**Rules**: ARCH-1, ARCH-9, SEC-5, DATA-3, RUL-21, RUL-24
+**Complexity**: Medium
 **Status**: Planned
 
 ---
 
 ## 1. 摘要
 
-RFC-027 里程碑 B（尚未实施）：用户上传一段**有授权、5–30 秒的真人参考音频**，作为某个 AI 的声线样本。
-服务端校验并保存在本地目录，绑定到该 AI 后，该 AI 的发言继续走 RFC-027 的
-`POST /api/games/:id/voice/synthesize` → 本地 CosyVoice 3 sidecar `/synthesize` 链路，只是 `voiceId`
-由内置的 `voice-<persona>` 换成本档案的 `vref-<uuid>`；sidecar 用这段参考音频做零样本音色克隆，
-`voiceDirection` 生成的演绎指令不变。解绑、删除或参考失效时，该 AI 自动回到内置声线，不阻塞对局。
+2026-12-17 用户改变范围（`changes/CHANGE-REQUEST-024.md`）：RFC-027 里程碑 B 不做
+「玩家上传有授权的参考音频」，改为项目**内置真人参考音频声线包**。先前提交的
+RFC-029 上传草案尚未实现、未评审，由本文件整体取代（不再有 `vref-<uuid>` 上传档案）。
 
-来源：`PRD.md` FR-50；`FEATURES.md` F65 AC4；`changes/CHANGE-REQUEST-022.md` §3.2 / §4 / §5；
-`RFCs/RFC-027-ai-voice-persona-delivery.md` §3.6 / §5。
+- 仓库 `audio/` 的 20 条女生录音是唯一声线来源。离线导入把每条裁成 5–30 秒、统一转成
+  16 kHz 单声道 PCM16 WAV，并用本地 ASR 对**截取片段**自动转写；生成物入库。
+- 运行时每局为 8 个 AI 座位从 20 条内置档案里抽 8 条互不重复的声线：同局固定、下一局可换。
+  分配是 `gameId` 的确定性纯函数，只在服务端计算；不写 `GameState`、不发事件、不下发映射、
+  不读身份。
+- 合成仍走 RFC-027 的 `POST /api/games/:id/voice/synthesize { seq }` → 本地 CosyVoice 3
+  sidecar `/synthesize` → `audio/wav`；sidecar 请求仍是 `{ text, voiceId, instruction }`，
+  只是 `voiceId` 来自包的 `vpack-NN`。`voiceDirection` 与客户端队列不变。
+- 原有 12 个 `voice-<persona>` 档案作为 A 阶段兼容层保留；有效包存在时，对局一律从 20 条里抽 8 条，
+  不与 12 条混用。
+- 没有玩家上传 UI、上传/列表/绑定/删除端点或授权声明；参考音频、转写与路径不进事件流、
+  LLM prompt、客户端构建或任何静态路由。
 
-## 2. 边界
+来源：`PRD.md` FR-50（v0.12）、`FEATURES.md` F65 AC4（v1.6）、`changes/CHANGE-REQUEST-024.md`、
+`RFCs/RFC-027-ai-voice-persona-delivery.md` §3.2 / §3.6 与 AC2 / AC6。
 
-- 不改 `src/engine/`，不新增 action / event / `GameState` 字段，不写事件流、存档、复盘或 LLM 上下文。
-- 不改 RFC-027 的 12 个内置声线、`voiceDirection`、`VoiceGate` / `TurnGate`、`VoiceStage` 队列与回退链；
-  客户端合成请求仍只带 `{ seq }`，不传文本、音频或声线标识。
-- 参考音频只用于本机 sidecar 的这一个声线；不上传云端、不放公网 CDN、不注册静态资源、不进客户端构建。
-- 不做 voice conversion、模型微调、ASR、多人声纹分离或伴奏检测；第一版「单人、无伴奏」靠上传者声明。
-- 不新增账号；档案归属于上传时的匿名会话 cookie；其他会话不可见、不可改、不可删。
-- 不新增 npm 依赖：上传使用 JSON + base64，不引入 multipart 解析器。
+## 2. 边界与非目标
 
-## 3. 数据模型与本地存储
+- 不改 `src/engine/`，不新增 action / event / `GameState` 字段，不改事件流、重放、复盘、存档或
+  LLM 上下文。玩家自己的发言不播，语音可见性规则不变（RUL-21）。
+- 不改 RFC-027 的 A 阶段事实：12 个人格声线档案与 `voiceProfileForPersona` 的映射保留；
+  `voiceDirection`（人格 + phase + 该发言者自己的 claim）、`VoiceGate` / `TurnGate`、
+  `VoiceStage` 队列、合成路由、客户端 `{ seq }` 请求和「503 → 浏览器语音 → 浏览器语音也失败
+  才 off」的回退链不变。
+- **不做玩家上传**：没有上传入口、文件选择、`consent` 勾选、档案列表、绑定/解绑/删除 API，
+  也没有按会话归属的声线资料；不实现旧草案的 `vref-<uuid>`、`/api/voice-profiles*` 或
+  `data/voice-profiles`。内置包是项目自带资源，不设用户的授权声明或审核流程。
+- 参考音频、转写和清单只在服务端与 sidecar 的本地磁盘上使用：不上传云端、不注册静态 URL、
+  不进客户端构建、不进 LLM prompt、不写日志。
+- 不做 voice conversion、模型微调或多人声纹分离；不把 ASR / ffmpeg 放进运行时，不新增
+  Node/npm 依赖。离线导入只在制作仓库资源时执行。
+- 原 A 阶段的 12 条参考文件做法（`services/voice/references/`，gitignored 的本机样本）保持原样；
+  新包用独立目录，二者不能互相覆盖。
 
-### 3.1 ReferenceVoiceProfile
+## 3. 内置声线包数据与离线导入
 
-上传档案是服务端的独立记录（不是 `VoiceProfile` 常量，也不进 `GameState`）：
+### 3.1 来源与 20 条档案 ID
 
-| 字段 | 类型 / 约束 | 说明 |
-|---|---|---|
-| `id` | `vref-<uuid>`，服务端生成 | **同时就是传给 sidecar 的 `voiceId`**；删除后不复用 |
-| `label` | 去掉首尾空白后 1–40 字 | 仅用于显示，绝不参与路径拼接 |
-| `transcript` | 去掉首尾空白后 1–500 字 | 用户填写的参考转写 |
-| `durationMs` | 5 000–30 000（含端点） | 由 WAV 帧数 / 采样率算出 |
-| `sampleRate` | 16 000–48 000 Hz | 第一版接受范围（assumption） |
-| `channels` | 1 | 第一版只收单声道（assumption） |
-| `bitsPerSample` | 16 | 第一版只收 16-bit PCM（assumption） |
-| `sizeBytes` | ≤ 4 MiB | 原始 WAV 字节数 |
-| `sha256` | 64 位 hex | 原始 WAV 的校验和 |
-| `createdAt` | epoch ms | 服务端时间 |
-| `ownerSessionId` | 匿名会话 id | **只在服务端存储，永不下发** |
-| `boundPersonaId` | `string \| null` | 绑定的 AI 人格；未绑定为 `null` |
-| `consent` | `{ rightToUse: true, notPublicFigure: true, singleSpeakerNoAccompaniment: true }` | 三个声明都必须为肯定；缺一拒收 |
+`audio/` 下 20 个 mp3 是**入库源文件**（`git ls-files audio/` 应有 20 条），原文件不改。
+下表是稳定的 ID ↔ 源文件映射；源时长由 `ffprobe` 于 2026-12-17 实测。截取的精确起止由
+导入器写入 §3.2 的 manifest，不在本表硬编码。
 
-对外 `ReferenceVoiceProfileView` 只包含
-`{ id, label, transcript, durationMs, createdAt, boundPersonaId, boundPersonaLabel }`，不含
-`ownerSessionId`、文件路径、`sha256` 或任何音频字节。`boundPersonaLabel` 由 `personaOf(boundPersonaId).label`
-给出（未绑定为 `null`）；人格不是隐藏身份，不进任何投影规则。
+| ID | 源文件 | 源时长（ms） | 导入处理 |
+|---|---|---:|---|
+| vpack-01 | audio/girl1-rili.mp3 | 16400 | 全段 |
+| vpack-02 | audio/girl2-zuda.mp3 | 34240 | 截取 ≤30000 |
+| vpack-03 | audio/girl3-shangtian.mp3 | 25180 | 全段 |
+| vpack-04 | audio/girl4-neitian.mp3 | 26020 | 全段 |
+| vpack-05 | audio/girl5-zaojian.mp3 | 56540 | 截取 ≤30000 |
+| vpack-06 | audio/girl6-dongshan.mp3 | 19080 | 全段 |
+| vpack-07 | audio/girl7-shuilai.mp3 | 21720 | 全段 |
+| vpack-08 | audio/girl8-zhongqi.mp3 | 43560 | 截取 ≤30000 |
+| vpack-09 | audio/girl9-huaze.mp3 | 27640 | 全段 |
+| vpack-10 | audio/girl10-maoye.mp3 | 26800 | 全段 |
+| vpack-11 | audio/girl11-dinggon.mp3 | 23360 | 全段 |
+| vpack-12 | audio/girl12-yugong.mp3 | 22380 | 全段 |
+| vpack-13 | audio/girl13-gaoqiao.mp3 | 42120 | 截取 ≤30000 |
+| vpack-14 | audio/girl14-tianchun.mp3 | 30440 | 截取 ≤30000 |
+| vpack-15 | audio/girl15-xiaocang.mp3 | 53820 | 截取 ≤30000 |
+| vpack-16 | audio/girl16-husong.mp3 | 33460 | 截取 ≤30000 |
+| vpack-17 | audio/girl17-shuishu.mp3 | 34560 | 截取 ≤30000 |
+| vpack-18 | audio/girl18-youmu.mp3 | 34780 | 截取 ≤30000 |
+| vpack-19 | audio/girl19-guitou.mp3 | 33760 | 截取 ≤30000 |
+| vpack-20 | audio/girl20-chicheng.mp3 | 3560 | 全段 + 尾部 1440 ms 静音 → 5000 |
 
-档案 id 与现有内置 id 空间互不相交：内置是 `voice-<persona>`，上传是 `vref-<uuid>`。
-`src/server/voice/profiles.ts` 的 `VOICE_PROFILES` / `voiceProfileForPersona` 保持原样（仍是 12 个内置档案），
-上传档案不并入该常量，也不改变「同一人格换局仍同一内置档案」的默认行为。
+20 条源文件都是 44.1 / 48 kHz 双声道 320 kbps mp3。统一解码为 **16 kHz、单声道、16-bit PCM**
+WAV 写入包中；不允许变速 / 变调 / 循环拼接。`vpack-01` … `vpack-20` 一一对应源文件，没有别名；
+未使用的文件名或源文件不得成为可抽声线。
 
-### 3.2 本地目录与元数据
+### 3.2 Manifest：20 条内置档案的元数据
 
-- 服务端配置 `HOWL_VOICE_PROFILES_DIR`（仅服务端与 sidecar 读取；默认 `<repo>/data/voice-profiles`，
-  该目录写入 `.gitignore`；不注册给 `@fastify/static`，不在 `dist/client`）。
-- 每个档案一个目录：`<HOWL_VOICE_PROFILES_DIR>/<id>/reference.wav` 与 `.../meta.json`。
-  `reference.wav` 原样保存上传字节（不转码、不改写，`sha256` 对得上）；`meta.json` 存 §3.1 的全部字段。
-  合成的 WAV 不落这个目录（仍按 RFC-027 只在内存缓存）。
-- 目录名只用服务端生成的 `id`。不把 `label`、原文件名、任何客户端字符串拼进路径；`id` 必须匹配
-  `^vref-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`。目录权限 0700、文件 0600。
-- 写入先写临时目录、完整后再改名；失败清掉临时目录并返回 503 `VOICE_PROFILE_STORAGE_FAILED`，不留下半成品。
-  启动时扫描目录读取 `meta.json`；缺 `meta.json`、JSON 坏或 `reference.wav` 缺失的条目跳过并告警，不使服务崩溃。
-- 每会话最多 10 个档案；超过时 409 `VOICE_PROFILE_LIMIT_REACHED`。
-- 档案用本地磁盘持久化，**跨服务重启仍在**（与 NFR-4 对局状态的「不要求重启后仍在」不冲突）：
-  重启后重扫目录即可列出并继续解析绑定。存储实现通过 `buildApp` 注入（测试传临时目录），
-  不使用模块级可变单例。档案不随对局释放而删除，也不自动过期；删除见 §5.3。
+生成 `voice-pack/manifest.json`（UTF-8，数组顺序固定为 `vpack-01` → `vpack-20`）：
 
-### 3.3 绑定
-
-- 绑定存在 `meta.json` 的 `boundPersonaId`。**绑定的键是会话内的人格 `personaId`**，不是座位号、不是
-  `gameId`：同一会话里同一人格在后续对局继续使用这个参考声线，直到解绑或删除（assumption Q-029-1）。
-- 一个会话内同一人格至多一个绑定档案，一个档案同时至多绑定一个人格；把另一个档案绑到同一人格会
-  自动解绑前一个，把同一档案改绑到另一个人格会解绑旧人格。未绑定的人格用内置声线。
-- 绑定 API 只接收 `gameId + seat`（用户选的是「当前对局的某个 AI 座位」），服务端从该局
-  `state.seats[seat].personaId` 换算成人格 id，不信任客户端传 personaId。
-- 绑定只改 `meta.json`，不改 `GameState`、事件流或 `project()` 输出；不新增事件。
-
-## 4. API
-
-所有接口沿用 `resolveSession` 的匿名会话 cookie。响应失败时仍用
-`{ "error": "CODE", "message": "中文说明" }`；`message` 不回显文件路径、转写或音频字节。
-除下列新错误码外，游戏相关接口沿用现有 `GAME_NOT_FOUND` / `GAME_EXPIRED` / `TTS_*`。
-公开的请求/响应类型（`ReferenceVoiceProfileView` 及其 Zod schema）放 `src/shared/api.ts`（API-1）；
-对外只用 `id`，不把内部名称 `voiceId` / `voiceProfile` 写进 shared，RFC-027 AC-6 的隔离扫描保持为绿。
-
-### 4.1 列出当前会话的档案
-
-```http
-GET /api/voice-profiles
-→ 200 { "profiles": ReferenceVoiceProfileView[] }
-```
-
-只返回 `ownerSessionId` 等于当前会话的档案（含未绑定）；其他会话的档案既不在列表里，也不能按 id 访问。
-没有 cookie 时按现有 `resolveSession` 语义新建会话并返回空列表。
-
-### 4.2 上传
-
-```http
-POST /api/voice-profiles
-Content-Type: application/json
-
+```json
 {
-  "label": "朋友的声线",
-  "transcript": "这是这一段里说的话。",
-  "audioBase64": "<WAV 的 base64>",
-  "consent": {
-    "rightToUse": true,
-    "notPublicFigure": true,
-    "singleSpeakerNoAccompaniment": true
-  }
+  "schemaVersion": 1,
+  "packId": "builtin-20",
+  "wavFormat": { "sampleRate": 16000, "channels": 1, "bitsPerSample": 16 },
+  "entries": [
+    {
+      "id": "vpack-01",
+      "sourceFile": "audio/girl1-rili.mp3",
+      "sourceDurationMs": 16400,
+      "clipStartMs": 0,
+      "clipEndMs": 16400,
+      "padEndMs": 0,
+      "durationMs": 16400,
+      "transcript": "<本地 ASR 对该片段的转写>",
+      "wavFile": "wav/vpack-01.wav",
+      "wavSha256": "<64 位小写 hex>"
+    }
+  ]
 }
-→ 201 { "profile": ReferenceVoiceProfileView }
 ```
 
-- 只此路由放宽 bodyLimit 到 6 MiB（base64 后的上限；解码后音频 ≤ 4 MiB），其他路由的限额不变。
-- `audioBase64` 严格解码；不接收文件名、不信任 MIME。服务端必须解析 RIFF/WAVE：
-  PCM（format tag 1）、16-bit、单声道、16–48 kHz、至少一帧、峰值不全为零；时长按
-  `帧数 / sampleRate` 计算，5.000 秒与 30.000 秒（含）都通过。`<5 s` 或 `>30 s` →
-  422 `VOICE_PROFILE_DURATION_OUT_OF_RANGE`；不是上面这种 WAV → 415 `VOICE_PROFILE_FORMAT_UNSUPPORTED`；
-  全零/空音频 → 422 `VOICE_PROFILE_SILENT`。
-- 三个 consent 字段必须分别是 `true`：`rightToUse !== true` → 422 `VOICE_PROFILE_CONSENT_REQUIRED`；
-  `notPublicFigure !== true` → 422 `VOICE_PROFILE_PUBLIC_FIGURE`；`singleSpeakerNoAccompaniment !== true`
-  → 422 `VOICE_PROFILE_NOT_SINGLE_SPEAKER`。这就是「拒绝未授权/公众人物声明」的服务端口径：
-  系统不做法务尽调、不验证录音到底是谁；用户不肯定声明就拒收（assumption Q-029-3）。
-- `label` / `transcript` 缺失、为空、超长或 base64 无效 → 400 `VOICE_PROFILE_INVALID_BODY`。
-  **不做 ASR**：`transcript` 必填且只取用户输入。第一版也不把 `transcript` 送给 sidecar 或作模型条件
-  （见 §5.2 与 Q-029-4）。
-- 任何拒绝都不得落盘或出现在列表里；同一会话第 11 个档案 → 409 `VOICE_PROFILE_LIMIT_REACHED`。
+逐项字段与约束：
 
-### 4.3 绑定、解绑
+| 字段 | 约束 |
+|---|---|
+| `id` | `vpack-01` … `vpack-20`，唯一且与 §3.1 对应 |
+| `sourceFile` | 仓库根相对 POSIX 路径，§3.1 的源文件 |
+| `sourceDurationMs` | 源媒体时长（ffprobe），> 0 |
+| `clipStartMs` / `clipEndMs` | 源音频半开区间 `[start, end)` 的毫秒坐标；`0 ≤ start < end ≤ sourceDurationMs` |
+| `padEndMs` | 片段后补的尾部静音毫秒；仅 `vpack-20` 为 `1440`，其余为 `0` |
+| `durationMs` | `(clipEndMs - clipStartMs) + padEndMs`，必须 5000–30000（含） |
+| `transcript` | 对 `[clipStartMs, clipEndMs)` 片段自动转写；trim 后 1–500 字；只含原话，不含补静音 |
+| `wavFile` | 固定为 `wav/<id>.wav`，相对 manifest 目录；不得由客户端或请求指定 |
+| `wavSha256` | 该 WAV 字节的 SHA-256（64 位小写 hex） |
 
-```http
-PUT /api/voice-profiles/:id/binding
-Content-Type: application/json
+`transcript` 是档案元数据，也是导入结果可复核的证据；**当前不送模型**：CosyVoice 的 instruct
+模式用 `ref_audio + instruction`，`voiceDirection` 的语气演绎优先，`/synthesize` 不新增
+`transcript` 字段（沿用旧 RFC-029 Q-029-4 的结论，见 Q-029-4）。
 
-{ "gameId": "<本会话的对局>", "seat": 2 }
-→ 200 { "profile": ReferenceVoiceProfileView }
+### 3.3 离线导入：截取 → 规范化 → ASR → 写清单
 
-DELETE /api/voice-profiles/:id/binding
-→ 200 { "ok": true }        // 幂等；未绑定也成功
-```
+新增离线工具 `services/voice/prepare_voice_pack.py`（默认从仓库根运行，读 `audio/`、写
+`voice-pack/`；没有 `--in-place`，不修改源文件）：
 
-- `gameId` 必须是当前会话的对局；否则 404 `GAME_NOT_FOUND`。已释放的对局（事件流空）→ 410 `GAME_EXPIRED`。
-  `seat` 必须是该局的 **AI 座位**（非玩家自己的座位，且 `personaId` 非空）；否则
-  400 `VOICE_PROFILE_BINDING_INVALID`。绑定读 `state.seats[seat].personaId`，同 §3.3 的替换规则。
-- 档案 id 不存在或属于别的会话一律 404 `VOICE_PROFILE_NOT_FOUND`（与「不认识」同一个响应，不泄露存在性）。
+1. **读源**：按 §3.1 的 20 条映射逐一检查源文件。用 ffprobe / ffmpeg 按内容识别容器，至少接受
+   mp3、wav、m4a；其他格式、缺文件、数量不是 20 → 非零退出并说明哪一条，不写半成品。
+2. **解码与截取**：用 ffmpeg 解码为 16 kHz 单声道 PCM16。源时长在 5–30 秒的直接用全段；
+   > 30 秒的取一段连续、自然的语音窗口（以静音边界选起止，结果必须 5–30 秒），不得变速或变调。
+   片段坐标写 `clipStartMs` / `clipEndMs`；选择失败则报错，不能悄悄截断到半秒。为了可复现，
+   选段一旦确认就固化在 manifest 中，后续命令按这些坐标重做。
+3. **补静音**：`vpack-20` 源只有 3560 ms（低于 5 秒下限）。按 **(assumption) Q-029-1**：保留
+   0–3560 ms 全段，尾部补 1440 ms 静音得到 5000 ms，记 `padEndMs: 1440`；转写只覆盖原话。
+4. **ASR**：对**最终截取的 WAV**（不是整条源录音）使用本机离线 Whisper 自动转写，语言中文；
+   不联网、不需要人工填写。去首尾空白并按 Unicode 归一化，结果必须 1–500 字；为空、超限或
+   ASR 失败 → 整次导入非零退出，不写清单。可把 ASR 命令作为可注入的测试边界，但 CLI 无
+   「人工输入 transcript」参数。
+5. **输出**：写 `voice-pack/wav/vpack-01.wav` … `vpack-20.wav`（16 kHz / mono / PCM16）与
+   `voice-pack/manifest.json`。先写临时文件再整体替换；只允许 20 条全部成功的清单落盘，
+   `wavSha256` 与 `durationMs` 必须重算后写入。
+6. **入库**：`audio/` 的 20 个源文件和 `voice-pack/` 的 20 个 WAV + manifest 都必须提交到 git
+   （不能沿用 `services/voice/references/` 的 gitignore 规则）。运行时不需要重跑导入，不依赖
+   ffmpeg 或 ASR 模型；仓库里也不提交 ASR 模型权重。
 
-### 4.4 删除
+### 3.4 加载校验
 
-```http
-DELETE /api/voice-profiles/:id
-→ 200 { "ok": true }
-```
+服务端只从受控目录读 `HOWL_VOICE_PACK_DIR`（默认 `<repo>/voice-pack`），在 `buildApp` 时
+**加载并校验一次**：恰好 20 条、id 唯一且合法、`durationMs` 与 WAV 时长一致且在 5–30 秒、
+`transcript` 非空、`wavFile` 合规、`wavSha256` 与文件一致。任何一条不合法就判整个包不可用，
+不挑选部分条目；之后进程内只读（不热重载，保证同局不换声）。加载失败只记不含转写/绝对路径的
+错误日志，按 §4.2 的 A 阶段旧路径降级，服务照常启动。
 
-见 §5.3：同时删 `reference.wav`、`meta.json`、目录与绑定，清服务端缓存，并尽量通知 sidecar 清内存缓存。
-重复删除或访问别的会话的档案 → 404 `VOICE_PROFILE_NOT_FOUND`。
+## 4. 运行时：每局抽 8 条、同局固定、不写状态
 
-### 4.5 错误码汇总
+### 4.1 抽样算法（只服务端派生）
 
-| HTTP | `error` | 触发 |
-|---|---|---|
-| 400 | `VOICE_PROFILE_INVALID_BODY` | 字段缺失/类型错、`label` 或 `transcript` 为空/超长、base64 无效 |
-| 400 | `VOICE_PROFILE_BINDING_INVALID` | `seat` 不存在、是玩家席位或不是 AI 座位 |
-| 404 | `VOICE_PROFILE_NOT_FOUND` | 档案不存在或属于别的会话（不区分，避免存在性泄露） |
-| 404 | `GAME_NOT_FOUND` | 对局不存在或不属于当前会话（沿用现行） |
-| 410 | `GAME_EXPIRED` | 对局已释放（沿用现行） |
-| 409 | `VOICE_PROFILE_LIMIT_REACHED` | 当前会话已有 10 个档案 |
-| 413 | `VOICE_PROFILE_TOO_LARGE` | 解码后音频 > 4 MiB，或 JSON body > 6 MiB |
-| 415 | `VOICE_PROFILE_FORMAT_UNSUPPORTED` | 不是 PCM 16-bit / mono / 16–48 kHz 的 RIFF/WAVE |
-| 422 | `VOICE_PROFILE_DURATION_OUT_OF_RANGE` | 时长 < 5 s 或 > 30 s |
-| 422 | `VOICE_PROFILE_SILENT` | 无可解码帧或峰值全为零 |
-| 422 | `VOICE_PROFILE_CONSENT_REQUIRED` | `consent.rightToUse !== true` |
-| 422 | `VOICE_PROFILE_PUBLIC_FIGURE` | `consent.notPublicFigure !== true`（不愿声明不是公众人物） |
-| 422 | `VOICE_PROFILE_NOT_SINGLE_SPEAKER` | `consent.singleSpeakerNoAccompaniment !== true` |
-| 503 | `VOICE_PROFILE_STORAGE_FAILED` | 本地目录写入/删除失败且未能留下完整档案 |
-| 503 | `TTS_UNAVAILABLE` / `TTS_TIMEOUT` / `TTS_ERROR` | sidecar 未配、超时或失败（沿用 RFC-027，客户端回退） |
-
-## 5. 数据流与 RFC-027 的衔接
-
-### 5.1 一次合成的路径（客户端不变）
+新增纯模块 `src/server/voice/voice-pack.ts`，并按「`gameId` + 包版本 + 座位序」导出抽样。
+算法不依赖可变 RNG，也不使用 `Math.random`：
 
 ```text
-VoiceStage → POST /api/games/:id/voice/synthesize { seq }        （完全不变）
-  → resolveSession / 校验 seq、事件可见性、speaker、玩家自己拒播   （完全不变）
-  → voiceSynthesisRequest(...) 得到 text + instruction            （instruction 完全不变）
-  → 新增解析：当前 session + speaker 的 personaId
-       有可用绑定档案 → voiceId = profile.id（vref-…）
-       否则          → voiceId = voiceProfileForPersona(personaId).id（内置 voice-…）
-  → synthesizeVoice({ text, voiceId, instruction })               （TtsRequest 形状不变）
-  → sidecar POST /synthesize → audio/wav
-  → 原 VoiceStage `<audio>` / VoiceGate / 回退链不变
+aiSeats = state.seats 中 isPlayer === false 的 8 个 seat，按 seat 升序
+digest  = sha256("howl-voice-pack-v1:" + state.gameId)
+order   = deterministicShuffle(["vpack-01", ..., "vpack-20"], digest)  // 20 条的确定排列
+assignment = aiSeats[i] -> order[i]  (i = 0..7)
 ```
 
-- `voiceId` 的解析**只在服务端**加一条「会话 + personaId 是否有可用档案」：实现上把解析器注入
-  `voiceSynthesisRequest`（或等价的参数），后者仍负责可见性、文本与 `voiceDirection`；
-  不把 `ownerSessionId` 或任何音频字段放进事件/投影。没有绑定解析器时，输出必须与现在逐字段相同。
-- `voiceDirection(personaId + phase + 该发言者自己的 claim)` 不读档案；参考音频不改 instruction、不改
-  人格、不改回合/计时。`voiceId` 只决定 sidecar 载入哪段参考音频。
-- `tts.ts` 的缓存 key 已包含 `voiceId + instruction + text`（并含 sidecar base）；上传档案使用独立
-  `vref-` 后天然与内置缓存隔离。删除/换绑后不得再命中旧档案的缓存（§5.3）。
-- `voiceProfileForPersona(personaId).id` 仍是唯一内置声线映射，也是所有回退的目的地；`VOICE_PROFILES`
-  保持 12 项，不把上传档案加入该数组。
+`deterministicShuffle` 用 digest 派生的本地伪随机数执行等价于 Fisher–Yates 的洗牌，结果是 20 条
+的全排列；取前 8 条分给升序 AI 座位。选同一 `gameId` 的代表性取值、重放重建、多次请求都得到
+同一映射；`gameId` 每个新对局是新的 `randomUUID`，所以下一局独立重抽——**可换但不保证一定不同**
+（允许两个连续对局抽到同一组，不应人为「必换」）。同一 `gameId` 即使调用方复用同一个 `seed`
+也不影响：抽样键是 `gameId`，不是 `seed`。
 
-### 5.2 sidecar 的参考音频寻址
+**不泄身份**：函数只读取 `state.gameId`、`state.seats[].seat` 与 `isPlayer`。不读
+`seat.role`（真实身份/阵营）、`personaId`、存活、阶段、`AI_THOUGHT`、任何夜间信息或音频内容。
+把同一 `gameId` 下的身份分配/人格映射对调，抽样结果必须完全一样。抽中的 `vpack-NN` 不通过
+HTTP 响应、响应头、投影、快照或共享 API 类型返回；玩家只能像现在一样听到声音，不能据此
+获得身份信息。
 
-RFC-027 的 `POST /synthesize` **请求体形状不变**：`{ text, voiceId, instruction }` → `audio/wav`。
-不新增音频上传请求、不新增模型；只把 `voiceId` 到参考音频的解析扩一条本地路径：
+**不写 `GameState`**：不加字段、不新增事件/action、不改 `applyEvent` / `replay` / `project()` /
+`GameEventMap` / `Zod` schema / 存档或复盘快照。`gameId` 是 `GameState` 里已有的稳定字段且会由
+事件流重放出来，已足以派生同一映射。与「把映射存进 `GameState`」相比，派生没有第二份真相、
+不需要经过投影白名单，也不会因状态序列化/重放而多一个可泄漏面。抽样函数对相同输入必须是
+纯函数；不得把结果缓存进模块级可变全局。
 
-| `voiceId` | 参考音频 | 说明 |
+### 4.2 与 12 个旧内置声线共存 / 替换
+
+RFC-027 里程碑 A 的 12 个档案（`src/server/voice/profiles.ts` 的 `VOICE_PROFILES`、
+`voiceProfileForPersona`）**保留不改**：12 项的数量、id（`voice-<persona>`）、人格映射与
+`voiceDirection` 输出都不变；原有单测仍通过。
+
+- **有效包已加载（正常路径）**：所有 AI 席位的 `voiceId` 一律来自 `vpack-01`…`vpack-20` 的每局
+  8 条抽样，**不再**按人格固定；同一人格下一局可抽到另一条。不允许一局里一部分 AI 用
+  `vpack-*`、一部分用 `voice-*`。
+- **无包上下文**（直接调用 `voiceSynthesisRequest` 的旧单测、未接包的老代码）仍返回
+  `voice-<persona>`，与 A 阶段逐字段一致。
+- **启动时包不可用**（缺文件、清单非法）作为降级：该 app 实例整体沿用 A 阶段 12 档
+  `voice-<persona>` 映射（行为与 RFC-027 相同），并记录一条错误日志。进程内不中途切换。
+- 包有效时旧 12 条不会混入选择；RFC-027 所称「同一人格跨局仍同一档案」被本 RFC 的「每局
+  从 20 条抽 8 条、下一局可换」取代（只改这一条跨局口径，A 阶段其余事实不变）。
+
+### 4.3 合成链路（客户端与 API 不变）
+
+```text
+VoiceStage → POST /api/games/:id/voice/synthesize { seq }                  （不变）
+  → resolveSession、seq/可见性/speaker/玩家自己拒播                          （不变）
+  → voiceSynthesisRequest(record, state, seq, voicePack?)                 （新增包参数）
+       包有效：voiceId = voiceIdForSeatInGame(pack, state, speakerSeat)   （vpack-NN）
+       否则：  voiceId = voiceProfileForPersona(seat.personaId).id        （voice-…）
+       text 与 instruction 仍由原事件 + 规则计算                           （不变）
+  → synthesizeVoice({ text, voiceId, instruction })                      （形状不变）
+  → sidecar POST /synthesize → audio/wav → VoiceStage/VoiceGate/回退     （不变）
+```
+
+- `voiceSynthesisRequest` 第四个可选参数只提供「本局该席位的 `voiceId`」；不传时输出与现在
+  逐字段相同。解析只在服务端进行；客户端请求仍只有 `{ seq }`，响应仍是 WAV 字节，不加
+  `voiceId` 响应头或新字段。`voiceDirection(personaId, phase, 该发言者自己的 claim)` 不读
+  声线包；包不改人格、语气、回合/计时。
+- 同一席位的声线在所有相关语音事件（`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` /
+  `WOLF_CHAT_POSTED`）中一致，跨阶段/存活状态不变。
+- `tts.ts` 的缓存键已包含 `voiceId + instruction + text`，天然按抽样隔离；无需新增缓存。
+  包在 app 启动时一次性加载，运行期只读，所以同局不会中途换声。
+- 原有可见性 403、未知 seq 404、玩家自己 400、非语音事件 400 等不变。
+
+## 5. sidecar 参考文件寻址
+
+`POST /synthesize` 请求体保持 `{ text, voiceId, instruction }`，**不新增字段**，Node 不向
+sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` 前缀解析到只读本地文件：
+
+| `voiceId` | 参考 WAV | 说明 |
 |---|---|---|
-| `voice-<persona>` | `HOWL_TTS_REFERENCE_DIR/<voiceId>.wav`（现状） | 内置 12 声线，行为不变 |
-| `vref-<uuid>` | `HOWL_VOICE_PROFILES_DIR/<voiceId>/reference.wav` | 上传档案；与 Node 共用同一个目录，只读 |
+| `vpack-01` … `vpack-20` | `$HOWL_VOICE_PACK_DIR/wav/<voiceId>.wav` | 新内置包；16 kHz mono PCM16 |
+| `voice-<persona>` | `$HOWL_TTS_REFERENCE_DIR/<voiceId>.wav`（及旧 `.txt`） | A 阶段 12 条，行为不变 |
 
-- 两个进程须指向同一 `HOWL_VOICE_PROFILES_DIR`（默认同一 repo 路径；显式配置时同值）。
-  sidecar 对 `vref-` 的 `voiceId` 先校验 §3.2 的格式，拒绝 `/`、`..` 与任何别的前缀；
-  文件缺失返回 404（Node 再按 503 回退）。Node 不向 sidecar 传路径。
-- sidecar 只读 `reference.wav`，**不读 `meta.json`**，所以同意声明、会话 id、转写都不出 Node。
-  `_refs` 现有内存缓存按 `voiceId` 扩容即可；新增幂等 `DELETE /references/:voiceId` 清一条
-  （只清内存缓存，不删磁盘；由 Node 在删除档案时 best-effort 调用，失败不影响删除结果）。
-- **第一版不使用参考转写做模型条件**：当前 CosyVoice 3 的 `generate()` 里 `ref_text`（zero-shot）
-  与 `instruct_text` 是互斥分支，同时传会走 `ref_text` 而丢掉 RFC-027 的语气演绎；本 RFC 保留
-  instruct 模式（`ref_audio + instruction`），转写只做必填档案元数据并展示给上传者。
-  `assumption Q-029-4` 列为待确认；不因此引入 ASR 或改动现有模型路径。
-
-### 5.3 删除、失效与回退
-
-- **换绑/解绑**：每次合成实时解析，不缓存 `personaId → voiceId`；下一次合成请求就用新档案或内置。
-  已在浏览器里的旧音频（`voiceAudio` 的 `Promise` 缓存）无法收回，最多播完当前已发出的句子。
-- **删除**：`DELETE /api/voice-profiles/:id` 先校验归属，再删整个 `<dir>/<id>`（含
-  `reference.wav` 与 `meta.json`，绑定随之消失）、清 `ttsCache` 中该 `voiceId` 的所有条目、
-  best-effort 调 sidecar `DELETE /references/:voiceId`。sidecar 不在线时删除仍成功。
-- **失效**：绑定指向的 `reference.wav` 不存在/不可读、`meta.json` 丢失或坏、目录读取失败时，
-  解析器一律回退到该 persona 的内置 `voiceId`，不抛 500、不改游戏状态或计时；列表继续显示档案
-  可让用户删除/重传。若 sidecar 自己失败/超时（含它找不到参考文件），沿用 RFC-027 的
-  `503 TTS_*` → 浏览器语音 → 浏览器语音也失败才 `off` 的既有回退链。
-- 删除不会删事件流里的任何东西——因为声线资料从未进入事件流；已合成过的句子在历史文本中仍存在，
-  但音频不进入事件流、存档或复盘。
+- `HOWL_VOICE_PACK_DIR` 默认 `<repo>/voice-pack`；`HOWL_TTS_REFERENCE_DIR` 仍默认
+  `services/voice/references`。Node 与两个后端（`services/voice/server.py`、
+  `services/voice/mlx_server.py`）必须指向同一个 `HOWL_VOICE_PACK_DIR`；只服务端/进程环境
+  读取，不进 client。
+- `vpack` 白名单用 `^vpack-(0[1-9]|1[0-9]|20)$`；`/`、`\`、`..`、绝对路径、其他前缀一律
+  400。白名单内但文件缺失 → 404。不得用客户端字符串拼路径或把路径写到响应里。sidecar 不
+  读 manifest 的转写；`vpack` 不要求旧式 `.txt`（只有旧 `voice-*` 路径保持原来的 `.wav` +
+  `.txt` 校验）。
+- 两个 sidecar 后端都走同一寻址规则，`_refs` 内存缓存按 `voiceId` 复用加载结果即可；包是
+  不可变内置资源，**不新增删除/上传/清缓存端点**，也不新增 `/references` 路由。
+- `ref_audio` 交给模型的路径必须是上表对应文件，不允许按 `voiceId` 临时改成别的参考或
+  旧 12 条。`voiceDirection` 仍通过 `instruction` 传入，模型的 instruct 模式不变；不把
+  transcript 传进去。
+- `HOWL_VOICE_PACK_DIR` 配错或该文件在运行中丢失：sidecar 返回 404，Node 映射为现有的
+  `TTS_ERROR` → 503，客户端走既有「浏览器语音 →（浏览器失败才）off」链；不切换成旧 12 条
+  声线，也不阻塞对局。
 
 ## 6. 安全与隔离
 
-- **归属**：每次读写先 `resolveSession`；以 `ownerSessionId === session.id` 判定。列表不混入他人档案；
-  按 id 访问不属于自己的档案统一 404，不返回「存在但无权」的区别。无账号、cookie 丢失即无法再访问；
-  档案仍留在磁盘直到用户删除或运维清理（assumption Q-029-5）。
-- **不进事件流 / LLM**：不新增事件类型、action 或 state 字段；`src/server/ai/` 与提示词构建不得 import
-  档案模块，也不得出现 `vref-` / 转写 / `reference.wav` / `HOWL_VOICE_PROFILES_DIR`；投影、快照、复盘
-  都不含这些数据（沿用 RFC-027 AC-6 的扫描方式并加新断言）。
-- **不进客户端构建 / 公网**：`HOWL_VOICE_PROFILES_DIR` 与任何绝对路径只在服务端；`dist/client` 不含该
-  变量、`vref-`、`reference.wav` 或 base64 音频。不将目录注册给静态服务，不提供下载原始音频的路由；
-  `/api/voice-profiles` 只返回元数据，`<id>/reference.wav` 必须 404。sidecar 只在 `127.0.0.1`。
-- **输入安全**：限制 JSON 6 MiB / 解码后 4 MiB / 每会话 10 个；WAV 解析按帧数、格式标签与时长校验；
-  路径只由服务端 uuid 生成并做正则白名单，不接受文件名/标签进入路径；错误和日志不写转写、音频字节
-  或绝对路径。上传内容永远不执行、不进 `eval` / 模板。
-- **授权与残余风险**：`rightToUse` / `notPublicFigure` / `singleSpeakerNoAccompaniment` 是用户声明；
-  系统不做本人身份核验、公众人物识别、声纹比对或伴奏检测（Q-029-3）。用户可随时删除；发现违规由
-  上传者承担责任。这与 PRD FR-50「未勾选授权、无授权或公众人物样本必须拒绝」的服务端口径一致：
-  **不肯定声明就拒绝**，而不是声称能技术鉴别。
+- **服务端专属**：manifest / 转写 / WAV 只由 `src/server/voice/` 和 sidecar 本地读取；
+  `src/shared/` 与客户端不新增任何声线包类型，不新增 API。不得注册 `/voice-pack` 静态路由；
+  任何 `GET /voice-pack/...`、清单或 WAV 的 HTTP 路径都是 404；合成响应也不带声线标识头。
+- **不进事件 / LLM / 构建**：`src/server/ai/`、prompt 构建、`project()`、truth、复盘快照
+  不出现 `vpack-`、`voice-pack`、`HOWL_VOICE_PACK_DIR`、转写或 WAV 路径；`dist/client`
+  不含这些字符串；事件流/存档不含任何声线选包内容。错误消息与日志不记录转写文本、完整
+  manifest 或绝对路径。`src/shared` 继续不含 `voiceId` / `voiceProfile` / `HOWL_TTS`。
+- **只抽样公开稳定数据**：见 §4.1；不读 `role` / `AI_THOUGHT`；映射不下发。
+- **无用户输入面**：没有上传、文件名、路径、`consent`、档案 id 之类的客户端输入；`voiceId`
+  只由服务端从固定的 20 个 id 选。`voice-pack` 是仓库受控文件，加载前校验结构与 sha256。
+- **来源**：20 条内置录音作为项目资源入库（用户 2026-12-17 决定）。本 RFC 不设置运行时
+  「授权勾选/公众人物声明」或用户档案删除流程；参考音频与转写的隔离和本地使用约束仍适用
+  （RUL-24 已由 CR-024 改为内置包口径）。
 
-## 7. 上传 UI
+## 7. 测试与验证
 
-- 入口：对局内设置菜单（与现有语音开关同一处）新增「音色档案」。点开是独立面板/对话框，文案说明
-  「上传一段 5–30 秒、单人、无伴奏的 WAV 作为某个 AI 的声线样本；仅本机用于这个 AI」。
-- 表单：文件选择（`accept=".wav,audio/wav"`，仅 WAV）；档案名称 `label`；参考转写 `transcript` 必填；
-  三个**默认未勾选**的确认框——①「我确认已获本人同意或已经取得使用授权」②「我确认这不是公众人物的声音」
-  ③「我确认录音只有一个人、没有伴奏」。未选文件、名称/转写为空或任一框未勾选时上传按钮不可用；
-  客户端校验只是便利，服务端仍按 §4.2 拒绝。客户端把文件读成 base64 发 JSON，不显示原始音频字节。
-- 上传成功刷新列表：每条显示 `label`、时长、转写、绑定状态（`boundPersonaLabel` 或「未绑定」）与
-  「绑定到 AI」「解除绑定」「删除」。绑定座位选择只列当前对局的 8 个 AI 座位（不含玩家自己），
-  提交 `gameId + seat`；删除必须二次确认并明确说「会删除参考音频并恢复内置声线」。
-- 收到 `VOICE_PROFILE_*` 4xx/5xx 时显示对应中文错误（415 格式、422 时长/声明、413 过大等），
-  表单内容保留可改；不把内部错误原文或路径展示出来。无对局时不显示绑定操作。
-- 全部按钮/输入/确认框有可访问名称，可只靠键盘到达并触发；错误区域用可见文字，不只用颜色。
+`TEST-STRATEGY.md` 的 `## RFC-029` 小节给出 AC 1–14 的逐条计划与拟新增测试文件。要点：
+
+- **自动**：用仓库真实的 manifest/WAV 断言 20 条、时长 5–30 秒、`vpack-20` 的 3560 + 1440 = 5000
+  毫秒、转写非空且来自截取片段；用多个 `gameId` 做属性测试，断言 8 个 `vpack` 互异、都在
+  20 条内、同局稳定、跨局可不同、同一 `gameId` 下改身份/人格不改变抽样；在 app 路由用注入
+  fake fetch 捕 sidecar 请求，断言 `voiceId` 接线、8 席不重复、`instruction` 与 A 阶段一致；
+  fake model 捕获 sidecar 实际加载的参考字节并比对其 `wavSha256`。静态扫描 + `app.inject` 证明
+  没有新上传端点/静态路由，转录不出现于 client build、LLM 路径与日志。
+- **人工（1 行）**：用真实 CosyVoice 3 sidecar（MLX 或 PyTorch）对两个不同的 `vpack` 样本
+  合成同一句，确认 sidecar 日志/加载的是各自 WAV、音频确实不同，并记入 Implementation Notes；
+  听感相似度是主观观察，不设自动阈值；模型 1.3 GB 不进自动套件。
+- 不加载真实 ASR 模型跑普通单测：导入器的 ASR 通过可注入命令测试，manifest 的既有结果用
+  文件校验。测试不联网、用 fake sidecar，不要求跑整局真实模型。
+- 前置状态提示：RFC-027 因本次 AC 口径变更已置 `Spec changed`（见 `RFCS.md` §2），在它
+  重新满足前置前，按硬规则 2 不开始 RFC-029 的实现或评审。
 
 ## 8. 验收标准
 
-1. **上传成功落盘**：同会话 `POST /api/voice-profiles` 提交合法 WAV + `label` + `transcript` + 三个
-   consent 为真 → `201`，响应的 `id` 形如 `vref-<uuid>`；`GET /api/voice-profiles` 能列出该
-   `ReferenceVoiceProfileView`（`boundPersonaId: null`、`boundPersonaLabel: null`），响应**不含**
-   `ownerSessionId`、路径或音频字节；磁盘 `<HOWL_VOICE_PROFILES_DIR>/<id>/reference.wav` 字节与上传
-   一致（`sha256` 相符），`meta.json` 含 §3.1 全部字段。
-2. **格式、时长与数量边界**：恰好 5.000 s 与 30.000 s 通过；<5 s / >30 s → 422
-   `VOICE_PROFILE_DURATION_OUT_OF_RANGE`；非 WAV、压缩/非 PCM16、立体声、采样率不在 16–48 kHz →
-   415 `VOICE_PROFILE_FORMAT_UNSUPPORTED`；全零音频 → 422 `VOICE_PROFILE_SILENT`；解码后 >4 MiB 或
-   JSON body >6 MiB → 413 `VOICE_PROFILE_TOO_LARGE`；字段缺失/`label` 或 `transcript` 为空或超长/
-   base64 不合法 → 400 `VOICE_PROFILE_INVALID_BODY`；同会话第 11 个档案 → 409
-   `VOICE_PROFILE_LIMIT_REACHED`；任何拒绝都不产生目录/列表项，写入失败 → 503
-   `VOICE_PROFILE_STORAGE_FAILED` 且不留半成品。
-3. **授权与声明拒绝**：`consent.rightToUse !== true` → 422 `VOICE_PROFILE_CONSENT_REQUIRED`；
-   `consent.notPublicFigure !== true` → 422 `VOICE_PROFILE_PUBLIC_FIGURE`；
-   `consent.singleSpeakerNoAccompaniment !== true` → 422 `VOICE_PROFILE_NOT_SINGLE_SPEAKER`；
-   三种拒绝都不落盘、不进列表。服务端只按声明判定，不声称做了自动化身份核验。
-4. **参考转写**：`transcript` 必须由用户提供（缺省/空白/超过 500 字 → 400
-   `VOICE_PROFILE_INVALID_BODY`）；通过后按 trim 后的原文存储并随列表返回；本 RFC 不调用 ASR /
-   Whisper / 任何转写服务，也不因缺转写而自动生成。
-5. **会话归属隔离**：另一会话的列表不含本会话档案；用另一会话 cookie 对档案执行 `PUT .../binding`、
-   `DELETE /api/voice-profiles/:id`、`DELETE .../binding` 都得到 404 `VOICE_PROFILE_NOT_FOUND`（与
-   不存在的 id 相同），原会话仍能列出和操作自己的档案。
-6. **绑定、换绑与解绑**：`PUT /api/voice-profiles/:id/binding {gameId, seat}` 对当前会话对局的 AI
-   座位成功（200），返回/列表的 `boundPersonaId` 等于 `state.seats[seat].personaId`；玩家自己的座位或
-   非法座位 → 400 `VOICE_PROFILE_BINDING_INVALID`；对局不属本会话 → 404；已释放 → 410；同一人格
-   只保留一个绑定（另一个档案绑同一人格会解绑旧的），同一档案改绑会离开旧人格；
-   `DELETE .../binding` 幂等成功。绑定持久存在，并在**下一次**合成请求立即生效（不缓存旧映射）。
-7. **合成仍走同一 TTS**：绑定后，对该 AI 的可见发言调用原 `POST /api/games/:id/voice/synthesize {seq}`
-   返回 200 `audio/wav`；服务端调用 sidecar 的 `POST /synthesize` 时 `voiceId === profile.id`（`vref-…`）、
-   `text` 是该事件文本、`instruction` 与未绑定时由同一 `voiceDirection` 算出的完全一致；未绑定（或已
-   解绑）时 `voiceId === voiceProfileForPersona(personaId).id`。原有的可见性 403、不存在 404、玩家自己
-   发言 400 与客户端只传 `{seq}` 不变。
-8. **sidecar 契约**：`POST /synthesize` 请求体仍是 `{text, voiceId, instruction}`，没有新增字段、没有
-   转写或同意数据；sidecar 对 `vref-*` 只从 `HOWL_VOICE_PROFILES_DIR/<id>/reference.wav` 读取，拒绝
-   路径分隔符/`..`/非白名单 id，`voice-*` 仍读原 `HOWL_TTS_REFERENCE_DIR`；参考文件缺失时 sidecar
-   不成功返回，Node 先把 sidecar 的 404/400 记为现有 `TTS_ERROR` 并走 503 回退（解析阶段已发现的
-   缺档按 AC-11 先回退内置）；不新增模型或 npm 依赖。真实 CosyVoice 的寻址用人工冒烟记录
-   （模型不在自动测试里加载），服务端请求形状由 fake sidecar 自动断言。
-9. **不进事件流、LLM 与客户端构建**：不新增事件/action/`GameState` 字段；`src/server/ai` 与提示词
-   不引用档案、转写或 `HOWL_VOICE_PROFILES_DIR`；`src/shared` 仍不含 `voiceId` / `voiceProfile` /
-   `HOWL_TTS`（沿用 RFC-027 隔离扫描）；`dist/client` 不含 `HOWL_VOICE_PROFILES_DIR`、`vref-`、
-   `reference.wav` 或上传音频；没有任何路由/静态路径可读取 `reference.wav`（直接 GET 该路径 404），
-   日志也不得包含转写或音频字节。
-10. **删除即删音频**：档案所有者 `DELETE /api/voice-profiles/:id` 成功后，整个 `<dir>/<id>` 目录
-    （`reference.wav`、`meta.json`）不存在、列表不再出现、绑定消失，`ttsCache` 中该 `voiceId` 的条目
-    被清除，并 best-effort 调用 sidecar `DELETE /references/:id`（sidecar 离线时删除仍成功）；再次
-    删除或由别的会话删除 → 404；随后该人格的合成使用内置 `voiceId`。
-11. **失效回退**：解绑/删除后，或绑定的 `reference.wav` 缺失/不可读、`meta.json` 损坏时，下一次合成
-    解析为内置 `voiceId`，不抛 500、不改变对局状态/计时；若这次合成仍遇到 sidecar 离线/超时/500/
-    首包失败，沿用 RFC-027 的 503 → 浏览器语音 →（浏览器语音也失败）`off` 的既有回退，不阻塞对局。
-12. **持久化与坏数据**：用同一个 `HOWL_VOICE_PROFILES_DIR` 重建服务（模拟重启）后，列表、转写、
-    绑定仍在，绑定人格仍解析为 `vref-…`；缺失 `meta.json`、坏 JSON 或缺 `reference.wav` 的档案
-    被安全跳过/不可用，不使启动崩溃，也不影响其他档案；存储以临时目录注入而非模块级全局。
-13. **UI**：设置菜单有「音色档案」入口；表单含 WAV 文件选择、`label`、`transcript` 和三个**初始
-    未勾选**的授权/非公众人物/单人无伴奏确认框，未齐备时不能提交；服务端错误映射为可见中文提示
-    且不会把失败档案加入列表；成功后列表展示并可选择当前对局的 AI 座位绑定、解除绑定、二次确认
-    删除；全部控件有可访问名称、可键盘操作。
-14. **旧链路回归**：`VOICE_PROFILES` 仍有且仅有 12 项、`voiceProfileForPersona` 与 `voiceDirection`
-    输出不变；未上传/未绑定时 RFC-025/027 的合成请求逐字段与现在相同；既有
-    `voice-profiles` / `voice-tts` / `voice-synth-route` / `voice-stage` / `voice-tts.spec.ts` 等回归全绿，
-    客户端 `voiceAudio(gameId, seq)` 的请求体仍只有 `{ seq }`。
+1. **源文件与生成物**：`audio/` 的 20 个源 mp3 由 git 跟踪；`voice-pack/manifest.json` 与
+   `voice-pack/wav/vpack-01.wav` … `vpack-20.wav` 生成并入库（不经 `services/voice/references/`）。
+   manifest 恰好 20 项、id 唯一且为 `vpack-01`…`vpack-20`，逐项有 `sourceFile`、
+   `sourceDurationMs`、`clipStartMs`、`clipEndMs`、`padEndMs`、`durationMs`、`transcript`、
+   `wavFile`、`wavSha256`，并与 §3.1 的 20 个源文件一一对应。
+2. **时长、截取与补静音**：20 个最终 WAV 都是 16 kHz / 单声道 / 16-bit PCM，`durationMs`
+   在 5000–30000（含），且等于 `(clipEndMs − clipStartMs) + padEndMs`、
+   `0 ≤ clipStartMs < clipEndMs ≤ sourceDurationMs`；源 >30s 的 10 条被截为 ≤30000ms
+   （不变速/变调），其余源 ≤30s 的全段使用；`vpack-20` 为源 0–3560ms 全段加 1440ms 尾部
+   静音 = 5000ms，`transcript` 仅对应原话（Q-029-1）。导入结果 <5000 或 >30000 时导入失败。
+3. **自动转写**：导入在**截取自源文件后的最终 WAV** 上本地运行 ASR（mp3/wav/m4a 均可作为
+   输入，按内容识别），不联网也不需要人工填写；20 条 `transcript` trim 后都非空且 1–500
+   字，语义只为该片段；ASR 空/失败会让导入非零退出且不产生可用的半成品 manifest。运行时
+   不调用 ASR，Node 发往 sidecar 的 `/synthesize` 请求没有 transcript 字段。
+4. **清单校验与启动降级**：加载器校验恰好 20 条、id、时长、转写非空、WAV 存在及
+   `wavSha256`；任一项不合法就判整包不可用且不挑选条目。启动时有效包让所有 AI 走包；
+   包缺失/非法时服务仍能启动，仅记一条不含转写/绝对路径的错误日志并按 A 阶段的 12 档
+   `voice-<persona>` 路径工作。包在进程内只读一次，运行期不换。
+5. **每局 8 条不重复、同局固定、下一局可换**：任意 9 人局对 AI 座位（`isPlayer === false`
+   的 8 席升序）给出恰好 8 个、互不相同、都属于 20 条的 `vpack-NN`；同一 `gameId` 重复调用、
+   重放重建后一致；不同 `gameId` 独立重抽，可出现不同的 8 条（不要求一定不同）。抽样只依赖
+   `gameId`、固定 20 条顺序和座位序：同一 `gameId` 下交换身份分配/人格映射，结果不变。
+6. **不写 GameState，不泄身份**：不新增 `GameState` 字段、action、event 或 `project()` 字段；
+   `GameState`、投影、快照、事件流、复盘与 LLM 上下文中都没有 `vpack-*`、声线映射、转写
+   或包路径。`src/shared/` 与客户端不出现 `voicePack` / `HOWL_VOICE_PACK_DIR` / `vpack-`；
+   抽样不读 `role` / `AI_THOUGHT` 或任何隐藏信息。
+7. **合成请求接线**：`POST /api/games/:id/voice/synthesize` 的请求仍只有 `{ seq }`、响应仍为
+   200 `audio/wav`；有效包下 Node 发给 sidecar 的 `/synthesize` 体仍为
+   `{ text, voiceId, instruction }`，`voiceId` 等于该 AI 席位本局的抽取值（`vpack-*`），
+   `text` 是事件原文，`instruction` 与 A 阶段的 `voiceDirection` 逐字相同。同一席位多句 /
+   多阶段不变，同局 8 个 AI 的 `voiceId` 互不相同；403/404/400 等可见性错误保持。
+8. **与 12 个旧声线共存**：`VOICE_PROFILES` 仍有且仅有 12 项，`voiceProfileForPersona` 与
+   `voiceDirection` 输出不变，旧测试全绿。无包上下文的旧调用仍得到 `voice-<persona>`；
+   有效包时一律 `vpack-*`、同一局不混用 `voice-<persona>`；启动降级时整实例统一走旧路径。
+   旧的 `voice-<persona>` 参考文件与寻址行为不受影响。
+9. **sidecar 寻址**：`voiceId` 为合法 `vpack-NN` 时只读
+   `HOWL_VOICE_PACK_DIR/wav/<voiceId>.wav`（Node 与两个 sidecar 后端共用此目录，默认
+   `<repo>/voice-pack`）；非法 id（含分隔符、`..`、其他前缀）→ 400，白名单内文件缺失 →
+   404；`voice-<persona>` 仍读 `HOWL_TTS_REFERENCE_DIR/<voiceId>.wav` 及旧 `.txt`。`/synthesize`
+   不接受 transcript/path，不新增 `/references` 端点；缓存按 `voiceId` 复用，无删除端点。
+10. **音色来自样本**：sidecar 为 `vpack-NN` 实际交给模型的 `ref_audio` 是
+    `voice-pack/wav/<voiceId>.wav`，其字节哈希等于 manifest 的 `wavSha256`（自动测试用注入
+    fake model 捕获）；真实 CosyVoice 3 冒烟用两个不同 `vpack` 样本对同一句合成，确实各用自己
+    的参考（记 Implementation Notes），不把旧 12 条或默认参考当作包声线。
+11. **隔离与不暴露**：`src/server/ai/`、prompt 构建、日志/错误响应不出现转写、WAV 路径或
+    `HOWL_VOICE_PACK_DIR`；`dist/client` 不含 `vpack-` / `voice-pack` / `HOWL_VOICE_PACK_DIR` /
+    转写；`src/shared` 不含这些；不注册 `voice-pack` 静态或清单路由，`GET /voice-pack/...`
+    等直接请求 404；合成响应不带 `voiceId` 头。声线标识只发给本机 sidecar。
+12. **没有上传 / 授权 / 删除流程**：没有 `/api/voice-profiles*` 或新增的上传、列表、绑定、
+    删除端点，也没有客户端声线管理 UI、文件选择、`consent` 字段或按会话归属的参考音频存储；
+    不写入 `data/voice-profiles`，旧草案的 `vref-<uuid>` 路径不上线。
+13. **失败回退不变**：sidecar 找不到 `vpack` 文件、超时、离线、500 或首包失败，仍按
+    RFC-027 的 503 → 浏览器语音 → 浏览器语音也失败才 `off` 的链回退；不改事件流、计时门闸、
+    GameState 或队列。启动时包不可用的整体降级见 AC4，不抛 500、不阻塞对局。
+14. **旧链路回归**：既有 `voice-profiles`、`voice-tts`、`voice-synth-route`、`voice-stage`、
+    `voice-gate` 与 e2e `voice-tts.spec.ts` 等回归全绿（仅按新口径更新必要的 voiceId 期望）；
+    TTS 启用时仍不用 `speechSynthesis`，玩家自己的发言不合成，A 阶段剩余事实保持不变。
 
-## 9. Open Questions（assumption，开工前需用户确认）
+## 9. Open Questions（assumption）
 
-| ID | 待定问题 | 本 RFC 暂用的 assumption |
+| ID | 待定问题 | 当前 assumption |
 |---|---|---|
-| Q-029-1 | 绑定跟「这一局的某个座位」还是跟「AI 人格」？换局/下一局是否还生效？ | **(assumption)** 跟人格、属于当前匿名会话：UI 选当前对局的 AI 座位，服务端换成 `personaId` 存；同一会话后续对局同人格继续生效，直到解绑/删除。只对单局定位需改 `boundPersonaId` 的键。 |
-| Q-029-2 | 第一版接受哪些音频？ | **(assumption)** WAV only：RIFF/WAVE PCM 16-bit、单声道、16–48 kHz、5.000–30.000 s 含端点、解码后 ≤4 MiB；mp3/ogg/m4a/webm、立体声、浮点等一律 415。 |
-| Q-029-3 | 「单人、无伴奏」和「有授权/非公众人物」怎么核验？ | **(assumption)** 只校验用户在 UI 勾选并随请求提交的声明；服务端不自动识别说话人数/伴奏/公众人物/身份。不肯定声明即拒收，不声称技术鉴别。 |
-| Q-029-4 | 参考转写是否要参与音色条件？ | **(assumption)** 由用户填写、必填、存元数据并在列表展示；第一版不做 ASR，也不把它送 sidecar/模型（保留 `instruct_text` 的 RFC-027 语气演绎；`ref_text` 与 `instruct_text` 当前互斥）。日后要原生 zero-shot 转写条件，另走变更。 |
-| Q-029-5 | 档案保留多久、会话 cookie 丢了怎么办？ | **(assumption)** 本地磁盘持久保存，直到用户删除或运维清理；不随对局释放/会话过期/清 cookie 自动删除（无账号版只能靠原 cookie 管理；运维可清目录）。 |
-| Q-029-6 | 上传数量和体积上限、传输方式 | **(assumption)** 每会话最多 10 个；JSON + base64 单次上传（body 6 MiB、解码 4 MiB），不新增 multipart 依赖。 |
-| Q-029-7 | 是否需要上传后的独立「试听」或转写编辑？ | **(assumption)** 第一版不做；绑定后下一句合成即用该声线，想换只能删档重传。 |
+| Q-029-1 | `vpack-20` 的源只有 3.56s，低于 5–30 秒范围 | **(assumption，lead 2026-12-17 已确认)** 保留整段 0–3560ms，尾部补 1440ms 静音到 5000ms；`transcript` 只对应原话；不裁掉该条、不循环、不变速。 |
+| Q-029-2 | 10 条 >30s 的源各截哪一段？ | **(assumption)** 导入器按静音边界自动选一段完整的 5–30s 连续语音并写 `clipStartMs` / `clipEndMs`，不固定统一坐标；选不来自动窗口就失败并由导入者手工指定坐标。最终以 manifest 的固定坐标为准。 |
+| Q-029-3 | 已有 12 个 `voice-<persona>` 声线怎么处置？ | **(assumption)** 有效包时全部替换为每局 20 抽 8；旧 12 档案与映射保留作为旧调用/启动加载失败的兼容降级，同一局不混用。 |
+| Q-029-4 | 参考转写是否进入 CosyVoice 条件？ | **(assumption)** 不进入：只作 manifest 元数据与非空校验；保持 RFC-027 的 instruct 模式与 `voiceDirection`，`/synthesize` 不加 transcript 字段。 |
+| Q-029-5 | 「下一局可换」要保证与上一局不同吗？ | **(assumption)** 不保证。每个新 `gameId` 独立重抽；相邻两局可能碰巧相同。 |
 
 ## 10. 依据与相关接口
 
-- `PRD.md` FR-50；`FEATURES.md` F65 AC4；`RULES.md` RUL-21、RUL-24、SEC-1/2/4/5、API-1、A11Y-1。
+- `PRD.md` FR-50（v0.12）；`FEATURES.md` F65 AC4（v1.6）；`RULES.md` RUL-21、RUL-24（v1.15）、
+  SEC-5、ARCH-1、ARCH-9、DATA-3；`changes/CHANGE-REQUEST-024.md`。
 - `RFCs/RFC-027-ai-voice-persona-delivery.md` §3.1 sidecar 契约、§3.2 声线档案、§3.4 合成入口、
-  §3.6 参考音频（里程碑 B）、§4 AC3/AC5/AC6/AC8。
-- 现状接口：`src/server/voice/profiles.ts`（`VoiceProfile`、`VOICE_PROFILES`、`voiceProfileForPersona`）、
+  §3.6 参考音频、§4 AC2/AC6、§5；A 阶段已评审事实除本 RFC §4.2 的跨局口径外不改。
+- 当前接口：`src/server/voice/profiles.ts`（`VOICE_PROFILES`、`voiceProfileForPersona`）、
   `src/server/voice/request.ts`（`voiceSynthesisRequest`）、`src/server/voice/tts.ts`
   （`TtsRequest`、`synthesizeVoice`、缓存）、`src/server/voice/direction.ts`（`voiceDirection`）、
-  `services/voice/mlx_server.py` 与 `services/voice/server.py` 的 `_reference` / `/synthesize`、
+  `services/voice/server.py` 与 `services/voice/mlx_server.py` 的 `_reference` / `/synthesize`、
   `src/server/routes/games.ts` 的 `POST /api/games/:id/voice/synthesize`。
-- 测试计划见 `TEST-STRATEGY.md` 的 `## RFC-029` 小节。
+- 测试计划见 `TEST-STRATEGY.md` 的 `## RFC-029` 小节。旧上传流程的 RFC-029 版本仅存于
+  git 历史（2026-12-17 `1741abf`），不得据其实现。
