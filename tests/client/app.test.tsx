@@ -1,10 +1,11 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
 import type { ProjectedContext } from '@shared/project';
+import type { StreamMessage } from '@shared/stream';
 
 /**
  * RFC-012 §5 AC-9 / AC-13 / AC-14 / AC-15：整页集成。
@@ -142,5 +143,92 @@ describe('回归：SSE 不能在每次渲染时重建', () => {
     // 客户端实例被换掉也不能重开流：否则浏览器会不停重连（日志刷屏）
     expect(first.state.opens).toBe(1);
     expect(second.state.opens).toBe(0);
+  });
+});
+
+/** 可手动推送 SSE 消息的 App 客户端（供 C-269 的 App 级回归锁使用）。 */
+function streamClient(ctx: ProjectedContext) {
+  let push: ((message: StreamMessage) => void) | undefined;
+  const client = {
+    game: async () => ({ version: 10, view: ctx }),
+    openStream: (_gameId: string, onMessage: (message: StreamMessage) => void) => {
+      push = onMessage;
+      return () => undefined;
+    },
+    draft: async () => undefined,
+    submit: async () => ({ ok: true as const }),
+    truth: async () => null,
+  } as unknown as ApiClient;
+  return { client, push: (message: StreamMessage) => push?.(message) };
+}
+
+describe('C-269 · 单次降级在 App 就有可见标注', () => {
+  it('单次 degraded SSE 的 fallbackText 带「模型降级」标注，不等第 3 次 warned', async () => {
+    const ctx = view({
+      publicEvents: [
+        ...view().publicEvents,
+        {
+          gameId: 'g',
+          seq: 36,
+          ts: 0,
+          type: 'SPEECH',
+          visibleTo: 'public',
+          payload: { seat: 3, text: '我先过。' },
+        } as never,
+      ],
+    });
+    const { client, push } = streamClient(ctx);
+    render(<App gameId="g" client={client} />);
+
+    await screen.findByRole('heading', { name: '你的身份' });
+    expect(screen.queryByText(/模型降级/)).toBeNull();
+    act(() => {
+      push({
+        type: 'degraded',
+        id: 37,
+        seat: 3,
+        reason: 'timeout',
+        phase: 'DAY_SPEECH',
+        fallbackText: '我先过。',
+        consecutive: 1,
+      });
+    });
+
+    expect(screen.getByText(/模型降级/)).toBeTruthy();
+    expect(screen.queryByText(/连续 3 次/)).toBeNull();
+  });
+
+  it('刷新后视图里的 committed DEGRADED 仍给对应发言标「模型降级」', async () => {
+    const ctx = view({
+      publicEvents: [
+        ...view().publicEvents,
+        {
+          gameId: 'g',
+          seq: 36,
+          ts: 0,
+          type: 'SPEECH',
+          visibleTo: 'public',
+          payload: { seat: 3, text: '我先过。' },
+        } as never,
+        {
+          gameId: 'g',
+          seq: 37,
+          ts: 0,
+          type: 'DEGRADED',
+          visibleTo: 'public',
+          payload: {
+            seat: 3,
+            reason: 'timeout',
+            phase: 'DAY_SPEECH',
+            fallbackText: '我先过。',
+          },
+        } as never,
+      ],
+    });
+    const { client } = streamClient(ctx);
+    render(<App gameId="g" client={client} />);
+
+    await screen.findByRole('heading', { name: '你的身份' });
+    expect(screen.getByText(/模型降级/)).toBeTruthy();
   });
 });

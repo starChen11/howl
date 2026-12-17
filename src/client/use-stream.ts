@@ -24,6 +24,8 @@ export interface StreamState {
   warned: boolean;
   /** `phase` 变成 `speaking` 之前是否经历过 `thinking`。 */
   sawThinking: boolean;
+  /** 最近一条 `degraded` 消息带来的短句；没有 `fallbackText` 时为 null。 */
+  fallbackText: string | null;
 }
 
 export const initialStreamState: StreamState = {
@@ -35,6 +37,7 @@ export const initialStreamState: StreamState = {
   speechId: null,
   warned: false,
   sawThinking: false,
+  fallbackText: null,
 };
 
 export function streamReducer(state: StreamState, message: StreamMessage, now = 0): StreamState {
@@ -51,7 +54,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
   // per-speech 的首字延迟也会一直停在上一段（C-89）。
   const startsNewSpeech = message.type === 'thinking';
   const base = startsNewSpeech
-    ? { ...state, text: '', firstDeltaAt: null, sawThinking: false }
+    ? { ...state, text: '', firstDeltaAt: null, sawThinking: false, fallbackText: null }
     : state;
 
   switch (message.type) {
@@ -76,6 +79,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
         firstDeltaAt: sameSpeech ? (state.firstDeltaAt ?? now) : now,
         lastId: message.id,
         speechId: message.id,
+        fallbackText: null,
       };
     }
     case 'done': {
@@ -90,6 +94,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
         sawThinking: sameSpeech ? state.sawThinking : false,
         lastId: message.id,
         speechId: message.id,
+        fallbackText: null,
       };
     }
     case 'degraded':
@@ -101,6 +106,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
             phase: 'degraded',
             seat: message.seat,
             lastId: message.id,
+            fallbackText: message.fallbackText ?? null,
           }
         : markUnstable(
             {
@@ -108,6 +114,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
               phase: 'degraded',
               seat: message.seat,
               lastId: message.id,
+              fallbackText: message.fallbackText ?? null,
             },
             message.consecutive,
           );

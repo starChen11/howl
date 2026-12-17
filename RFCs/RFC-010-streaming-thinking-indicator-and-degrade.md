@@ -150,9 +150,9 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 | 类别 | 文件 |
 |---|---|
 | 共享契约 | `src/shared/stream.ts`（SSE 消息契约，`degraded` 可选字段）、`src/shared/channels.ts`（`OutputChannel.thinking/emit/degraded`）、`src/shared/events.ts`（`SPEECH_EVENT_TYPES` / `isSpeechEvent`、`DEGRADED` 可选 payload） |
-| 服务端 | `src/server/llm/client.ts`（token 级 `speech` 增量、30 秒总预算）、`src/server/llm/speech-increment.ts`（`extractSpeechIncrement`）、`src/server/llm/degrade.ts`、`src/server/orchestrator.ts`（生产接线）、`src/server/channels/sse.ts`、`src/server/stream/bus.ts`、`src/server/routes/stream.ts`、`src/server/config/phase-timers.ts`、`src/server/ai/agent.ts`、`src/server/replay/snapshot.ts`、`src/server/llm/stream.ts`（历史 `IncrementalDecoder`）、`src/server/llm/speak.ts` / `turn.ts`（**旧路径，无生产调用者**，仅测试） |
-| 客户端 | `src/client/use-stream.ts`（reducer + `markUnstable`）、`src/client/App.tsx`（`warned` 提示） |
-| 测试 | `tests/server/orchestrator-streaming.test.ts`、`tests/server/stream.test.ts`、`tests/server/llm/client.test.ts`、`tests/server/degrade.test.ts`、`tests/server/speak.test.ts`、`tests/server/channels.test.ts`、`tests/client/use-stream.test.ts` |
+| 服务端 | `src/server/llm/client.ts`（token 级 `speech` 增量、30 秒总预算）、`src/server/llm/speech-increment.ts`（`extractSpeechIncrement`）、`src/server/llm/degrade.ts`、`src/server/orchestrator.ts`（生产接线；每轮决策 deadline 的 `AbortSignal`）、`src/server/channels/sse.ts`、`src/server/stream/bus.ts`、`src/server/routes/stream.ts`、`src/server/config/phase-timers.ts`、`src/server/ai/agent.ts`（外层取消 → 低层 `decide`）、`src/server/replay/snapshot.ts`、`src/server/llm/stream.ts`（历史 `IncrementalDecoder`）、`src/server/llm/speak.ts` / `turn.ts`（**旧路径，无生产调用者**，仅测试） |
+| 客户端 | `src/client/use-stream.ts`（reducer + `markUnstable` + `degraded.fallbackText`）、`src/client/App.tsx`（单次降级的「模型降级」发言标注 / `warned` 提示） |
+| 测试 | `tests/server/orchestrator-streaming.test.ts`、`tests/server/stream.test.ts`、`tests/server/llm/client.test.ts`、`tests/server/degrade.test.ts`、`tests/server/speak.test.ts`、`tests/server/channels.test.ts`、`tests/client/use-stream.test.ts`、`tests/client/app.test.tsx` |
 | 文档 | 本文件 §8、`RFCS.md` §8.117、`TEST-STRATEGY.md` |
 
 ### 8.4 验收逐条
@@ -163,28 +163,30 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 | 2 | `orchestrator-streaming.test.ts` · `runGame` + 真实 `SseOutputChannel` → `thinking → delta ×2 → done`，每个 id 都等于 `SPEECH.seq`，`done.text` 以引擎事件为准；`use-stream.test.ts` 中间态 | PASS |
 | 3 | — | 同 AC-1，真实 p95 属手工验收 |
 | 4 | `use-stream.test.ts` · `phase` 在 `thinking` 与 `speaking` 之间可区分；`orchestrator.test.ts` 的 `isSpeechPhase` 覆盖 6 个发言相位，`orchestrator-streaming.test.ts` 断言 `thinking` 先到 | PASS |
-| 5 | `stream.test.ts` · 消息 `id` 与可见事件的 `seq` 逐条相等；带 `Last-Event-ID` 重连不重复；C-271：`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` → `done`，`DEGRADED` → `degraded`（带可选字段） | PASS |
+| 5 | `stream.test.ts` · 消息 `id` 与可见事件的 `seq` 逐条相等；带 `Last-Event-ID` 重连不重复；C-271：`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` → `done`，`DEGRADED` → `degraded`（带可选字段）；C-273：deadline 结算后迟到 `onSpeechDelta` 不再入总线 | PASS |
 | 6 | `stream.test.ts` · 逐字节喂入中文不出现 `\uFFFD`，按字节切开仍能解码 | PASS |
 | 7 | `orchestrator-streaming.test.ts` · 模型失败 / 30ms 硬超时 → ≤10 字 `SPEECH`（不是 `SPEECH_SKIP`）+ `DEGRADED { reason, phase, fallbackText }` | PASS |
 | 8 | `llm/client.test.ts` · 可重试错误重试、`TIMEOUT` 不重试、整轮总预算；`degrade.test.ts` 的旧路径判定 | PASS |
-| 9 | `orchestrator-streaming.test.ts` · 真实 `SseOutputChannel` → 总线 `degraded`（id = `DEGRADED.seq`，带 `fallbackText`）；`use-stream.test.ts` · `phase='degraded'` | PASS |
+| 9 | `orchestrator-streaming.test.ts` · 真实 `SseOutputChannel` → 总线 `degraded`（id = `DEGRADED.seq`，带 `fallbackText`）；`use-stream.test.ts` · `phase='degraded'`；`app.test.tsx` · 单次 `degraded`（`consecutive: 1`）或 committed `DEGRADED` 在发言行立刻显示「模型降级」，刷新后仍在 | PASS |
 | 10 | `orchestrator-streaming.test.ts` · 降级后下一席位正常 `SPEECH`，seq 连续 | PASS |
 | 11 | `orchestrator-streaming.test.ts` · `buildReplaySnapshot.degraded` 含该轮 + 时间线 `替代发言`；`replay.test.ts` | PASS |
 | 12 | `orchestrator-streaming.test.ts` · 连续 3 次降级后第 4 次仍调用；`consecutive` 1..4；`streamReducer` → `warned` | PASS |
 
 ### 8.5 验证输出（实跑）
 
-> 2026-12-17 Round 12 阻塞修复后实跑。
+> 2026-12-17 Round 13 阻塞修复后实跑（新增 7 例在实现前先红，实现后转绿）。
 
 ```
 $ pnpm typecheck → exit 0
 $ pnpm lint → exit 0
 $ pnpm format:check → exit 0
 $ pnpm build → exit 0
-$ pnpm test → unit+client 124 files / 1203 tests passed；meta 7 files / 35 tests passed
+$ pnpm test → unit+client 124 files / 1210 tests passed；meta 7 files / 35 tests passed
 ```
 
-反向探针（本轮实跑）：删 `onSpeechDelta` 接线 → `orchestrator-streaming.test.ts` 1 failed / 3 passed；删 `thinking` 一行 → 1 failed / 3 passed；`committedMessages` 退回只认 `SPEECH` → `stream.test.ts` 1 failed / 18 passed；`streamReducer` 不调 `markUnstable` → `use-stream.test.ts` 1 failed / 12 passed；去掉 30 秒硬超时（`decisionBudgetMs` 退回 `phaseBudgetMs`）→ `orchestrator-streaming.test.ts` 1 failed / 3 passed（2s 测试超时）。探针后均已恢复并复跑绿。
+Round 13 定向实跑：`tests/server/orchestrator-streaming.test.ts` 9 passed、`tests/server/llm/client.test.ts` 25 passed；`tests/client/app.test.tsx` 7 passed、`tests/client/use-stream.test.ts` 13 passed。实现前新增 7 例全红（5 个服务端：signal 未传入 / 未 abort / 迟到 delta / 重试 2 次 / 低层 signal 未 abort；2 个 App：找不到「模型降级」），实现后全绿。
+
+前轮（Round 12）反向探针：删 `onSpeechDelta` 接线 → `orchestrator-streaming.test.ts` 1 failed / 3 passed；删 `thinking` 一行 → 1 failed / 3 passed；`committedMessages` 退回只认 `SPEECH` → `stream.test.ts` 1 failed / 18 passed；`streamReducer` 不调 `markUnstable` → `use-stream.test.ts` 1 failed / 12 passed；去掉 30 秒硬超时（`decisionBudgetMs` 退回 `phaseBudgetMs`）→ `orchestrator-streaming.test.ts` 1 failed / 3 passed（2s 测试超时）。探针后均已恢复并复跑绿。
 
 ### 8.6 已知缺口
 
@@ -381,3 +383,16 @@ RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点�
 | **C-272** 流式回归锁 | 新增 `tests/server/orchestrator-streaming.test.ts`：`runGame` + 真实 `SseOutputChannel`，锁 `thinking → delta → done` 的 id 与 `SPEECH.seq` 对齐，并补超时 / 连续降级 / `warned` 的生产回归锁 |
 
 **验证（实跑）**：见 §8.5。
+
+### 8.22 Round 13 阻塞修复（C-269 / C-273，2026-12-17）
+
+> 按 lead 指令：只处理 Round 13 的两条阻塞；不重开已关闭项，不改 `reviews/` 结论，不启动独立评审。
+
+| 项 | 处理 |
+|---|---|
+| **C-269** 单次降级可见标注 | `src/client/use-stream.ts` 的 `StreamState` 增 `fallbackText`（`degraded` 消息带入，`thinking` / `delta` / `done` 清掉）；`App.tsx` 用 committed `DEGRADED.fallbackText` 回指同席位、同文的 `SPEECH` 并给 `SpeechLine.degraded=true`，live `degraded` 的短句同样标「模型降级」；`SpeechFeed.tsx` 已有的「（模型降级）」标注因此第 1 次降级就可见，不必等第 3 次 `warned`，刷新后仍在 |
+| **C-273** deadline 取消与迟到守卫 | `orchestrator.ts`：`decide` 入参加 `signal?`；新增 `withDecisionDeadline`，把 `AbortController` 交给 `withDeadline`，到点 / 结算（含异常）立即 abort。主决策的 `onSpeechDelta` 检查 `signal.aborted`，迟到 token 不再 `output.emit`；主决策、`prefetchVotes`、拒绝后重试、狼聊共用这一口径。`agent.ts`：`Decider` 入参加 `signal?`，监听外层信号并 abort 自己的 controller（低层 `decide` 的在途请求随之收到 abort），每次 attempt 前与 `runDecide` 后检查 aborted；外层已取消后不再开始 `toAction` 被拒的第二轮 |
+| **回归锁** | `tests/server/orchestrator-streaming.test.ts` 新增 5 例：硬超时后 signal aborted 且迟到 `onSpeechDelta` 不发 delta（总线所有 id 仍对应事件）；正常返回后同样失效；`createLlmAgent` 外层 abort 终止低层调用；`toAction` 被拒且外层已中止不再重试；`runGame(hardTimeoutMs=30)` 经 `createLlmAgent` 中止生产低层 decide。`tests/client/app.test.tsx` 新增 2 例：单次 `degraded` SSE（`consecutive: 1`）立刻有「模型降级」；刷新后 committed `DEGRADED` 仍给对应发言标注 |
+| **状态** | RFC-010 Status → `Implemented`（等待下一轮独立评审，不自行改回 `Reviewed`） |
+
+**先红后绿（实跑）**：实现前新增的 7 例全红——5 个服务端例分别因 `signal` 未传入、超时 / 正常结算未 abort、迟到 delta 仍入总线、`toAction` 被拒后重试 2 次、低层 signal 未 abort 失败；2 个 App 例找不到「模型降级」。实现后全绿。

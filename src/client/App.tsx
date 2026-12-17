@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import type { GameViewResponse } from './api';
 import type { ProjectedContext } from '@shared/project';
+import { isSpeechEvent } from '@shared/events';
 import { ApiClient } from './api';
 import {
   boardAnnouncement,
@@ -328,6 +329,23 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   const lines: SpeechLine[] = useMemo(() => {
     if (safeView === null) return [];
+    // DEGRADED 的 fallbackText 指回它替代的那条发言（同席位、同文的最近一条）。
+    // 用 committed 事件而不是只用流状态来标：刷新 / 重连之后标注也不会消失（C-269）。
+    const degradedSeqs = new Set<number>();
+    safeView.publicEvents.forEach((event, index) => {
+      if (event.type !== 'DEGRADED') return;
+      const payload = event.payload as { seat?: number; fallbackText?: string };
+      if (payload.seat === undefined || payload.fallbackText === undefined) return;
+      for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
+        const candidate = safeView.publicEvents[earlier];
+        if (candidate === undefined || !isSpeechEvent(candidate)) continue;
+        const speech = candidate.payload as { seat?: number; text?: string };
+        if (speech.seat === payload.seat && speech.text === payload.fallbackText) {
+          degradedSeqs.add(candidate.seq);
+          break;
+        }
+      }
+    });
     const committed = safeView.publicEvents
       .filter(
         (event) =>
@@ -335,17 +353,19 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       )
       .map((event) => {
         const payload = event.payload as { seat: number; text: string };
+        const when = eventTimes.get(event.seq);
         return {
           id: event.seq,
           seat: payload.seat,
           text: payload.text,
-          ...(eventTimes.get(event.seq) === undefined ? {} : { when: eventTimes.get(event.seq) }),
+          ...(when === undefined ? {} : { when }),
           // 竞选发言、遗言与白天发言分开显示，避免把阶段进度误读成正式发言。
           ...(event.type === 'SHERIFF_SPEECH'
             ? { tag: '竞选发言' }
             : event.type === 'LAST_WORDS'
               ? { tag: '遗言' }
               : {}),
+          ...(degradedSeqs.has(event.seq) ? { degraded: true } : {}),
         };
       })
       // 同一个人连续两条完全相同的正文只保留一条（引擎正常不会产生；
@@ -354,17 +374,36 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         const previous = list[index - 1];
         return previous === undefined || previous.seat !== line.seat || previous.text !== line.text;
       });
-    const live =
-      stream.phase === 'speaking' || stream.phase === 'done'
-        ? [{ id: 1_000_000, seat: stream.seat ?? 0, text: stream.text }]
-        : [];
+    const liveText =
+      stream.phase === 'degraded'
+        ? stream.fallbackText
+        : stream.phase === 'speaking' || stream.phase === 'done'
+          ? stream.text
+          : null;
+    const live: SpeechLine[] =
+      liveText === null
+        ? []
+        : [
+            {
+              id: 1_000_000,
+              seat: stream.seat ?? 0,
+              text: liveText,
+              ...(stream.phase === 'degraded' ? { degraded: true } : {}),
+            },
+          ];
     // 流式发言结束后，引擎的同一条 SPEECH 也会进入 committed；两者文本相同就
     // 不要再显示第二遍（真实模型流式接入后出现的「同一人连发两条」）。
     const liveLine = live[0];
-    const duplicated =
-      liveLine !== undefined &&
-      committed.some((line) => line.seat === liveLine.seat && line.text === liveLine.text);
-    return duplicated ? committed : [...committed, ...live];
+    if (liveLine === undefined) return committed;
+    const matchesLive = (line: SpeechLine) =>
+      line.seat === liveLine.seat && line.text === liveLine.text;
+    if (committed.some(matchesLive)) {
+      // 降级消息的短句通常先作为 committed SPEECH 出现；把标注补回那一条，别新增重复行。
+      return liveLine.degraded === true
+        ? committed.map((line) => (matchesLive(line) ? { ...line, degraded: true } : line))
+        : committed;
+    }
+    return [...committed, ...live];
   }, [eventTimes, safeView, stream]);
 
   const wolfLines: SpeechLine[] = useMemo(() => {

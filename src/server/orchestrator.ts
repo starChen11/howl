@@ -56,6 +56,8 @@ export interface OrchestratorDeps {
     feedback?: string;
     instruction?: string;
     onSpeechDelta?: (text: string) => void;
+    /** 本轮决策的取消信号：deadline 到点或本轮已结算后必须 abort。 */
+    signal?: AbortSignal;
   }) => Promise<AgentDecision>;
   /** 提前结束（测试用）。 */
   maxSteps?: number;
@@ -546,17 +548,19 @@ async function prefetchVotes(
   const pairs = await Promise.all(
     seats.map(async (seat) => {
       try {
-        const outcome = await withDeadline(
-          deps.decide({
-            seat,
-            ctx: project({
-              state,
-              events: record.events,
-              observer: seat as never,
-              pending: pendingForPhase(state.phase),
+        const outcome = await withDecisionDeadline(
+          (signal) =>
+            deps.decide({
+              seat,
+              ctx: project({
+                state,
+                events: record.events,
+                observer: seat as never,
+                pending: pendingForPhase(state.phase),
+              }),
+              phase: state.phase,
+              signal,
             }),
-            phase: state.phase,
-          }),
           timeoutMs,
         );
         return [
@@ -596,10 +600,26 @@ function decisionBudgetMs(phase: string, deps: OrchestratorDeps): number {
 
 type DeadlineResult<T> = { timedOut: true } | { timedOut: false; value: T };
 
-/** 等一个决策，但绝不越过本阶段的剩余时间；超时返回 timedOut（迟到结果被忽略）。 */
-async function withDeadline<T>(work: Promise<T>, ms: number): Promise<DeadlineResult<T>> {
-  if (!Number.isFinite(ms)) return work.then((value) => ({ timedOut: false, value }));
+/**
+ * 等一个决策，但绝不越过本阶段的剩余时间；超时返回 timedOut（迟到结果被忽略）。
+ *
+ * `abort` 与 deadline 同步结算：到点或 work 已有结果时都会 abort，调用方据此让
+ * 本轮已经失效的 `onSpeechDelta` 立即 no-op（C-273）。
+ */
+async function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  abort?: AbortController,
+): Promise<DeadlineResult<T>> {
+  if (!Number.isFinite(ms)) {
+    try {
+      return { timedOut: false, value: await work };
+    } finally {
+      abort?.abort();
+    }
+  }
   if (ms <= 0) {
+    abort?.abort();
     void work.catch(() => undefined);
     return { timedOut: true };
   }
@@ -608,6 +628,7 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<DeadlineRe
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      abort?.abort();
       resolve({ timedOut: true });
     }, ms);
     work.then(
@@ -615,16 +636,41 @@ async function withDeadline<T>(work: Promise<T>, ms: number): Promise<DeadlineRe
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        abort?.abort();
         resolve({ timedOut: false, value });
       },
       (error: unknown) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        abort?.abort();
         reject(error);
       },
     );
   });
+}
+
+/**
+ * 把一次决策的承诺和中止信号绑在同一个 deadline 上。
+ *
+ * 只用 `withDeadline` 让步调用方提前返回是不够的：decider 还在后台跑，迟到 token
+ * 会继续进总线（C-273）。这里同时把 `AbortSignal` 交给 decider，并在到点 / 结算
+ * 时 abort，让低层请求和流式回调一起失效。
+ */
+async function withDecisionDeadline<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+): Promise<DeadlineResult<T>> {
+  const controller = new AbortController();
+  if (ms <= 0) {
+    controller.abort();
+    return { timedOut: true };
+  }
+  try {
+    return await withDeadline(run(controller.signal), ms, controller);
+  } finally {
+    controller.abort();
+  }
 }
 
 /**
@@ -899,23 +945,28 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           timedOut = cached.timedOut === true;
         } else {
           decisionDeadlineAt = Date.now() + decisionBudgetMs(state.phase, deps);
-          const outcome = await withDeadline(
-            decide({
-              seat,
-              ctx: ctxFor(seat),
-              phase: state.phase,
-              ...(speechPhase
-                ? {
-                    onSpeechDelta: (text: string) =>
-                      deps.output.emit({
-                        seat: seat as never,
-                        id: (record.events?.length ?? 0) + 1,
-                        text,
-                        final: false,
-                      }),
-                  }
-                : {}),
-            }),
+          const outcome = await withDecisionDeadline(
+            (signal) =>
+              decide({
+                seat,
+                ctx: ctxFor(seat),
+                phase: state.phase,
+                signal,
+                ...(speechPhase
+                  ? {
+                      onSpeechDelta: (text: string) => {
+                        // deadline 到点或本轮已结算后，任何仍在跑的 decider 都不能再写总线。
+                        if (signal.aborted) return;
+                        deps.output.emit({
+                          seat: seat as never,
+                          id: (record.events?.length ?? 0) + 1,
+                          text,
+                          final: false,
+                        });
+                      },
+                    }
+                  : {}),
+              }),
             Math.max(0, decisionDeadlineAt - Date.now()),
           );
           timedOut = outcome.timedOut;
@@ -1024,13 +1075,15 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           observer: seat as never,
           pending: pendingForPhase(state.phase),
         });
-        const retryOutcome = await withDeadline(
-          decide({
-            seat,
-            ctx: retryCtx,
-            phase: state.phase,
-            feedback: detail,
-          }),
+        const retryOutcome = await withDecisionDeadline(
+          (signal) =>
+            decide({
+              seat,
+              ctx: retryCtx,
+              phase: state.phase,
+              feedback: detail,
+              signal,
+            }),
           Math.max(
             0,
             (decisionDeadlineAt ?? Date.now() + decisionBudgetMs(state.phase, deps)) - Date.now(),
@@ -1579,8 +1632,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   ): Promise<AgentDecision | undefined> => {
     const elapsed = chatElapsed();
     // NFR-1 的 30 秒硬超时同样约束单次狼聊模型调用：不能一轮把有限的讨论时间全吃掉。
-    const outcome = await withDeadline(
-      deps.decide(input),
+    const outcome = await withDecisionDeadline(
+      (signal) => deps.decide({ ...input, signal }),
       Math.min(Math.max(0, chatMs - elapsed), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS),
     );
     return outcome.timedOut ? undefined : outcome.value;

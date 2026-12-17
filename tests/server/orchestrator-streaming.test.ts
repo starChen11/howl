@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import type { InputChannel } from '@shared/channels';
+import type { ProjectedContext } from '@shared/project';
 import type { StreamMessage } from '@shared/stream';
 import { initialStreamState, streamReducer } from '@client/use-stream';
+import { createLlmAgent } from '@server/ai/agent';
 import { SseOutputChannel } from '@server/channels/sse';
 import { runGame } from '@server/orchestrator';
 import { buildReplaySnapshot } from '@server/replay/snapshot';
@@ -302,5 +304,206 @@ describe('C-269 · 生产降级：短句 SPEECH + DEGRADED.fallbackText + degrad
       if (message.type === 'degraded' && (message.consecutive ?? 0) === 2) break;
     }
     expect(early.warned).toBe(false);
+  });
+});
+
+describe('C-273 · 决策结算后 onSpeechDelta 不得再入总线', () => {
+  it('硬超时后本轮 signal 已 abort，迟到的 onSpeechDelta 不再发悬空 delta', async () => {
+    const { registry, session, seen, output } = await reachDaySpeech();
+    let late: ((text: string) => void) | undefined;
+    let passedSignal: AbortSignal | undefined;
+
+    const result = await runGame({
+      registry,
+      session,
+      input: skipInput(),
+      output,
+      maxSteps: 2,
+      hardTimeoutMs: 30,
+      decide: ({ onSpeechDelta, signal }) => {
+        late = onSpeechDelta;
+        passedSignal = signal;
+        return new Promise(() => undefined);
+      },
+    });
+
+    expect(passedSignal).toBeDefined();
+    expect(passedSignal?.aborted).toBe(true);
+    expect(late).toBeTypeOf('function');
+    const before = seen.length;
+    late?.('迟到文字');
+
+    expect(seen).toHaveLength(before);
+    expect(seen.some((message) => message.type === 'delta')).toBe(false);
+    const seqs = new Set(result.record.events.map((event) => event.seq));
+    for (const message of seen) expect(seqs.has(message.id)).toBe(true);
+  });
+
+  it('decider 正常返回后本轮 signal 同样结算，迟到的 onSpeechDelta 立即失效', async () => {
+    const { registry, session, seen, output } = await reachDaySpeech();
+    let late: ((text: string) => void) | undefined;
+    let passedSignal: AbortSignal | undefined;
+
+    await runGame({
+      registry,
+      session,
+      input: skipInput(),
+      output,
+      maxSteps: 2,
+      decide: async ({ seat, onSpeechDelta, signal }) => {
+        late = onSpeechDelta;
+        passedSignal = signal;
+        return { action: { type: 'SPEECH', ts: 1, seat: seat as never, text: '正常发言' } };
+      },
+    });
+
+    expect(passedSignal?.aborted).toBe(true);
+    expect(late).toBeTypeOf('function');
+    const before = seen.length;
+    late?.('迟到文字');
+    expect(seen).toHaveLength(before);
+    expect(seen.some((message) => message.type === 'delta')).toBe(false);
+  });
+});
+
+describe('C-273 · 外层 deadline 会中止 createLlmAgent 的低层调用与重试', () => {
+  const CTX = {
+    self: { seat: 3, role: 'seer', alive: true, personaId: null },
+    phase: 'DAY_SPEECH',
+    day: 1,
+    aliveSeats: [1, 2, 3],
+    deadSeats: [],
+    publicEvents: [],
+    privateEvents: [],
+    knowledge: {
+      teammates: [],
+      checks: [],
+      potions: { heal: 'used', poison: 'used' },
+      canShoot: false,
+      knownKillTarget: null,
+    },
+    legalTargets: [1, 2],
+    pending: 'speak',
+  } as ProjectedContext;
+
+  function withApiKey<T>(run: () => Promise<T>): Promise<T> {
+    const previous = process.env['DEEPSEEK_API_KEY'];
+    process.env['DEEPSEEK_API_KEY'] = 'test-key';
+    return run().finally(() => {
+      if (previous === undefined) delete process.env['DEEPSEEK_API_KEY'];
+      else process.env['DEEPSEEK_API_KEY'] = previous;
+    });
+  }
+
+  it('外层 signal 中止 → 传给低层 decide 的 signal abort，在途调用结束', async () => {
+    await withApiKey(async () => {
+      const outer = new AbortController();
+      let lowSignal: AbortSignal | undefined;
+      let calls = 0;
+      let started!: () => void;
+      const startedPromise = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const agent = createLlmAgent({
+        gameId: 'g',
+        seq: () => 1,
+        mode: 'slaughter-side',
+        decideFn: ((_deps: unknown, input: { signal?: AbortSignal }) => {
+          calls += 1;
+          lowSignal = input.signal;
+          started();
+          return new Promise((_resolve, reject) => {
+            input.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('aborted', 'AbortError')),
+              { once: true },
+            );
+          });
+        }) as never,
+      });
+      const running = agent({
+        seat: 3,
+        phase: 'DAY_SPEECH',
+        ctx: CTX,
+        signal: outer.signal,
+      });
+      await startedPromise;
+      outer.abort();
+      const result = await Promise.race([
+        running,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
+      ]);
+
+      expect(result).not.toBeNull();
+      expect(lowSignal?.aborted).toBe(true);
+      expect(calls).toBe(1);
+      if (result !== null) expect(result.action).toBeUndefined();
+    });
+  });
+
+  it('toAction 被拒时外层 signal 已中止 → 不再发起第二轮模型调用', async () => {
+    await withApiKey(async () => {
+      const outer = new AbortController();
+      let calls = 0;
+      const agent = createLlmAgent({
+        gameId: 'g',
+        seq: () => 1,
+        mode: 'slaughter-side',
+        decideFn: (async () => {
+          calls += 1;
+          outer.abort();
+          return {
+            decision: { action: 'vote', target: 2, reason: '这一相位不接受投票' },
+            meta: {},
+          };
+        }) as never,
+      });
+      const result = await agent({
+        seat: 3,
+        phase: 'DAY_SPEECH',
+        ctx: CTX,
+        signal: outer.signal,
+      });
+
+      expect(calls).toBe(1);
+      expect(result.action).toBeUndefined();
+    });
+  });
+
+  it('runGame 的 hardTimeout 经 createLlmAgent 中止生产低层 decide（不再留 30 秒调用）', async () => {
+    await withApiKey(async () => {
+      const { registry, session, output } = await reachDaySpeech();
+      let lowSignal: AbortSignal | undefined;
+      let calls = 0;
+      const agent = createLlmAgent({
+        gameId: 'g',
+        seq: () => 1,
+        mode: 'slaughter-side',
+        decideFn: ((_deps: unknown, input: { signal?: AbortSignal }) => {
+          calls += 1;
+          lowSignal = input.signal;
+          return new Promise((_resolve, reject) => {
+            input.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('aborted', 'AbortError')),
+              { once: true },
+            );
+          });
+        }) as never,
+      });
+      const result = await runGame({
+        registry,
+        session,
+        input: skipInput(),
+        output,
+        maxSteps: 2,
+        hardTimeoutMs: 30,
+        decide: agent,
+      });
+
+      expect(calls).toBe(1);
+      expect(lowSignal?.aborted).toBe(true);
+      expect(result.record.events.some((event) => event.type === 'DEGRADED')).toBe(true);
+    });
   });
 });
