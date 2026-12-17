@@ -1,28 +1,18 @@
-import type { GameState, SeatId } from '@shared/domain';
-
 import { aliveSeats, seatAt } from '../queries';
 import { rejectionDraft } from '../reject';
 import type { ActionHandlerFor, EventDraft } from '../step';
 import { phaseChangedDraft } from './visibility';
 
 /**
- * 狼队夜间私聊（RFC-005 §2.2）。
+ * 狼队夜间私聊（RFC-005 §2.2 / RFC-018 / RUL-14）。
  *
- * 它是**有界**的：每只存活狼各提交一条就结束，不依赖编排层判断「AI 说完了没有」。
- * 空串也算提交（「我先听」），这是唯一能表达「我不想说话」的方式。
+ * 限时聊天室：存活狼可发任意条 `WOLF_CHAT`（只追加消息，不推进）；
+ * 所有存活狼都标记 `WOLF_READY` 后才进入 `NIGHT_WOLVES`。
+ * 讨论时限由服务端负责代未准备者提交 `WOLF_READY`，引擎不读时钟。
  */
 
 /** 夜聊文本的上限。PRD 只约束白天玩家发言的 300 字，狼队私聊按 RFC-005 §4 截断到 500。 */
 export const WOLF_CHAT_LIMIT = 500;
-
-/** 还没提交夜聊的存活狼。 */
-export function pendingChatters(state: GameState): SeatId[] {
-  const posted = new Set((state.wolfChat ?? []).map((entry) => entry.seat));
-  return aliveSeats(state)
-    .filter((seat) => seat.role === 'wolf')
-    .map((seat) => seat.seat)
-    .filter((seat) => !posted.has(seat));
-}
 
 /** `WOLF_CHAT`（`NIGHT_WOLF_CHAT`）。 */
 const wolfChat: ActionHandlerFor<'WOLF_CHAT'> = (state, action) => {

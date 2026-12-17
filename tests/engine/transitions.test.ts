@@ -81,6 +81,24 @@ describe('AC-9 · 声明与实现一致', () => {
     }
   });
 
+  it('SELF_EXPOSE 在 9 个相位允许（6 个 DAY_SHERIFF_* + DAY_PK_SPEECH + DAY_SPEECH / DAY_VOTE）', () => {
+    const phases = Object.entries(DEFAULT_TRANSITIONS)
+      .filter(([, actions]) => actions.includes('SELF_EXPOSE'))
+      .map(([phase]) => phase);
+
+    expect(phases).toEqual([
+      'DAY_SHERIFF_SIGNUP',
+      'DAY_SHERIFF_SPEECH',
+      'DAY_SHERIFF_WITHDRAW',
+      'DAY_SHERIFF_VOTE',
+      'DAY_SHERIFF_PK',
+      'DAY_SHERIFF_RUNOFF',
+      'DAY_SPEECH',
+      'DAY_VOTE',
+      'DAY_PK_SPEECH',
+    ]);
+  });
+
   it('声明了允许对却没有 handler 时抛 UnhandledTransitionError', () => {
     const engine = createEngine({
       transitions: DEFAULT_TRANSITIONS,

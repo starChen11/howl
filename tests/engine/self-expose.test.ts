@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { SeatId } from '@shared/domain';
+
 import { step } from '@engine/step';
+import { checkWin } from '@engine/win';
 
 import { reachDay, speakAll } from '../fixtures/day';
+import { FIXTURE_ROLES, stateWithRoles } from '../fixtures/states';
 
 /**
  * AC-10 ~ AC-13：狼人自曝（RFC-005 §2.3，RUL-4「用一天换一夜」）。
@@ -143,5 +147,52 @@ describe('AC-13 · 自曝立即出局', () => {
     expect(state.seats.filter((seat) => seat.alive).length).toBe(before - 1);
     expect(state.seats.find((seat) => seat.seat === wolf)?.alive).toBe(false);
     expect(events.some((event) => event.type === 'PLAYER_DIED')).toBe(true);
+  });
+});
+
+describe('AC-13 · 自曝触发胜负（N-R3-1）', () => {
+  it('最后一只狼自曝 → checkWin 判好人胜，GAME_ENDED 且 FINISHED', () => {
+    // 屠边：只留 1 狼 + 1 神 + 1 民。自曝前未分胜负；最后一只狼出局即 good / all-wolves-dead。
+    const state = stateWithRoles(FIXTURE_ROLES, 'slaughter-side', {
+      deadSeats: [2, 3, 5, 6, 8, 9],
+    });
+    expect(checkWin(state)).toBeNull();
+
+    const { state: after, events } = step(state, { type: 'SELF_EXPOSE', ts: 50, seat: 1 });
+
+    expect(events.map((event) => event.type)).toEqual(['SELF_EXPOSE', 'PLAYER_DIED', 'GAME_ENDED']);
+    const died = events.find((event) => event.type === 'PLAYER_DIED');
+    expect(died?.payload).toEqual({ seat: 1, cause: 'self-expose' });
+    const ended = events.find((event) => event.type === 'GAME_ENDED');
+    expect(ended?.payload).toEqual({ result: 'good', condition: 'all-wolves-dead' });
+    expect(after.phase).toBe('FINISHED');
+  });
+});
+
+describe('AC-10 / RFC-020 · PK 发言阶段允许自曝', () => {
+  it('DAY_PK_SPEECH 的存活狼自曝 → 当日结束进入 NIGHT_WOLF_CHAT', () => {
+    const day = reachDay();
+    const voting = speakAll(day.state);
+    expect(voting.phase).toBe('DAY_VOTE');
+    const alive = voting.seats.filter((seat) => seat.alive).map((seat) => seat.seat);
+    const [a, b] = alive as [SeatId, SeatId];
+
+    let current = voting;
+    for (const [index, seat] of alive.entries()) {
+      current = step(current, {
+        type: 'VOTE',
+        ts: 20,
+        seat,
+        target: index % 2 === 0 ? a : b,
+      }).state;
+    }
+    expect(current.phase).toBe('DAY_PK_SPEECH');
+
+    const wolf = current.seats.find((seat) => seat.alive && seat.role === 'wolf')?.seat;
+    if (wolf === undefined) throw new Error('没有存活的 wolf');
+    const { state, events } = step(current, { type: 'SELF_EXPOSE', ts: 21, seat: wolf });
+
+    expect(events[0]?.type).toBe('SELF_EXPOSE');
+    expect(state.phase).toBe('NIGHT_WOLF_CHAT');
   });
 });

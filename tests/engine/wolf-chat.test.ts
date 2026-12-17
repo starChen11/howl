@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import type { SeatId } from '@shared/domain';
 
-import { pendingChatters } from '@engine/phases/wolf-chat';
 import { step } from '@engine/step';
 
 import { reachDay, speakAll } from '../fixtures/day';
@@ -10,9 +9,9 @@ import { skipLastWords } from '../fixtures/sheriff';
 import { lobbyState, startActionOf } from '../fixtures/states';
 
 /**
- * AC-5 ~ AC-9：狼队夜间私聊（RFC-005 §2.2）。
+ * AC-5 ~ AC-9：狼队夜间私聊（RFC-005 §2.2 / RFC-018 / RUL-14）。
  *
- * 关键设计是**有界**：每只存活 wolf 各一条就结束，不依赖「AI 说完了没有」这种编排层判断。
+ * 限时聊天室：可发多条消息；全员 `WOLF_READY` 才推进；时限到由服务端代未准备者准备。
  */
 
 function opened() {
@@ -25,10 +24,11 @@ describe('AC-5 · 夜聊排在狼人行动之前', () => {
     const state = opened();
 
     expect(state.phase).toBe('NIGHT_WOLF_CHAT');
-    expect(pendingChatters(state).length).toBeGreaterThan(0);
+    expect(state.wolfChat ?? []).toHaveLength(0);
+    expect(state.wolfReady ?? []).toHaveLength(0);
   });
 
-  it('未全部提交前提交 WOLF_KILL → PHASE_MISMATCH', () => {
+  it('夜聊阶段提交 WOLF_KILL → PHASE_MISMATCH', () => {
     const state = opened();
     const wolf = state.seats.find((seat) => seat.role === 'wolf')?.seat;
     if (wolf === undefined) throw new Error('没有 wolf');
@@ -137,7 +137,7 @@ describe('第二夜起夜聊仍然存在（评审 B1）', () => {
     expect(current.phase).toBe('NIGHT_WOLF_CHAT');
     // 第二夜的夜聊必须从空开始（上一夜的发声不能带过来）
     expect(current.wolfChat ?? []).toHaveLength(0);
-    expect(pendingChatters(current).length).toBeGreaterThan(0);
+    expect(current.wolfReady ?? []).toHaveLength(0);
   });
 });
 

@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.33 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.223 · 最后更新 2026-12-17
+> 版本 v1.34 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.226 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -116,7 +116,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-002 引擎内核 | 16 | 11 | 0 |
 | RFC-003 板子与夜晚 | 16 | 10 | 0 |
 | RFC-004 白天与胜负 | 16 | 8 | 0 |
-| RFC-005 自曝与夜聊 | 14 | 7 | 0 |
+| RFC-005 自曝与夜聊 | 16 | 11 | 0 |
 | RFC-006 LLM 客户端 | 14 | 8 | 0 |
 | RFC-007 投影与注入 | 16 | 10 | 0 |
 | RFC-008 会话与存储 | 16 | 9 | 0 |
@@ -257,15 +257,21 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-005: 狼人自曝与夜间私聊
 
+> 2026-12-17（C-261）按现行 RUL-14 / RUL-4 / RFC-018 / RFC-020 / RFC-022 重写为 16 条 AC 的计划；旧口径（每狼一句、空串推进、自曝不改变存活计数）已删除。夜聊 / PK / 竞选的完整 delta 另见 `RFC-018` / `RFC-020` / `RFC-022` 小节。
+
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2、3、4 | `tests/engine/visibility.test.ts`：`public` / `server` / `wolves` / `self:<n>` × 9 观察者 × 死亡时序；`wolves` 不因出局中断（用户裁决），其余按死亡收窄 | unit | existing: tests/engine/visibility.test.ts | Must |
-| 5、6 | `tests/engine/wolf-chat.test.ts`：发牌后停在 `NIGHT_WOLF_CHAT`（排在 `NIGHT_WOLVES` 前）；`WOLF_CHAT_POSTED` 的 `visibleTo === 'wolves'` | unit | existing: tests/engine/wolf-chat.test.ts | Must |
-| 7、8 | 同上：未全部提交前 `WOLF_KILL` → `PHASE_MISMATCH`；空串也算提交并推进 | unit | existing: tests/engine/wolf-chat.test.ts | Must |
-| 9 | 同上：白天提交 `WOLF_CHAT` → `REJECTED`，除 `seq` 外不变 | unit | existing: tests/engine/wolf-chat.test.ts | Must |
-| 10、11 | `tests/engine/self-expose.test.ts`：两个白天阶段各一次自曝 → 公开事件、相位进 `NIGHT_WOLF_CHAT`、当日无 `VOTE_CAST`/`VOTE_REVEALED` | unit | existing: tests/engine/self-expose.test.ts | Must |
-| 12、13 | 同上：非狼 → `NOT_A_WOLF`；已出局狼 → `NOT_ALIVE`；自曝前后存活计数不变 | unit | existing: tests/engine/self-expose.test.ts | Must |
-| 14 | 同上：9 个观察者过滤后只有狼能看到夜聊 | unit | existing: tests/engine/visibility.test.ts | Must |
+| 1、2、3、4、14 | `tests/engine/visibility.test.ts`：`public` / `server` / `wolves` / `self:<n>` × 9 观察者 × 死亡时序；`wolves` 不因出局中断，`seer` / `witch` / `hunter` / `self` 按死亡收窄；夜聊过滤后只有狼可见 | unit | existing: tests/engine/visibility.test.ts | Must |
+| 5、11 | `tests/engine/wolf-chat.test.ts`：发牌后停在 `NIGHT_WOLF_CHAT`（排在 `NIGHT_WOLVES` 前）；`tests/engine/self-expose.test.ts`：普通白天自曝 → `NIGHT_WOLF_CHAT`、当日无 `VOTE_CAST` / `VOTE_REVEALED`、旧票清空、此前发言保留 | unit | existing | Must |
+| 6 | `tests/engine/wolf-chat.test.ts`：同一狼可连发两条（相位不动）；`WOLF_CHAT_POSTED` 的 `visibleTo === 'wolves'` / `round: 'night-chat'`；600 字输入截断为 500 字 | unit | existing | Must |
+| 7 | 同上：只有部分狼 `WOLF_READY` 时留在讨论，全员准备才 `NIGHT_WOLVES`；`WOLF_READY_MARKED` / `wolfReady`；重复准备 → `ALREADY_READY`；夜聊阶段 `WOLF_KILL` → `PHASE_MISMATCH` | unit | existing | Must |
+| 8 | `tests/server/strengthen.test.ts`：空白 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不写事件；`tests/engine/wolf-chat.test.ts`：引擎 `text:''` 只写 `WOLF_CHAT_POSTED`、不算准备也不推进；时限到由服务端代未准备者准备（见 RFC-018 小节） | server + unit | existing | Must |
+| 9 | `tests/engine/wolf-chat.test.ts`：`DAY_SPEECH` 提交 `WOLF_CHAT` → `PHASE_MISMATCH`，除 `seq` 外状态不变 | unit | existing | Must |
+| 10 | `tests/engine/transitions.test.ts`：`SELF_EXPOSE` 恰在 9 个相位允许（6 个 `DAY_SHERIFF_*` + `DAY_PK_SPEECH` + `DAY_SPEECH` / `DAY_VOTE`）；`tests/engine/self-expose.test.ts`：`DAY_SPEECH` / `DAY_VOTE` / `DAY_PK_SPEECH` 自曝 → `SELF_EXPOSE` + `PLAYER_DIED { cause:'self-expose' }`、存活数 -1 | unit | existing | Must |
+| 12 | 同上：非狼 → `NOT_A_WOLF`；已出局狼 → `NOT_ALIVE` | unit | existing: tests/engine/self-expose.test.ts | Must |
+| 13 | 同上：自曝立即出局；N-R3-1 回归锁「最后一只狼自曝 → `GAME_ENDED` / `FINISHED`（`all-wolves-dead`）」 | unit | existing: tests/engine/self-expose.test.ts | Must |
+| 15 | `tests/engine/sheriff.test.ts` AC-13：竞选期自曝 → `SHERIFF_ELECTION_FAILED { reason:'self-exposed' }` → `DAY_ANNOUNCE`、本局无警长、仍公布首夜死讯 / 猎人开枪 | unit | existing | Must |
+| 16 | 同上 Round 1 B5：警长自曝 → `DAY_BADGE_TRANSFER`，移交 / 撕徽后才入夜 | unit | existing | Must |
 
 ---
 
@@ -495,6 +501,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.34 | RFC-005 Round 3 阻塞修复回填（C-261）：RFC-005 小节按现行 RUL-14 / RUL-4 / RFC-018 / 020 / 022 重写为 16 条 AC、11 行计划（多条 `WOLF_CHAT` / `WOLF_READY` / `EMPTY_WOLF_CHAT` / 9 个可自曝相位 / 自曝立即出局 + `GAME_ENDED` / 竞选自曝 / 警长移交 / `DAY_PK_SPEECH`）；汇总表 14 → 16、7 → 11 |
 | 2026-12-17 | v1.33 | RFC-004 Round 5 阻塞修复回填（C-259）：RFC-004 计划行同步现行 27 / 18 / 39 与 CR-014 / 016 / 018——无警长回退的 AC-1、PK（`DAY_PK_SPEECH` → `DAY_VOTE_RUNOFF`）、1.5 票 / `countedVotes` / `sheriffSeat`、警长定序 / 归票 / 移交、`DAY_LAST_WORDS` 各补一行；交叉引用 RFC-020 / 022 / 024 小节 |
 | 2026-12-17 | v1.32 | RFC-002 Round 5 阻塞修复回填：AC-1 改为 18 种 action（`SAMPLE_ACTIONS_BY_TYPE` 编译期穷举，补 8 种）；AC-9 phase 数 14 → 27；基线 unit+client 120 files / 1173 tests + meta 7 / 35 |
 | 2026-12-16 | v1.30 | RFC-022 Round 1 阻塞修复回填：AC7 补 hunter 枪杀后定序基准锁；AC13 补首夜被毒狼竞选期自曝不重复 `PLAYER_DIED` 锁；AC14 补 9 个 `HOWL_*_MS` 可配置 / 非法值测试；AC15 补 AI 上警 / 退水 `AI_THOUGHT` 集成锁 |
