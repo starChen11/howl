@@ -2,7 +2,7 @@
 
 **Features**: F31, F32, F33
 **Depends on**: RFC-007, RFC-008, RFC-009, RFC-013
-**Rules**: AI-5, ARCH-3, DATA-1, DATA-3, DATA-6, SEC-5
+**Rules**: AI-5, ARCH-3, DATA-1, DATA-3, DATA-6, API-1, SEC-5, TEST-1, DOC-1, RUL-13, RUL-15, RUL-18, RUL-19
 > 关联需求：NFR-13、NFR-17
 **Complexity**: High
 
@@ -18,28 +18,46 @@
 
 ### 2.1 数据来源
 
-复盘读的是 **`ReplaySnapshot`**：对局结束时从事件流 + 结构化载荷派生出的一份只读快照。它不持有 `GameState` 引用（NFR-17 / DATA-6），因此对局状态释放后仍可查看。
+复盘读的是 **`ReplaySnapshot`**（现行类型见 `src/shared/replay.ts`）：对局结束时从事件流 + 结构化载荷派生出的一份只读快照。它不持有 `GameState` 引用（NFR-17 / DATA-6），因此对局状态释放后仍可查看。
 
 ```ts
 interface ReplaySnapshot {
   gameId: string; seed: number;
   finishedAt: number; result: 'wolf' | 'good';
-  winCondition: string;              // 达成瞬间的描述
-  timeline: TimelineEntry[];        // 按 seq
-  seats: { seat: SeatId; role: Role; persona: Persona; alive: boolean }[];
+  winCondition: string;              // conditionLabel(GAME_ENDED.condition) 的中文文案
+  aiMode?: 'model' | 'scripted';     // 开局 AI 模式；已释放局重开用（旧快照可缺）
+  playerSeat?: number;               // 本局玩家座位；已释放局复盘 / 赛后拷问用（旧快照可缺）
+  timeline: TimelineEntry[];         // 按 seq 严格升序
+  seats: {
+    seat: SeatId; role: Role; roleLabel: string;
+    personaId: string | null; personaLabel: string | null; alive: boolean;
+  }[];
   thoughts: ThoughtEntry[];         // 每 AI 每轮的 reason / 投票动机
   degraded: number[];               // 发生降级的轮次
-  usage: { calls: number; inputTokens: number; outputTokens: number; cachedTokens: number };
+  usage?: { calls: number; inputTokens: number; outputTokens: number; cachedTokens: number };
 }
 ```
 
+- `result` 与 `winCondition` 都来自 `GAME_ENDED`；`winCondition` **不是**原始 `condition` 枚举，而是 `conditionLabel(condition)` 的本地化文案（如「狼人全部出局」）。
+- `aiMode` / `playerSeat` 是可选兼容字段：新快照在终局时从 `GameRecord` 复制；旧快照缺字段时 `ReplaySnapshotSchema` 仍能解析。
+- 快照只做**值拷贝**（DATA-6）；释放的是 `GameState` / 事件流，快照本身保留（AC-13）。
+
 ### 2.2 时间线
 
-按 `seq` 排列，每条显示：阶段、参与者、行为、结果。降级轮次在时间线上标注（来自 RFC-010 的 `DEGRADED` 事件）。
+`TimelineEntry = { seq; day; phase; text }`，按 `seq` 严格升序。`day === 0` 是「开局」（`GAME_STARTED`），其余条目 `day >= 1`；阶段名与死因走 `phaseLabel` / `causeLabel` 的中文文案。现行共享契约是 27 个 phase / 18 个 action / 39 个 event。
+
+时间线只派生自已记录的事件，口径如下：
+
+- **逐条显示**：`GAME_STARTED`、`PHASE_CHANGED`、`DAY_STARTED`、`SPEECH` / `SPEECH_SKIPPED`、`WOLF_CHAT_POSTED`、`WOLF_KILL_CHOSEN`、`SEER_CHECKED`、`WITCH_POTION_USED`、`PLAYER_DIED`、`HUNTER_SHOOT`、`SELF_EXPOSE`、`LAST_WORDS_*`、`SHERIFF_*` / `BADGE_*` / `SHERIFF_ORDER_CHOSEN`、`WOLF_VOTE_CAST` / `WOLF_VOTE_CONFIRMED` / `WOLF_VOTE_REVEALED` / `WOLF_READY_MARKED`、`DEGRADED`、`GAME_ENDED`。
+- **聚合 / 省略**：`VOTE_CAST` 不单列，票型由 `VOTE_REVEALED` 一条覆盖；`AI_THOUGHT` 进 `thoughts` 而非时间线；`REJECTED` 是失败尝试，不产生条目；`NIGHT_STARTED` 由相邻的 `PHASE_CHANGED` / `DAY_STARTED` 表达。
+- **`VOTE_REVEALED`（RFC-022 §13.4）**：有 `countedVotes` 时逐票显示票权（普通 `（1 票）`、警长 `（1.5 票）`），并附 `｜折算票（警长 N 号）：<目标> 号 X 票（原始 Y 票）…`；没有 `countedVotes` / `sheriffSeat` 的旧事件回退原始票等权文本（不带「折算」）。原始票始终保留供审计。
+- **狼队票型（RUL-13 / RUL-15）**：`WOLF_VOTE_CAST` 读 `confirmed`，显示 `（狼队）·未确认` 或 `（狼队）·已确认`；`WOLF_VOTE_CONFIRMED` 单列「N 号确认狼队投票」，`WOLF_READY_MARKED` 显示「N 号准备完成」；`WOLF_VOTE_REVEALED` 显示「狼队票型：…」（平票附「→ 重投」），弃权写「弃权」。
+- **降级（RFC-010 / RFC-026）**：`DEGRADED` 的可选字段是 `reason` / `phase` / `fallbackText`（旧事件只有 `seat`）。`fallbackText` 非空时时间线写「N 号发言降级：模型超时或调用失败，系统已用短句替代（替代发言：…）」；否则写「…系统已按该阶段合法默认动作补齐」。
+- **警长 / 遗言**：警长竞选、当选 / 失败、发言顺序、警徽移交 / 撕毁，以及首夜 / 放逐遗言（`LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`）全部进时间线（与 RFC-022 AC-15、RFC-024 AC-10 同一口径）。
 
 ### 2.3 推理展示
 
-`ThoughtEntry` 来自结构化载荷：
+`ThoughtEntry` 来自 `AI_THOUGHT` 的结构化载荷（现行字段 `reason`、`claim?`、`decisionSeq`、`seat`，以及可选的 `phase`、`decisionAction`、`target`、`detail`）：
 
 ```ts
 interface ThoughtEntry {
@@ -51,30 +69,50 @@ interface ThoughtEntry {
 }
 ```
 
+`kind` / `chose` 由可选载荷字段派生（`buildThoughts`）：
+
+- `kind`：`phase` 以 `NIGHT` 开头 → `night-action`；`phase` 属于 `DAY_VOTE` / `DAY_VOTE_RUNOFF` / `DAY_SHERIFF_VOTE` / `DAY_SHERIFF_RUNOFF` / `DAY_BADGE_TRANSFER` → `vote`；其余（含没有 `phase` 的旧事件）→ `speech`。
+- `chose`：`decisionAction === 'SHERIFF_ORDER'` 且有 `target` → 「从 N 号开始（detail）」；`BADGE_TRANSFER` → 有 `target` 时「移交给 N 号」、否则 `detail`；有 `target` → `abstain` 为「弃权」，`VOTE` / `SHERIFF_VOTE` 为「投 N 号」，其余为「选择 N 号」；只有 `detail` 时直接用 `detail`；都没有时为空串。
+
 **禁止**用 `reasoning_content` 填充它（AI-5）。它只出现在「调用元数据」里，属于诊断信息。
 
-### 2.4 按玩家筛选（F32）
+### 2.4 复盘界面与按玩家看视角（F32）
 
-选中某个 AI 后，展示它的视角：它当时知道什么、它推断什么。视角数据由 `project({ state: replayTo(seq), events: eventsUpTo(seq), observer: seat, pending: null })` 重算得到（RFC-007 已保证纯函数，可重复调用）。
+复盘与对局在同一页切换（不引入路由）。现行 `ReplayPage` 是「**消息记录 + 底部台词卡**」：
 
-筛选**不改变时间线本身**，只是加一层「当时它的世界」的叠层。
+- 主区 `复盘消息记录` 按 `snapshot.timeline` 逐条显示天数 / 阶段与文本；底部「当前复盘台词」卡显示当前条（初始停在最后一条，可「上一条 / 下一条」）。页头摘要显示胜负、`winCondition`、时间线条数、降级次数、有 `usage` 时的用量与「再来一局」。
+- 「复盘菜单」打开抽屉（`role=dialog`、`aria-modal`、可关闭）：「身份」「视角」「时间线」「推理」；传入 `postmortem` 与 `playerSeat` 时还有「赛后拷问」。`ReplayPageProps` 为 `snapshot`、`onRestart`、`restarting?`、`loadPerspective?`、`postmortem?`、`playerSeat?`、`voiceEnabled?`。
+- 「视角」选中某个 AI 后只筛「推理」列表为该席位；视角本身由 `loadPerspective(seat, 最后一条 timeline 的 seq)` 调 `GET /api/games/:id/replay/seat/:seat?seq=N`，服务端以 `project({ state: replay(截断事件), events: 截断事件, observer: seat, pending: null })` 重算（RFC-007 纯函数，可重复调用），界面用 `src/client/replay-labels.ts` 的中文事件类型名展示。
+- 筛选**不改变时间线本身**：抽屉里的 `Timeline` 永远渲染 `snapshot.timeline` 原条目（AC-10 的逐条文本锁）。
+- 「赛后拷问」（RFC-023）的唯一嵌入入口在复盘页：`PostmortemPanel` 嵌在底部台词卡区域，问答历史追加到消息记录。
 
 ### 2.5 再来一局（F33）
 
-复盘页有「再来一局」：新建一局、重新随机身份、不继承任何状态。旧局按 RFC-006 的释放策略处理（FE-AS-2：快照保留，状态释放）。
+复盘页有「再来一局」：新建一局、重新随机身份（含随机玩家座位，§8.13）、不继承任何状态。旧局按 RFC-006 的释放策略处理（FE-AS-2：快照保留，状态释放）。
+
+重开必须携带原局的 `aiMode`：通常取 `view.ai.mode`；**已释放局 `view === null` 时**回退到 `snapshot.aiMode`（终局时从 `GameRecord.aiMode` 值拷贝，快照 schema 为可选以兼容旧快照）。`ApiClient.restart(aiMode)` 把 mode 写进新局请求后启动 `/play`。两者都没有时必须在页面显示 error（「缺少本局 AI 模式，无法确认再来一局」），不能点了没反应。
 
 ## 3. 交付物
 
 | 文件 | 内容 |
 |---|---|
-| `src/server/replay/snapshot.ts` | 生成 `ReplaySnapshot` |
-| `src/server/routes/replay.ts` | `GET /api/games/:id/replay` |
-| `src/client/pages/ReplayPage.tsx` | 复盘主视图 |
-| `src/client/components/Timeline.tsx` | 时间线 |
-| `src/client/components/ThoughtCard.tsx` | 单条推理 |
-| `src/client/components/PerspectiveFilter.tsx` | 视角筛选 |
-| `tests/server/replay.test.ts` | 快照生成 |
-| `tests/e2e/replay.spec.ts` | 端到端 |
+| `src/shared/replay.ts` / `src/shared/replay-schema.ts` | `ReplaySnapshot` / `TimelineEntry` / `ThoughtEntry` 类型与 Zod 契约（含 `aiMode` / `playerSeat`） |
+| `src/server/replay/snapshot.ts` | 生成 `ReplaySnapshot`；`buildTimeline` / `buildThoughts` |
+| `src/server/store/game-registry.ts` | 终局生成 / 追加事件后重建快照，复制 `aiMode` / `playerSeat` |
+| `src/server/routes/games.ts` | `GET /api/games/:id/replay`、`GET /api/games/:id/replay/seat/:seat` 与 `ReplaySnapshotSchema.parse` |
+| `src/client/pages/ReplayPage.tsx` | 复盘主视图：消息记录 + 底部台词卡 + 复盘菜单抽屉 + 赛后拷问入口 |
+| `src/client/components/{Timeline,ThoughtCard,PerspectiveFilter,PostmortemPanel}.tsx` | 时间线、单条推理、视角筛选、嵌入的赛后拷问 |
+| `src/client/replay-labels.ts` | 事件类型中文标签与方向词本地化 |
+| `src/client/App.tsx` | 终局切入复盘、410 回落复盘、重开（含已释放局）与视角 / 拷问接线 |
+| `tests/server/replay.test.ts` | 快照、时间线、AC-6 / AC-16 锁、狼队确认状态 |
+| `tests/server/replay-thoughts.test.ts` | `AI_THOUGHT` 的 `kind` / `chose` 派生与旧事件回退 |
+| `tests/server/sheriff-integration.test.ts` | 警长事件进复盘时间线 |
+| `tests/server/last-words.test.ts` | 遗言进复盘时间线 |
+| `tests/client/replay.test.tsx` | 复盘界面、视角筛选与 AC-10 逐条文本锁 |
+| `tests/client/replay-i18n.test.tsx` | 中文标签、方向词、降级解释 |
+| `tests/client/spectator.test.tsx` | 410 回落复盘与已释放局重开（C-289） |
+| `tests/e2e/game.spec.ts` | 360px 复盘端到端与「再来一局」 |
+| `tests/e2e/postmortem.spec.ts` | 复盘页嵌入赛后拷问端到端 |
 
 ## 4. 实现要点
 
@@ -82,23 +120,31 @@ interface ThoughtEntry {
 - `thoughts` 按 `(seq, seat)` 排序，保证可复现。
 - 快照中不含 `GameState` 对象引用，只含值拷贝（NFR-17）。
 - token 汇总来自 RFC-007 的 `CallMeta`，按 `gameId` 聚合（NFR-13）。
+- 时间线的 `VOTE_REVEALED` 必须读 `countedVotes` / `sheriffSeat` 折算票（RFC-022 §13.4；原始票保留审计）；缺字段的旧事件回退原始票等权。
+- 时间线读 `WOLF_VOTE_CAST.confirmed` 区分未确认 / 已确认，并覆盖 `WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED`（RUL-15）；`AI_THOUGHT` / `DEGRADED` 的可选字段缺省时按旧事件回退。
+- 终局快照同时保存 `aiMode` 与 `playerSeat`（可选兼容旧快照）；已释放局用 `snapshot.aiMode` 重开，错误必须可见。
 
 ## 5. 验收标准
 
-1. `GET /api/games/:id/replay` 返回快照，其 `timeline` 按 `seq` 严格升序且与对局事件流一致
+1. `GET /api/games/:id/replay` 返回通过 `ReplaySnapshotSchema` 的快照；其 `timeline` 按 `seq` 严格升序且无重复，每条 `seq` 都能在事件流里找到；时间线只收录 §2.2 列出的可读事件，聚合 / 省略口径与 §2.2 一致
 2. 快照 `seats` 揭示全部 9 席的真实角色
-3. 快照 `thoughts` 中每条 `reason` 与对应决策的结构化载荷 `reason` 完全一致（逐条比对）
+3. 快照 `thoughts` 中每条 `reason` 与对应 `AI_THOUGHT` 的结构化载荷 `reason` 完全一致（逐条比对）；`kind` 与 `chose` 按 §2.3 由可选的 `phase` / `decisionAction` / `target` / `detail` 派生，缺字段的旧事件回退为 `speech` 与空 `chose`；`claim` 原样保留
 4. 修改或清空任一决策的 `reasoning_content`，快照内容不变（证明复盘不依赖隐藏思维链）
 5. 快照 `seats` 中每席带人格标签，且与该局的人格分配一致
-6. 快照包含 `result` 与 `winCondition`，并能定位到达成胜负的那条事件
-7. 快照 `degraded` 列出所有发生降级的轮次，与事件流中的 `DEGRADED` 事件一一对应
+6. 快照 `result` 等于 `GAME_ENDED.payload.result`；`winCondition` **精确等于** `conditionLabel(GAME_ENDED.payload.condition)`；时间线中存在同一 `seq` 的 `GAME_ENDED` 条目，文案为「对局结束：<同一个条件文案>」
+7. 快照 `degraded` 列出所有发生降级的轮次，与事件流中的 `DEGRADED` 事件一一对应；`DEGRADED` 时间线读可选 `reason` / `phase` / `fallbackText` 并区分「短句替代（替代发言：…）」与「合法默认动作补齐」，旧事件缺字段也不崩
 8. 快照 `usage` 的调用次数与三类 token 之和等于该局全部 `CallMeta` 的聚合值
-9. 选择某个 AI 后，界面展示该 AI 在指定 `seq` 的视角：其中可见事件集合等于 `project({ state, events, observer: seat, pending: null })` 在截断到该 `seq` 时的输出
-10. 视角筛选不改变时间线：筛选前后时间线条目数量与内容一致
-11. 视角筛选下不出现该 AI 当时无权知道的信息（属性测试覆盖 3 个席位 × 3 个 `seq`）
-12. 点击「再来一局」创建新局，新局的身份分配与上一局独立（种子不同或结果不同即可），且新局不含上一局任何事件
-13. 对局状态被释放后，`GET /api/games/:id/replay` 仍返回完整快照
+9. 选择某个 AI 后，界面展示该 AI 的视角：可见事件集合等于 `project({ state, events, observer: seat, pending: null })` 在截断到 `seq` 时的输出；页面选中席位后按最后一条时间线的 `seq` 调用 `GET /replay/seat/:seat?seq=N` 并显示中文事件类型名
+10. 视角筛选不改变时间线：筛选前后按 `data-replay-seq` 对齐的条目数量与**每一条 `textContent` 完全相等**
+11. 视角筛选下不出现该 AI 当时无权知道的信息（路由级 3 个席位 × 3 个 `seq` 的响应等于对应截断 `project(...)` 输出，且事件 `seq ≤ seq`）
+12. 点击「再来一局」创建新局，新局的身份分配与上一局独立（种子不同或结果不同即可），且新局不含上一局任何事件；重开携带原局 `aiMode`，即使 `view === null`（已释放局）也必须走通，缺 `aiMode` 时显示可见错误
+13. 对局状态被释放后，`GET /api/games/:id/replay` 仍返回完整快照（含 `aiMode` / `playerSeat`）；`App` 在 `game()` 410 后能进入复盘页并从快照重开
 14. 复盘页在 360px 与 1024px 视口下均可完整浏览（无横向滚动、无内容截断）
+15. 复盘时间线逐条呈现警长竞选（开始 / 上警 / 候选人 / 竞选发言 / 退水 / 警长投票与唱票 / 当选或失败）、发言顺序、警徽移交与撕毁（与 RFC-022 AC-15 / §13.4 对齐）；除 `GAME_STARTED` 外条目 `day >= 1`
+16. `VOTE_REVEALED` 时间线读取 `countedVotes` 与 `sheriffSeat`：逐票显示票权（警长 1.5 票即半票 3、普通 1 票即半票 2）与折算合计，同时保留原始票数审计；原始票 4:4、警长 1.5 票时折算后警长一侧 4.5:4 胜。旧事件无这两个字段时回退原始票等权文本
+17. 首夜与放逐遗言（`LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`）进入复盘时间线（RFC-024 AC-10）
+18. 狼队票型进入复盘时间线：`WOLF_VOTE_CAST` 的 `confirmed:false` 与 `true` 可区分（未确认 / 已确认），`WOLF_VOTE_CONFIRMED` 与 `WOLF_READY_MARKED` 各有条目，`WOLF_VOTE_REVEALED` 显示票型、平票重投与中文弃权（RUL-13 / RUL-15）
+19. 复盘页现行为「消息记录 + 底部台词卡 + 页头摘要 + 复盘菜单抽屉（身份 / 视角 / 时间线 / 推理 / 赛后拷问）」：事件类型名与方向词中文化、未知事件有中文兜底；复盘页的赛后拷问是唯一面板实例，问答历史进入消息记录（与 RFC-023 对齐）
 
 ## 6. 边界与测试
 
@@ -152,29 +198,33 @@ interface ThoughtEntry {
 
 | AC | 证据 | 结果 |
 |---|---|---|
-| 1 | `replay.test.ts` · 时间线按 `seq` 严格升序、每条都能在事件流里找到 | PASS |
-| 2 | `replay.test.ts` · 九个席位都有角色与人格标签 | PASS |
-| 3 | 同上 · `thought.reason` 与事件 payload 的 `reason` 逐条一致 | PASS |
-| 4 | 同上 · 清掉 `reasoningContent` 不影响快照 | PASS |
-| 5 | 同上 · 每席带人格标签 | PASS |
-| 6 | `ReplayPage` 显示结果与胜负条件 | PASS |
-| 7 | `degraded` 与 `DEGRADED` 事件一一对应；时间线标注 | PASS |
-| 8 | `usageOf` 聚合用例 | PASS |
-| 9 | `GET /replay/seat/:seat?seq=N` 用截断后的事件重新投影；等价关系有用例 | PASS |
-| 10 | `replay.test.tsx` · 筛选前后时间线条目数不变 | PASS |
-| 11 | 同上 · 视角面板只展示该席位可见事件 | PASS |
-| 12 | 「再来一局」新建游戏（新 `gameId`，无旧事件） | PASS |
-| 13 | `release()` 之后 `snapshot` 仍在 | PASS |
-| 14 | e2e · 360px 复盘无横滚 | PASS |
+| 1 | `tests/server/replay.test.ts` · 时间线按 `seq` 严格升序、无重复、每条 seq 都在事件流；§2.2 的聚合 / 省略口径有 sheriff / 遗言 / 狼队票型断言 | PASS |
+| 2 | `tests/server/replay.test.ts` C-163 · 九席角色逐席与 state 比对（角色种类 > 1） | PASS |
+| 3 | `tests/server/replay.test.ts` · `thought.reason` 逐条一致；`tests/server/replay-thoughts.test.ts` · 投票 / 弃权 / 夜间行动 / 旧事件回退的 kind 与 chose | PASS |
+| 4 | `tests/server/replay.test.ts` · 清掉 `reasoningContent` 不影响快照，输出不含隐藏思维链 | PASS |
+| 5 | `tests/server/replay.test.ts` C-163 · 每席 role / personaId / alive 与 state 一致 | PASS |
+| 6 | `tests/server/replay.test.ts` C-163 · `winCondition === conditionLabel(GAME_ENDED.condition)`，同 seq 的 GAME_ENDED 时间线文案一致（C-288 锁） | PASS |
+| 7 | `tests/server/replay.test.ts` · `degraded` 与 `DEGRADED` 一一对应、替代发言白话文案；`tests/client/replay-i18n.test.tsx` · 「为什么降级？」可展开 | PASS |
+| 8 | `tests/server/replay.test.ts` · `usageOf` 聚合用例（含失败重试） | PASS |
+| 9 | `tests/server/replay.test.ts` · 真实 `app.inject` 3 席 × 3 seq 与截断后 `project(...)` 深度相等；`tests/client/replay.test.tsx` · 选席只筛推理；`replay-i18n.test.tsx` · 事件名中文 | PASS |
+| 10 | `tests/client/replay.test.tsx` · 选中席位前后按 `data-replay-seq` 记录条数与 `textContent` 逐条 deep equal（C-287 锁，M-R4-1 会红） | PASS |
+| 11 | `tests/server/replay.test.ts` · 3 席 × 3 seq 路由响应等于截断 `project`，全部事件 `seq ≤ seq` | PASS |
+| 12 | `tests/client/spectator.test.tsx` · 已释放局「再来一局」→ `restart('scripted')`（C-289）；`tests/e2e/game.spec.ts` · 复盘页点「再来一局」进入新局或新局复盘 | PASS |
+| 13 | `tests/server/replay.test.ts` · `release()` 后 `GET /replay` 200、9 席、`aiMode` / `playerSeat` 保留；`tests/client/spectator.test.tsx` · 410 回落复盘、缺 aiMode 时可见 alert | PASS |
+| 14 | `tests/e2e/game.spec.ts` · 360px 复盘无横滚、菜单抽屉可开；1024px 复盘专项仍缺（旧 C-169 非阻塞） | PASS（360px） |
+| 15 | `tests/server/sheriff-integration.test.ts` · 「警长竞选开始 / 当选警长 / 把警徽移交给…」且非开局条目 `day >= 1` | PASS |
+| 16 | `tests/server/replay.test.ts` AC-16 · countedVotes / sheriffSeat 显示 1.5 票、折算合计与原始票审计；原始 4:4 → 4.5:4；旧事件回退 | PASS |
+| 17 | `tests/server/last-words.test.ts` · 复盘时间线含遗言（LAST_WORDS_* 分支） | PASS |
+| 18 | `tests/server/replay.test.ts` · 狼队票型（RUL-13）、弃权中文化、`confirmed` 未确认 / 已确认与 `WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` 条目 | PASS |
+| 19 | `tests/client/replay.test.tsx` · 复盘菜单 / 抽屉与消息记录；`replay-i18n.test.tsx` · 中文事件名 / 方向词 / 降级解释；`tests/client/postmortem.test.tsx` · 复盘页唯一赛后入口；`tests/e2e/postmortem.spec.ts` · 嵌入问答进入消息记录 | PASS |
 
 ### 8.5 验证输出（实跑）
 
 ```
-$ pnpm typecheck / lint / format:check / build → 全 exit 0
-$ pnpm test → 87 files / 737 tests
-$ pnpm test:e2e → 10 passed
-$ coverage（引擎）→ 行 96.96% / 分支 92.85%
+本轮（2026-12-17 Round 4 修复）的实跑数字见 §8.15。
 ```
+
+上面旧版本（87 files / 737 tests、10 e2e、引擎覆盖率 96.96% / 92.85%）是 Round 2 之前的验证输出，已标为历史，不作为现行证据；现行数字以 §8.15 为准。
 
 ### 8.6 已知缺口
 
@@ -183,6 +233,8 @@ $ coverage（引擎）→ 行 96.96% / 分支 92.85%
 | 导出/分享 | 不做（F51 是 Won't） | — |
 | 票型可视化 | Q-014-3 的假设是不需要，列表足够 | 后续 |
 | 视角面板只显示事件类型 | 没有把每条事件渲染成完整句子 | 后续打磨 |
+| 1024px 复盘 e2e | 只有 360px 复盘无横滚；1024px 沿用 RFC-012 断点断言（旧 C-169 非阻塞） | 后续 |
+| 时间线降级 details 文案 | `Timeline.tsx` 的「为什么降级？」固定说「一句短话补位」，行动类降级与快照文案不一致（N-R4-2 非阻塞） | 后续 |
 
 ### 8.7 Round 1 回应（Changes requested）
 
@@ -220,6 +272,8 @@ $ pnpm test:e2e → 10 passed
 
 RUL-13 之后，复盘的夜间段落会显示每条 `WOLF_VOTE_CAST`（`N 号投 M 号（狼队）`）与
 `WOLF_VOTE_REVEALED` 的唱票结果（`狼队票型：1→2、4→2、8→3`；平票时附「→ 重投」）。
+RUL-15 的 `confirmed` 如实显示（`（狼队）·未确认` / `（狼队）·已确认`，见 §8.15），
+`WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` 也各有条目。
 
 ### 8.13 后续补齐：真相视图的每夜票型与「再来一局」换座位
 
@@ -232,8 +286,9 @@ RUL-13 之后，复盘的夜间段落会显示每条 `WOLF_VOTE_CAST`（`N 号�
 
 ### 9.x 投票/夜间推理的标记（2026-11-24）
 
-`AI_THOUGHT` 增加可选的 `phase`、`decisionAction`、`target`；复盘据此把推理标成
-「发言 / 投票 / 夜间行动」，投票还会显示「投 N 号 / 弃权」。旧事件缺这些字段时仍按发言处理。
+`AI_THOUGHT` 增加可选的 `phase`、`decisionAction`、`target`、`detail`；复盘据此把推理标成
+「发言 / 投票 / 夜间行动」，投票还会显示「投 N 号 / 弃权」，警长顺序 / 警徽移交等显示结构化选择。
+旧事件缺这些字段时仍按发言处理。逐步派生规则见 §2.3。
 
 ### CHANGE-REQUEST-016 / RFC-022
 
@@ -242,3 +297,32 @@ CHANGE-REQUEST-016 / RFC-022：复盘记录竞选、警长、票权与警徽移�
 ### CR-021（2026-12-15）
 
 复盘视角事件类型改为中文、推理卡用「第 X 天 · 阶段」代替「第 N 步」；角色与方向词本地化；降级条目可解释。
+
+### 8.15 Round 4 阻塞修复（C-285 ~ C-290，2026-12-17）
+
+> 按 lead 指令修复 Round 4 窄复核的 C-285 ~ C-290；不改 `reviews/REVIEW-RFC-014.md` 的评审结论，不启动独立评审。前置 RFC-022 / 023 / 024 均已 `Reviewed`。
+
+| 项 | 处理 |
+|---|---|
+| **C-285** 正文 / AC / §8.4 旧 | §1–§5 与 §8.4 / §8.5 重写或补齐：`AI_THOUGHT` 的 `phase` / `decisionAction` / `target` / `detail` 与 `kind` / `chose` 派生（§2.3）；`DEGRADED` 三字段与两句文案（§2.2）；`winCondition = conditionLabel(GAME_ENDED.condition)`（§2.1 / AC-6）；`VOTE_REVEALED` 读 `countedVotes` / `sheriffSeat`（§2.2 / AC-16）；`WOLF_VOTE_CAST.confirmed` 未确认 / 已确认与 `WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED`（§2.2 / AC-18）；警长 / 1.5 票 / 遗言 / 狼队票型 AC-15 ~ AC-18；消息记录 + 底部台词卡 + 抽屉 + 赛后拷问 AC-19；§3 改为真实文件（删两个不存在的计划路径）；Rules 头补 `API-1` / `TEST-1` / `DOC-1` / `RUL-13` / `RUL-15` / `RUL-18` / `RUL-19`。 |
+| **C-286** TEST-STRATEGY 旧计划 | `TEST-STRATEGY.md` 的 RFC-014 小节按 19 条 AC 重写为 19 行，`Exists?` 指真实文件（含 `replay-thoughts` / `replay-i18n` / `sheriff-integration` / `last-words` / `spectator` / `postmortem`），删两个不存在文件；总览 14 / 6 → 19 / 19，合计 344 / 258 → 349 / 271；版本升 v1.41 并登记变更历史。 |
+| **C-287** AC-10 文本锁 | `tests/client/replay.test.tsx` 恢复：选中席位前 / 后打开「时间线」抽屉，按 `data-replay-seq` 记录条数与 `textContent` 数组并 deep equal（条数先断言 `['1','2','3']`）。探针 M-R4-1（选中席位后给每条文本追加 `·MUT`）→ **1 failed / 11 passed**（12 条）；还原后 12 passed，文件 SHA-256 一致。 |
+| **C-288** winCondition 锁 | `tests/server/replay.test.ts` C-163：`snapshot.winCondition === conditionLabel(payload.condition)`，并定位同 seq 的 `GAME_ENDED` 条目，断言文案等于 `对局结束：<同一个条件文案>`（顺带收口 C-182）。探针 M-R4-2（把 `winCondition` 固定为「胜负条件已定」）→ **1 failed / 22 passed**；还原后 23 passed，SHA-256 一致。 |
+| **C-289** 已释放局重开 | `ReplaySnapshot` 增加可选 `aiMode` / `playerSeat`（`src/shared/replay.ts` + `replay-schema.ts`）；`buildReplaySnapshot` 从 `GameRecord` 值拷贝，`game-registry` 终局与 append 重建都传。`App.restart` 用 `view?.ai?.mode ?? replay?.aiMode`；已释放分支补齐 `restarting` / `playerSeat` / `postmortem` / `loadPerspective` / `voiceEnabled` 并渲染 error alert；`refresh` 回落成功不再报 410 假错；`api.restart` 返回 null 也有可见 error。新增 `tests/client/spectator.test.tsx`：「410 → 快照复盘 → 点再来一局 → `restart('scripted')`」+「缺 aiMode 给出可见 alert」；`tests/server/replay.test.ts` 锁快照及 release 后 `/replay` 的 `aiMode` / `playerSeat`。 |
+| **C-290** 折算票 | `buildTimeline` 的 `VOTE_REVEALED` 读 `countedVotes` / `sheriffSeat`：逐票 `（1 票）` / `（1.5 票）`，附 `｜折算票（警长 N 号）：… X 票（原始 Y 票）`；旧事件无字段回退原始票等权。新增 AC-16 两条：原始 4:4（警长 3 号）→ 1 号 4.5 : 2 号 4；旧事件等权。 |
+| **顺带 N-R4-1** | `WOLF_VOTE_CAST` 读 `confirmed`（`·未确认` / `·已确认`）；新增 `WOLF_VOTE_CONFIRMED`「N 号确认狼队投票」与 `WOLF_READY_MARKED`「N 号准备完成」时间线条目 + 测试；§2.2 写明其余省略口径。N-R4-2（`Timeline` details 硬编码）未改，留 §8.6。 |
+| **本轮改动文件** | `RFCs/RFC-014-replay-and-restart.md`、`TEST-STRATEGY.md`、`RFCS.md`、`src/shared/replay.ts`、`src/shared/replay-schema.ts`、`src/server/replay/snapshot.ts`、`src/server/store/game-registry.ts`、`src/client/App.tsx`、`tests/server/replay.test.ts`、`tests/client/replay.test.tsx`、`tests/client/spectator.test.tsx`。 |
+| **状态** | RFC-014 Status → `Implemented`（等待下一轮独立评审；未改 `reviews/`、未启评审）。 |
+
+实跑（2026-12-17，工作树含本轮改动）：
+
+```
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style!
+$ pnpm exec vitest run --project unit --project client --maxWorkers=2 → 128 files / 1230 tests passed
+$ pnpm test（unit + client + meta）→ meta 7 files / 35 tests passed
+$ E2E_PORT=4363 pnpm test:e2e → 23 passed (4.7m)
+```
+
+实现前同一批新测试的定向运行（TDD 红）：4 failed / 46 passed（`spectator` 的 410 重开 + 缺 aiMode alert 两条、AC-16 折算票、狼队 `confirmed` 条目）；实现后该 3 个文件（加入 AC-19 用例后）51 passed。探针用 `/tmp/howl-rfc014-round4fix/backup/` 文件备份恢复（未用 `git checkout` / `git restore`），`ReplayPage.tsx` 与 `snapshot.ts` 的 SHA-256 还原一致。第一次全量 e2e 的第 18 条猎人用例 60s 超时（页面已到遗言阶段）；孤立重跑 1 passed，空载重新全量 23 passed。

@@ -243,6 +243,8 @@ export class GameRegistry {
         gameId: updated.gameId,
         seed: updated.seed,
         finishedAt: updated.finishedAt,
+        aiMode: updated.aiMode,
+        playerSeat: updated.playerSeat,
       });
     }
 
@@ -273,6 +275,8 @@ export class GameRegistry {
         gameId: updated.gameId,
         seed: updated.seed,
         finishedAt: updated.finishedAt ?? Date.now(),
+        aiMode: updated.aiMode,
+        playerSeat: updated.playerSeat,
       });
     }
 

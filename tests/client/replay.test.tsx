@@ -80,6 +80,34 @@ describe('AC-9 ~ AC-11 · 视角筛选', () => {
     expect(screen.queryByText(/3 号发言太急/)).toBeNull();
   });
 
+  it('AC-10：选中席位前后，时间线条数与逐条文本完全相等', async () => {
+    const user = userEvent.setup();
+    render(<ReplayPage snapshot={snapshot} onRestart={() => undefined} />);
+
+    const readTimeline = async () => {
+      await user.click(screen.getByRole('button', { name: '时间线' }));
+      const entries = [...document.querySelectorAll<HTMLElement>('[data-replay-seq]')].map(
+        (item) => ({
+          seq: item.getAttribute('data-replay-seq'),
+          text: item.textContent,
+        }),
+      );
+      await user.click(screen.getByRole('button', { name: '关闭' }));
+      return entries;
+    };
+
+    const before = await readTimeline();
+    expect(before.map((entry) => entry.seq)).toEqual(['1', '2', '3']);
+
+    await user.click(screen.getByRole('button', { name: '视角' }));
+    await user.click(screen.getByRole('button', { name: '1 号' }));
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+
+    const after = await readTimeline();
+    // 逐条 deep equal：选中席位后改任何一条 Timeline 文案（探针 M-R4-1）都必须变红。
+    expect(after).toEqual(before);
+  });
+
   it('切回「全部」恢复所有推理', async () => {
     const user = userEvent.setup();
     render(<ReplayPage snapshot={snapshot} onRestart={() => undefined} />);
@@ -197,5 +225,26 @@ describe('AC-8 · 复盘页展示用量', () => {
 
     expect(screen.getByText(/模型调用 12 次/)).toBeTruthy();
     expect(screen.getByText(/输入 3400/)).toBeTruthy();
+  });
+});
+
+describe('AC-19 · 现行抽屉式复盘界面', () => {
+  it('消息记录 + 底部台词卡；菜单抽屉可开可关，台词卡可前后翻条', async () => {
+    const user = userEvent.setup();
+    render(<ReplayPage snapshot={snapshot} onRestart={() => undefined} />);
+
+    expect(screen.getByRole('region', { name: '复盘消息记录' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: '复盘菜单' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '当前复盘台词' }).textContent).toContain(
+      '3 号发言：我是预言家',
+    );
+
+    await user.click(screen.getByRole('button', { name: '上一条' }));
+    expect(screen.getByRole('region', { name: '当前复盘台词' }).textContent).toContain('3 号夜聊');
+
+    await user.click(screen.getByRole('button', { name: '时间线' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

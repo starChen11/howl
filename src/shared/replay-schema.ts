@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { AI_MODES } from './api';
+
 // 形状与 `./replay` 的接口一致；这里不 import 它是为了避免循环依赖。
 
 /**
@@ -23,6 +25,9 @@ export const ReplaySnapshotSchema = z.object({
   finishedAt: z.number(),
   result: z.enum(['wolf', 'good']),
   winCondition: z.string(),
+  // 旧快照没有这两个字段；新增快照从 GameRecord 复制，已释放局重开 / 拷问要用。
+  aiMode: z.enum(AI_MODES).optional(),
+  playerSeat: z.number().int().min(1).max(9).optional(),
   timeline: z.array(
     z.object({
       seq: z.number().int(),

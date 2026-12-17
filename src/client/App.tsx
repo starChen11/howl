@@ -129,13 +129,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       }
     } catch (cause) {
       // 对局已被释放（GET 410）时仍然可以看复盘：这里退到复盘接口。
-      reportError(cause instanceof Error ? cause.message : '读取对局失败');
+      // 回落成功不算错误——否则 150ms 轮询会在已释放局反复显示 410。
       try {
         const snapshot = await api.replay(gameId);
-        if (snapshot !== null) setReplay(snapshot);
+        if (snapshot !== null) {
+          setReplay(snapshot);
+          return;
+        }
       } catch {
         // 对局读不到时保留原错误并让下面的加载/错误分支显示出来。
       }
+      reportError(cause instanceof Error ? cause.message : '读取对局失败');
     }
   }, [api, gameId]);
 
@@ -250,7 +254,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   );
 
   const restart = useCallback(() => {
-    const aiMode = view?.ai?.mode;
+    // 已释放局的 view 是 null，但快照里仍保有开局时的 aiMode（RFC-014 §2.5）。
+    const aiMode = view?.ai?.mode ?? replay?.aiMode;
     if (aiMode === undefined) {
       reportError('缺少本局 AI 模式，无法确认再来一局');
       return;
@@ -258,9 +263,12 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     setRestarting(true);
     void api.restart(aiMode).then((nextGameId) => {
       if (nextGameId !== null) window.location.search = `?game=${nextGameId}`;
-      else setRestarting(false);
+      else {
+        setRestarting(false);
+        reportError('再来一局失败，请重试');
+      }
     });
-  }, [api, view?.ai?.mode]);
+  }, [api, replay?.aiMode, reportError, view?.ai?.mode]);
 
   const jumpTo = useCallback((seq: number) => {
     setHighlight(seq);
@@ -442,7 +450,20 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     if (replay !== null) {
       return (
         <Suspense fallback={<p role="status">正在载入…</p>}>
-          <ReplayPage snapshot={replay} onRestart={restart} />
+          <ReplayPage
+            snapshot={replay}
+            onRestart={restart}
+            restarting={restarting}
+            voiceEnabled={voiceOn}
+            postmortem={postmortem}
+            loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
+            {...(replay.playerSeat === undefined ? {} : { playerSeat: replay.playerSeat })}
+          />
+          {error === null ? null : (
+            <p className="app__error" role="alert">
+              {error}
+            </p>
+          )}
         </Suspense>
       );
     }
@@ -470,6 +491,11 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           restarting={restarting}
           onRestart={restart}
         />
+        {error === null ? null : (
+          <p className="app__error" role="alert">
+            {error}
+          </p>
+        )}
       </Suspense>
     );
   }

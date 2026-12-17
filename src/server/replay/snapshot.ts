@@ -1,8 +1,10 @@
 import type { GameState } from '@shared/domain';
 import type { EventEnvelope } from '@shared/events';
 import type { Claim } from '@shared/events';
+import type { AiMode } from '@shared/api';
 import { causeLabel, conditionLabel, phaseLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
+import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/votes';
 import { personaOf } from '@engine/personas';
 import type { ReplaySnapshot, TimelineEntry, ThoughtEntry } from '@shared/replay';
 import { usageOf } from '../llm/usage';
@@ -19,7 +21,14 @@ import { usageOf } from '../llm/usage';
 export function buildReplaySnapshot(
   state: GameState,
   events: readonly EventEnvelope[],
-  input: { gameId: string; seed: number; finishedAt: number; now?: () => number },
+  input: {
+    gameId: string;
+    seed: number;
+    finishedAt: number;
+    now?: () => number;
+    aiMode?: AiMode;
+    playerSeat?: number;
+  },
 ): ReplaySnapshot {
   const timeline = buildTimeline(state, events);
   const ended = events.find((event) => event.type === 'GAME_ENDED');
@@ -31,6 +40,8 @@ export function buildReplaySnapshot(
     finishedAt: input.finishedAt,
     result: endedPayload?.result ?? 'good',
     winCondition: conditionLabel(endedPayload?.condition ?? ''),
+    ...(input.aiMode === undefined ? {} : { aiMode: input.aiMode }),
+    ...(input.playerSeat === undefined ? {} : { playerSeat: input.playerSeat }),
     timeline,
     seats: state.seats.map((seat) => ({
       seat: seat.seat,
@@ -83,17 +94,28 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
       case 'WOLF_VOTE_CAST': {
         if (day === 0) day = 1;
         const target = payload['target'];
+        const confirmed = payload['confirmed'];
+        // RUL-15：confirmed:false 是试探票、true 是确认票；两者必须在复盘可区分。
+        const confirmedText = confirmed === false ? '·未确认' : confirmed === true ? '·已确认' : '';
         entries.push({
           seq: event.seq,
           day,
           phase,
           text:
             target === 'abstain'
-              ? `${String(payload['seat'])} 号弃权（狼队）`
-              : `${String(payload['seat'])} 号投 ${String(target)} 号（狼队）`,
+              ? `${String(payload['seat'])} 号弃权（狼队）${confirmedText}`
+              : `${String(payload['seat'])} 号投 ${String(target)} 号（狼队）${confirmedText}`,
         });
         break;
       }
+      case 'WOLF_VOTE_CONFIRMED':
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${String(payload['seat'])} 号确认狼队投票`,
+        });
+        break;
       case 'WOLF_VOTE_REVEALED': {
         const votes = payload['votes'] as { seat: number; target: number | 'abstain' }[];
         const tally = votes
@@ -115,6 +137,15 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
         // 夜聊发生在第一个 PHASE_CHANGED 之前时也要记成第 1 天
         if (day === 0) day = 1;
         entries.push({ seq: event.seq, day, phase, text: `${String(payload['seat'])} 号夜聊` });
+        break;
+      case 'WOLF_READY_MARKED':
+        if (day === 0) day = 1;
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${String(payload['seat'])} 号准备完成`,
+        });
         break;
       case 'WOLF_KILL_CHOSEN':
         entries.push({
@@ -174,10 +205,37 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
         break;
       case 'VOTE_REVEALED': {
         const votes = payload['votes'] as { seat: number; target: number | 'abstain' }[];
-        const parts = votes.map((vote) =>
-          vote.target === 'abstain' ? `${vote.seat} 号弃权` : `${vote.seat} 号投 ${vote.target} 号`,
-        );
-        entries.push({ seq: event.seq, day, phase, text: parts.join('，') });
+        const counted = payload['countedVotes'] as CountedVote[] | undefined;
+        const sheriffSeat = payload['sheriffSeat'] as number | null | undefined;
+        const parts = votes.map((vote) => {
+          const base =
+            vote.target === 'abstain'
+              ? `${vote.seat} 号弃权`
+              : `${vote.seat} 号投 ${vote.target} 号`;
+          const weight = counted?.find((item) => item.seat === vote.seat)?.halfVotes;
+          return weight === undefined ? base : `${base}（${formatHalfVotes(weight)} 票）`;
+        });
+        if (counted === undefined) {
+          entries.push({ seq: event.seq, day, phase, text: parts.join('，') });
+          break;
+        }
+        // RFC-022 §13.4：复盘全部读折算票；原始票仍逐票保留供审计。
+        const totals = tallyCountedVotes(counted)
+          .map(
+            (entry) =>
+              `${entry.target} 号 ${formatHalfVotes(entry.halfVotes)} 票（原始 ${entry.votes} 票）`,
+          )
+          .join('，');
+        const sheriffText =
+          sheriffSeat === null || sheriffSeat === undefined
+            ? '本局无警长'
+            : `警长 ${sheriffSeat} 号`;
+        entries.push({
+          seq: event.seq,
+          day,
+          phase,
+          text: `${parts.join('，')}｜折算票（${sheriffText}）：${totals}`,
+        });
         break;
       }
       case 'SELF_EXPOSE':

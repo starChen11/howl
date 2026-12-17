@@ -6,6 +6,7 @@ import { InMemoryMetaStore } from '@server/store/meta-store';
 import { scriptedAgent } from '@server/ai/agent';
 import { runGame } from '@server/orchestrator';
 import type { InputChannel } from '@shared/channels';
+import { conditionLabel } from '@shared/phase-labels';
 
 /**
  * RFC-014 §5 AC-1 ~ AC-8 / AC-13：复盘快照。
@@ -369,7 +370,15 @@ describe('AC-13 · 已释放局：复盘可读、视角端点优雅拒绝', () =
       headers: { cookie: `session=${session.id}` },
     });
     expect(replayRes.statusCode).toBe(200);
-    expect(replayRes.json<{ seats: unknown[] }>().seats).toHaveLength(9);
+    const replayBody = replayRes.json<{
+      seats: unknown[];
+      aiMode: string;
+      playerSeat: number;
+    }>();
+    expect(replayBody.seats).toHaveLength(9);
+    // C-289：已释放局没有 view，重开只能靠快照里保留的 aiMode / playerSeat。
+    expect(replayBody.aiMode).toBe(record.aiMode);
+    expect(replayBody.playerSeat).toBe(record.playerSeat);
 
     const perspective = await app.inject({
       method: 'GET',
@@ -513,11 +522,17 @@ describe('C-163 · 快照的身份 / 人格 / 结果与对局一致', () => {
 
     const ended = record.events.find((event) => event.type === 'GAME_ENDED');
     const payload = ended?.payload as { result: 'wolf' | 'good'; condition: string } | undefined;
+    expect(ended).toBeDefined();
+    expect(payload).toBeDefined();
+    expect(snapshot.aiMode).toBe(record.aiMode);
+    expect(snapshot.playerSeat).toBe(record.playerSeat);
     expect(snapshot.result).toBe(payload?.result);
-    // 快照里的胜负条件是给人看的中文，事件里是机器枚举
-    expect(snapshot.winCondition).not.toBe('');
-    expect(snapshot.winCondition).not.toContain('-');
-    void payload;
+    // 快照里的胜负条件是 conditionLabel(GAME_ENDED.condition) 的本地化文案；
+    // 把它固定成任意一句话（例如「胜负条件已定」）必须变红（C-288）。
+    const expectedCondition = conditionLabel(payload?.condition ?? '');
+    expect(snapshot.winCondition).toBe(expectedCondition);
+    const endedEntry = snapshot.timeline.find((entry) => entry.seq === ended?.seq);
+    expect(endedEntry?.text).toBe(`对局结束：${expectedCondition}`);
 
     // 角色分布必须是 3 狼 / 4 民 / 3 神这类真实配置，而不是全同一角色
     const roles = new Set(snapshot.seats.map((seat) => seat.role));
@@ -587,5 +602,117 @@ describe('RUL-15 · 弃权票的复盘用中文显示', () => {
     const text = snapshot.timeline.map((entry) => entry.text).join('\n');
     expect(text).toContain('1 号弃权（狼队）');
     expect(text).not.toContain('abstain');
+  });
+});
+
+describe('AC-16 · 复盘票型读 countedVotes / sheriffSeat 的折算票', () => {
+  it('原始 4:4、警长 1.5 票折算后警长一侧胜：显示票权、合计与原始票审计', () => {
+    const events = [
+      {
+        gameId: 'g',
+        seq: 10,
+        ts: 0,
+        type: 'VOTE_REVEALED',
+        visibleTo: 'public',
+        payload: {
+          votes: [
+            { seat: 1, target: 2 },
+            { seat: 2, target: 2 },
+            { seat: 3, target: 1 },
+            { seat: 4, target: 2 },
+            { seat: 5, target: 2 },
+            { seat: 6, target: 1 },
+            { seat: 7, target: 1 },
+            { seat: 8, target: 1 },
+          ],
+          countedVotes: [
+            { seat: 1, target: 2, halfVotes: 2 },
+            { seat: 2, target: 2, halfVotes: 2 },
+            { seat: 3, target: 1, halfVotes: 3 },
+            { seat: 4, target: 2, halfVotes: 2 },
+            { seat: 5, target: 2, halfVotes: 2 },
+            { seat: 6, target: 1, halfVotes: 2 },
+            { seat: 7, target: 1, halfVotes: 2 },
+            { seat: 8, target: 1, halfVotes: 2 },
+          ],
+          sheriffSeat: 3,
+        },
+      },
+    ] as never;
+
+    const [entry] = buildTimeline({ seats: [] } as never, events);
+    expect(entry?.text).toContain('3 号投 1 号（1.5 票）');
+    expect(entry?.text).toContain('1 号投 2 号（1 票）');
+    expect(entry?.text).toContain('折算票（警长 3 号）');
+    // 原始票 1 号 4 : 2 号 4，折算后 1 号 4.5 : 2 号 4。
+    expect(entry?.text).toContain('1 号 4.5 票（原始 4 票）');
+    expect(entry?.text).toContain('2 号 4 票（原始 4 票）');
+  });
+
+  it('旧事件没有 countedVotes / sheriffSeat 时仍按原始票等权显示', () => {
+    const [entry] = buildTimeline(
+      { seats: [] } as never,
+      [
+        {
+          gameId: 'g',
+          seq: 11,
+          ts: 0,
+          type: 'VOTE_REVEALED',
+          visibleTo: 'public',
+          payload: { votes: [{ seat: 2, target: 1 }] },
+        },
+      ] as never,
+    );
+    expect(entry?.text).toBe('2 号投 1 号');
+    expect(entry?.text).not.toContain('折算');
+  });
+});
+
+describe('RUL-15 · 狼队投票的确认状态进入复盘时间线', () => {
+  it('confirmed:false 与 true 可区分，确认与准备事件各有条目', () => {
+    const timeline = buildTimeline(
+      { seats: [] } as never,
+      [
+        {
+          gameId: 'g',
+          seq: 1,
+          ts: 0,
+          type: 'WOLF_VOTE_CAST',
+          visibleTo: 'wolves',
+          payload: { seat: 3, target: 4, confirmed: false },
+        },
+        {
+          gameId: 'g',
+          seq: 2,
+          ts: 0,
+          type: 'WOLF_VOTE_CONFIRMED',
+          visibleTo: 'wolves',
+          payload: { seat: 3 },
+        },
+        {
+          gameId: 'g',
+          seq: 3,
+          ts: 0,
+          type: 'WOLF_VOTE_CAST',
+          visibleTo: 'wolves',
+          payload: { seat: 4, target: 3, confirmed: true },
+        },
+        {
+          gameId: 'g',
+          seq: 4,
+          ts: 0,
+          type: 'WOLF_READY_MARKED',
+          visibleTo: 'wolves',
+          payload: { seat: 4 },
+        },
+      ] as never,
+    );
+
+    expect(timeline.map((entry) => entry.text)).toEqual([
+      '3 号投 4 号（狼队）·未确认',
+      '3 号确认狼队投票',
+      '4 号投 3 号（狼队）·已确认',
+      '4 号准备完成',
+    ]);
   });
 });

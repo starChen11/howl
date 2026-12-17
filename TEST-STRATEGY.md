@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.40 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.245 · 最后更新 2026-12-17
+> 版本 v1.41 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.248 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -125,7 +125,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-011 玩家视角与通道 | 17 | 13 | 0 |
 | RFC-012 界面与引导 | 29 | 23 | 2 |
 | RFC-013 面板与观战 | 15 | 6 | 0 |
-| RFC-014 复盘 | 14 | 6 | 1 |
+| RFC-014 复盘 | 19 | 19 | 1 |
 | RFC-015 headless | 9 | 5 | 1 |
 | RFC-016 浏览器与首屏 | 8 | 6 | 0 |
 | RFC-017 狼队投票决定刀谁 | 15 | 15 | 0 |
@@ -137,9 +137,9 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
 | RFC-025 语音播报同步与 Galgame 界面 | 10 | 10 | 0 |
-| **合计** | **344** | **258** | **6** |
+| **合计** | **349** | **271** | **6** |
 
-**覆盖率**：344 / 344 条验收标准都有对应的测试行（按逐节表格重算；原 300 / 300 与旧总计 310 / 217 是前几轮漏更的旧值，本轮重写 RFC-011 后一并校正）。
+**覆盖率**：349 / 349 条验收标准都有对应的测试行（按逐节表格重算；原 300 / 300 与旧总计 310 / 217 是前几轮漏更的旧值，本轮重写 RFC-014 小节后校正 344 → 349、258 → 271）。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -473,12 +473,25 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2 | `tests/server/replay.test.ts`：黄金文件测试——固定事件流 → 断言快照 `timeline` 按 `seq` 升序且与事件流一致；`seats` 揭示全部 9 席 | integration | existing | Must |
-| 3、4 | 同上：每条 `reason` 与 `AI_THOUGHT` 载荷逐字一致；清空 `reasoning_content` 后快照不变 | unit | existing | Must |
-| 5、6、7、8 | 同上：人格标签正确；`result` 与 `winCondition` 能定位到达成那一条事件；`degraded` 与 `DEGRADED` 事件一一对应；`usage` 等于 `CallMeta` 聚合 | integration | existing | Must |
-| 9、10、11 | `tests/server/replay-perspective.test.ts`：选中某 AI 后的可见集合等于该 `seq` 的 `project` 输出；筛选前后时间线条数不变；3 席 × 3 `seq` 断言无越权信息 | integration | existing | Could |
-| 12、13 | `tests/e2e/replay.spec.ts`：点「再来一局」建新局且无上局事件；状态释放后复盘端点仍返回完整快照 | e2e | existing | Must |
-| 14 | `tests/e2e/replay.spec.ts`：360px 与 1024px 均可完整浏览 | e2e | existing | Must |
+| 1 | `tests/server/replay.test.ts`：`timeline` 的 `seq` 严格升序、唯一、每条都在事件流里；§2.2 的聚合 / 省略口径（sheriff / 遗言 / 狼队票型子节） | integration | existing: tests/server/replay.test.ts | Must |
+| 2 | `tests/server/replay.test.ts`：9 席角色逐席与 `state` 比对（C-163）；`tests/e2e/game.spec.ts`：复盘身份抽屉 | integration + e2e | existing: tests/server/replay.test.ts, tests/e2e/game.spec.ts | Must |
+| 3 | `tests/server/replay.test.ts`：每条 `thought.reason` 与 `AI_THOUGHT` 载荷逐条一致；`tests/server/replay-thoughts.test.ts`：`phase` → `kind`、`decisionAction` / `target` / `detail` → `chose`，投票 / 弃权 / 夜间行动 / 旧事件回退 | unit | existing: tests/server/replay.test.ts, tests/server/replay-thoughts.test.ts | Must |
+| 4 | `tests/server/replay.test.ts`：清空 `reasoning_content` 后快照不变，输出不含隐藏思维链 | unit | existing: tests/server/replay.test.ts | Must |
+| 5 | `tests/server/replay.test.ts`：每席 role / roleLabel / personaId / personaLabel / alive 与 state 一致 | integration | existing: tests/server/replay.test.ts | Must |
+| 6 | `tests/server/replay.test.ts`：`winCondition === conditionLabel(GAME_ENDED.condition)`，同 seq 的 GAME_ENDED 条目文案精确相等（C-288 锁）；`tests/client/replay.test.tsx`：摘要显示胜负与条件 | integration + component | existing: tests/server/replay.test.ts, tests/client/replay.test.tsx | Must |
+| 7 | `tests/server/replay.test.ts`：`degraded` 与 `DEGRADED` seq 一一对应，`fallbackText` 白话「替代发言」；`tests/client/replay-i18n.test.tsx`：降级「为什么降级？」可展开 | integration + component | existing: tests/server/replay.test.ts, tests/client/replay-i18n.test.tsx | Must |
+| 8 | `tests/server/replay.test.ts`：usage 等于成功 + 失败 `CallMeta` 聚合 | integration | existing: tests/server/replay.test.ts | Must |
+| 9 | `tests/server/replay.test.ts`：真实路由 3 席 × 3 seq 的响应等于截断后 `project(...)`；`tests/client/replay.test.tsx`：选席只筛该席推理；`tests/client/replay-i18n.test.tsx`：视角事件类型中文名 | integration + component | existing: tests/server/replay.test.ts, tests/client/replay.test.tsx, tests/client/replay-i18n.test.tsx | Could |
+| 10 | `tests/client/replay.test.tsx`：选中席位前后打开时间线，按 `data-replay-seq` 记录条数与 `textContent` 逐条 deep equal（C-287 / M-R4-1 锁） | component | existing: tests/client/replay.test.tsx | Could |
+| 11 | `tests/server/replay.test.ts`：3 席 × 3 seq 的响应等于对应截断 `project(...)`，事件 `seq ≤ seq`（无未来信息） | integration | existing: tests/server/replay.test.ts | Could |
+| 12 | `tests/client/spectator.test.tsx`：已释放局点「再来一局」→ `restart('scripted')`（C-289）；`tests/e2e/game.spec.ts`：复盘页点「再来一局」后进入新局或新局复盘 | component + e2e | existing: tests/client/spectator.test.tsx, tests/e2e/game.spec.ts | Must |
+| 13 | `tests/server/replay.test.ts`：`release()` 后 `GET /replay` 200、9 席、`aiMode` / `playerSeat` 保留；`tests/client/spectator.test.tsx`：410 `game()` → 快照复盘页；缺 `aiMode` 点重开有可见 alert | integration + component | existing: tests/server/replay.test.ts, tests/client/spectator.test.tsx | Must |
+| 14 | `tests/e2e/game.spec.ts`：360px 复盘无横滚、菜单抽屉可开；1024px 复盘专项仍缺（旧 C-169 非阻塞） | e2e | existing: tests/e2e/game.spec.ts（360px） | Must |
+| 15 | `tests/server/sheriff-integration.test.ts`：复盘时间线含「警长竞选开始 / 当选警长 / 把警徽移交给…」且非开局条目 `day >= 1` | integration | existing: tests/server/sheriff-integration.test.ts | Must |
+| 16 | `tests/server/replay.test.ts`：`VOTE_REVEALED` 读 `countedVotes` / `sheriffSeat`，显示 1.5 票、折算合计与原始票审计；原始 4:4 → 4.5:4；旧事件回退原始票等权 | integration | existing: tests/server/replay.test.ts | Must |
+| 17 | `tests/server/last-words.test.ts`：复盘时间线含遗言（`LAST_WORDS_*`） | integration | existing: tests/server/last-words.test.ts | Must |
+| 18 | `tests/server/replay.test.ts`：狼队票型 / 弃权中文化（RUL-13 / RUL-15）；`WOLF_VOTE_CAST.confirmed` 未确认 / 已确认可区分，`WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` 各有条目 | integration | existing: tests/server/replay.test.ts | Must |
+| 19 | `tests/client/replay.test.tsx`：消息记录、底部台词卡与身份 / 视角 / 时间线 / 推理抽屉；`tests/client/replay-i18n.test.tsx`：中文事件名 / 方向词 / 未知兜底；`tests/client/postmortem.test.tsx`：复盘页唯一赛后入口；`tests/e2e/postmortem.spec.ts`：嵌入问答历史进入消息记录 | component + e2e | existing: tests/client/replay.test.tsx, tests/client/replay-i18n.test.tsx, tests/client/postmortem.test.tsx, tests/e2e/postmortem.spec.ts | Must |
 
 **需人工**：SM-2「观察者看完能复述 2 个 AI 的意图」。**手工检查**：找一个没参与开发的人看一局复盘，记录他能复述的 AI 意图数量。
 
@@ -566,6 +579,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.41 | RFC-014 Round 4 阻塞修复回填（C-286）：按更新后的 19 条 AC 重写 RFC-014 小节为 19 行，删除不存在的两个旧计划文件，补 `replay-thoughts` / `replay-i18n` / `sheriff-integration` / `last-words` / `spectator` 的 410 重开锁与 AC-16 `countedVotes` 锁；总览 14 / 6 → 19 / 19，合计 344 / 258 → 349 / 271 |
 | 2026-12-17 | v1.40 | RFC-012 Round 8 阻塞修复回填（C-284）：AC-9 删去「可键盘访问」，席位改为只读展示（`disabled` + `aria-label`）；补 1023px 单列的 e2e 计划；AC-19 心跳客户端锁（`turn-status.test.tsx`）写入计划；清理「31 delta」笔误 |
 | 2026-12-17 | v1.39 | RFC-012 Round 7 阻塞修复回填（C-280 / C-281）：重写 RFC-012 小节为 29 条现行 AC / 23 行计划，删除 6 个不存在的 `tests/e2e/*.spec.ts`，回填真实文件；补整局入口 / 不双写、服务端计时 100/20/120 秒、TurnGate 客户端接线、VoiceGate / VoiceStage、狼聊 / 自由投票 / 警长 / 遗言 / 结果弹窗 / GameMenu 焦点 / RUL-22 / UI-5 的 delta 行；AC-9 改为 1100×800 两栏 + 菜单内席位面板；总览 15 / 8 → 29 / 23，合计 330 / 243 → 344 / 258 |
 | 2026-12-17 | v1.38 | RFC-011 Round 11 阻塞修复回填（C-275）：按现行 AC 重写 RFC-011 小节——14→17 条 AC、7→13 行计划；回填真实文件（`channel-fulfillment` / `turn-gate` / `speech` / `phase-timer` / `sheriff-integration` 等），删除不存在的 `tests/client/id-card.test.tsx` / `speech-input.test.tsx` / `tests/server/inject/current-speech.test.ts` / `tests/meta/dependency-direction.test.ts` 计划；120 秒、`InputPrompt.kind`、RFC-018 / 022 / 024 相位、`TurnGate` / `VoiceGate`、7 条兑现与 `/timer` 同口径；总览 14 / 7 → 17 / 13，并按逐节合计校正 330 / 243 |

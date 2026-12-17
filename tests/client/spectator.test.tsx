@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
@@ -338,13 +338,14 @@ describe('AC-9 · 真相区渲染动作与出局记录', () => {
 });
 
 describe('C-171 · 对局已释放时仍能看到复盘', () => {
-  it('game() 抛错后回落到 replay 并渲染复盘页', async () => {
+  it('game() 抛错后回落到 replay；点「再来一局」用快照里的 aiMode 重开', async () => {
     const snapshot = {
       gameId: 'g',
       seed: 1,
       finishedAt: 0,
       result: 'good' as const,
       winCondition: '狼人全部出局',
+      aiMode: 'scripted' as const,
       timeline: [{ seq: 1, day: 1, phase: 'DAY_SPEECH', text: '身份分配完成' }],
       seats: [
         {
@@ -360,11 +361,13 @@ describe('C-171 · 对局已释放时仍能看到复盘', () => {
       degraded: [],
     };
 
+    const restart = vi.fn(async () => null);
     const client = {
       game: async () => {
         throw new Error('读取对局失败：410');
       },
       replay: async () => snapshot,
+      restart,
       openStream: () => () => undefined,
       draft: async () => undefined,
       submit: async () => ({ ok: true as const }),
@@ -374,8 +377,46 @@ describe('C-171 · 对局已释放时仍能看到复盘', () => {
     render(<App gameId="g" client={client} />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '复盘' })).toBeTruthy());
-    await userEvent.setup().click(screen.getByRole('button', { name: '推理' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '推理' }));
     expect(screen.getByText(/释放后仍可读/)).toBeTruthy();
+
+    // C-289：已释放局的 view 永远是 null，重开必须读 snapshot.aiMode。
+    await user.click(screen.getByRole('button', { name: '再来一局' }));
+    await waitFor(() => expect(restart).toHaveBeenCalledWith('scripted'));
+  });
+
+  it('已释放局快照没有 aiMode 时点「再来一局」会显示错误而不是静默', async () => {
+    const snapshot = {
+      gameId: 'g',
+      seed: 1,
+      finishedAt: 0,
+      result: 'good' as const,
+      winCondition: '狼人全部出局',
+      timeline: [{ seq: 1, day: 1, phase: 'DAY_SPEECH', text: '身份分配完成' }],
+      seats: [],
+      thoughts: [],
+      degraded: [],
+    };
+    const restart = vi.fn(async () => null);
+    const client = {
+      game: async () => {
+        throw new Error('读取对局失败：410');
+      },
+      replay: async () => snapshot,
+      restart,
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      truth: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+    await waitFor(() => expect(screen.getByRole('heading', { name: '复盘' })).toBeTruthy());
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '再来一局' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('缺少本局 AI 模式');
+    expect(restart).not.toHaveBeenCalled();
   });
 });
 

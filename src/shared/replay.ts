@@ -1,4 +1,5 @@
 import type { Claim } from './events';
+import type { AiMode } from './api';
 
 /**
  * 复盘快照的共享契约（RFC-014 §2.1）。
@@ -37,6 +38,10 @@ export interface ReplaySnapshot {
   finishedAt: number;
   result: 'wolf' | 'good';
   winCondition: string;
+  /** 本局开局的 AI 模式；已释放局重开时用它，旧快照可能没有。 */
+  aiMode?: AiMode;
+  /** 本局玩家座位；已释放局也要能直接进入同一套复盘 / 赛后拷问入口。 */
+  playerSeat?: number;
   timeline: TimelineEntry[];
   seats: ReplaySeat[];
   thoughts: ThoughtEntry[];
