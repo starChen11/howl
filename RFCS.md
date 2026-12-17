@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.233 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.234 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -48,7 +48,7 @@
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Spec changed |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Changes requested |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Spec changed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Spec changed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
@@ -1693,10 +1693,23 @@ Round 3 的非阻塞发现（不阻塞 `Reviewed`）：
 >
 > **0 条阻塞 → RFC-006 Status = `Reviewed`。** 非阻塞：N-R6-1 AC-22 的「每个 `PendingDecision`」宜改为「每个可达 `PendingDecision`（18 个，遗留 `kill` 无提示且不可达）」；N-R6-2 §8.114 / RFC-006 §8.11 记的 M-R5-1 与恢复计数是中间态（最终文件下实际 1 failed / 27 passed、恢复 55 tests），本轮复跑已记录正确数字；N-R6-3 `schema.test.ts` 未锁「多一个 action 也红」。既有 C-53 / C-57 / C-58 与 N-R5-1 / N-R5-2 保持非阻塞 Open，本轮不重查。
 
+### 8.116 RFC-010 Round 12 窄复核（Spec changed 后，2026-12-17）
+
+> 由 `/review-rfc 010` 执行；完整证据见 [`reviews/REVIEW-RFC-010.md`](reviews/REVIEW-RFC-010.md) Round 12。**按 lead 指令只核对 Round 11 之后让 RFC-010 进入 `Spec changed` 的共享契约 / 流式 / 降级 delta（RFC-017/018、RFC-011 orchestrator 接管、`2467073` 真模型接线、`bff260e` token 级流式、CR-020 / RUL-22 到点结算、CR-021 / RFC-026 `DEGRADED` 扩展）；已关闭的 C-85 ~ C-89 / C-96 ~ C-98 不重开，C-90 ~ C-95 按 Round 11 保持非阻塞。** 评审时 HEAD `1551dba`，工作树 clean；`typecheck` / `lint` / `format:check` / `build` 全 exit 0；全量 unit+client **123 files / 1195 tests** + meta **7 files / 35 tests** 全绿；`pnpm test:e2e` **21 passed**；unit coverage 95.53% / 88.55%；共享契约实测 27 / 18 / 39。自 `c83d8c4` 起 RFC-010 只追加 24 行 §8 笔记，§1–§7 未动。
+>
+> **C-268（阻塞）**：RFC-010 正文仍是旧规格：§2.3 `:42-44` / AC-7 `:77` / AC-9 `:79` 仍写硬超时 → ≤10 字短句 → `degraded` 提示；`Rules` 头 `:5` 没有 RUL-17 / RUL-22；§8.9 `:296-298` 缺 `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED`（RUL-15），§8.10 `:302` 仍写 50 / 10 秒（RUL-17 默认 100 / 20）；§8.12 `:307-312` 的「退回脚本动作」与现行 `agent.ts:310-326` → `orchestrator.ts:897-903` 的 `timeoutActionFor` 默认动作不符；§8.9 / §8.10 编号与 Round 3 / 4 的两节碰撞；没有记录 RFC-026 给 `DEGRADED` 加的 `reason?` / `phase?` / `fallbackText?`。
+> **C-269（阻塞）**：`runGame`（`game-loop.ts:69`）取代 `speak()` 后，`src/server/llm/speak.ts` / `turn.ts` 在 `src/` 无调用者；生产模型失败 / 超时在发言相位走 `timeoutActionFor` → `SPEECH_SKIP`（`orchestrator.ts:380-385,431-434,897-904`），只追加 `DEGRADED` 事件，**没有 ≤10 字短句、没有 `degraded` SSE**。P-R12-B：`SPEECH_SKIPPED:36` → `DEGRADED:37{reason:'model-error'}` → `SPEECH:38`，bus `degraded` 数 0；P-R12-C（`daySpeechMs=40`）：`SPEECH_SKIPPED:36` → `DEGRADED:37{reason:'timeout'}` → `SPEECH:38`，bus `degraded` 数 0。AC-7 / AC-9 在生产不成立（AC-10 靠 skip 仍推进、AC-11 有事件但复盘文案固定写「已用短句替代」、AC-12 的 `markUnstable` 无调用者）。**PRD FR-21 / FEATURES F19 AC2 与 RUL-22 的默认动作口径冲突，需显式裁决；不能静默二选一。**
+> **C-270（阻塞）**：NFR-1 的 30 秒硬超时未在生产执行。`llm/client.ts:41-47,140-160` 把 `TIMEOUT` 放进 `RETRYABLE`，默认 `timeoutMs=30_000` + `maxRetries=1`（`llm/config.ts:26-27`）；`tests/server/llm/client.test.ts:342-355` 断言 `['TIMEOUT','TIMEOUT']`。生产唯一上限是 `phaseBudgetMs` / `withDeadline`（`orchestrator.ts:564-566,855-874`，`daySpeechMs=120_000`）；带总预算的 `runTurn` 无生产调用者。
+> **C-271（阻塞）**：`committedMessages` 只映射 `SPEECH` → `done`、`DEGRADED` → `degraded`（`routes/stream.ts:47-51`），漏掉 RFC-022 / 024 的 `SHERIFF_SPEECH` / `LAST_WORDS`。P-R12-D：`[SPEECH:1, SHERIFF_SPEECH:2, LAST_WORDS:3]` 只返回 `done:1`；实时路径却会给两类发 `done`（`orchestrator.ts:1049-1066`）。刷新 / 重连丢这两类发言终稿，违反 AC-5。
+> **C-272（阻塞）**：token 级流式生产接线无回归锁。M-R12-1 删掉 `orchestrator.ts:861-871` 的 `onSpeechDelta` 段 → 全量 unit+client **123 files / 1195 tests 仍全绿**；`thinking` 接线同样无测试。P-R12-A 证明好接线是 `thinking:36 / delta:36 / delta:36 / done:36`（`SPEECH:36`），但没有牙；新测试只在 `client.test.ts:436-500` 的纯函数 / `decide` 级。
+>
+> **0 项关闭，5 项新增阻塞 → RFC-010 Status = `Changes requested`（不能恢复 `Reviewed`）。** 探针从 `/tmp/howl-rfc010-r12-backup/` 文件备份恢复（未用 `git checkout`），`orchestrator.ts` md5 `81718da21e1ef7174b24b9c3d411c4ba` 与备份一致，临时探针已删除，工作树 clean；无 commit。非阻塞：`DEGRADED` 时间线固定文案 / 无 reason 流消息、旧 `speak.ts` / `turn.ts` 注释与 `stream/bus.ts:9` 仍称生产发布者、C-92 的 TEST-STRATEGY RFC-010 小节仍指向不存在的旧文件（未重查）。既有 C-90 ~ C-95 按 Round 11 保留。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.234 | RFC-010 Round 12 窄复核（Spec changed 后，Status → `Changes requested`）：只核对 Round 11 后的共享契约 / 流式 / 降级 delta（RFC-017/018 → orchestrator 接管 → `2467073` → `bff260e` → RUL-22 → CR-021 / RFC-026）；**C-268** RFC-010 正文 / AC / Rules 头 / §8 笔记仍是旧规格，**C-269** 生产降级走 `SPEECH_SKIP`、无 ≤10 字短句与 `degraded` SSE（P-R12-B / C：`SPEECH_SKIPPED:36 → DEGRADED:37 → SPEECH:38`，bus degraded 0），**C-270** NFR-1 30 秒硬超时被 `TIMEOUT` 重试（最坏 60s）+ 120s 阶段计时替代，**C-271** `committedMessages` 漏 `SHERIFF_SPEECH` / `LAST_WORDS`（P-R12-D 只回 `done:1`），**C-272** 删 `onSpeechDelta` 接线后全量 123 / 1195 仍绿（M-R12-1）；门禁 typecheck / lint / format:check / build exit 0，全量 unit+client 123 / 1195 + meta 7 / 35，e2e 21 passed，coverage 95.53 / 88.55；探针恢复 md5 一致、工作树 clean；无 commit；详见 §8.116 |
 | 2026-12-17 | v2.233 | RFC-006 Round 6 窄复核（Status → `Reviewed`）：C-265 / C-266 / C-267 均闭合；RFC-006 §1–§5 / AC-15 ~ 22 / §8 已对齐现行 19-action LLM 决策契约，TEST-STRATEGY RFC-006 小节 22 AC / 16 行（v1.36），`DAY_SHERIFF_FINAL_SPEECH` speak/skip 与 `sheriff-final-speech` pending 提示锁实跑打红（1 failed / 27 passed、2 failed / 25 passed），另 schema / kill runoff / sheriff runoff 锁探针 1 failed / 2 或 27 passed；门禁 typecheck / lint / format:check / build exit 0，全量 unit+client 123 / 1195 + meta 7 / 35；探针恢复 SHA-256 一致、工作树 clean；非阻塞 N-R6-1 ~ 3；详见 §8.115 |
 | 2026-12-17 | v2.232 | RFC-006 Round 5 阻塞修复（Status → `Implemented`）：C-265 RFC-006 §1–§5 / AC-15 ~ 22 / §8 证据表按现行 LLM 决策契约同步（19 action + direction、`DecisionContext` / `toAction` 三参与 19 分支映射、6 个 sheriff action、`ready`、PK / 遗言 / 警长归票发言相位、`buildSystemPrompt({personaId,mode})`、`CallMetaPhase`、`maxOutputTokens` 20480 / `LLM_MAX_OUTPUT_TOKENS`、`Rules` 头 RUL-13 ~ 19）；C-266 TEST-STRATEGY RFC-006 小节重写（AC 1–14 回填实际文件 + AC-15 ~ 22 的 8 行 delta，汇总 22 / 16，v1.36）；C-267 补 `DAY_SHERIFF_FINAL_SPEECH` speak/skip 与 `PENDING_HINTS['sheriff-final-speech']` 回归锁（探针 1 failed / 25、2 failed / 25），另新增 `schema.test.ts` 与 6 相位 / vote 分派 / expose 9 相位锁；typecheck exit 0，受影响 8 files / 104 tests、全量 unit+client 123 files / 1195 tests + meta 7 / 35；未改 reviews；详见 §8.114 |
 | 2026-12-17 | v2.231 | RFC-006 Round 5 窄复核（Spec changed 后，Status → `Changes requested`）：只核对 RFC-017 / 018 / 019 / 020 / 022 / 024 与 CR-020 / 021 的 LLM 决策 delta（`kill → WOLF_VOTE`、`ready`、PK / 警长 / 警徽 / 遗言、27 / 18 / 39、19 个 pending + null）；代码 / RULES / 部分新测试一致（探针 M-R5-2 / 3 有牙），但 RFC-006 §2.2–§2.5 与 §5 AC 仍是旧 LLM 决策契约（**C-265**）、TEST-STRATEGY RFC-006 小节仍是旧计划（**C-266**）、`DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 无回归锁（M-R5-1 全量 122 / 1183 仍绿，**C-267**）；门禁 typecheck / lint / format:check / build exit 0，全量 unit+client 122 / 1183 + meta 7 / 35，shared 27 / 18 / 39；探针恢复 SHA-256 一致、工作树 clean；不能恢复 `Reviewed`；详见 §8.113 |

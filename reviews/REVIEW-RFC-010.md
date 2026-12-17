@@ -3397,3 +3397,159 @@ use-stream.ts   0429ecccc6f7055c75429040168bfe6b
 - **非阻塞（测试）**：降级专用 `Last-Event-ID` 重连未加；新用例的正文 / phase 断言可再收紧；`Last-Event-ID = DEGRADED.seq` 会重发同帧（既有 C-96 行为，终态不变）。
 - **非阻塞（文档）**：§8.12:244 与 `turn.ts:131` 的旧顺序；§8.15 / §8.16 已记录当前顺序，但没有显式「已被取代」字样。
 - **无新增 artifact 冲突**：PRD > FEATURES > RULES > RFC 的权威顺序本轮未遇到需要裁决的矛盾。
+
+---
+
+## Round 12 -- 2026-12-17
+
+> 窄复核（Spec changed 后的 Round 12，`/review-rfc 010`）；HEAD `1551dba`，工作树 clean。
+> 范围：只核对 Round 11 之后让 RFC-010 进入 `Spec changed` 的共享契约 / 流式 / 降级 delta 是否与 RFC-010 正文、RULES、代码、测试一致。已关闭的 C-85 ~ C-89 / C-96 / C-97 / C-98 不重开；C-90 ~ C-95 按 Round 11 记录保持非阻塞 Open，本轮不重查。
+
+### 1. 门禁与改动基线
+
+```
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → exit 0
+$ pnpm build → exit 0
+$ pnpm test → unit+client 123 files / 1195 tests passed；meta 7 files / 35 tests passed
+$ pnpm test:e2e → 21 passed
+$ pnpm exec vitest run --project unit --coverage → 103 files / 984 tests passed；95.53% lines / 88.55% branches
+```
+
+- 自 Round 11 的 `c83d8c4` 起，`RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md` 只追加了 24 行（`git diff --numstat = 24 0`），全部落在 §8；§1–§7、AC 表与 Rules 头未动。
+- 生产路径已换：`src/server/game-loop.ts:69` 调 `runGame`（RFC-011 新增的 `src/server/orchestrator.ts`，+1781 行）；`src/server/llm/speak.ts` / `turn.ts` 在 `src/` 中没有任何调用者（grep 仅命中自身与注释）。
+- `2467073` 接上真实模型（thinking / 失败后 `degraded` / 重试 / 取消）；`bff260e` 把日间发言改成 `stream: true` 的 token 级流式；CR-020 的 RUL-22 把到点结算改为 `timeoutActionFor` 默认动作；CR-021 / RFC-026 给 `DEGRADED` 加了可选 `reason` / `phase` / `fallbackText`（`src/shared/events.ts:301-307`、`src/shared/schemas.ts:387-392`）。
+- 共享契约实测 27 phase / 18 action / 39 event；其中新增的发言类事件是 `SHERIFF_SPEECH` 与 `LAST_WORDS`，新增的狼票事件是 `WOLF_VOTE_CONFIRMED`。
+
+### 2. 探针（本轮实跑）
+
+| # | 场景 | 结果 |
+|---|---|---|
+| **P-R12-A** | seed 15（玩家在狼位）推到 `DAY_SPEECH`；`runGame` + 真实 `SseOutputChannel`，首个 AI 发言的 `decide` 调 `onSpeechDelta('你')` / `onSpeechDelta('好')` 后返回 `SPEECH{text:'你好'}` | 首个 SPEECH 是 `seq 36`；总线消息按序为 `thinking:36 / delta:36 / delta:36 / done:36`。token 级流式的生产接线存在、id 等于事件 seq |
+| **P-R12-B** | 同上；首个 AI 白天发言的 `decide` 返回 `{ action: undefined, degraded: true }`（模型失败的形态） | 事件为 `SPEECH_SKIPPED:36{seat:3}` → `DEGRADED:37{seat:3, reason:'model-error', phase:'DAY_SPEECH'}`（**无 `fallbackText`**）→ `SPEECH:38{seat:4}`；总线 **0 条 `degraded`**。没有 ≤10 字短句 |
+| **P-R12-C** | 同上；首个 AI 白天发言的 `decide` 永不返回，`phaseTimers.daySpeechMs=40` | 事件为 `SPEECH_SKIPPED:36` → `DEGRADED:37{reason:'timeout', phase:'DAY_SPEECH'}` → `SPEECH:38`；总线 **0 条 `degraded`**。到点走的是弃权默认动作，不是短句降级 |
+| **P-R12-D** | `committedMessages` 喂 `[SPEECH:1, SHERIFF_SPEECH:2, LAST_WORDS:3]`（均 public） | 只返回 `[{type:'done', id:1, seat:2, text:'a'}]`；`SHERIFF_SPEECH` / `LAST_WORDS` 没有 `done`（刷新 / 重连丢这两类发言终稿） |
+| **M-R12-1** | 删掉 `src/server/orchestrator.ts:861-871` 的 `onSpeechDelta` 接线（`speechPhase ? {...} : {}` 整段），重跑全量 unit+client | **123 files / 1195 tests 仍全绿（exit 0）**；新 token 流式接线没有回归锁 |
+
+### 3. 阻塞项
+
+#### C-268 · RFC-010 正文没有接住 Spec changed 的 delta（文档一致性）
+
+- `git diff --numstat c83d8c4..HEAD -- RFCs/RFC-010...md` = `24 0`：只有 §8 追加，§2.1–§2.4 / §4 / §5 AC 未改。
+- §2.3 `:42-44`、AC-7 `:77`、AC-9 `:79` 仍写「硬超时 → 降级 → ≤10 字短句替代 → `DEGRADED` → 向 UI 推 `degraded`」。生产实测（P-R12-B / C）是 `SPEECH_SKIPPED` + 纯 `DEGRADED` 事件，没有短句、没有 `degraded` 消息。**正文与现行实现相反。**
+- `Rules` 头 `:5` 仍是 `AI-3, AI-7, API-2, UI-3, UI-5, DATA-1`，没有纳入直接约束本轮超时的 **RUL-17**（阶段时长默认 100 / 20 / 120 秒，`RULES.md:252`）与 **RUL-22**（到点硬结算，`RULES.md:247`）。
+- §8.9 `:296-298` 只记 RFC-017 首版：现行 RUL-15 有 `WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED`（`src/shared/events.ts:235-236`），文中没有。§8.10 `:302` 的「50 秒讨论、10 秒投票」已被 RUL-17 的默认值 100 / 20 覆盖（`src/server/config/phase-timers.ts:32-33,37`）。
+- §8.12 `:307-312` 写「模型最终失败或两次动作被拒时**退回脚本动作**」：现行是 `agent.ts:310-326` 返回 `{ action: undefined, degraded: true }`，再由 `orchestrator.ts:897-903` 用 `timeoutActionFor` 的合法默认动作收尾（发言相位是 `SPEECH_SKIP`）；「AI 白天发言前推 thinking」也已扩到 6 个 speech 相位（`orchestrator.ts:263-275,831-833`）。
+- §8.9 / §8.10 的编号与已在用的 §8.9 Round 3 `:197` / §8.10 Round 4 `:210` 重复；§8.3 `:124-131` 与 §8.6 `:161-163` 仍写旧文件清单与「真实 SSE 长连接在 RFC-012 补」（现在是 `PassThrough` 长连接 + `StreamBus`）。
+- RFC-026 的 `e7ec005` 把 `DEGRADED` payload 扩成 `{ seat, reason?, phase?, fallbackText? }`，RFC-010 末尾只有 CR-021「未改 DEGRADED payload」` :314-316`，没有记录这次扩展。
+
+**处理**：把正文（不是只追加 §8 笔记）同步到现行规格：`Rules` 头补 RUL-17 / RUL-22，§2.3 / §5 AC-7/9 按权威裁决改写或标出冲突，§8.9/§8.10 并入现行 RUL-15/17 的口径，修 §8.9/§8.10 编号碰撞，§8.12 改为编排层默认动作，补记 `DEGRADED` payload 扩展与 orchestrator 生产路径。**阻塞 RFC-010。**
+
+#### C-269 · 生产路径的降级不再是「短句 + degraded 提示」，AC-7 / AC-9 不成立
+
+- RFC-011 的 `runGame` 取代 `speak()` 之后，`src/server/llm/speak.ts` / `turn.ts` 在 `src/` 中没有调用者。AC-7 / 8 / 9 / 12 的现有证据（`tests/server/speak.test.ts`、`tests/server/degrade.test.ts`）测的都是这条**不可达**的旧路径；生产由 `orchestrator.ts` 驱动。
+- 模型失败时 `agent.ts:310-326` 返回 `{ action: undefined, degraded: true }`；`orchestrator.ts:897-903` 走 `timeoutActionFor(state, seat)`。`timeoutActionFor` 对 `DAY_SPEECH` / `DAY_PK_SPEECH` 返回 `SPEECH_SKIP`（`:431-434`），对 `DAY_LAST_WORDS` / 警长发言相位也返回 `SPEECH_SKIP`（`:380-385`，经 `defaultActionFor`）。超时同理（`withDeadline` → `timedOut` → 同一默认动作，`:855-876,897-904`）。
+- P-R12-B / C：事件是 `SPEECH_SKIPPED` + `DEGRADED`（无 `fallbackText`），下一席位照常发言；`DEGRADED` 只经 `appendDecisionAudit` 写事件流（`orchestrator.ts:622-638`），**没有一条 `degraded` SSE 消息**。`OutputChannel` 只有 `thinking? / emit / flush`（`src/shared/channels.ts:39-46`），`SseOutputChannel` 也只发 `thinking` / `delta` / `done`（`src/server/channels/sse.ts:20-41`）；全仓唯一 `bus.publish({type:'degraded'})` 在 `speak.ts:114-118`，而它没有生产调用者。
+- 因此 **AC-7 失败**（完整发言没有被 ≤10 字短句替换）、**AC-9 失败**（前端收不到 `degraded` 可见提示）。AC-10 仍成立（`SPEECH_SKIP` 照常推进，P-R12-B/C 的下一席有 `SPEECH:38`）；AC-11 的 `DEGRADED` 事件仍在，但复盘时间线固定文案「系统已用短句替代」（`src/server/replay/snapshot.ts:345-357`）对实际是弃权的轮次是假话。AC-12 的「连续 3 次后向 UI 提示」在生产也没有实现：`markUnstable` 没有调用者，编排层没有连续降级计数。
+- **这是 PRD FR-21 / FEATURES F19 AC2「仍失败则用一句极短发言替代」与 RUL-22「到点按该阶段合法默认动作补齐」之间的口径冲突。** 代码现在按 RUL-22 的 `SPEECH_SKIP` 走；按权威顺序 PRD > FEATURES > RULES，不能静默选 RULES。
+
+**处理**：必须显式裁决。①若按 PRD / FEATURES 恢复：编排层的发言降级改为写入 ≤10 字 `SPEECH`（短句来源 `degradeSentence`）并补发 `degraded` SSE（id 对齐 `DEGRADED.seq`），补 AC-7 / 9 / 12 的生产回归锁；或 ②走 `/manage-changes` 修 FEATURES F19 / PRD FR-21 的验收口径并同步 RFC-010 AC。无论哪条，都要把冲突登记进 `RFCS.md` 的 Open conflicts。**阻塞 RFC-010。**
+
+#### C-270 · NFR-1 的 30 秒硬超时在现行生产路径上没有执行
+
+- `src/server/llm/client.ts:41-47` 把 `TIMEOUT` 放进 `RETRYABLE`，`:140-160` 按 `1 + maxRetries` 循环；默认 `timeoutMs: 30_000`、`maxRetries: 1`（`src/server/llm/config.ts:26-27`）。`tests/server/llm/client.test.ts:342-355` 明确断言超时会产生两条 `TIMEOUT`（`['TIMEOUT','TIMEOUT']`）——第一次 30 秒超时后会再试一次，最坏约 60 秒。
+- 生产 `orchestrator.ts` 的唯一上限是 `phaseBudgetMs` / `withDeadline`（`:564-566,855-874`），`DAY_SPEECH` 等 6 个发言相位默认 120 秒（`phase-timers.ts:37,70,111`）。带 30 秒**总预算**的 `runTurn`（`turn.ts:80-129`）没有生产调用者。
+- NFR-1 要求「硬超时 30 秒后必须按 FR-35 降级」且 RFC-010 §2.3 `:42` 的硬超时口径直接引用它；当前超时后还会重试、且要等阶段计时到点（默认 120 秒）才收尾。**NFR-1 / AC-7 的「单轮硬超时」在现行生产路径上不成立。**
+
+**处理**：把 30 秒总预算接回生产（`decide` 内或编排层按 `startedAt` 限总耗时，超时不再重试），并补「超时不再重试、到 30 秒降级」的回归锁；若产品确认改口径，须走 `/manage-changes` 改 NFR-1 / PRD。**阻塞 RFC-010。**
+
+#### C-271 · `committedMessages` 不映射新发言类型 → 刷新 / 重连丢 `SHERIFF_SPEECH` / `LAST_WORDS` 的 `done`
+
+- `src/server/routes/stream.ts:47-51` 只把 `SPEECH` 映射成 `done`、`DEGRADED` 映射成 `degraded`。RFC-022 / RFC-024 新增的 `SHERIFF_SPEECH`（竞选发言）与 `LAST_WORDS`（遗言）在实时路径会被编排层发出 `done`（`orchestrator.ts:1049-1066` 的 `speechEvent` 查找包含两者），但刷新 / `Last-Event-ID` 重连时 `committedMessages` 不产出这两类消息。
+- P-R12-D 实测：`[SPEECH:1, SHERIFF_SPEECH:2, LAST_WORDS:3]` → 只有 `done:1`。实时与刷新不一致，违反 AC-5「断线后从下一个 seq 继续，不丢失」对新增发言类型的要求。现有 tests/server/stream.test.ts 没有 `SHERIFF_SPEECH` / `LAST_WORDS` 的 committed 用例。
+
+**处理**：`committedMessages` 覆盖 `SHERIFF_SPEECH` / `LAST_WORDS`（建议抽 `isSpeechEvent`，与 `orchestrator` 的终稿查找共用），补这两类的真实刷新 / 重连用例。**阻塞 RFC-010。**
+
+#### C-272 · token 级流式的生产接线没有回归锁
+
+- `bff260e` 之后新增的测试只有 `tests/server/llm/client.test.ts:436-500` 的 `extractSpeechIncrement` 与 `decide` 级 `stream:true`；没有测试跑 `runGame` → `thinking` / `onSpeechDelta` → `output.emit` / `SseOutputChannel` → 真实路由 → `streamReducer`。
+- M-R12-1：删掉 `src/server/orchestrator.ts:861-871` 的 `onSpeechDelta` 整段接线后，unit+client **123 files / 1195 tests 仍全绿**（P-R12-A 证明当前接线是好的，但没有牙）。删掉 `:832` 的 `output.thinking?.()` 也没有测试会红。AC-2 的「逐字渲染」在 `bff260e` 后依赖这条生产接线，TEST-1 要求有能红的自动化证据。
+
+**处理**：补一条编排层 / 路由级流式用例（假 `decide` 调 `onSpeechDelta`，断言 `thinking:seq` → `delta:seq` → `done:seq`，以及 `done.text` 以引擎 `SPEECH` 为准），并对 `thinking` 接线做反向探针。**阻塞 RFC-010。**
+
+### 4. 逐条 AC（只列本轮受影响的）
+
+| AC | Round 11 | Round 12 | 依据 |
+|---|---|---|---|
+| 2 | PASS | **PASS（行为）· 无回归锁** | P-R12-A 证明 `thinking:36 / delta:36 ×2 / done:36`；M-R12-1 全绿 → C-272 |
+| 5 | PASS | **FAIL（新发言类型）** | P-R12-D 丢掉 `SHERIFF_SPEECH` / `LAST_WORDS` 的 `done` → C-271；旧 `SPEECH` 路径未变 |
+| 7 | PASS | **FAIL（生产路径）** | P-R12-B / C 是 `SPEECH_SKIPPED` + `DEGRADED`，没有 ≤10 字短句 → C-269；`speak.ts` 已无生产调用者 |
+| 8 | PASS | **部分** | `decide` 重试 1 次仍在（AC-8 的一半），但 `TIMEOUT` 也被重试 → C-270 |
+| 9 | PASS | **FAIL（生产路径）** | P-R12-B / C 的 `degraded` 消息数为 0；`OutputChannel` 没有 degraded 通路 → C-269 |
+| 10 | PASS | **PASS（skip 也推进）** | P-R12-B / C：`SPEECH_SKIPPED` 后下一席 `SPEECH:38`；但这不是 RFC 写的「短句降级」 |
+| 11 | PASS | **PASS（事件）· 文案失真** | `DEGRADED` 仍在且 `buildReplaySnapshot.degraded` 能取到；但时间线文案固定写「已用短句替代」→ C-269 |
+| 12 | PASS | **FAIL（提示）** | 「第 4 次仍尝试」结构上成立（`decide` 无条件再调）；「连续 3 次降级 → UI 提示」在生产没有接线（`markUnstable` 无调用者）→ C-269 |
+| 1 / 3 / 4 / 6 | PASS | 未重查 | 本轮没有改这些路径的语义；`thinking` 已覆盖 6 个 speech 相位 |
+
+### 5. 五个审查维度
+
+#### 5.1 RFC ADHERENCE —— **FAIL**
+
+Spec changed 之后只追加了 24 行 §8 笔记，§2.3 / §5 的 AC-7 / AC-9 与现行 orchestrator 的生产行为相反（C-268 / C-269）；NFR-1 的 30 秒总预算没有接回（C-270）；新增发言类型没有进入 committed 流（C-271）。
+
+#### 5.2 RULES COMPLIANCE —— **NEEDS WORK**
+
+| 规则 | 结论 |
+|---|---|
+| `API-2` | **FAIL（新发言类型）**：`SHERIFF_SPEECH` / `LAST_WORDS` 的 `done` 不在刷新帧里（C-271）；旧 `SPEECH` 的 id 仍对齐（P-R12-A） |
+| `UI-5` | **FAIL（生产）**：超时 / 模型失败没有 `degraded` 可见提示，只有离线事件流里的 `DEGRADED`（C-269） |
+| `TEST-1` | **FAIL**：AC-2 的新 token 流式接线无回归锁（M-R12-1 全绿，C-272）；AC-7 / 9 的现有测试打在无生产调用者的 `speak.ts` |
+| `DATA-1` | PASS：P-R12-B / C 的 seq 仍连续（36 → 37 → 38）；`DEGRADED` 可折叠 |
+| `ARCH-1` / `ARCH-9` | PASS（未变）：生产仍在服务端编排层推进引擎 |
+| `DOC-1` | **NEEDS WORK**：正文与笔记未记录 orchestrator 接管、token 级流式、`DEGRADED` payload 扩展（C-268） |
+
+#### 5.3 SECURITY —— **PASS**
+
+本轮没有新增对外输入面或密钥路径。流式 `onSpeechDelta` 只把模型正文发给该局 SSE（先经 `SseOutputChannel` → `StreamBus`）；`committedMessages` 仍先过 `isVisibleTo`（`routes/stream.ts:43`）。`DEGRADED` 的 `reason` / `phase` / `fallbackText` 是公开字段，不泄漏隐藏身份。未发现新的 SEC-1 / SEC-5 问题。
+
+#### 5.4 PERFORMANCE —— **N/A（本轮只核对契约一致性与回归锁）**
+
+没有新增性能测量。已知但本轮不重查：`committedMessages` 每次连接扫描全量历史；`PassThrough` 无 backpressure（Round 11 既有观察）。
+
+#### 5.5 MAINTAINABILITY —— **NEEDS WORK**
+
+- `speak.ts` / `turn.ts` 已是无生产调用者的旧路径但仍有整组测试，让 AC-7 / 9 / 12 看起来 PASS（C-269）；`turn.ts:131` 的「DEGRADED 在前」注释与 `stream/bus.ts:9` 的「runTurn 发布」注释已过时。
+- 流式接线的生产集成只有一个纯函数 / 单测层证据（C-272）；`committedMessages` 的类型判断没有与新事件类型共用的 helper（C-271）。
+- `extractSpeechIncrement` 只有一个转义切分用例；`stream:true` 只有一个 happy-path chunk 用例；失败重试时是否重复吐字没有断言（非阻塞建议）。
+
+### 6. 非阻塞（含未重查的旧项）
+
+- `src/server/replay/snapshot.ts:351` 对任何 `DEGRADED` 都写「系统已用短句替代」，与 `SPEECH_SKIPPED` 的实际行为不符（并见 C-269）；`DEGRADED` 流消息也没有带回 `reason` / `fallbackText`。
+- `speak.ts` / `turn.ts` / `degradeEvents` 已成为仅 fixture 使用的旧路径；本轮不要求删除，但注释应标清楚，避免下一个 reviewer 再把它们当生产通道。
+- `markUnstable` 仍无生产调用者（AC-12 的 UI 侧），无连续降级计数。
+- C-92 仍未关闭：`TEST-STRATEGY.md:382-394` 的 RFC-010 小节仍指向不存在的 `tests/e2e/stream.spec.ts` / `tests/server/sse.test.ts` / `tests/server/replay-degrade.test.ts`，且没有新流式 / 新降级 / 新发言类型的计划行。本轮按 Round 11 的非阻塞记录保留，未重查。
+- C-90 ~ C-95 其余项、C-85 ~ C-89 / C-96 / C-97 / C-98 按 Round 11 记录保留，本轮不重查。
+
+### 7. 探针与恢复
+
+- 探针文件 `tests/server/__r12-probe.test.ts` 与 `tests/server/__r12-probe2.test.ts` 已删除（备份在 `/tmp/howl-rfc010-r12-backup/`）。
+- M-R12-1 只改 `src/server/orchestrator.ts` 的 `onSpeechDelta` 段；改前备份 `/tmp/howl-rfc010-r12-backup/orchestrator.ts`，恢复后 `md5` = `81718da21e1ef7174b24b9c3d411c4ba` 与备份一致（**未用 `git checkout`**）。
+- 恢复后 `git status --porcelain` 为空；`pnpm typecheck` / `lint` / `format:check` 复跑 exit 0；`pnpm test` unit+client 123 / 1195 + meta 7 / 35 全绿；`pnpm test:e2e` 21 passed；`git diff --stat` 为空；没有 `git commit`。
+
+### 8. 结论
+
+- **Overall Risk Level: High**
+- **Summary**：Spec changed 之后只给 RFC-010 追加了 §8 笔记，正文的 §2.3 / AC-7 / AC-9 与生产实现相反。RFC-011 的 orchestrator 取代 `speak()` 后，模型失败 / 超时在 `DAY_SPEECH` 走 `SPEECH_SKIP`（没有 ≤10 字短句、没有 `degraded` SSE），P-R12-B / C 实测；NFR-1 的 30 秒总预算被 `TIMEOUT` 重试（最坏 60 秒）+ 120 秒阶段计时替代（C-270）；`committedMessages` 没有映射 RFC-022 / 024 的新发言事件（P-R12-D）；新的 token 级流式接线删掉后全量 123 files / 1195 tests 仍绿（M-R12-1）。**不能恢复 `Reviewed`。**
+- **Blocking Issues**：C-268（正文 / Rules 头 / 编号与旧笔记未同步）、C-269（生产降级不是短句 + 无 degraded 提示；FEATURES F19 与 RUL-22 的冲突需裁决）、C-270（NFR-1 30 秒硬超时未执行）、C-271（新发言类型的 committed `done` 缺失）、C-272（token 流式生产接线无回归锁）。
+- **Improvement Suggestions**：见 §6（`DEGRADED` 文案、旧路径注释、C-92 的 TEST-STRATEGY 小节）。
+- **Suggested status**：**`Changes requested`**。
+
+### 9. Open conflicts（登记到 `RFCS.md` §8.116）
+
+- **C-268（阻塞，Round 12）**：RFC-010 正文 / AC / Rules 头未接住 Spec changed 的共享契约、流式与降级 delta；§8.9 / §8.10 编号碰撞、50 / 10 秒与「退回脚本动作」已过时。
+- **C-269（阻塞，Round 12）**：生产 orchestrator 的失败 / 超时降级是 `SPEECH_SKIP` + `DEGRADED` 事件，没有 ≤10 字短句与 `degraded` SSE；AC-7 / AC-9 不成立。**PRD FR-21 / FEATURES F19 AC2 与 RUL-22 的默认动作口径需要显式裁决（管理变更或恢复短句降级），不能静默二选一。**
+- **C-270（阻塞，Round 12）**：NFR-1 的 30 秒硬超时在生产未执行（`TIMEOUT` 重试 + 120 秒阶段截止）。
+- **C-271（阻塞，Round 12）**：`committedMessages` 缺 `SHERIFF_SPEECH` / `LAST_WORDS` → 刷新 / 重连丢 `done`。
+- **C-272（阻塞，Round 12）**：token 级流式的生产 `onSpeechDelta` / `thinking` 接线无回归锁（M-R12-1 全绿）。
+- **未重查**：C-85 ~ C-89 / C-96 / C-97 / C-98 已关闭；C-90 ~ C-95 保持 Round 11 的非阻塞记录。
