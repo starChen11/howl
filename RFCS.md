@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.260 · 来源 `PRD.md` v0.13 / `FEATURES.md` v1.7 / `RULES.md` v1.16 · 最后更新 2026-12-17
+> 版本 v2.261 · 来源 `PRD.md` v0.13 / `FEATURES.md` v1.7 / `RULES.md` v1.16 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -68,7 +68,7 @@
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-025 后本地为非默认 fallback） | F65 | Large | Implemented |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Implemented |
-| [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Implemented |
+| [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 
 **复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 15、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 30 个 RFC。
 
@@ -76,6 +76,7 @@
 > Round 7 窄复核（§8.133，C-297 / C-298）后按 lead 裁决收口：B 验收只归 RFC-029，RFC-027 从 `Changes requested` → `Implemented`，前置环解除；详见 §8.134。
 > Round 8 窄复核（§8.135）：C-297 / C-298 均 Closed，无新阻塞，RFC-027 Status → `Reviewed`。
 > 2026-12-17 CR-025：默认 AI 语音改为火山引擎 Seed TTS 3.0 云端（RFC-030，**Implemented 待 reviewer**）；本地 MLX CosyVoice 3 保留为非默认 developer fallback。RFC-027 / RFC-029 的验收口径按 CR-025 修改后一并回升 `Implemented`（待 reviewer）；**20 条 vpack→Seed 声线映射未补齐，`VOLC_TTS_VOICE_ID` 单声线兜底，F65 AC2 尚未验收**。详见 [`changes/CHANGE-REQUEST-025.md`](changes/CHANGE-REQUEST-025.md) 与 §8.138。
+> 2026-12-17 RFC-030 Round 1 首次评审：**RFC-030 → `Reviewed`**（仅 RFC-030 的 9 条 AC，按 CR-025 的缩放口径；**F65 AC2 互异声线仍因 20 条映射未补齐而未验收，不因 RFC-030 Reviewed 而关闭**）。F65 仍未全部完成；详见 §8.139 与 [`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md)。
 
 ---
 
@@ -1932,10 +1933,15 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 > **验收口径变化**：RFC-027 / RFC-029（原 Reviewed）的本地 sidecar / `audio/wav` 验收限定为显式本地 fallback，验收归属与状态先 `Spec changed`、随本轮实现收口回 **Implemented（待 reviewer）**；PRD v0.13（FR-44/49/50、D58、D55/D57 补注）、FEATURES v1.7（F65、F60 AC5）、RULES v1.16（新增 SEC-8、RUL-24 云端口径）、TEST-STRATEGY v1.47（新增 `## RFC-030` 9 AC / 9 行全部 existing）同步。**20 条 vpack→Seed 声线映射未提供（`SEED_TTS_VOICE_MAP` 为空、TODO），全部 vpack 回退 `VOLC_TTS_VOICE_ID` 单声线，F65 AC2 互异声线尚未验收，不能宣称全部 AC 通过**。
 > 验证：typecheck / lint / format:check exit 0；unit+client **135 files / 1342 tests passed**；meta **9 files / 50 tests passed**（含 build 扫描）；真实 1 条 `.env` 冒烟 `audio/mpeg` 18285 bytes、约 808ms（不输出 key）；`trace-check.py` 0 FAIL。证据见 RFC-030 §12、CR-025 §8。
 
+### 8.139 RFC-030 Round 1 首次评审（2026-12-17）
+
+> 由 `/review-rfc 030` 执行；完整证据见 [`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md) Round 1。评审对象 HEAD `1578ffd`。门禁 typecheck / lint / format:check / build exit 0；探针前 `pnpm test` unit+client **135 files / 1342 tests** + meta **9 files / 50 tests**（exit 0）；`trace-check.py` 0 fail / 15 warning。**9 条 AC 按 CR-025 的缩放口径全过**；M1–M11 变异全部打红，D1/D3/D4/D5 诊断绿：路径编码、无尾换行残行、缓存键无 key、64 条上限缺回归锁（N1–N4）；N5 读体超时无自动锁（本机 HTTP 探针确认 TTS_TIMEOUT）；N6 早失败未 cancel 响应体。**F65 AC2「8 个 AI 互异声线」仍因 20 条 vpack→Seed 映射未提供而未验收；RFC-030 Reviewed 不等于 F65 全部通过**。无阻塞 → Status = `Reviewed`；探针 SHA-256 恢复、工作树 clean、无 commit。e2e 两次尝试均为环境超时（15.3m page setup / 15s 舞台未推进），RFC-030 无客户端/引擎 diff，未作为判定依据；探针后复跑因宿主机负载出现超时（meta `voice-pack-import` python ETIMEDOUT、unit+client 2 failed / 1340、耗时 991s / 968s），首轮完整 1342+50 全绿为基线，如实记录。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.261 | RFC-030 Round 1 首次评审（Status → `Reviewed`）：9 AC 按 CR-025 缩放口径通过（默认云端 / 官方契约 / JSONL 拼接 / 超时 503 / 缓存 / key 隔离 / 映射缺口 / 本地 fallback / 文档）；M1–M11 打红，D1/D3/D4/D5 暴露 4 个非阻塞测试缺口 + N5/N6；**F65 AC2 互异声线仍因 20 条映射未补齐而未验收，不因 Reviewed 关闭**；e2e 两次环境超时如实记录；详见 [`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md) Round 1 |
 | 2026-12-17 | v2.260 | 按 CR-025 新增 RFC-030（火山引擎 Seed TTS 3.0 云端 provider，Status → Implemented）：默认云端 JSONL 流式解析 base64 audio 拼为 audio/mpeg、`X-Api-Key`、超时 503 / 缓存 / key 隔离；本地 MLX 保留非默认 developer fallback；RFC-027 / RFC-029 验收口径改云端口径并回 Implemented（待 reviewer）；PRD v0.13 / FEATURES v1.7 / RULES v1.16（SEC-8）/ TEST-STRATEGY v1.47；**20 条 vpack→Seed 映射未完成、`VOLC_TTS_VOICE_ID` 单声线兜底、F65 AC2 未验收**；门禁 typecheck/lint/format exit 0、unit+client 135/1342、meta 9/50、真实 1 条冒烟 18285B audio/mpeg 808ms；未改 reviews、未启动独立评审 |
 | 2026-12-17 | v2.259 | RFC-029 Round 1 首次评审（Status → `Reviewed`）：14 AC 全过；真实 WAV/manifest、20/20 日语 Whisper 复验、每局 8 抽 8 无重复/稳定、sidecar 双后端寻址与白名单、旧 12 档回退、安全隔离与 23 条 e2e 均通过；M1–M10 变异打红，M11 暴露 AC5 仅覆盖 playerSeat=1 的非阻塞测试缺口；N2–N4 非阻塞；详见 [`reviews/REVIEW-RFC-029.md`](reviews/REVIEW-RFC-029.md) Round 1 |
 | 2026-12-17 | v2.258 | RFC-029 实现（Status → Implemented，待评审）：`voice-pack/` 20 条实际 WAV+manifest（离线 Whisper 自动转写，实际为日语；新增 C-299，lead 裁决按实际语言）、`voice-pack.ts` 加载校验与每局 8 抽 8、`buildApp` 一次加载/坏包降级、路由与两个 sidecar 的 vpack 寻址、旧 12 档兼容；补 6 个测试文件并回填 TEST-STRATEGY v1.46 全部 existing；门禁 typecheck / lint / format:check、unit+client 134/1325、meta 9/50、e2e voice-tts 1 passed、真实 MLX CosyVoice 3 冒烟两样本；未改 reviews |
