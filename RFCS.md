@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.252 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.253 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -67,8 +67,9 @@
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
+| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 参考音频声线档案（RFC-027 里程碑 B） | F65 | Large | Planned |
 
-**复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 022）、Medium 14、Low 3；另有 RFC-025 Large 1。
+**复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 13、Large 6（018 / 019 / 022 / 025 / 027 / 029）、Low 3、Small 1（021）；共 29 个 RFC。
 
 ---
 
@@ -100,9 +101,11 @@
 | RFC-022 | 002, 003, 004, 006, 007, 012, 014, 020, 021 | — |
 | RFC-023 | 014, 022 | — |
 | RFC-024 | 004, 022 | — |
-| RFC-025 | 011, 012, 018 | — |
+| RFC-025 | 011, 012, 018 | 027, 028, 029 |
 | RFC-026 | — | — |
-| RFC-027 | 025 | — |
+| RFC-027 | 025 | 029 |
+| RFC-028 | 025 | — |
+| RFC-029 | 025, 027 | — |
 
 **可并行分支**（顺序实现时无意义，多人协作有用）：
 
@@ -1890,6 +1893,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.253 | 新增 RFC-029（F65 AC4 / RFC-027 里程碑 B：参考音频声线档案）：上传 UI 与三项声明、WAV-only / 5–30 s 校验、用户转写、本地目录与元数据、按人格绑定、`vref-` voiceId 与同一 sidecar `/synthesize` 的衔接、删除与失效回退；索引与依赖表补 029（并补 028 缺行）；TEST-STRATEGY 新增 RFC-029 小节（14 AC / 14 行，planned）并补总览漏列；trace-check 0 FAIL |
 | 2026-12-17 | v2.252 | RFC-021 Round 2 窄复核（Status → `Reviewed`）：C-291 ~ C-296 全部 Closed——启动前 `loadPhaseTimers()`（真进程 3 例 + 构建产物 exit 1）；9 个原 env 正向 / 非法 + `GameLoop` env → `timeoutMs`；PK / 重投 37 vs 30、PK / 警长发言逐发言人重置；App / NightAction 服务端 remaining、未 ready 整轮；`DAY_SHERIFF_RESULT` 自动相位 + 27 分区；RFC / TEST-STRATEGY 10 AC / 10 行（354 / 276）；P1 ~ P10 全部打红（删除 / 隐藏 / 读错 / 忽略 / 加倒计时均至少 1 failed）；门禁 typecheck / lint / format:check / build exit 0，unit+client 130 / 1273 + meta 7 / 35，coverage 107 / 1047（95.53 / 88.75 / 98.63 / 96.56），e2e 23 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.132 |
 | 2026-12-17 | v2.251 | RFC-021 Round 1 阻塞修复（Status → `Implemented`）：C-291 启动入口监听前 `loadPhaseTimers()` + `startup.test.ts`（真实进程 exit 1）；C-292 9 个原 env 正向 / 非法 table-driven + `GameLoop` env → `input.read.timeoutMs` 锁；C-293 PK / 重投 37s vs 30s 区分与 PK 逐发言人重置；C-294 App / `NightAction` 服务端 timer、未 ready 整轮 + ready 后 override 37；C-295 `DAY_SHERIFF_RESULT` 自动相位 + 27 相位分区；C-296 RFC-021 §2.1 / §3 / 10 AC / Rules 头与 TEST-STRATEGY 重写（10 AC / 10 行，合计 354 / 276），新增 `timeout-action.test.ts`；typecheck exit 0，unit+client 130 files / 1273 tests；未跑 e2e；详见 §8.131 |
 | 2026-12-17 | v2.250 | RFC-021 Round 1 首次评审（Spec changed 后，Status → `Changes requested`）：AC5 非法 env 启动不失败（P-ENV）；AC2 原 env 覆盖 / 实际等待、AC4 PK / 重投字段与 PK 逐发言人、AC3 `DAY_SHERIFF_RESULT`、前端服务端 timer / 未 ready 整轮均无锁（M2–M10）；RFC-021 正文 / AC / Rules 头 / TEST-STRATEGY 仍是旧规格（C-291 ~ C-296）；门禁 typecheck / lint / format:check / build exit 0，unit+client 128 files / 1230 tests + meta 7 / 35，coverage 95.53 / 88.75 / 98.63 / 96.56，e2e 23 passed，selfplay 2 局；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.130 |

@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.42 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.251 · 最后更新 2026-12-17
+> 版本 v1.43 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.253 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -137,9 +137,12 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
 | RFC-025 语音播报同步与 Galgame 界面 | 10 | 10 | 0 |
-| **合计** | **354** | **276** | **6** |
+| RFC-026 第二轮体验报告后的修复 | 11 | 11 | 0 |
+| RFC-027 AI 发言真人声线与人格语境演绎 | 8 | 9 | 1 |
+| RFC-029 参考音频声线档案（RFC-027 里程碑 B） | 14 | 14 | 1 |
+| **合计** | **387** | **310** | **8** |
 
-**覆盖率**：354 / 354 条验收标准都有对应的测试行（按逐节表格重算；原 300 / 300 与旧总计 310 / 217 是前几轮漏更的旧值；本轮重写 RFC-021 小节后 349 → 354、271 → 276）。
+**覆盖率**：387 / 387 条验收标准都有对应的测试行（按逐节表格重算；本轮补入总览此前漏列的 RFC-026 / RFC-027、新增 RFC-029：354 → 387、276 → 310、人工 6 → 8）。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -579,6 +582,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.43 | 新增 RFC-029 小节（14 AC / 14 行，planned，F65 AC4）；补总览此前漏列的 RFC-026 / RFC-027 并加 RFC-029，合计 354 / 276 / 6 → 387 / 310 / 8；RFCS 引用 v2.253 |
 | 2026-12-17 | v1.42 | RFC-021 Round 1 阻塞修复回填（C-291 ~ C-296）：按现行 19 env / 21 个有时长相位 / 6 个自动相位重写 RFC-021 小节为 10 AC / 10 行（含 9 个 sheriff env、`HOWL_LAST_WORDS_MS`、CR-020 的 RUL-22 / RUL-23 delta 与前端服务端 timer）；总览 5 / 5 → 10 / 10，合计 349 / 271 → 354 / 276 |
 | 2026-12-17 | v1.41 | RFC-014 Round 4 阻塞修复回填（C-286）：按更新后的 19 条 AC 重写 RFC-014 小节为 19 行，删除不存在的两个旧计划文件，补 `replay-thoughts` / `replay-i18n` / `sheriff-integration` / `last-words` / `spectator` 的 410 重开锁与 AC-16 `countedVotes` 锁；总览 14 / 6 → 19 / 19，合计 344 / 258 → 349 / 271 |
 | 2026-12-17 | v1.40 | RFC-012 Round 8 阻塞修复回填（C-284）：AC-9 删去「可键盘访问」，席位改为只读展示（`disabled` + `aria-label`）；补 1023px 单列的 e2e 计划；AC-19 心跳客户端锁（`turn-status.test.tsx`）写入计划；清理「31 delta」笔误 |
@@ -821,3 +825,26 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 7 | 既有 `voice-gate.test.ts`、`voice-stage.test.tsx`、`turn-gate.test.ts` 与 e2e 回归全绿（Chromium 16 + Firefox 2 通过；已补装缺失的 Firefox binary） | 回归 | existing | Must |
 | 8 | `tests/e2e/voice-tts.spec.ts`：fake TTS 走「发言 → synthesize → <audio> 播放 → 下一条」 | e2e | existing | Should |
 | 9 | 真实 CosyVoice 3 benchmark：MLX 8-bit 稳定后 3.6s 音频/3.8–4.0s，RTF≈1.05（首次 11.5s）；RSS 2.4GB；4-bit 跑飞、OOM 已排除 | manual | partially | Should |
+
+## RFC-029: 参考音频声线档案（RFC-027 里程碑 B）
+
+> v1.43 新增：RFC-029 为 `Planned`，本节新测试全部 `planned`；只有复用既有回归的 AC-14 标 `existing`。14 条 AC / 14 行；F65 是 Should，优先级均为 Should。
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/server/voice-reference-routes.test.ts`：`buildApp` inject 合法上传 → 201、`id` 匹配 `vref-<uuid>`、`GET /api/voice-profiles` 可列出；响应不含 `ownerSessionId`、路径或音频字节。`tests/server/voice-reference-store.test.ts`：临时目录的 `reference.wav` 与上传逐字节相等、`sha256` 相符，`meta.json` 含 §3.1 全字段、`boundPersonaId: null` | integration | planned | Should |
+| 2 | `tests/server/voice-reference-store.test.ts` + `voice-reference-routes.test.ts`：5.000 s / 30.000 s 通过；4.999 / 30.001 s → 422 `VOICE_PROFILE_DURATION_OUT_OF_RANGE`；mp3 字节 / 8-bit / stereo / 8 kHz / 96 kHz → 415 `VOICE_PROFILE_FORMAT_UNSUPPORTED`；全零 → 422 `VOICE_PROFILE_SILENT`；>4 MiB 或 JSON >6 MiB → 413 `VOICE_PROFILE_TOO_LARGE`；缺字段 / 超长 → 400 `VOICE_PROFILE_INVALID_BODY`；第 11 个 → 409 `VOICE_PROFILE_LIMIT_REACHED`；注入写盘失败 → 503 `VOICE_PROFILE_STORAGE_FAILED`。每个拒绝后没有目录/列表项或半成品 | unit + integration | planned | Should |
+| 3 | `tests/server/voice-reference-routes.test.ts`：三个 consent 分别 false（`rightToUse` / `notPublicFigure` / `singleSpeakerNoAccompaniment`）→ 各自 422 `VOICE_PROFILE_CONSENT_REQUIRED` / `VOICE_PROFILE_PUBLIC_FIGURE` / `VOICE_PROFILE_NOT_SINGLE_SPEAKER`，且目录与列表均为空 | integration | planned | Should |
+| 4 | 同上：缺 / 空白 / 501 字 `transcript` → 400 `VOICE_PROFILE_INVALID_BODY`；通过后列表回显 trim 原文；`tests/security/voice-reference-isolation.test.ts`：模块不 import / 调用 ASR、Whisper 或转写服务，`/synthesize` 请求无 transcript | integration + security | planned | Should |
+| 5 | `tests/server/voice-reference-routes.test.ts`：第二会话 cookie 的列表不含第一会话档案；第二会话对第一会话的 id 做 `PUT .../binding`、`DELETE .../binding`、`DELETE /api/voice-profiles/:id` 都 404 `VOICE_PROFILE_NOT_FOUND`（与随机 id 相同响应），原会话仍正常 | integration | planned | Should |
+| 6 | 同上：`PUT .../binding {gameId, seat}` 到 AI 座位 200，`boundPersonaId === state.seats[seat].personaId`；玩家席位 / 非法 seat → 400 `VOICE_PROFILE_BINDING_INVALID`；跨会话 game → 404、已释放 → 410 `GAME_EXPIRED`；同人格换档自动解绑旧档、同档改绑离开旧人格；`DELETE .../binding` 幂等 200；换绑后下一次合成即用新 voiceId（无旧解析缓存） | integration | planned | Should |
+| 7 | `tests/server/voice-reference-synth.test.ts`：绑定后原 `POST /api/games/:id/voice/synthesize` 返回 200 `audio/wav`；注入 `fetch` 捕到 sidecar 请求的 `voiceId === profile.id`、`text` 为事件文本、`instruction` 与未绑定时逐字段相等；未绑定回 `voice-<persona>`；可见性 403 / 不存在 404 / 玩家自己 400 均不变 | integration | planned | Should |
+| 8 | 同上 fake sidecar：`/synthesize` 请求体只有 `{text, voiceId, instruction}`（无 transcript）；`vref-` 路径只接受 `HOWL_VOICE_PROFILES_DIR/<id>/reference.wav`，非法 id 400、sidecar 解析失败 404 → Node 现有 `TTS_ERROR` → 503（解析阶段已发现缺档按 AC-11 先回退内置）；`DELETE /references/:id` 只清 sidecar 内存缓存。**人工**：起真实 CosyVoice 3 sidecar 用一段不入库的真人 WAV 跑一次并记 Implementation Notes（模型 1.3 GB，不能进自动套件） | integration + manual | planned | Should |
+| 9 | `tests/security/voice-reference-isolation.test.ts` + 扩 `voice-isolation.test.ts`：`src/shared` 无 `voiceId`/`voiceProfile`/`HOWL_TTS`；`src/server/ai` 与 prompt 无 `vref-`/`reference.wav`/`transcript`/`HOWL_VOICE_PROFILES_DIR`；`tests/meta/build.test.ts` 新增 `dist/client` 不含这些串；`app.inject` 直接 GET `.../reference.wav` → 404；事件类型集合/投影无档案字段；日志 spy 无转写或音频 | security | planned | Should |
+| 10 | `tests/server/voice-reference-routes.test.ts`：DELETE 后整个档案目录不存在、列表与绑定消失、重复/他人删除 404；`tests/server/voice-tts.test.ts` 注入缓存：先合成制造该 voiceId 缓存，删除后该缓存失效；sidecar 离线时删除仍 200，且 fake fetch 见到 `DELETE /references/:id` | integration | planned | Should |
+| 11 | `tests/server/voice-reference-synth.test.ts`：解绑 / 删档 / 手动删 `reference.wav` / 坏 `meta.json` → 解析回内置 `voiceId` 而不 500；`tests/server/voice-synth-route.test.ts` 与 `tests/client/voice-stage.test.tsx` 的既有 503 → 浏览器语音 → `off` 回退保持通过；状态、事件流、VoiceGate/TurnGate 计数不变 | integration + client | planned | Should |
+| 12 | `tests/server/voice-reference-store.test.ts`：同一个临时根目录重建 store / `buildApp` 后列表、转写、绑定与 `vref-` 解析仍在；缺 `meta.json`、坏 JSON、缺 `reference.wav` 不崩且只影响该档；不同临时根互不可见；store 由参数注入、无模块级全局 | integration | planned | Should |
+| 13 | `tests/client/voice-profile-panel.test.tsx`：设置内「音色档案」入口；只有 WAV 的文件输入、`label`、`transcript`；三个确认框初始全为 false，未齐备时提交禁用；mock API 返回 415/422 时显示对应中文错误且列表不新增；成功后列表可绑当前对局 8 个 AI 座位 / 解绑 / 二次确认删除；user-event 键盘走通，控件有可访问名称 | client | planned | Should |
+| 14 | 既有回归：`tests/server/voice-profiles.test.ts`（`VOICE_PROFILES` 12 项及映射）、`voice-tts.test.ts`、`voice-synth-route.test.ts`、`tests/client/voice-stage.test.tsx`、`tests/e2e/voice-tts.spec.ts` 全绿；未绑定时合成请求与 RFC-027 逐字段一致（可加在 `voice-reference-synth.test.ts`） | regression | existing | Should |
+
+**测试数据与替身**：计划新增 `tests/helpers/wav.ts` 在内存生成 PCM WAV 缓冲区（5.000 s / 30.000 s 边界、4.999 / 30.001 s、全零、8-bit、立体声、采样率越界）；真人和真实声纹样本不入库。每个测试用 `mkdtemp` 建临时 `HOWL_VOICE_PROFILES_DIR`，结束后清理。sidecar 用注入的 `fetchImpl` / fake HTTP 断言请求与缓存清理，不加载模型、不联网（沿用 RFC-027 的测试替身）；真实 CosyVoice 3 冒烟（AC8）因 1.3 GB 模型与本地 M2 运行环境不能进自动套件，只在实现验收时人工跑一次并写入 Implementation Notes；听感相似度属主观检查，不设为自动门禁。前置只有已 `Reviewed` 的 RFC-025 / RFC-027。
