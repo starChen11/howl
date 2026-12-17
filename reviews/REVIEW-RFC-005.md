@@ -456,3 +456,132 @@ Round 1 的三条阻塞与 500 字测试缺口全部关闭：B1 的第二夜夜�
 - **Summary**：Round 1 的三条阻塞与 500 字截断缺口全部关闭。四项复核的主断言都有会变红的回归锁（B2 的 `runoff` / `lynched` 防御性清理没有独立断言，见 C-39）；额外端到端探针确认第二夜夜聊可以走完并接上狼刀、自曝后的完整崩溃序列不再崩溃。没有发现新的阻塞项，只剩注释、文档与一处防御性清理的测试空白。
 - **Blocking Issues**：无。
 - **状态**：`RFCS.md` → `Reviewed`；C-35 / C-36 / C-37 关闭，C-38 的 ③ 关闭。
+
+---
+
+## Round 3 -- 2026-12-17（Spec changed 后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-005-r3`，全新上下文；未参与 RFC-005 的实现或此前轮次评审。
+> **评审时 HEAD**：`b9a6b1d`（`docs(review): RFC-004 reviewed after contract-doc sync`）；评审前与探针恢复后 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只核对导致 RFC-005 自 Round 2 后 `Spec changed` 的共享契约 / 引擎变更——RFC-018 / RUL-14 的限时聊天室（同一狼可发多条 `WOLF_CHAT`、`WOLF_READY`、`WOLF_READY_MARKED`、`wolfReady`）、RFC-017 / RFC-019 的狼队投票契约、RFC-020 的 PK 期自曝、RFC-022 的竞选期 / 警长自曝、`1c7240f` 的「自曝立即出局」（`PLAYER_DIED cause='self-expose'` + `checkWin`）、RFC-024 之后的现行 27 phase / 18 action / 39 event 共享契约——是否与 RFC-005 正文、RULES、代码和测试一致。**Round 1–2 已关闭的 C-35 / C-36 / C-37 及 C-38 / C-39 的已关闭项不重查。**
+> **结论**：**Changes requested · Overall Risk Level: Medium。不能恢复 `Reviewed`。** 现行代码 / RULES / 测试彼此一致，新契约也有会变红的回归锁；但 **RFC-005 的 §2.2 / §2.3 / §4 / §5 / §8 与 `TEST-STRATEGY.md` 的 RFC-005 小节仍是 2026-11-18 的旧规格**，与 RULES（RUL-4 / RUL-14）和现行引擎直接矛盾。这是文档阻塞，不重开已通过的 RFC-018 / 020 / 022。
+> 权威顺序：`PRD.md > FEATURES.md > RULES.md > RFC > 计划`。
+
+### R3.1 门禁实跑（真实）
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `b9a6b1d`，评审前工作树 clean。以下为本轮实跑（非转述）：
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → 客户端 + 服务端 build OK（exit 0）
+
+$ pnpm exec vitest run --project unit \
+    tests/engine/wolf-chat.test.ts tests/engine/self-expose.test.ts \
+    tests/engine/visibility.test.ts tests/engine/sheriff.test.ts \
+    tests/server/strengthen.test.ts tests/server/wolf-chat-room.test.ts
+  → Test Files  6 passed (6) · Tests  96 passed (96)（exit 0）
+
+$ pnpm test
+  → unit+client: Test Files  120 passed (120) · Tests  1173 passed (1173)
+  → meta:        Test Files    7 passed (7)   · Tests    35 passed (35)
+  → exit 0
+
+$ pnpm exec tsx -e "…PHASES/ACTION_TYPES/GAME_EVENT_TYPES…"
+  → 27 18 39（PHASES.length / ACTION_TYPES.length / GAME_EVENT_TYPES.length）
+```
+
+未跑 e2e / selfplay / coverage：本轮只读既有契约、未改运行时；窄复核沿用 Round 1–2 已记录的基线。以上计数与 `RFCS.md` v2.224 交付的 120 files / 1173 tests + meta 7 / 35 一致。
+
+### R3.2 对账：现行契约 vs RFC-005 正文
+
+自 Round 2 的归档提交 `2e4107e` 到本轮 HEAD，RFC-005 正文只追加了 **9 行、删 0 行**（`git diff --numstat 2e4107e..HEAD -- RFCs/RFC-005-wolf-self-expose-and-night-chat.md` = `9 0`：§8.10 的 4 行 RFC-018 说明 + CR-021 两行），§2 / §4 / §5 一行都没有改。现行 27 / 18 / 39 由 RFC-001 Round 6 定死（`src/shared/domain.ts:48-77`、`src/shared/actions.ts:16-35`、`src/shared/events.ts:228-307`），其中有 `WOLF_READY`、`WOLF_READY_MARKED` 与 `wolfReady`。
+
+| # | 现行共享契约 / 引擎（证据） | RFC-005 正文现状（证据） | 判定 |
+|---|---|---|---|
+| 1 | RUL-14 把夜聊定为**限时聊天室**：狼可发任意条消息（`RULES.md:255`）。`wolfChat` handler 不做「每狼一条」限制，只追加 `WOLF_CHAT_POSTED`（`src/engine/phases/wolf-chat.ts:28-56`）；`tests/engine/wolf-chat.test.ts:61-71` 验证同一狼连发两条、相位不动。 | `:37`「每个存活狼人提交且仅提交**一条** `WOLF_CHAT`（`text` 可为空串…）」；`:39`「**当所有存活狼都提交过一条后**，阶段推进到 `NIGHT_WOLVES`」；§8.2 `D-2 :131` 同义。 | **直接矛盾**（RUL-14 / RFC-018） |
+| 2 | 现行动作有 `WOLF_READY`（`src/shared/actions.ts:24`），事件有 `WOLF_READY_MARKED`（`src/shared/events.ts:252`），状态有 `wolfReady?: SeatId[]`（`src/shared/domain.ts:197`）；**所有存活狼都准备**才 `PHASE_CHANGED → NIGHT_WOLVES`，重复准备 → `ALREADY_READY`（`src/engine/phases/wolf-chat.ts:58-93`）；`tests/engine/wolf-chat.test.ts:85-112` 锁「全员准备才推进」。 | RFC-005 全文没有 `WOLF_READY` / `WOLF_READY_MARKED` / `wolfReady`；`:133` 的 `D-4` 仍说「夜聊重复提交返回 `ALREADY_SPOKEN`」（现行 `wolf-chat` 不再拒绝重复发言；`ALREADY_SPOKEN` 现在只用于发言类拒绝）。 | **契约与状态缺失**（RFC-018 / 共享契约） |
+| 3 | HTTP 路由在写事件之前拒绝空白 `WOLF_CHAT`：`EMPTY_WOLF_CHAT`（`src/server/routes/games.ts:487-497`；`tests/server/strengthen.test.ts:452-483`）。引擎层 `text:''` 仍可写一条消息，但**不准备、不推进**（准备只由 `WOLF_READY` 触发）。 | `:37`「`text` 可为空串，表示『我先听』」；`:90` AC-8「`WOLF_CHAT` 的 `text` 为空串时同样算提交，阶段照常推进」；§8.2 `D-2 :131`、§8.6 `:169` 仍以 PASS 记录。 | **直接矛盾**（RFC-018 Round 1 B3） |
+| 4 | `SELF_EXPOSE` 现行允许在 9 个相位：`DAY_SPEECH` / `DAY_VOTE` + 6 个 `DAY_SHERIFF_*`（`SIGNUP` / `SPEECH` / `WITHDRAW` / `VOTE` / `PK` / `RUNOFF`）+ `DAY_PK_SPEECH`（`src/engine/transitions.ts:35-40,50,52,54`；RFC-022 §2.2 `:120`、RFC-020 §2 `:21`、RFC-022 §4.2 `:282`）。 | `:46`「`SELF_EXPOSE` 允许在 `DAY_SPEECH` 与 `DAY_VOTE` **两个**阶段提交」；AC-10 `:92` 同义。 | **范围过期**（RFC-020 / RFC-022 delta） |
+| 5 | 自曝现在**立即出局**：`applyEffects(kill)` + `PLAYER_DIED { seat, cause: 'self-expose' }`（`src/engine/phases/self-expose.ts:70-91`），`RULES.md:237` 的 RUL-4 就是「自曝者**立即出局**」；`tests/engine/self-expose.test.ts:134-146` 断言自曝后存活数 `before - 1`、`alive === false`、有 `PLAYER_DIED`。`PLAYER_DIED.cause` 联合与 RFC-001 §2.3 也含 `'self-expose'`。 | `:50-52` 的结算三步只写 `SELF_EXPOSE` 与相位，**没有死亡 / `PLAYER_DIED`**；`:95` AC-13「自曝不改变存活计数，因此不触发任何 `WIN_CHECK` 结论变化」；§8.6 `:174` 仍写 PASS「自曝前后存活计数相同」。 | **直接矛盾**（RUL-4 / `1c7240f`） |
+| 6 | 自曝后还要走 `checkWin`，未终局才继续：胜负已分 → `GAME_ENDED`（`src/engine/phases/self-expose.ts:92-96`，RUL-1）；**竞选期**自曝 → `SHERIFF_ELECTION_FAILED { reason: 'self-exposed' }` → `DAY_ANNOUNCE`（`:25-35`；`tests/engine/sheriff.test.ts:698-714`）；**警长**自曝 → `DAY_BADGE_TRANSFER`（`:36-41`；`tests/engine/sheriff.test.ts:825-900`）；其余才 `NIGHT_WOLF_CHAT`。 | `:52`「`phase` 直接进入 `NIGHT_WOLF_CHAT`」、`:77`「自曝后进入的下一阶段是 `NIGHT_WOLF_CHAT`」、AC-5 `:87`、AC-10 `:92` 都写无条件进夜聊；全文没有 `SHERIFF_ELECTION_FAILED` / `DAY_ANNOUNCE` / `DAY_BADGE_TRANSFER` / `GAME_ENDED`。 | **直接矛盾**（RFC-022 / RUL-1） |
+| 7 | 现行共享契约规模为 **27 phase / 18 action / 39 event**（本轮 `tsx` 实测），新增 `WOLF_READY` 等由 RFC-001 Round 6 登记在 §2.3 / §8.9；`src/shared/events.ts:252-253` 的 `WOLF_READY_MARKED` / `WOLF_CHAT_POSTED` payload 未变。 | RFC-005 §8.10 `:209-212` 只有 4 行 RFC-018 说明，没有 `WOLF_READY` / 准备契约 / 自曝死亡 / 警长 / PK；§8.5 文件清单 `:149-156` 未列 RFC-018 / 022 触及的文件；Rules 头 `:5` 仍只列 `RUL-4`（缺 RUL-14 / 17 / 18）。 | **Implementation Notes / 元数据未同步**（DOC-1） |
+| 8 | `TEST-STRATEGY.md:262-268` 的 RFC-005 小节仍是旧计划：`:264`「未全部提交前 `WOLF_KILL` → `PHASE_MISMATCH`；空串也算提交并推进」、`:267`「自曝前后存活计数不变」；没有 `WOLF_READY`、多条聊天、`EMPTY_WOLF_CHAT`、自曝出局 / 胜负 / 警长 / PK 的任何一行。 | 与第 1–6 行的现行行为相反；RFC-018 / 022 各自的测试行不能替代本节仍断言旧行为。 | **TEST-STRATEGY 旧计划**（见 C-261） |
+| 9 | 现行 `wolf-chat.ts:8-13` 的顶部注释仍写「每只存活狼各提交一条就结束……空串也算提交」；`tests/engine/wolf-chat.test.ts:13-15` 同样写旧设计。 | 代码与测试头注释与实现相反（注释不是规范，但会误导下一次改契约）。 | 非阻塞注释残留 |
+
+**现行 RULES / 代码 / 测试这一侧是对得上的**（不是本轮阻塞）：
+
+- RUL-14 / RFC-018 的「多条消息 → 全员 `WOLF_READY` 或服务端时限代准备 → `NIGHT_WOLVES`」在 `wolf-chat.ts:58-93` 落地，`tests/engine/wolf-chat.test.ts:61-112` 与 `tests/server/wolf-chat-room.test.ts` 覆盖；`EMPTY_WOLF_CHAT` 由 `tests/server/strengthen.test.ts:452-483` 锁住。
+- RUL-4 / `1c7240f` 的「自曝立即出局」在 `self-expose.ts:70-98` 落地，`tests/engine/self-expose.test.ts:134-146` 锁存活数 / `alive` / `PLAYER_DIED`；RUL-18 的竞选自曝吞警徽、警长自曝移交 / 撕徽分别有 `tests/engine/sheriff.test.ts:698-714,825-900` 的回归锁。
+- 27 / 18 / 39 共享契约与 RFC-001 Round 6 一致（本轮 `tsx` 实测 `27 18 39`）；`WOLF_CHAT_POSTED` 的 `visibleTo: 'wolves'` 与 `round: 'night-chat'` 未变，`tests/engine/visibility.test.ts` 与 `tests/engine/wolf-chat.test.ts` 仍通过；本轮没有重开已关闭的可见性 / 第二夜夜聊 / 清票旧项。
+
+### R3.3 反向探针（本轮实跑，全部已恢复）
+
+| 探针 | 注入 | 结果 | 结论 |
+|---|---|---|---|
+| M-R3-1 | `src/engine/phases/wolf-chat.ts:89` 的 `wolves.every(...)` 条件改为 `if (false)`（全员准备不再推进） | `tests/engine/wolf-chat.test.ts` **2 failed / 8 passed** | RUL-14「全员准备才推进」有牙 |
+| M-R3-2 | 删掉 `src/engine/phases/self-expose.ts:86-90` 的 `PLAYER_DIED` 草稿 | `tests/engine/self-expose.test.ts` + `tests/engine/sheriff.test.ts` **2 files，4 failed / 52 passed** | 自曝立即出局 / 自曝死亡事件有牙 |
+| M-R3-3 | `src/engine/transitions.ts:35` 的 `DAY_SHERIFF_SIGNUP` 去掉 `SELF_EXPOSE` | `tests/engine/sheriff.test.ts` **3 failed / 45 passed** | 竞选期自曝的相位允许集有牙 |
+| M-R3-4 | `src/engine/phases/self-expose.ts:93` 的 `if (win !== null)` 改为 `if (false)`（自曝后不再 `GAME_ENDED`） | `pnpm exec vitest run --project unit --project client --maxWorkers=2` → **120 files / 1173 tests 全绿** | **自曝触及 `checkWin` 的分支没有回归锁**（N-R3-1） |
+
+探针结束：
+
+```
+$ sha256sum src/engine/phases/wolf-chat.ts src/engine/phases/self-expose.ts src/engine/transitions.ts
+88e4d755…58e6b9  src/engine/phases/wolf-chat.ts
+2b7753cc…a4aca5  src/engine/phases/self-expose.ts
+f009a201…585d43  src/engine/transitions.ts
+$ git status --porcelain
+（空）
+```
+
+三文件均从 `/tmp/rfc005-r3-probe/` 的备份恢复，SHA-256 与探针前一致；无 `git commit`。
+
+### R3.4 阻塞项（必须修复才能恢复 `Reviewed`）
+
+#### B-R3-1 / C-260（阻塞）· RFC-005 正文 / AC / Implementation Notes 未回写 RUL-14、RUL-4 与 RFC-018 / 020 / 022 的现行契约
+
+**证据**：R3.2 表第 1–7 行。最直接的两条是：
+
+- `:37` / `:39` 的「每只存活狼**仅提交一条**，全部提交后自动进 `NIGHT_WOLVES`」已被 RUL-14（`RULES.md:255`）与 RFC-018 取代：现行允许多条 `WOLF_CHAT`，推进条件是所有存活狼 `WOLF_READY`（`wolf-chat.ts:58-93`），并有 `WOLF_READY_MARKED` / `wolfReady` 两个共享契约成员。
+- `:95` AC-13「自曝不改变存活计数，因此不触发任何 `WIN_CHECK` 结论变化」与 RUL-4（`RULES.md:237`）及 `tests/engine/self-expose.test.ts:134-146` **正好相反**；代码 `self-expose.ts:70-96` 写 `PLAYER_DIED cause='self-expose'` 后 `checkWin`，并可在竞选期 / 警长自曝时改走 `DAY_ANNOUNCE` / `DAY_BADGE_TRANSFER`。
+
+`git diff --numstat 2e4107e..HEAD -- RFCs/RFC-005-wolf-self-expose-and-night-chat.md` = `9 0`；除 §8.10 的 RFC-018 摘要与 CR-021 一句外，正文没有任何回写。`§8.6` 的 AC 证据表（`:166-175`）仍把 `:169`「空串同样推进」、`:174`「自曝前后存活计数相同」记为 PASS；`§8.2` 的 D-2 / D-4 / D-5 仍是旧设计；`Rules` 头缺 `RUL-14` / `RUL-17` / `RUL-18`。这是 `DOC-1` 与「RFC Adherence」的文档阻塞，不要求重开 RFC-018 / 020 / 022 的评审结论。
+
+**修法（必须）**：
+
+1. §2.2 按 RUL-14 / RFC-018 重写：`WOLF_CHAT` 可多条、不再有「每狼一句」；退出条件是所有存活狼 `WOLF_READY`（`WOLF_READY_MARKED` / `wolfReady`），服务端时限到代未准备者准备（引擎不读时钟）；`WOLF_READY` 重复 → `ALREADY_READY`；空白 `WOLF_CHAT` 在 HTTP 被 `EMPTY_WOLF_CHAT` 拒绝（引擎 `text:''` 仍可写消息但不算准备）。同时把 `WOLF_READY`、`WOLF_READY_MARKED`、`wolfReady` 写入 §3 / §8.5 文件清单与 Rules 头。
+2. §2.3 / §4 按 RUL-4 + 现行 `self-expose.ts` 重写结算：先校验 → `SELF_EXPOSE` + `PLAYER_DIED { cause: 'self-expose' }` → `checkWin`（已分胜负 → `GAME_ENDED`）→（竞选期）`SHERIFF_ELECTION_FAILED{reason:'self-exposed'}` + `DAY_ANNOUNCE` /（警长）`DAY_BADGE_TRANSFER` / 否则 `NIGHT_WOLF_CHAT`；允许集改为 6 个 `DAY_SHERIFF_*` + `DAY_PK_SPEECH` + `DAY_SPEECH` / `DAY_VOTE`（引用 RFC-022 §2.2 与 RFC-020 §2）。
+3. 逐条改 §5 AC：AC-5 / 6 / 7 / 8 按多条聊天 + `WOLF_READY` 改（删除「空串自动推进」）；AC-10 改为自曝立即出局并写 `PLAYER_DIED`，补胜 / 竞选 / 警长分支或指向 RFC-022；**AC-13 翻转为「自曝立即出局、存活计数 -1，并在死亡结算后判胜负」**；如果为了简洁，可把 RFC-018 / 022 的测试交叉引用而不是复制。
+4. §8 的 Implementation Notes：补 RFC-018 / RFC-020 / RFC-022 与 `1c7240f`（RUL-4 修订）的 delta 和证据，把 §8.6 的旧 AC 证据表标为历史或按现行 AC 回填，§8.7 的 44 / 369 数字标为历史；同时清掉 `wolf-chat.ts:8-13` 与 `tests/engine/wolf-chat.test.ts:13-15` 的旧「每狼一条」注释。
+
+#### B-R3-2 / C-261（阻塞）· `TEST-STRATEGY.md` 的 RFC-005 小节仍是旧计划
+
+`TEST-STRATEGY.md:262-268` 的 RFC-005 表还写「空串也算提交并推进」（`:264`）、「自曝前后存活计数不变」（`:267`）与「未全部提交前 `WOLF_KILL` → `PHASE_MISMATCH`」，与 R3.2 所示 RULES / 代码 / 测试直接相反；该节也没有 `WOLF_READY` 多条聊天 / 准备门槛、`EMPTY_WOLF_CHAT`、自曝出局 / `GAME_ENDED` / 竞选自曝 / 警长移交 / `DAY_PK_SPEECH` 的测试行。RFC-018 与 RFC-022 各自小节的测试行不能替代这一节仍在断言旧行为的行。需与 C-260 同一提交重写该节并交叉引用 RFC-018 / 022 / 020；若 AC 编号重排，`:119` 的 14 条计数也要同步。
+
+### R3.5 评审维度（仅本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **NEEDS WORK（阻塞）** | 现行代码 / RULES / 测试自洽；但 RFC-005 正文的 §2.2 / §2.3 / §5 AC-5..8 / 10 / 13 / §8.2 / §8.6 仍是旧规格，直接矛盾 → C-260。 |
+| 2. RULES COMPLIANCE | **NEEDS WORK（DOC-1）** | RUL-4 / RUL-14 / RUL-18 的行为在代码与测试中通过；RFC-005 的 Rules 头与 Implementation Notes 未跟 RULES 同步，AC-13 与 RUL-4 相反 → C-260。 |
+| 3. SECURITY | **PASS（范围内）** | 本轮只核对夜聊 / 自曝契约；可见性矩阵未变（`src/shared/visibility.ts` 未改，`visibility.test.ts` 9/9 通过），未重开 Round 1–2 的可见性结论。 |
+| 4. PERFORMANCE | **N/A** | 本轮无新的运行时性能路径；`wolf-chat.ts` 只做有界的字符串 slice，未改。 |
+| 5. MAINTAINABILITY | **NEEDS WORK（阻塞）** | RFC 正文、TEST-STRATEGY、头注释仍有三套口径（现行代码 / RULES 一侧一致，文档一侧旧）；旧注释与无锁的 `checkWin` 分支见 N。 |
+
+**显式跳过**：PRD Product Type 为 game（主）+ web app（交付形态）；本轮无 UI / HTTP / LLM / 存储 / 浏览器路径变更，UI、响应式、无障碍、首屏、认证、e2e 与性能检查 N/A。Round 1–2 已通过的行为（可见性矩阵、第二夜夜聊、清票、500 字截断）按 lead 指令不重查；e2e / selfplay / coverage 未跑。
+
+### R3.6 非阻塞（留档）
+
+- **N-R3-1 · 自曝触发胜负的分支无回归锁**：M-R3-4 把 `self-expose.ts:93` 的 `if (win !== null)` 恒假后，全量 unit+client **120 files / 1173 tests 仍全绿**。自曝立即出局后 `checkWin` → `GAME_ENDED` 是 `1c7240f` 新行为（RUL-1 / RUL-4），建议在重写 AC-13 时补一条「最后一只狼自曝 → `GAME_ENDED`、`FINISHED`」的用例。
+- **N-R3-2 · 旧注释 / 悬空 helper**：`src/engine/phases/wolf-chat.ts:8-13`、`tests/engine/wolf-chat.test.ts:13-15` 仍写「每只狼一条 / 空串算提交」；`pendingChatters`（`wolf-chat.ts:19-25`）在 `src/` 已无调用（仅测试用），RFC-018 后语义已不是「未准备」。建议随 C-260 一并清。
+- `FEATURES.md:70-71` 的 F9 / F10 也没有写到 RUL-14 聊天室 / 准备流程；这不属于本轮「共享契约 / 引擎变更」的阻塞范围，留给 `/manage-changes` 的既有文档同步。
+
+### R3.7 最终判断
+
+- **Overall Risk Level: Medium**
+- **Summary**：现行 RULES 与实现一致：RUL-14 的多条聊天 / `WOLF_READY` / `EMPTY_WOLF_CHAT`，RUL-4 的自曝立即出局（`PLAYER_DIED cause='self-expose'`）、`checkWin`、竞选期吞警徽 / 警长移交都已落地，M-R3-1..3 证明三处新契约有会变红的回归锁。但 `2e4107e..HEAD` 对 RFC-005 只加了 9 行 §8.10 摘要，正文 / AC / 证据表 / TEST-STRATEGY 的 RFC-005 小节仍是旧的「每狼一句 + 空串推进 + 自曝不改变存活计数」；其中 AC-13 与 RUL-4 及现行测试正好相反。**不能恢复 `Reviewed`。**
+- **Blocking Issues**：C-260（RFC-005 正文 / AC / Implementation Notes 未同步现行契约）、C-261（TEST-STRATEGY.md 的 RFC-005 小节旧计划）。
+- **Improvement Suggestions**：N-R3-1 补自曝触发胜负的回归锁；N-R3-2 清旧注释 / `pendingChatters`；同步 `FEATURES.md` F9 / F10 的 RUL-14 口径。
+- **本次评审对仓库的改动**：仅追加本 Round 3 到本文件，更新 `RFCS.md`（RFC-005 Status → `Changes requested`，新增 §8.107 / C-260 / C-261 与变更历史 v2.225）；未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC 正文；探针已恢复，工作树仅剩这两个评审文档改动；没有 `git commit`。
