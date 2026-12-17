@@ -1,6 +1,6 @@
 # RFC-012 · 对局界面、新手引导与响应式
 
-**Features**: F24, F26, F30, F40
+**Features**: F24, F26, F30, F40, F62
 **Depends on**: RFC-011
 **Rules**: ARCH-9, SEC-5, UI-1, UI-2, UI-3, UI-4, UI-5, A11Y-1, A11Y-2, A11Y-3, A11Y-4, RUL-14, RUL-15, RUL-16, RUL-17, RUL-18, RUL-19, RUL-20, RUL-21, RUL-22, RUL-23
 > 关联需求：NFR-6、NFR-11

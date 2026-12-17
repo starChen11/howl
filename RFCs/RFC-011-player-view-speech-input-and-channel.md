@@ -1,6 +1,6 @@
 # RFC-011 · 玩家视角、发言输入与通道抽象
 
-**Features**: F21, F22, F23
+**Features**: F21, F22, F23, F63, F64
 **Depends on**: RFC-005, RFC-007
 **Rules**: ARCH-1, SEC-4, SEC-5, UI-1, UI-2, UI-4, STYLE-2, RUL-14, RUL-15, RUL-17, RUL-18, RUL-19, RUL-22, RUL-23
 **Complexity**: Medium
