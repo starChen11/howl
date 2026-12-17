@@ -38,13 +38,7 @@ export class LlmError extends Error {
 }
 
 /** 可重试的错误码。 */
-export const RETRYABLE = new Set([
-  'TIMEOUT',
-  'NETWORK',
-  'RATE_LIMITED',
-  'SERVER_ERROR',
-  'INVALID_OUTPUT',
-]);
+export const RETRYABLE = new Set(['NETWORK', 'RATE_LIMITED', 'SERVER_ERROR', 'INVALID_OUTPUT']);
 
 export interface LlmDeps {
   config: LlmConfig;
@@ -136,8 +130,16 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   });
 
   let lastError: LlmError | undefined;
+  // NFR-1：`timeoutMs` 是**整轮的总预算**（含重试），不是每次尝试各给一份。
+  // 以前超时也被重试：默认 30s + 30s，最坏 60 秒才降级（C-270）。
+  const deadlineAt = Date.now() + config.timeoutMs;
 
   for (let attempt = 1; attempt <= 1 + config.maxRetries; attempt += 1) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      lastError = new LlmError('TIMEOUT', '调用超时');
+      break;
+    }
     const startedAt = Date.now();
     const baseMeta = {
       gameId: input.gameId,
@@ -153,8 +155,8 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
     try {
       const signal =
         input.signal === undefined
-          ? AbortSignal.timeout(config.timeoutMs)
-          : AbortSignal.any([AbortSignal.timeout(config.timeoutMs), input.signal]);
+          ? AbortSignal.timeout(remainingMs)
+          : AbortSignal.any([AbortSignal.timeout(remainingMs), input.signal]);
       const streamThis = input.onDelta !== undefined && attempt === 1;
       const tokenBudget = maxTokensFor(config, input.personaId ?? null) * (attempt === 1 ? 1 : 2);
 
@@ -266,7 +268,8 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
         errorCode: mapped.code,
       });
 
-      if (!RETRYABLE.has(mapped.code)) break;
+      // 超时耗尽的是整轮预算，不再重试；其它可重试错误也必须在预算内再试。
+      if (!RETRYABLE.has(mapped.code) || deadlineAt - Date.now() <= 0) break;
     }
   }
 

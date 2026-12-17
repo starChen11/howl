@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.36 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.232 · 最后更新 2026-12-17
+> 版本 v1.37 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.235 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -121,7 +121,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-007 投影与注入 | 23 | 17 | 0 |
 | RFC-008 会话与存储 | 16 | 9 | 0 |
 | RFC-009 人格与打法 | 11 | 7 | 1 |
-| RFC-010 流式与降级 | 12 | 7 | 1 |
+| RFC-010 流式与降级 | 12 | 8 | 1 |
 | RFC-011 玩家视角与通道 | 14 | 7 | 0 |
 | RFC-012 界面与引导 | 15 | 8 | 2 |
 | RFC-013 面板与观战 | 15 | 6 | 0 |
@@ -383,13 +383,15 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、3、4 | `tests/e2e/stream.spec.ts`：记录首字与完成时间，单局 ≥30 次发言算 p95；断言思考态与发言态在 DOM 上可区分 | e2e | existing | Must |
-| 2 | `tests/e2e/stream.spec.ts`：注入 50 字文本，在 `done` 前断言已渲染出至少 2 个中间态 | e2e | existing | Must |
-| 5 | `tests/server/sse.test.ts`：断言每条消息 `id === seq`；带 `Last-Event-ID` 重连后从下一个 `seq` 继续、不重不漏 | integration | existing | Must |
-| 6 | 同上：把中文字节在任意位置切开喂给解析器，断言无乱码 | unit | existing | Must |
-| 7、8 | `tests/server/degrade.test.ts`：假客户端超时/失败，断言重试 1 次后降级，产出 `DEGRADED` 且发言 ≤10 字；重试成功则不降级 | unit | existing | Should |
-| 9、10、12 | 同上：降级后下一席位正常、`seq` 连续；连续 3 次降级后第 4 次仍调用真实客户端；前端收到 `degraded` 显示提示 | integration | existing | Should |
-| 11 | `tests/server/replay-degrade.test.ts`：复盘数据标注降级轮次 | unit | existing | Should |
+| 1、3 | `tests/client/use-stream.test.ts`（`thinking` → `firstDeltaAt` 口径）；`tests/server/orchestrator-streaming.test.ts`（`thinking` 先于首个 `delta`）；真实 p95 见下方「需人工」 | unit | existing: tests/client/use-stream.test.ts, tests/server/orchestrator-streaming.test.ts | Must |
+| 2 | `tests/server/orchestrator-streaming.test.ts`：`runGame` + 真实 `SseOutputChannel` → `thinking / delta ×2 / done`，id = `SPEECH.seq`，`done.text` 取引擎事件；`tests/client/use-stream.test.ts` 中间态；`tests/server/llm/client.test.ts` 的 `stream:true` / `extractSpeechIncrement` | integration + unit | existing | Must |
+| 4 | 同上 + `tests/server/orchestrator.test.ts`（`isSpeechPhase` 覆盖 6 个发言相位） | unit | existing | Must |
+| 5 | `tests/server/stream.test.ts`：id = seq、`Last-Event-ID` 续传；C-271 新用例 `SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` → `done`，`DEGRADED` → `degraded`（含 reason / phase / fallbackText）；`tests/server/orchestrator-streaming.test.ts` 的 `degraded.id === DEGRADED.seq` | integration | existing | Must |
+| 6 | `tests/server/stream.test.ts`：中文字节任意切分解码无 `\uFFFD` | unit | existing | Must |
+| 7、8 | `tests/server/orchestrator-streaming.test.ts`：模型失败 / `hardTimeoutMs: 30` 超时 → ≤10 字 `SPEECH` + `DEGRADED{reason,phase,fallbackText}`；`tests/server/llm/client.test.ts`：可重试错误重试 1 次、`TIMEOUT` 不重试、默认 30s 总预算；`tests/server/degrade.test.ts` 的旧路径 | integration + unit | existing | Should |
+| 9、10、12 | 同上：`degraded` SSE id 对齐；降级后下一席位正常、seq 连续；3 次降级 → `consecutive` → `streamReducer` → `warned`；第 4 次仍调用 | integration + client | existing | Should |
+| 11 | `tests/server/orchestrator-streaming.test.ts`（`buildReplaySnapshot.degraded` + 时间线 `替代发言`）；`tests/server/replay.test.ts`（DEGRADED 可选字段） | unit | existing | Should |
+| 新增生产回归锁（C-272） | `tests/server/orchestrator-streaming.test.ts`：删掉 `onSpeechDelta` 或 `output.thinking` 接线即红；`tests/client/use-stream.test.ts` 的 `markUnstable` | unit | existing | Must |
 
 **需人工**：NFR-1 的 p95 必须用**真实 API** 测一次并记录数字（假客户端证明不了延迟）。**手工检查**：`pnpm selfplay --games=3` 后统计日志中的首字与完成时间，把结果写进该 RFC 的 Implementation Notes。
 
@@ -536,6 +538,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.37 | RFC-010 Round 12 阻塞修复回填（C-268 ~ C-272）：RFC-010 小节删掉不存在的 `stream.spec.ts` / `sse.test.ts` / `replay-degrade.test.ts`，8 行计划全部指向实际文件；新增生产 token 流式回归锁（`tests/server/orchestrator-streaming.test.ts`）、`SHERIFF_SPEECH` / `LAST_WORDS` 的 committed `done`、30 秒总预算 / `TIMEOUT` 不重试、短句降级 + `degraded` SSE + `consecutive → markUnstable` 的计划行；汇总 12 / 7 → 12 / 8 |
 | 2026-12-17 | v1.36 | RFC-006 Round 5 阻塞修复回填（C-266）：RFC-006 小节按现行 LLM 决策契约重写——AC 1–14 的 Test 列回填实际文件，新增 AC-15 ~ 22 的 8 行 delta 计划（19 action `DecisionSchema` / `direction`、`kill → WOLF_VOTE`、`ready`、6 个 sheriff action、vote / abstain 分派、6 个发言相位、shoot 无 target / expose 9 相位、prompt 的 sheriff / speech / lastWords / pending 提示）；汇总表 14 / 8 → 22 / 16 |
 | 2026-12-17 | v1.35 | RFC-007 Round 4 阻塞修复回填（C-263）：RFC-007 小节按现行投影契约重写——旧 AC-1 ~ 16 / C-28 留档不重查，新增 AC-17 ~ 23 的 7 行 delta 计划（警长公开视图 / 首夜死讯不泄露 / sheriff `legalTargets` / 狼队投票可见性 / `lastWords` / `SpeechContext` 5 相位全字段 / `PendingDecision` 全集与缺省口径）；汇总表 16 / 10 → 23 / 17 |
 | 2026-12-17 | v1.34 | RFC-005 Round 3 阻塞修复回填（C-261）：RFC-005 小节按现行 RUL-14 / RUL-4 / RFC-018 / 020 / 022 重写为 16 条 AC、11 行计划（多条 `WOLF_CHAT` / `WOLF_READY` / `EMPTY_WOLF_CHAT` / 9 个可自曝相位 / 自曝立即出局 + `GAME_ENDED` / 竞选自曝 / 警长移交 / `DAY_PK_SPEECH`）；汇总表 14 → 16、7 → 11 |

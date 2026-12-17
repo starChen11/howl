@@ -1,4 +1,4 @@
-import type { OutputChannel, SpeechChunk } from '@shared/channels';
+import type { DegradedDetail, OutputChannel, SpeechChunk } from '@shared/channels';
 
 import type { StreamBus } from '../stream/bus';
 
@@ -37,6 +37,18 @@ export class SseOutputChannel implements OutputChannel {
       id: chunk.id,
       seat: chunk.seat,
       text: chunk.text,
+    });
+  }
+
+  degraded(seat: number, id: number, detail: DegradedDetail = {}): void {
+    this.bus.publish(this.gameId, {
+      type: 'degraded',
+      id,
+      seat: seat as never,
+      ...(detail.reason === undefined ? {} : { reason: detail.reason }),
+      ...(detail.phase === undefined ? {} : { phase: detail.phase }),
+      ...(detail.fallbackText === undefined ? {} : { fallbackText: detail.fallbackText }),
+      ...(detail.consecutive === undefined ? {} : { consecutive: detail.consecutive }),
     });
   }
 

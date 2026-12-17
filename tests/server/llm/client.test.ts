@@ -145,7 +145,7 @@ describe('AC-5 · 可重试与不可重试', () => {
     expect(calls).toBe(1);
   });
 
-  it('超时会重试', async () => {
+  it('超时不重试（NFR-1 的 30 秒是总预算，不是每次尝试各一份）', async () => {
     let calls = 0;
     const fetchImpl = (async () => {
       calls += 1;
@@ -159,7 +159,7 @@ describe('AC-5 · 可重试与不可重试', () => {
       ),
     ).rejects.toThrow();
 
-    expect(calls).toBe(2);
+    expect(calls).toBe(1);
   });
 });
 
@@ -199,6 +199,9 @@ describe('AC-4 · 配置与环境变量', () => {
 
     expect(config.timeoutMs).toBe(DEFAULT_LLM_CONFIG.timeoutMs);
     expect(config.maxRetries).toBe(DEFAULT_LLM_CONFIG.maxRetries);
+    // NFR-1：默认硬超时 30 秒，且重试不再把它变成 60 秒（TIMEOUT 不可重试）。
+    expect(config.timeoutMs).toBe(30_000);
+    expect(config.maxRetries).toBe(1);
     expect(config.maxOutputTokens).toBe(DEFAULT_LLM_CONFIG.maxOutputTokens);
     expect(
       loadLlmConfig({ DEEPSEEK_API_KEY: 'k', LLM_MAX_OUTPUT_TOKENS: '2048' }).maxOutputTokens,
@@ -352,7 +355,9 @@ describe('B6 · 重试分类要能区分错误码', () => {
       ),
     ).rejects.toSatisfy((error: unknown) => (error as LlmError).code === 'TIMEOUT');
 
-    expect(log.all().map((meta) => meta.errorCode)).toEqual(['TIMEOUT', 'TIMEOUT']);
+    // NFR-1 / C-270：超时是整轮总预算耗尽，**不再重试**（以前是 TIMEOUT ×2 = 60 秒）。
+    expect(log.all().map((meta) => meta.errorCode)).toEqual(['TIMEOUT']);
+    expect(log.all().map((meta) => meta.attempt)).toEqual([1]);
   });
 
   it('网络错误被记成 NETWORK', async () => {

@@ -599,3 +599,97 @@ describe('C-98 · 真实刷新：降级轮的终态', () => {
     expect(state.lastId).toBe(degraded.seq);
   });
 });
+
+describe('C-271 · committedMessages 覆盖新发言类型（刷新 / 重连不掉终稿）', () => {
+  it('SPEECH / SHERIFF_SPEECH / LAST_WORDS 都映射成 done', async () => {
+    const { committedMessages } = await import('@server/routes/stream');
+    const { GameRegistry } = await import('@server/store/game-registry');
+    const { InMemoryMetaStore } = await import('@server/store/meta-store');
+
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, { mode: 'slaughter-side' });
+    const base = record.events.length;
+
+    const withSpeech = {
+      ...record,
+      events: [
+        ...record.events,
+        {
+          gameId: record.gameId,
+          seq: base + 1,
+          ts: 0,
+          type: 'SPEECH',
+          visibleTo: 'public',
+          payload: { seat: 2, text: '白天发言' },
+        },
+        {
+          gameId: record.gameId,
+          seq: base + 2,
+          ts: 0,
+          type: 'SHERIFF_SPEECH',
+          visibleTo: 'public',
+          payload: { seat: 3, text: '竞选发言' },
+        },
+        {
+          gameId: record.gameId,
+          seq: base + 3,
+          ts: 0,
+          type: 'LAST_WORDS',
+          visibleTo: 'public',
+          payload: { seat: 4, text: '遗言' },
+        },
+      ],
+    };
+
+    const messages = committedMessages(withSpeech as never, registry.stateOf(record));
+    expect(messages.map((message) => message.type)).toEqual(['done', 'done', 'done']);
+    expect(messages.map((message) => message.id)).toEqual([base + 1, base + 2, base + 3]);
+    expect(messages.map((message) => (message as { text?: string }).text)).toEqual([
+      '白天发言',
+      '竞选发言',
+      '遗言',
+    ]);
+  });
+
+  it('DEGRADED 的 reason / phase / fallbackText 也随 degraded 消息回放', async () => {
+    const { committedMessages } = await import('@server/routes/stream');
+    const { GameRegistry } = await import('@server/store/game-registry');
+    const { InMemoryMetaStore } = await import('@server/store/meta-store');
+
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const session = await registry.createSession();
+    const record = await registry.createGame(session, { mode: 'slaughter-side' });
+    const seq = record.events.length + 1;
+
+    const withDegraded = {
+      ...record,
+      events: [
+        ...record.events,
+        {
+          gameId: record.gameId,
+          seq,
+          ts: 0,
+          type: 'DEGRADED',
+          visibleTo: 'public',
+          payload: {
+            seat: 3,
+            reason: 'timeout',
+            phase: 'DAY_SPEECH',
+            fallbackText: '我先过。',
+          },
+        },
+      ],
+    };
+
+    const messages = committedMessages(withDegraded as never, registry.stateOf(record));
+    expect(messages).toContainEqual({
+      type: 'degraded',
+      id: seq,
+      seat: 3,
+      reason: 'timeout',
+      phase: 'DAY_SPEECH',
+      fallbackText: '我先过。',
+    });
+  });
+});

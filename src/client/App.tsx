@@ -600,6 +600,11 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           {retryNote === null ? null : <span role="status">{retryNote}</span>}
         </p>
       ) : null}
+      {stream.warned ? (
+        <p className="settlement" role="status">
+          模型已连续 3 次未给出可用结果，系统用短句补位；对局会继续。
+        </p>
+      ) : null}
       <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
         <div className="app__side">
           <IdCard ctx={display} />

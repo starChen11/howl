@@ -23,7 +23,17 @@ export const StreamMessageSchema = z.discriminatedUnion('type', [
     seat: seatIdSchema,
     text: z.string(),
   }),
-  z.object({ type: z.literal('degraded'), id: z.number().int(), seat: seatIdSchema }),
+  z.object({
+    type: z.literal('degraded'),
+    id: z.number().int(),
+    seat: seatIdSchema,
+    /** 与 `DEGRADED` payload 的可选字段对齐（RFC-026）。 */
+    reason: z.string().optional(),
+    phase: z.string().optional(),
+    fallbackText: z.string().optional(),
+    /** 本局连续降级次数；第 3 次后前端置 `warned`（AC-12）。 */
+    consecutive: z.number().int().optional(),
+  }),
   z.object({ type: z.literal('error'), id: z.number().int(), message: z.string() }),
 ]);
 

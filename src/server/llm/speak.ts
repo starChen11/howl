@@ -8,8 +8,8 @@ import { initialDegradation, UNSTABLE_AFTER, type DegradationState } from './deg
 /**
  * 让某个 AI 席位说完一句话（RFC-010 §2.3 / §2.4）。
  *
- * 这是**生产侧的接缝**：`runTurn` 的重试与降级、`degradeEvents` 的事件、`StreamBus`
- * 的增量推送，都在这里串起来。RFC-011 的 `SseOutputChannel` 负责在每个 AI 回合调用它。
+ * **旧路径**：RFC-011 之后生产由 `orchestrator.ts` 的 `runGame` + `SseOutputChannel`
+ * 接管；这里的 `speak` 只保留给既有测试 / fixture，不再是生产调用者。
  *
  * `delta` 不写进对局事件流（§4），只走总线；`done` 时把完整发言写成 `SPEECH` 事件。
  */

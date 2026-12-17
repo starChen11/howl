@@ -344,14 +344,16 @@ export function buildTimeline(state: GameState, events: readonly EventEnvelope[]
         break;
       case 'DEGRADED': {
         const fallbackText = payload['fallbackText'];
+        const replaced = typeof fallbackText === 'string' && fallbackText !== '';
         entries.push({
           seq: event.seq,
           day,
           phase,
-          text: `${String(payload['seat'])} 号发言降级：模型超时或调用失败，系统已用短句替代${
-            typeof fallbackText === 'string' && fallbackText !== ''
-              ? `（替代发言：${fallbackText}）`
-              : ''
+          // 只有真的写了短句才说「已用短句替代」；票 / 行动类的降级是合法默认动作。
+          text: `${String(payload['seat'])} 号发言降级：模型超时或调用失败，${
+            replaced
+              ? `系统已用短句替代（替代发言：${fallbackText}）`
+              : '系统已按该阶段合法默认动作补齐'
           }`,
         });
         break;

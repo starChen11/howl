@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEGRADE_SENTENCES,
   DEGRADE_SENTENCE_LIMIT,
+  HARD_TIMEOUT_MS,
   UNSTABLE_AFTER,
   decideDegrade,
   degradeSentence,
@@ -102,6 +103,10 @@ describe('AC-11 / 12 · 连续失败计数与「不许全跳过」', () => {
 });
 
 describe('超时判定边界', () => {
+  it('NFR-1：单轮硬超时是 30 秒（总预算）', () => {
+    expect(HARD_TIMEOUT_MS).toBe(30_000);
+  });
+
   it('恰好等于上限不算超时，超过才算', () => {
     expect(isTimedOut({ startedAt: 0, now: 5_000, limitMs: 5_000 })).toBe(false);
     expect(isTimedOut({ startedAt: 0, now: 5_001, limitMs: 5_000 })).toBe(true);

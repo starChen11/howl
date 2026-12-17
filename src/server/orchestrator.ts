@@ -1,13 +1,20 @@
 import type { Action } from '@shared/actions';
 import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { GameState, SpeechDirection } from '@shared/domain';
-import type { EventEnvelope } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope } from '@shared/events';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 
 import { sheriffOrderOptions } from '@engine/phases/sheriff';
 
 import { loadPhaseTimers, timeoutForPhase, type PhaseTimers } from './config/phase-timers';
-import { degradeSentence } from './llm/degrade';
+import {
+  degradeSentence,
+  initialDegradation,
+  recordDegradation,
+  recordSuccess,
+  HARD_TIMEOUT_MS,
+  type DegradationState,
+} from './llm/degrade';
 import { project } from './project';
 import { turnKey } from './channels/turn';
 import type { GameRecord, GameRegistry, SessionRecord } from './store/game-registry';
@@ -54,6 +61,8 @@ export interface OrchestratorDeps {
   maxSteps?: number;
   /** 各阶段最长等待时间；不传时从环境变量读取（默认已翻倍）。 */
   phaseTimers?: PhaseTimers;
+  /** NFR-1 的单轮硬超时（含重试的总预算）。生产默认 30 秒；测试可注入更短值。 */
+  hardTimeoutMs?: number;
   /** 狼队讨论时长（毫秒，RUL-14）。默认 100 秒。 */
   wolfChatMs?: number;
   /** AI 脚本队友多久后自动准备（毫秒）。生产 5 秒；测试默认 0。 */
@@ -272,6 +281,16 @@ const SPEECH_PHASES: ReadonlySet<string> = new Set<string>([
 /** 该相位是否靠「发言」推进（含竞选发言与警长归票发言）。 */
 export function isSpeechPhase(phase: string): boolean {
   return SPEECH_PHASES.has(phase);
+}
+
+/** 发言相位里 AI 失败 / 超时后的短句（PRD FR-21 / FEATURES F19 AC-2）。 */
+function degradedSpeechAction(seat: number, sentenceIndex: number): Action {
+  return {
+    type: 'SPEECH',
+    ts: Date.now(),
+    seat: seat as never,
+    text: degradeSentence(sentenceIndex),
+  };
 }
 
 /**
@@ -523,7 +542,7 @@ async function prefetchVotes(
   state: GameState,
 ): Promise<Record<number, AgentDecision>> {
   const seats = batchVotersOf(state, record.playerSeat);
-  const timeoutMs = phaseBudgetMs(state.phase, deps);
+  const timeoutMs = decisionBudgetMs(state.phase, deps);
   const pairs = await Promise.all(
     seats.map(async (seat) => {
       try {
@@ -563,6 +582,16 @@ async function prefetchVotes(
  */
 function phaseBudgetMs(phase: string, deps: OrchestratorDeps): number {
   return timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * 一轮 AI 决策的总预算：阶段计时与 NFR-1 的 30 秒硬超时取较小者。
+ *
+ * RUL-17 的 120 秒是「阶段到点结算」的兜底；NFR-1 要求单轮 30 秒就必须降级。
+ * 两者不是二选一：先到哪个都算截止点。
+ */
+function decisionBudgetMs(phase: string, deps: OrchestratorDeps): number {
+  return Math.min(phaseBudgetMs(phase, deps), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS);
 }
 
 type DeadlineResult<T> = { timedOut: true } | { timedOut: false; value: T };
@@ -615,15 +644,17 @@ async function appendDecisionAudit(
     degraded: boolean;
     timedOut: boolean;
   },
-): Promise<GameRecord> {
+): Promise<{ record: GameRecord; degradedSeq?: number }> {
   let next = record;
   const { seat, phase, decision, decisionSeq } = input;
+  let degradedSeq: number | undefined;
 
   if (input.degraded) {
+    degradedSeq = next.events.length + 1;
     next = await registry.appendEvents(next, [
       {
         gameId: next.gameId,
-        seq: next.events.length + 1,
+        seq: degradedSeq,
         ts: Date.now(),
         type: 'DEGRADED',
         visibleTo: 'public',
@@ -685,7 +716,7 @@ async function appendDecisionAudit(
     ]);
   }
 
-  return next;
+  return degradedSeq === undefined ? { record: next } : { record: next, degradedSeq };
 }
 
 export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResult> {
@@ -700,6 +731,9 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
   let skipped = 0;
   let voteBatch: Record<number, AgentDecision> | null = null;
   let voteBatchKey = '';
+  // 同一局连续降级计数（AC-12）：成功一次清零，第 3 次降级后随 `degraded` 消息
+  // 带上 `consecutive`，前端据此置 `warned` 并显示「模型不稳定」。
+  let degradationState: DegradationState = initialDegradation();
 
   while (steps < maxSteps) {
     // 每轮都从存储重读：路由可能刚写入了玩家的发言，用读前的旧记录提交会把它覆盖掉
@@ -735,7 +769,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
               record = result.record;
               const rejected = result.events.some((event) => event.type === 'REJECTED');
               if (!rejected) {
-                record = await appendDecisionAudit(registry, record, {
+                const audit = await appendDecisionAudit(registry, record, {
                   seat: key,
                   phase: state.phase,
                   decision: cached,
@@ -743,6 +777,17 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
                   degraded: cached.degraded === true || cached.timedOut === true,
                   timedOut: cached.timedOut === true,
                 });
+                record = audit.record;
+                if (audit.degradedSeq === undefined) {
+                  degradationState = recordSuccess(degradationState);
+                } else {
+                  degradationState = recordDegradation(degradationState);
+                  deps.output.degraded?.(key as never, audit.degradedSeq, {
+                    reason: cached.timedOut === true ? 'timeout' : 'model-error',
+                    phase: state.phase,
+                    consecutive: degradationState.consecutive,
+                  });
+                }
               }
               delete voteBatch[key];
             }
@@ -828,6 +873,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     const playerPhase = isPlayerPhase(state.phase);
     const isAi = seat !== record.playerSeat;
     const speechPhase = isSpeechPhase(state.phase);
+    const speechFallback = (): Action => degradedSpeechAction(seat, degradationState.total);
     if (isAi && speechPhase) {
       deps.output.thinking?.(seat as never, (record.events?.length ?? 0) + 1);
     }
@@ -852,7 +898,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           action = cached;
           timedOut = cached.timedOut === true;
         } else {
-          decisionDeadlineAt = Date.now() + phaseBudgetMs(state.phase, deps);
+          decisionDeadlineAt = Date.now() + decisionBudgetMs(state.phase, deps);
           const outcome = await withDeadline(
             decide({
               seat,
@@ -878,14 +924,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       } catch {
         if (speechPhase) {
           degraded = true;
-          action = {
-            action: {
-              type: 'SPEECH',
-              ts: Date.now(),
-              seat: seat as never,
-              text: degradeSentence(Date.now() % 4),
-            },
-          };
+          action = { action: speechFallback() };
         } else {
           action = { action: undefined };
         }
@@ -894,14 +933,20 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     // RFC-022 §13.5：AI 没给动作时用合法默认动作收尾（上警=不上、退水=不退、
     // 警下投票=弃权、重投=第一个并列者、定序=第一个合法选项、归票=跳过、移交=撕徽）。
     // 玩家超时/跳过已经在 `playerAction` 里翻译成同一个默认动作。
+    // 发言相位不适用「默认跳过」：PRD FR-21 / FEATURES F19 AC2 要求用一句 ≤10 字
+    // 短句替代（并标 DEGRADED）。RUL-22 的「到点必须结算」仍然成立——短句就是
+    // 这个相位的合法默认动作（权威顺序裁决见 RFCS.md §8.117）。
+    const failedDecision = timedOut || degraded || action.degraded === true;
     if (action.action === undefined) {
       const fallback =
-        timedOut || action.degraded === true
-          ? timeoutActionFor(state, seat)
-          : defaultActionFor(state, seat);
+        speechPhase && failedDecision
+          ? speechFallback()
+          : timedOut || action.degraded === true
+            ? timeoutActionFor(state, seat)
+            : defaultActionFor(state, seat);
       if (fallback !== undefined) action = { ...action, action: fallback };
     }
-    if (timedOut) degraded = true;
+    if (failedDecision) degraded = true;
     if (action.action === undefined) {
       // 玩家已被路由抢先确认/投票：重读后继续，不要停在旧回合上。
       if (state.phase === 'NIGHT_WOLVES' || state.phase === 'NIGHT_WOLF_RUNOFF') {
@@ -988,14 +1033,20 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           }),
           Math.max(
             0,
-            (decisionDeadlineAt ?? Date.now() + phaseBudgetMs(state.phase, deps)) - Date.now(),
+            (decisionDeadlineAt ?? Date.now() + decisionBudgetMs(state.phase, deps)) - Date.now(),
           ),
         );
         let retry = retryOutcome.timedOut
-          ? { action: timeoutActionFor(retryState, seat), degraded: true }
+          ? {
+              action: speechPhase ? speechFallback() : timeoutActionFor(retryState, seat),
+              degraded: true,
+            }
           : retryOutcome.value;
         if (retry.action === undefined && retry.degraded === true) {
-          retry = { ...retry, action: timeoutActionFor(retryState, seat) };
+          retry = {
+            ...retry,
+            action: speechPhase ? speechFallback() : timeoutActionFor(retryState, seat),
+          };
         }
         const retryDegraded = retryOutcome.timedOut || retry.degraded === true;
         if (retry.action !== undefined) {
@@ -1008,18 +1059,46 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           const retryRejected =
             retryResult.ok && retryResult.events.some((event) => event.type === 'REJECTED');
           if (retryResult.ok && !retryRejected) {
-            record = retryDegraded
-              ? await registry.appendEvents(retryResult.record, [
-                  {
-                    gameId: retryResult.record.gameId,
-                    seq: retryResult.record.events.length + 1,
-                    ts: Date.now(),
-                    type: 'DEGRADED',
-                    visibleTo: 'public',
-                    payload: { seat, reason: 'retry-fallback', phase: state.phase },
+            if (retry.action.type === 'SPEECH') {
+              const retrySpeechEvent = retryResult.events.find((event) => isSpeechEvent(event));
+              if (retrySpeechEvent !== undefined) {
+                deps.output.emit({
+                  seat: seat as never,
+                  id: retrySpeechEvent.seq,
+                  text: retry.action.text,
+                  final: true,
+                });
+              }
+            }
+            if (retryDegraded) {
+              const degradedSeq = retryResult.record.events.length + 1;
+              const fallbackText = retry.action.type === 'SPEECH' ? retry.action.text : undefined;
+              record = await registry.appendEvents(retryResult.record, [
+                {
+                  gameId: retryResult.record.gameId,
+                  seq: degradedSeq,
+                  ts: Date.now(),
+                  type: 'DEGRADED',
+                  visibleTo: 'public',
+                  payload: {
+                    seat,
+                    reason: 'retry-fallback',
+                    phase: state.phase,
+                    ...(fallbackText === undefined ? {} : { fallbackText }),
                   },
-                ])
-              : retryResult.record;
+                },
+              ]);
+              degradationState = recordDegradation(degradationState);
+              deps.output.degraded?.(seat as never, degradedSeq, {
+                reason: 'retry-fallback',
+                phase: state.phase,
+                ...(fallbackText === undefined ? {} : { fallbackText }),
+                consecutive: degradationState.consecutive,
+              });
+            } else {
+              record = retryResult.record;
+              degradationState = recordSuccess(degradationState);
+            }
             steps += 1;
             continue;
           }
@@ -1048,13 +1127,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     record = result.record;
     if (isAi && speechPhase && action.action?.type === 'SPEECH') {
       // 竞选发言的事件是 `SHERIFF_SPEECH`（RFC-022 §13.2），白天/归票仍是 `SPEECH`。
-      const speechEvent = result.events.find(
-        (event) =>
-          event.type === 'SPEECH' ||
-          event.type === 'SHERIFF_SPEECH' ||
-          // RFC-024：遗言事件也承载 AI 正文，必须推送同一份流式终稿。
-          event.type === 'LAST_WORDS',
-      );
+      const speechEvent = result.events.find((event) => isSpeechEvent(event));
       if (speechEvent !== undefined) {
         deps.output.emit({
           seat: seat as never,
@@ -1064,7 +1137,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
         });
       }
     }
-    record = await appendDecisionAudit(registry, record, {
+    const audit = await appendDecisionAudit(registry, record, {
       seat,
       phase: state.phase,
       decision: action,
@@ -1072,6 +1145,20 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       degraded: degraded || action.degraded === true,
       timedOut,
     });
+    record = audit.record;
+    if (isAi) {
+      if (audit.degradedSeq === undefined) {
+        degradationState = recordSuccess(degradationState);
+      } else {
+        degradationState = recordDegradation(degradationState);
+        deps.output.degraded?.(seat as never, audit.degradedSeq, {
+          reason: timedOut ? 'timeout' : 'model-error',
+          phase: state.phase,
+          ...(action.action.type === 'SPEECH' ? { fallbackText: action.action.text } : {}),
+          consecutive: degradationState.consecutive,
+        });
+      }
+    }
 
     steps += 1;
     if (action.action.type === 'SPEECH_SKIP') skipped += 1;
@@ -1452,7 +1539,7 @@ async function playerAction(
  */
 async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promise<GameRecord> {
   const { registry, session } = deps;
-  const chatMs = deps.wolfChatMs ?? 50_000;
+  const chatMs = deps.wolfChatMs ?? 100_000;
   const readyMs = deps.wolfReadyMs ?? 0;
   const aiReady = deps.wolfAiReady ?? 'auto';
   let aiReadyUnlocked = false;
@@ -1491,7 +1578,11 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     input: Parameters<typeof deps.decide>[0],
   ): Promise<AgentDecision | undefined> => {
     const elapsed = chatElapsed();
-    const outcome = await withDeadline(deps.decide(input), Math.max(0, chatMs - elapsed));
+    // NFR-1 的 30 秒硬超时同样约束单次狼聊模型调用：不能一轮把有限的讨论时间全吃掉。
+    const outcome = await withDeadline(
+      deps.decide(input),
+      Math.min(Math.max(0, chatMs - elapsed), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS),
+    );
     return outcome.timedOut ? undefined : outcome.value;
   };
   const markDegraded = async (seat: number): Promise<void> => {

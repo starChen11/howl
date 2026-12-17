@@ -360,6 +360,22 @@ export const GAME_EVENT_TYPES = [
 ] as const satisfies readonly GameEventType[];
 
 /**
+ * 承载「一条发言终稿」的事件类型（RFC-010 / RFC-022 / RFC-024）。
+ *
+ * 白天的 `SPEECH` 之外，竞选发言与遗言也走同一条 SSE `done` 通道。流式终稿与
+ * 刷新补偿共用这一份名单，避免 `committedMessages` 漏掉后加的发言类型（C-271）。
+ */
+export const SPEECH_EVENT_TYPES = [
+  'SPEECH',
+  'SHERIFF_SPEECH',
+  'LAST_WORDS',
+] as const satisfies readonly GameEventType[];
+
+export function isSpeechEvent(event: { type: string }): boolean {
+  return (SPEECH_EVENT_TYPES as readonly string[]).includes(event.type);
+}
+
+/**
  * 事件的完整类型：`type` 与 `payload` 由 `GameEventMap` 静态绑定。
  *
  * `EventEnvelope` 的默认 `type` 已经是 `GameEventType`（写不出假类型），但默认 `payload`

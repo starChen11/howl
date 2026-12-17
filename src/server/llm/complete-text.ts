@@ -55,7 +55,14 @@ export async function completeText(
   logGame(context.gameId, 'llm-prompt', { ...baseContext, messages });
 
   let lastError: LlmError | undefined;
+  // 与 `decide` 一致：`timeoutMs` 是整轮总预算，重试只在剩余预算里发生。
+  const deadlineAt = Date.now() + config.timeoutMs;
   for (let attempt = 1; attempt <= 1 + config.maxRetries; attempt += 1) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      lastError = new LlmError('TIMEOUT', '调用超时');
+      break;
+    }
     const startedAt = Date.now();
     const baseMeta = {
       ...baseContext,
@@ -66,8 +73,8 @@ export async function completeText(
     try {
       const signal =
         context.signal === undefined
-          ? AbortSignal.timeout(config.timeoutMs)
-          : AbortSignal.any([AbortSignal.timeout(config.timeoutMs), context.signal]);
+          ? AbortSignal.timeout(remainingMs)
+          : AbortSignal.any([AbortSignal.timeout(remainingMs), context.signal]);
       const response = await client.chat.completions.create(
         {
           model: config.model,
@@ -104,7 +111,7 @@ export async function completeText(
         ok: false,
         errorCode: mapped.code,
       });
-      if (!RETRYABLE.has(mapped.code)) break;
+      if (!RETRYABLE.has(mapped.code) || deadlineAt - Date.now() <= 0) break;
     }
   }
   throw lastError ?? new LlmError('UNKNOWN', '调用失败且没有错误信息');

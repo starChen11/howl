@@ -153,3 +153,22 @@ describe('C-98 · 降级提示不能清空短句', () => {
     expect(state.lastId).toBe(16);
   });
 });
+
+describe('AC-12 · 连续 3 次降级 → warned（降级消息带 consecutive 时调用 markUnstable）', () => {
+  it('前两次不告警，第 3 次置 warned', () => {
+    let state = streamReducer(initialStreamState, {
+      type: 'degraded',
+      id: 1,
+      seat: 2,
+      consecutive: 1,
+    });
+    expect(state.warned).toBe(false);
+
+    state = streamReducer(state, { type: 'degraded', id: 2, seat: 2, consecutive: 2 });
+    expect(state.warned).toBe(false);
+
+    state = streamReducer(state, { type: 'degraded', id: 3, seat: 2, consecutive: 3 });
+    expect(state.warned).toBe(true);
+    expect(state.phase).toBe('degraded');
+  });
+});

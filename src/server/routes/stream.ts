@@ -2,6 +2,7 @@ import { PassThrough } from 'node:stream';
 
 import type { FastifyInstance } from 'fastify';
 
+import { isSpeechEvent } from '@shared/events';
 import { encodeSseFrame, type StreamMessage } from '@shared/stream';
 import { isVisibleTo } from '@shared/visibility';
 
@@ -41,13 +42,28 @@ export function committedMessages(
 
   for (const event of record.events) {
     if (!isVisibleTo(event, record.playerSeat, state)) continue;
-    const payload = event.payload as { seat?: number; text?: string };
+    const payload = event.payload as {
+      seat?: number;
+      text?: string;
+      reason?: string;
+      phase?: string;
+      fallbackText?: string;
+    };
     const seat = (payload.seat ?? record.playerSeat) as never;
 
-    if (event.type === 'SPEECH') {
+    // 发言终稿的名单与编排层共用（`isSpeechEvent`）：RFC-022 的 `SHERIFF_SPEECH` 与
+    // RFC-024 的 `LAST_WORDS` 也要映射成 `done`，否则刷新 / 重连会漏掉这两类发言（C-271）。
+    if (isSpeechEvent(event)) {
       messages.push({ type: 'done', id: event.seq, seat, text: payload.text ?? '' });
     } else if (event.type === 'DEGRADED') {
-      messages.push({ type: 'degraded', id: event.seq, seat });
+      messages.push({
+        type: 'degraded',
+        id: event.seq,
+        seat,
+        ...(payload.reason === undefined ? {} : { reason: payload.reason }),
+        ...(payload.phase === undefined ? {} : { phase: payload.phase }),
+        ...(payload.fallbackText === undefined ? {} : { fallbackText: payload.fallbackText }),
+      });
     }
   }
 

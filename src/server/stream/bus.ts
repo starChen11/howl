@@ -6,7 +6,7 @@ import type { StreamMessage } from '@shared/stream';
  * 进程内的事件总线（RFC-010 §2.2）。
  *
  * SSE 端点订阅它；AI 发言的增量（`thinking` / `delta` / `done` / `degraded`）由
- * **生产侧**（RFC-011 的 `SseOutputChannel`、本 RFC 的 `runTurn`）发布。
+ * **生产侧**（RFC-011 的 `SseOutputChannel`）发布。
  *
  * `delta` 不写进对局事件流（§4），所以它只能走这条总线——靠读 `record.events`
  * 永远读不到增量，这正是 Round 1 的 C-86。

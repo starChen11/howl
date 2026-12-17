@@ -128,7 +128,12 @@ export async function runTurn(input: RunTurnInput): Promise<RunTurnResult> {
   };
 }
 
-/** 降级轮要写入引擎的事件（`DEGRADED` 在前，短句 `SPEECH` 在后）。 */
+/**
+ * 旧路径的降级事件（`DEGRADED` 在前，短句 `SPEECH` 在后）。
+ *
+ * 生产编排层现在先 `submit(SPEECH)` 再追加 `DEGRADED`（顺序与 seq 见 RFC-010 §8.15）；
+ * 这个 helper 只剩测试 / fixture 使用。
+ */
 export function degradeEvents(input: {
   gameId: string;
   ts: number;

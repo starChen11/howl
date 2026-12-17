@@ -36,10 +36,21 @@ export interface SpeechChunk {
   final: boolean;
 }
 
+/** 一轮降级的可见细节（与 `DEGRADED` payload / `degraded` SSE 消息一致）。 */
+export interface DegradedDetail {
+  reason?: string;
+  phase?: string;
+  fallbackText?: string;
+  /** 本局连续降级次数（AC-12 的「连续 3 次」提示）。 */
+  consecutive?: number;
+}
+
 export interface OutputChannel {
   /** 开始思考（模型调用还没返回）。 */
   thinking?(seat: SeatId, id: number): void;
   /** 以增量方式输出一段 AI 发言。 */
   emit(chunk: SpeechChunk): void;
+  /** 这一轮被降级：`id` 必须是 `DEGRADED` 事件的 `seq`。 */
+  degraded?(seat: SeatId, id: number, detail?: DegradedDetail): void;
   flush(): Promise<void>;
 }

@@ -2,7 +2,7 @@
 
 **Features**: F18, F19
 **Depends on**: RFC-006
-**Rules**: AI-3, AI-7, API-2, UI-3, UI-5, DATA-1
+**Rules**: AI-3, AI-7, API-2, UI-3, UI-5, DATA-1, RUL-15, RUL-17, RUL-22
 > 关联需求：NFR-1、NFR-10
 **Complexity**: High
 
@@ -12,11 +12,13 @@
 
 解决「等 AI 说话」这段最伤体验的时间。三件事：**流式逐字呈现**、**思考阶段的可见进度**、**失败时看得见的降级**。
 
+现行生产链路是 RFC-011 的编排层：`game-loop.ts` → `runGame`（`src/server/orchestrator.ts`）→ `SseOutputChannel` → `StreamBus` → `GET /api/games/:id/stream`。正文以引擎的发言事件（`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS`）为准；`delta` 只走 SSE，不写事件流。`src/server/llm/speak.ts` / `turn.ts` 是早期无生产调用者的旧路径（仅测试保留）。
+
 延迟数字以 `NFR-1` 为唯一来源（FR-20/FR-21 已改为引用它，本 RFC 不重复定义另一套阈值）。
 
 ## 2. 技术方案
 
-### 2.1 两个阶段
+### 2.1 两个阶段与 token 级生产接线
 
 DeepSeek 的思考模式会先输出 `reasoning_content`，再输出正文。UI 据此分两段：
 
@@ -24,75 +26,97 @@ DeepSeek 的思考模式会先输出 `reasoning_content`，再输出正文。UI 
 THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DONE
 ```
 
-- `THINKING` 一开始就向前端推一个 `thinking` 事件，**这就是「可见进度」**，用来满足「首字 ≤ 2 秒」的那一半。
-- 正文到达后逐字推送，前端逐字渲染（UI-3）。
+现行实现：
+- 每个 AI 发言回合开始前，编排层先向 `OutputChannel.thinking()` 推一条 `thinking`（覆盖 6 个发言相位：`DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_LAST_WORDS` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`）。**这就是「可见进度」**，满足「首字 ≤ 2 秒」的一半。
+- 发言相位调用 `decide` 时，编排层提供 `onSpeechDelta`；`decide` 走 `stream: true` 分支，用 `extractSpeechIncrement` 从未完成的 JSON 里提取 `speech` 字段增量并回传 → `output.emit(..., final: false)` → `SseOutputChannel` → `delta` 消息。前端逐字渲染（UI-3）。
+- 定稿仍以引擎写入的发言事件为准（`done.text` 是引擎事件里的 `text`），模型流的正文不直接写事件流。
 
 ### 2.2 SSE 协议
 
 - 端点：`GET /api/games/:id/stream`
 - 每条消息 `id` 等于对应事件的 `seq`（API-2）。
 - 事件类型：`thinking`、`delta`（正文增量）、`done`、`degraded`、`error`。
-- 断线后客户端带 `Last-Event-ID` 重连，服务端从下一个 `seq` 继续。
+- `done` 的发言类型由共享 helper `isSpeechEvent` 统一：`SPEECH`、`SHERIFF_SPEECH`、`LAST_WORDS`（`committedMessages` 与编排层的终稿查找共用同一份名单）。
+- `degraded` 对应 `DEGRADED` 事件：`id` 是该事件 `seq`，可选带 `reason` / `phase` / `fallbackText`（与 RFC-026 扩展的 `DEGRADED` payload 对齐），实时消息还带本局 `consecutive`（供 AC-12）。
+- 断线后客户端带 `Last-Event-ID` 重连：`StreamBus` 保留最近 200 条，窗口内按 id 续传（同 id 的 `thinking` / `delta` 整段补齐），已提交事件通过 `committedMessages` 补 `done` / `degraded`；断点早于窗口起点时返回 `error`（`SNAPSHOT_REQUIRED`），要求客户端重拉快照。
 
 ### 2.3 超时与降级
 
 | 情形 | 处理 |
 |---|---|
 | 可见进度迟迟不来（> 2s p95 目标） | 不中断，只记录延迟样本 |
-| 单轮发言超过 NFR-1 的硬超时 | 触发降级 |
-| 调用失败 / 不可解析 | 重试 1 次（RFC-007 的重试策略），仍失败则降级 |
-| 降级 | 用一句极短发言替代（如「我先过。」），产出 `DEGRADED` 事件，向 UI 推 `degraded` |
+| 单轮 AI 决策 / 发言超过 NFR-1 硬超时 | **30 秒总预算**（含重试，`HARD_TIMEOUT_MS`；取阶段计时与 30 秒的较小值）到点即降级，不再等 RUL-17 的 120 秒阶段计时 |
+| 调用失败 / 不可解析 | 只对可重试错误（网络 / 429 / 5xx / 输出不合契约）重试 1 次，且必须在总预算内；**`TIMEOUT` 不重试**；仍失败则降级 |
+| 降级（6 个发言相位） | 用一句 ≤10 字短句**写入引擎的 `SPEECH`**，追加 `DEGRADED { reason, phase, fallbackText }`，并向 SSE 广播 `degraded`（id = `DEGRADED.seq`）；`done` 的 id = 该 `SPEECH.seq` |
+| 降级（非发言相位） | 按该阶段合法默认动作收尾（`timeoutActionFor` / RUL-22），追加 `DEGRADED` 并广播 `degraded` |
+| 玩家到点 / 跳过 | 仍按 RUL-22 / `playerAction` 的合法默认动作（发言相位是 `SPEECH_SKIP`，不替玩家编话） |
 
-降级不得中断对局（NFR-10）：降级后引擎照常推进，继续下一个席位。
+降级不得中断对局（NFR-10）：降级后引擎照常推进，继续下一个席位；事件 `seq` 连续。
+
+**权威裁决（`RFCS.md` §8.117）**：对「AI 发言相位失败 / 超时的默认动作」，PRD FR-21（超时降级为短发言或重试）与 FEATURES F19 AC2（仍失败用一句极短发言替代并标注）和 RUL-22（到点按该阶段合法默认动作补齐）曾有口径冲突。按 `PRD > FEATURES > RULES > RFC` 裁决：**AI 发言相位采用 ≤10 字短句 `SPEECH` 作为 RUL-22 的「合法默认动作」**；RUL-22 的「不得继续等待、到点必须结算、迟到结果无效」不被放松。玩家到点仍用 `SPEECH_SKIP`。
 
 ### 2.4 连续失败
 
-同一局连续 3 次降级后，仍继续尝试下一次调用，但会向 UI 推一次「模型不稳定」的提示。不得切换到「全部跳过」模式，否则对局会退化成无人发言。
+同一局连续 3 次降级后，仍继续尝试下一次调用（`shouldAttempt()` 恒 `true`，不切「全部跳过」），但会向 UI 推一次「模型不稳定」的提示：编排层维护 `DegradationState`，成功一次清零；第 3 次降级起随 `degraded` 消息带上 `consecutive`，前端 `streamReducer` 调用 `markUnstable` 把 `warned` 置位并显示提示（只提示一次）。
 
 ## 3. 交付物
 
 | 文件 | 内容 |
 |---|---|
-| `src/server/llm/stream.ts` | 流式调用与增量解析 |
-| `src/server/routes/stream.ts` | SSE 端点 |
-| `src/server/llm/degrade.ts` | 超时判定与降级 |
-| `src/client/useStream.ts` | 前端订阅与逐字渲染 |
-| `tests/server/stream.test.ts` | SSE 协议 |
-| `tests/server/degrade.test.ts` | 降级路径 |
+| `src/shared/stream.ts` | SSE 消息契约（含 `degraded` 可选字段） |
+| `src/shared/events.ts` | `SPEECH_EVENT_TYPES` / `isSpeechEvent`；`DEGRADED` 可选 payload |
+| `src/shared/channels.ts` | `OutputChannel`（`thinking` / `emit` / `degraded`） |
+| `src/server/llm/client.ts` | 模型调用、流式 `speech` 增量、30 秒总预算与重试分类 |
+| `src/server/llm/speech-increment.ts` | 从未完成 JSON 提取 `speech` 增量 |
+| `src/server/llm/degrade.ts` | 超时判定、降级短句、连续失败计数、`HARD_TIMEOUT_MS` |
+| `src/server/orchestrator.ts` | 生产编排：`thinking` / `onSpeechDelta` / `done` / `degraded` 接线；发言降级短句 |
+| `src/server/channels/sse.ts` | `SseOutputChannel` 把四类发言消息推到总线 |
+| `src/server/stream/bus.ts` | 200 条补偿窗口的 `StreamBus` |
+| `src/server/routes/stream.ts` | SSE 端点与 `committedMessages`（三类发言 → `done`） |
+| `src/server/config/phase-timers.ts` | RUL-17 阶段计时（默认 100 / 20 / 120 秒） |
+| `src/client/use-stream.ts` | 前端订阅与逐字渲染 reducer（含 `markUnstable`） |
+| `src/server/llm/speak.ts`、`turn.ts` | **旧路径，无生产调用者**（仅测试 / fixture） |
+| `tests/server/orchestrator-streaming.test.ts` | 生产 token 流式 / 降级 / 30 秒总预算 / 连续降级回归锁 |
+| `tests/server/stream.test.ts` | SSE 协议、新发言类型、重连与补偿 |
+| `tests/server/llm/client.test.ts` | 流式解析、超时不重试、总预算 |
+| `tests/client/use-stream.test.ts` | 前端状态机与 `markUnstable` |
 
 ## 4. 实现要点
 
-- 增量解析要能处理被切开的 UTF-8 多字节字符——这是 SSE 最常见的坑，用 `TextDecoder({ stream: true })`。
-- `delta` 事件不写入对局事件流（它们是 UI 层增量）；只有 `done` 时的完整发言写入引擎（DATA-1）。
+- token 级增量从**未完成的 JSON** 里提取 `speech` 字段（`extractSpeechIncrement`），并正确解码被切开的转义与 UTF-16 代理对；旧的 `llm/stream.ts` 的 `TextDecoder({ stream: true })` 仍保留给历史测试。
+- `delta` 事件不写入对局事件流（它们是 UI 层增量）；只有 `done` 时的完整发言写入引擎（DATA-1）。`done.text` 取引擎发言事件，不取模型原文。
+- 降级短句来自 `DEGRADE_SENTENCES`，写入引擎前校验长度 ≤ 10；短句 `SPEECH` 先提交（推进发言 cursor），之后才追加 `DEGRADED`，所以 `done` 的 id 是 `SPEECH.seq`、`degraded` 的 id 是 `DEGRADED.seq`。
 - 延迟采样点：服务端发出第一个 SSE 事件的时间、客户端渲染首字的时间，两者都记录（NFR-1 的测量口径）。
+- 30 秒是**整轮总预算**：`decide` 用同一个 deadline 限制每次尝试的剩余时间，`TIMEOUT` 不进重试集合；编排层的 `withDeadline` 用 `min(阶段预算, 30s)` 再兜一层。
 
 ## 5. 验收标准
 
 1. AI 开始生成后 2 秒内，前端收到并渲染出可见进度（`thinking` 或首个 `delta`）；单局内连续 ≥ 30 次发言的 p95 满足 NFR-1 的第一级目标
-2. 发言正文逐字渲染：测试中注入一段 50 字文本，前端在 `done` 之前已渲染出至少 2 个中间态
+2. 发言正文逐字渲染：生产路径 `runGame` 提供 `onSpeechDelta` → `decide` 的 `stream: true` 分支按 `speech` 增量回调 → SSE `delta`；`done` 前已渲染出至少 2 个中间态（注入 50 字文本的测试；`done.text` 以引擎 `SPEECH` 为准）
 3. 单轮完整发言的 p95 满足 NFR-1 的第二级目标
-4. `thinking` 阶段与 `speaking` 阶段在 UI 上可区分（不同的状态标识）
-5. SSE 每条消息的 `id` 等于对应事件的 `seq`；断线重连带 `Last-Event-ID` 后从下一个 `seq` 继续，不重复、不丢失
+4. `thinking` 阶段与 `speaking` 阶段在 UI 上可区分（不同的状态标识）；6 个发言相位都会在调用模型前推 `thinking`
+5. SSE 每条消息的 `id` 等于对应事件的 `seq`；断线重连带 `Last-Event-ID` 后从下一个 `seq` 继续，不重复、不丢失。刷新 / 重连时 `SPEECH`、`SHERIFF_SPEECH`、`LAST_WORDS` 都映射为 `done`，`DEGRADED` 映射为 `degraded`
 6. 多字节字符（中文）在任意切分位置都不出现乱码
-7. 单轮发言超过硬超时上限时触发降级：产出 `DEGRADED` 事件，且该轮的完整发言被替换为不超过 10 个字的短句
-8. 调用失败时先重试 1 次；重试成功则不降级
-9. 降级时前端收到 `degraded` 事件并显示可见提示
+7. 单轮发言超过 NFR-1 的 30 秒硬超时（总预算，含重试）时触发降级：产出 `DEGRADED` 事件，且该轮完整发言被替换为不超过 10 个字的 `SPEECH` 短句（不是 `SPEECH_SKIP`）
+8. 调用失败时先重试 1 次（仅可重试错误，且在 30 秒总预算内）；重试成功则不降级；`TIMEOUT` 不再重试
+9. 降级时前端收到 `degraded` 事件（`id` = `DEGRADED.seq`，可带 `reason` / `phase` / `fallbackText` / `consecutive`）并显示可见提示
 10. 降级后对局继续推进：下一席位正常获得发言机会，事件流 `seq` 连续
-11. 复盘数据中标注了发生降级的轮次
-12. 连续 3 次降级后，第 4 次仍尝试真实调用（不进入全跳过模式），且对局未卡死
+11. 复盘数据中标注了发生降级的轮次（`buildReplaySnapshot.degraded`）；时间线在带 `fallbackText` 时说明短句替代，否则说明按合法默认动作补齐
+12. 连续 3 次降级后，第 4 次仍尝试真实调用（不进入全跳过模式），且对局未卡死；`consecutive` 经 `streamReducer` 调 `markUnstable` 把 `warned` 置位并提示一次
 
 ## 6. 边界与测试
 
 - **不做**：复盘的降级展示细节（RFC-014 消费 `DEGRADED` 事件）。
 - **与 NFR-1 的关系**：本 RFC 是 NFR-1 的**唯一实现点**；验收时必须产出真实的 p95 数字，不接受「看起来很快」。
-- **测试**：流式解析用可控的 chunk 序列（含把中文字节切开的情况）；降级用注入的假客户端模拟超时与失败，不依赖真实 API。
+- **当前契约基线**：27 phase / 18 action / 39 event；相关新增见 §8.17 ~ §8.21。
+- **测试**：流式解析用可控的 chunk 序列（含把中文字节切开的情况）；降级用注入的假客户端模拟超时与失败，不依赖真实 API。生产回归锁在 `tests/server/orchestrator-streaming.test.ts`（`runGame` + 真实 `SseOutputChannel`）。
 - **性能**：流式解析不得引入明显的额外延迟——每收到一个 chunk 必须立刻转发，不攒批。
 
 ## 7. Open Questions
 
 | ID | 问题 | 假设 |
 |---|---|---|
-| Q-010-1 | 降级用的短句文案 | **(assumption)** 从 `terms.ts` 取，随机选一条，长度 ≤ 10 字 |
+| Q-010-1 | 降级用的短句文案 | **(assumption)** 从 `degrade.ts` 的 `DEGRADE_SENTENCES` 取，长度 ≤ 10 字，写死校验 |
 | Q-010-2 | 断线重连的补偿窗口 | **(assumption)** 保留最近 200 条事件用于补偿，超出则要求客户端重新拉取快照 |
 | Q-010-3 | 「可见进度」是 `thinking` 事件还是首字 | **(assumption)** 任一到达即算，NFR-1 口径如此 |
 
@@ -121,46 +145,54 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 
 ### 8.3 文件清单（FILES CHANGED）
 
+> 2026-12-17 按现行生产接线更新（下表是当前交付物，不再是 Round 0 的初版）。
+
 | 类别 | 文件 |
 |---|---|
-| 共享新增 | `src/shared/stream.ts`（SSE 消息契约 + 编解码） |
-| 服务端新增 | `src/server/llm/stream.ts`（`IncrementalDecoder` / `consumeStream`）、`src/server/llm/degrade.ts`（超时、降级、连续失败）、`src/server/routes/stream.ts`（SSE 端点） |
-| 服务端修改 | `src/server/app.ts`（注册 SSE 路由） |
-| 客户端新增 | `src/client/use-stream.ts`（纯状态机） |
-| 测试新增 | `tests/server/{stream,degrade}.test.ts`、`tests/client/use-stream.test.ts` |
-| 文档 | 本文件 §8、`RFCS.md`、`TEST-STRATEGY.md`、`README.md` |
+| 共享契约 | `src/shared/stream.ts`（SSE 消息契约，`degraded` 可选字段）、`src/shared/channels.ts`（`OutputChannel.thinking/emit/degraded`）、`src/shared/events.ts`（`SPEECH_EVENT_TYPES` / `isSpeechEvent`、`DEGRADED` 可选 payload） |
+| 服务端 | `src/server/llm/client.ts`（token 级 `speech` 增量、30 秒总预算）、`src/server/llm/speech-increment.ts`（`extractSpeechIncrement`）、`src/server/llm/degrade.ts`、`src/server/orchestrator.ts`（生产接线）、`src/server/channels/sse.ts`、`src/server/stream/bus.ts`、`src/server/routes/stream.ts`、`src/server/config/phase-timers.ts`、`src/server/ai/agent.ts`、`src/server/replay/snapshot.ts`、`src/server/llm/stream.ts`（历史 `IncrementalDecoder`）、`src/server/llm/speak.ts` / `turn.ts`（**旧路径，无生产调用者**，仅测试） |
+| 客户端 | `src/client/use-stream.ts`（reducer + `markUnstable`）、`src/client/App.tsx`（`warned` 提示） |
+| 测试 | `tests/server/orchestrator-streaming.test.ts`、`tests/server/stream.test.ts`、`tests/server/llm/client.test.ts`、`tests/server/degrade.test.ts`、`tests/server/speak.test.ts`、`tests/server/channels.test.ts`、`tests/client/use-stream.test.ts` |
+| 文档 | 本文件 §8、`RFCS.md` §8.117、`TEST-STRATEGY.md` |
 
 ### 8.4 验收逐条
 
 | AC | 证据 | 结果 |
 |---|---|---|
-| 1 | `use-stream.test.ts` · `thinking` 到达即 `phase='thinking'`，首个 `delta` 记录 `firstDeltaAt`（NFR-1 的测量口径） | PASS（口径就位；真实 p95 见 §8.6） |
-| 2 | 同上 · 两个 `delta` 之后 `text` 已是中间态，`done` 才补全 | PASS |
+| 1 | `use-stream.test.ts` · `thinking` 到达即 `phase='thinking'`，首个 `delta` 记录 `firstDeltaAt`（NFR-1 的测量口径）；`orchestrator-streaming.test.ts` · 生产 `thinking` 在首个 `delta` 前 | PASS（口径就位；真实 p95 见 §8.6） |
+| 2 | `orchestrator-streaming.test.ts` · `runGame` + 真实 `SseOutputChannel` → `thinking → delta ×2 → done`，每个 id 都等于 `SPEECH.seq`，`done.text` 以引擎事件为准；`use-stream.test.ts` 中间态 | PASS |
 | 3 | — | 同 AC-1，真实 p95 属手工验收 |
-| 4 | 同上 · `phase` 在 `thinking` 与 `speaking` 之间可区分，`sawThinking` 记录是否经历过思考 | PASS |
-| 5 | `stream.test.ts` · 消息 `id` 与可见事件的 `seq` 逐条相等；带 `Last-Event-ID` 重连返回空（不重复） | PASS |
-| 6 | 同上 · 逐字节喂入中文不出现 `\uFFFD`，按字节切开仍能解码 | PASS |
-| 7 | `degrade.test.ts` · 超时/失败 → 降级，短句 ≤ 10 字 | PASS |
-| 8 | 同上 · 失败后 `failed=false`（重试成功）不降级 | PASS |
-| 9 | `use-stream.test.ts` · `degraded` 把 `phase` 置为 `degraded`，界面据此显示提示 | PASS |
-| 10 | `degrade.test.ts` · 降级不改变引擎推进：`decideDegrade` 只返回替换文本，引擎照常消费 `DEGRADED` 事件 | PASS（事件已在 RFC-005 定义） |
-| 11 | `degrade.test.ts` · `total` 累计降级次数，供复盘统计 | PASS |
-| 12 | 同上 · 连续 3 次后 `warned` 置位；`shouldAttempt()` 恒 `true` | PASS |
+| 4 | `use-stream.test.ts` · `phase` 在 `thinking` 与 `speaking` 之间可区分；`orchestrator.test.ts` 的 `isSpeechPhase` 覆盖 6 个发言相位，`orchestrator-streaming.test.ts` 断言 `thinking` 先到 | PASS |
+| 5 | `stream.test.ts` · 消息 `id` 与可见事件的 `seq` 逐条相等；带 `Last-Event-ID` 重连不重复；C-271：`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` → `done`，`DEGRADED` → `degraded`（带可选字段） | PASS |
+| 6 | `stream.test.ts` · 逐字节喂入中文不出现 `\uFFFD`，按字节切开仍能解码 | PASS |
+| 7 | `orchestrator-streaming.test.ts` · 模型失败 / 30ms 硬超时 → ≤10 字 `SPEECH`（不是 `SPEECH_SKIP`）+ `DEGRADED { reason, phase, fallbackText }` | PASS |
+| 8 | `llm/client.test.ts` · 可重试错误重试、`TIMEOUT` 不重试、整轮总预算；`degrade.test.ts` 的旧路径判定 | PASS |
+| 9 | `orchestrator-streaming.test.ts` · 真实 `SseOutputChannel` → 总线 `degraded`（id = `DEGRADED.seq`，带 `fallbackText`）；`use-stream.test.ts` · `phase='degraded'` | PASS |
+| 10 | `orchestrator-streaming.test.ts` · 降级后下一席位正常 `SPEECH`，seq 连续 | PASS |
+| 11 | `orchestrator-streaming.test.ts` · `buildReplaySnapshot.degraded` 含该轮 + 时间线 `替代发言`；`replay.test.ts` | PASS |
+| 12 | `orchestrator-streaming.test.ts` · 连续 3 次降级后第 4 次仍调用；`consecutive` 1..4；`streamReducer` → `warned` | PASS |
 
 ### 8.5 验证输出（实跑）
 
+> 2026-12-17 Round 12 阻塞修复后实跑。
+
 ```
-$ pnpm typecheck / lint / format:check / build → 全 exit 0
-$ pnpm test → Test Files 68 passed (68) · Tests 552 passed (552)
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → exit 0
+$ pnpm build → exit 0
+$ pnpm test → unit+client 124 files / 1203 tests passed；meta 7 files / 35 tests passed
 ```
+
+反向探针（本轮实跑）：删 `onSpeechDelta` 接线 → `orchestrator-streaming.test.ts` 1 failed / 3 passed；删 `thinking` 一行 → 1 failed / 3 passed；`committedMessages` 退回只认 `SPEECH` → `stream.test.ts` 1 failed / 18 passed；`streamReducer` 不调 `markUnstable` → `use-stream.test.ts` 1 failed / 12 passed；去掉 30 秒硬超时（`decisionBudgetMs` 退回 `phaseBudgetMs`）→ `orchestrator-streaming.test.ts` 1 failed / 3 passed（2s 测试超时）。探针后均已恢复并复跑绿。
 
 ### 8.6 已知缺口
 
 | 缺口 | 说明 | 归属 |
 |---|---|---|
 | 真实 p95 | AC-1 / 3 的 p95 需要真实模型采样，本 RFC 只交付测量口径与可控流测试 | 手工验收 |
-| 界面渲染 | `useStream` 的 reducer 已就绪；逐字渲染与「模型不稳定」提示的 UI 在 RFC-012 | RFC-012 |
-| 真实 SSE 长连接 | 路由用 `reply.send` 一次写完（补偿窗口内的历史），持续推送在 RFC-012 接界面时补 | RFC-012 |
+| 连续降级计数是进程内状态 | `runGame` 的 `DegradationState` 不跨进程重启 / 重新进入持久化；`warned` 也只在当前 SSE 流里保留 | v1 已知限制 |
+| 流式终稿的「半句」恢复 | `delta` 不写事件流（DATA-1），刷新只能看到整句 `done`；发言中途重连靠 `StreamBus` 的 200 条窗口 | 设计如此 |
 
 ### 8.7 Round 1 回应（Changes requested · High）
 
@@ -247,6 +279,9 @@ $ pnpm test → 69 files / 575 tests
 $ pnpm test → 69 files / 578 tests
 ```
 
+> 历史记录：本轮「先 `appendEvents` 补 `DEGRADED`、再走引擎写短句」的顺序已被 §8.15 的
+> `SPEECH → PHASE_CHANGED? → DEGRADED` 取代；`speak.ts` 也不再是生产调用者（见 §8.21）。
+
 ### 8.13 Round 7 回应（Changes requested）
 
 | 项 | 问题 | 处理 |
@@ -291,26 +326,58 @@ $ pnpm test → 69 files / 586 tests
 $ pnpm test → 69 files / 587 tests
 ```
 
-### 8.9 Spec changed（CHANGE-REQUEST-011 / RFC-017）
+### 8.17 Spec changed（CHANGE-REQUEST-011 / RFC-017；2026-12-17 同步）
 
-**狼队击杀改为狼队投票**（RUL-13）：`NIGHT_WOLVES` 现在接受 `WOLF_VOTE`（每名存活狼一票），
-新增 `WOLF_VOTE_CAST` / `WOLF_VOTE_REVEALED` 事件与 `NIGHT_WOLF_RUNOFF` 相位；`WOLF_KILL`
-保持兼容但不再是产品流程。相关契约（动作表、相位表、事件流）由 RFC-017 重新定义。
+**狼队击杀改为狼队投票**（RUL-13 / RUL-15）：`NIGHT_WOLVES` / `NIGHT_WOLF_RUNOFF` 接受
+`WOLF_VOTE`（可带 `confirmed`）与 `WOLF_VOTE_CONFIRM`；事件为 `WOLF_VOTE_CAST`、
+`WOLF_VOTE_CONFIRMED`、`WOLF_VOTE_REVEALED`；RUL-15 的自由投票：未确认的意向可改，只统计
+确认票，RUL-17 默认 20 秒到点自动确认当前选择（无选择弃权；重投不能弃权）。`WOLF_KILL`
+保持兼容但不再是产品流程。现行共享契约 **27 phase / 18 action / 39 event**；相关契约由
+RFC-017 / RFC-019 定义。**旧文本漏掉的 `WOLF_VOTE_CONFIRM`（action）与
+`WOLF_VOTE_CONFIRMED`（event）就是本轮补齐的契约。**
 
-### 8.10 Spec changed（CHANGE-REQUEST-012 / RFC-018）
+### 8.18 Spec changed（CHANGE-REQUEST-012 / RFC-018；2026-12-17 同步 RUL-17）
 
-夜间讨论/投票增加了服务端时限（50 秒讨论、10 秒投票），超时与流式降级互不影响；
-时限配置见 RFC-018。
+夜间讨论 / 投票阶段增加了服务端时限。**RUL-17 的默认值是狼队讨论 100 秒、狼队投票 20 秒、
+其余（白天发言 / PK 发言 / 白天投票 / 重投 / 预言家 / 女巫 / 猎人 / 遗言 / 警长各相位）
+120 秒**，全部可用环境变量覆盖（`HOWL_*_MS`）。原记录的「50 秒讨论、10 秒投票」已被
+RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点结算按 RUL-22，见 §2.3。
 
-### 8.12 真实模型接线修复（2026-11-23）
+### 8.19 真实模型接线（2026-11-23；2026-12-17 按现行实现同步）
 
-- AI 白天发言前推 `thinking`；模型调用改为 `stream: true`，从**未完成的 JSON** 里
-  增量提取 `speech` 字段并逐 token 推 `delta`；发言文本仍以引擎 `SPEECH` 事件为准。
-- 模型最终失败或两次动作被拒时退回脚本动作，并写 `DEGRADED`，对局不再冻结。
-- 动作被 `toAction` 或引擎拒绝时，把原因回喂模型重试一次。
+- 6 个发言相位（`DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_LAST_WORDS` / `DAY_SHERIFF_SPEECH` /
+  `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`）的 AI 回合开始前都推 `thinking`。
+- 模型调用改为 `stream: true`，从**未完成的 JSON** 里增量提取 `speech` 字段并逐 token
+  推 `delta`；发言文本仍以引擎的 `SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` 事件为准。
+- 模型最终失败或两次动作被拒时，`agent.ts` 返回 `{ action: undefined, degraded: true }`；
+  编排层在发言相位写入 ≤10 字 `SPEECH` 短句（`degradeSentence`），追加
+  `DEGRADED { reason, phase, fallbackText }` 并广播 `degraded` SSE（id = `DEGRADED.seq`）。
+  非发言相位用 `timeoutActionFor` 的合法默认动作（RUL-22）；**不再「退回脚本动作」**。
+- 动作被 `toAction` 或引擎拒绝时，把原因回喂模型重试一次；重试仍降级时 `reason` 为
+  `retry-fallback`。
 - 狼队讨论过半给真实模型一次明确的 `ready` 决策点。
 - 同一席位的新调用会用 AbortController 取消未完成的旧调用。
+- **NFR-1**：`decide` 的 `timeoutMs` 是整轮总预算（不是每次尝试各一份），`TIMEOUT` 不再
+  进入重试；编排层用 `min(phaseBudgetMs, HARD_TIMEOUT_MS = 30_000)` 兜底。
 
-### CR-021（2026-12-15）
+### 8.20 CR-021 / RFC-026 降级 payload 扩展（2026-12-15，2026-12-17 同步）
 
-复盘时间线的降级条目改成白话「模型超时或调用失败，系统已用短句替代」并可展开说明；未改 `DEGRADED` payload。
+复盘时间线的降级条目改成白话并可展开说明。RFC-026（`e7ec005`）把 `DEGRADED` payload
+扩成 `{ seat, reason?, phase?, fallbackText? }`：`reason` 为 `timeout` / `model-error` /
+`retry-fallback` 等，`phase` 记相位，`fallbackText` 是替代短句。`degraded` SSE 消息也带
+这三个可选字段（另有实时 `consecutive`）。时间线只在有 `fallbackText` 时写「已用短句
+替代」，否则写「按该阶段合法默认动作补齐」。
+
+### 8.21 Round 12 阻塞修复（C-268 ~ C-272，2026-12-17）
+
+> 按 lead 指令：只处理 Round 12 的五条阻塞；不重开已关闭项，不改 `reviews/` 结论，不启动独立评审。
+
+| 项 | 处理 |
+|---|---|
+| **C-268** 文档 | §1–§7 按现行契约重写：27 phase / 18 action / 39 event、6 个发声相位、`WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED`、RUL-15 / RUL-17（100 / 20 / 120 秒）/ RUL-22、`DEGRADED` 可选扩展、§8.19 的编排层默认动作；Rules 头补 RUL-15 / 17 / 22；§8.9 / §8.10 / §8.12 / CR-021 的编号碰撞改为 §8.17 ~ §8.20；§8.3 / §8.4 / §8.6 同步现行文件与证据 |
+| **C-269** 生产降级 | `orchestrator.ts` 在 6 个发言相位失败 / 超时时写 ≤10 字 `SPEECH`（`degradedSpeechAction`），经 `registry.submit` 推进 cursor；`appendDecisionAudit` 返回 `degradedSeq`，`DEGRADED` payload 带 `fallbackText`；`OutputChannel.degraded` → `SseOutputChannel` → `degraded` SSE（id = `DEGRADED.seq`）；`runGame` 维护 `DegradationState`，带 `consecutive` 到客户端；`streamReducer` 调 `markUnstable`，`App` 显示 `warned` 提示；冲突按 `PRD > FEATURES > RULES > RFC` 裁决并登记在 `RFCS.md` §8.117 |
+| **C-270** NFR-1 | `HARD_TIMEOUT_MS = 30_000`；`decisionBudgetMs = min(phaseBudgetMs, hardTimeoutMs)` 用于主决策、`prefetchVotes`、拒绝后重试与狼聊调用；`llm/client.ts` 的 `timeoutMs` 是含重试的总预算（deadline），`TIMEOUT` 移出 `RETRYABLE`；`completeText` 同口径 |
+| **C-271** committed | `src/shared/events.ts` 抽 `SPEECH_EVENT_TYPES` / `isSpeechEvent`；`routes/stream.ts` 的 `committedMessages` 与 `orchestrator.ts` 终稿查找共用；`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` 都映射 `done`；`DEGRADED` 的 `reason` / `phase` / `fallbackText` 回放 |
+| **C-272** 流式回归锁 | 新增 `tests/server/orchestrator-streaming.test.ts`：`runGame` + 真实 `SseOutputChannel`，锁 `thinking → delta → done` 的 id 与 `SPEECH.seq` 对齐，并补超时 / 连续降级 / `warned` 的生产回归锁 |
+
+**验证（实跑）**：见 §8.5。
