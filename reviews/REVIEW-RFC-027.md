@@ -614,3 +614,97 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1 → 成 1 / 败 0；狼人胜�
 
 - 回填 `FEATURES.md:3` 的来源 PRD 版本与变更历史（本轮改动沿用 v1.5）；`TEST-STRATEGY.md:3` 来源版本同旧账。
 - 沿用 Round 5 的非阻塞项：补一条「别席 `AI_THOUGHT.claim` 不改变 instruction」负向锁（P-R5-3）；合并 RFC-027 Implementation Notes 里重复的用户裁决 bullet（`:151,156`）；`RFCS.md` §1.1 误插入的 v2.177/v2.178 两行归位；`TEST-STRATEGY.md:692` AC3 行可补「归票」测试。均未在本轮重开。
+
+## Round 7 -- 2026-12-17
+
+- **评审对象**：HEAD `5d812d6`（父 `206ba9f`），即 CR-024 的文档同步提交；`git diff 1741abf..5d812d6 --name-only` 只有文档、变更请求与 20 条 `audio/*.mp3`，无 `src/`、`tests/`、`services/`、`package.json`
+- **复核范围**：按 lead 指令只核对 `5d812d6` 对 RFC-027 的修改（§1 / §3.1 / §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5 / Implementation Notes）与 `PRD.md` FR-50 / D57、`FEATURES.md` F65 AC4、`RULES.md` RUL-24、`TEST-STRATEGY.md` 是否一致，以及 RFC-027 能否恢复 `Reviewed`。Round 1–6 已闭合旧项不重查
+- **评审方式**：全新上下文；只读仓库 + 全量门禁；本轮纯文档（无代码 diff，未做变异探针）；未改实现、未 commit
+- **最终结论**：**Changes requested**（文档口径一致；但新 AC2 / AC6 的里程碑 B 分支没有实现与测试，且与 RFC-029 形成前置环，不能恢复 `Reviewed`）
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，HEAD `5d812d6`；开始与结束时 `git status --porcelain` 均为空。
+
+```text
+$ pnpm typecheck    → exit 0（无诊断）
+$ pnpm lint         → exit 0（无诊断）
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test
+ Test Files  130 passed (130)
+      Tests  1273 passed (1273)
+
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e → 23 passed (4.8m)（exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒（exit 0）
+```
+
+`git ls-files audio | wc -l` → 20，20 条源 mp3 已入库。仓库内没有可执行的 `trace-check.py`，提交信息里的「trace-check 0 failures」无法重跑；手动核对本轮引用到的 FR-50 / F65 / RUL-24 / RFC-029 / §4.2 等 ID 与节号均存在。本轮没有代码改动，也没有变异探针，因此无探针恢复项。
+
+### 2. Product Type 与范围
+
+`PRD.md` 的 Product Type 仍为 **game（主）+ web app（交付形态）**。本轮只有规格文本变更：核对需求可追溯性、规格一致性、安全/隔离口径与测试计划；无运行时/性能改动，Performance 记 N/A；Round 1–6 已评审的 A 阶段代码事实与已闭合阻塞不重查。
+
+### 3. CR-024 文档口径一致性 — PASS
+
+| 核对项 | HEAD 证据 | 判定 |
+|---|---|---|
+| PRD FR-50 | `PRD.md:193`：仓库 `audio/` 20 条真人录音、离线 5–30 秒截取 + 自动转写、每局 8 个 AI 从 20 条抽 8 条不重复、同局固定/下一局可换、无上传/授权勾选/绑定/删除 | ✅ |
+| PRD 决策与版本 | `PRD.md:376` D57；`:3` v0.12；`:452` 变更记录 | ✅ |
+| FEATURES F65 AC4 | `FEATURES.md:111`：同一口径，补「自动转写参考文字非空」；`:3` v1.6；`:288` 变更记录 | ✅ |
+| RULES RUL-24 | `RULES.md:249`：声线资料隔离 + 不依赖隐藏身份 + 每局 8 条互不重复同局固定 + 回退 + 无上传/授权/绑定/删除；`:3` v1.15；`:325` 变更记录 | ✅ |
+| RFC-027 正文 | `:45-47` 里程碑 B 每局 8 抽 8、同局固定、下局可换、旧 12 档兼容降级；`:64-68` §3.4 的 `vpack-*`；`:82-89` §3.6；`:95-97` AC2；`:101-102` AC6；`:109` §5 | ✅ 互相一致 |
+| TEST-STRATEGY | `:821` AC2 行指向 RFC-029 AC-5/7/8；`:830-849` RFC-029 14 条 AC / 14 行；`:142-145` 总览仍 387 / 310 / 8；`:585` v1.44 变更记录 | ✅ 计数与口径一致 |
+| 残留旧要求 | `grep -n "上传\|授权\|vref\|consent"` 的现行命中均为「不提供上传/授权/绑定/删除」或 RFC-029 的非目标；旧上传要求在 git 历史与 CR-024 的「被拒理由」中，不再是现行要求 | ✅ |
+| CR-024 | `changes/CHANGE-REQUEST-024.md:1-153`：Accepted；逐文件清单与 5d812d6 实际改动对应；CR-022 顶部已加交叉引用 | ✅ |
+
+`RFC-029` 的正文细节不在本轮范围（它仍 `Planned`）；仅确认 `RFC-027:88` 指向的 RFC-029 §4.2 存在，`RFC-029:30-31` 引用的 PRD FR-50 / FEATURES F65 AC4 / RFC-027 AC2、AC6 也都存在。
+
+### 4. 阻塞项 — 不能恢复 Reviewed
+
+**B7-1 / C-297（阻塞，RFC Adherence / TEST-1）——新 AC2 / AC6 的里程碑 B 分支没有实现，也没有可执行的测试。**
+
+- 5d812d6 没有改 `src/` / `tests/`；`grep -rn "voice-pack\|vpack-\|HOWL_VOICE_PACK_DIR" src tests` 为 0 命中，`voice-pack/` 目录也不存在。即目前没有声线包、每局 8 抽 8 或 `HOWL_VOICE_PACK_DIR` 的代码。
+- 但 `RFC-027:95-97` AC2 与 `:101-102` AC6 现在把「有效包时每局从 20 条抽 8 条不重复、同局固定下一局可换」「无包/加载失败按 A 的 12 档」「`HOWL_VOICE_PACK_DIR` 不进 client 构建」写进验收标准；`TEST-STRATEGY:821` 自己注明新口径的测试在 `## RFC-029` 的 **planned** 行（AC-5/7/8 等；`TEST-STRATEGY:832` 说除 AC-14 外全部 planned）。
+- 所以「行为退化成红」的测试不存在；本轮不能按实现事实确认 AC2 / AC6 的新分支。按 `/review-rfc` 的验收标准，只有文字同步不能置 `Reviewed`。A 阶段分支（12 档人格档案与 `voice-<persona>` 接线）Round 6 已确认，不重开。
+- 可选收口：把里程碑 B 的新增验收只留在 RFC-029、RFC-027 的 AC2 / AC6 回收为 A 阶段事实（然后可恢复 `Reviewed`）；或由用户明确授权执行顺序的豁免并在 RFCS 登记。
+
+**B7-2 / C-298（阻塞，流程前置）——RFC-029 依赖 RFC-027，但只有 RFC-029 能实现 RFC-027 的新 AC，形成前置环。**
+
+- `RFC-029:4` 声明 `Depends on: RFC-025, RFC-027`（`RFCS.md:110` 同）；其 `:7` 为 `Planned`。RFC-027 在 CR-024 后为 `Spec changed`、本轮复核置 `Changes requested`（`RFCS.md:68`、`RFC-027:7`），`AGENTS.md` 硬规则 2 要求前置为 `Implemented` / `Reviewed`。
+- `RFC-029:291-292` 自己写「在它重新满足前置前……不开始 RFC-029 的实现或评审」；`RFC-027:176-181` 又把新增 AC 的实现与复核留给 `/implement-rfc 029`。照现行文档没有任何合法的下一步：想实现 029 必须 027 先 Reviewed，但 027 的 029-only 能力未实现前又不能 Reviewed。
+- 不能由评审静默豁免：需要 lead / 用户在「把 B 的 AC 移回 029 并让 027 收口到 A 后恢复 Reviewed」与「登记明确的顺序例外/豁免（并说明 029 的评审覆盖 027 的 AC2、AC6 分支）」之间裁决。裁决前 RFC-027 Status 应为 `Changes requested`，不能恢复 `Reviewed`。
+
+### 5. 非阻塞
+
+- N7-1：RFC-027 的同步清单不完整：`:17` 列了 §3.2 / §3.6 / AC2 / AC6 / §5，漏了实际也改的 §3.1 / §3.4；`:176` 列了 §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5，漏了 §3.1。
+- N7-2：`RFC-027:70` 仍写「不缓存用户原始录音到事件流」；上传流程已取消，「用户原始录音」是旧口径，建议改成「参考音频」。
+- N7-3：`RFC-029:207-208` 仍引「RFC-027 所称『同一人格跨局仍同一档案』」，但 5d812d6 已把 RFC-027 的这句删掉/改成「不再按人格固定」；这是 RFC-029 重写里的旧引文。可按需同步。
+- N7-4：`TEST-STRATEGY:821` 的 AC2 行 Exists? 仍是 `existing`，但该行末尾把新口径指向 RFC-029 的 planned 测试；标 `partially` 更准确（不影响一致性判定）。
+- N7-5：`RFCS.md:1898` 的 v2.254 变更行说改了「§3.2 / §3.6 / AC2 / AC6」，未提同样改动的 §3.1 / §3.4 / §1 / §5 / Implementation Notes；历史行可不改。
+- N7-6：C-242 仍非阻塞未关闭：`PRD.md:373` D55 仍写「第一版先做 8 个内置声线」，而 5d812d6 已把 RFC-027 §3.1 / §3.2 改成 12 个、AC2 写「12 档人格映射」，新增 D57 也写 12。此为本轮前遗留（本轮未改 D55），不重开、不阻塞。
+
+### 6. 评审维度
+
+- **RFC Adherence — NEEDS WORK**：PRD / FEATURES / RULES / RFC-027 / TEST-STRATEGY 对 CR-024 的文字口径一致（PASS）；但新 AC2 / AC6 的 B 分支尚未实现，只有 RFC-029 的 planned 测试，不能确认验收。
+- **RULES Compliance — PASS（文档）**：RUL-24 已改为内置声线包口径，与 RFC-027 AC6 / RFC-029 的隔离描述一致；本轮无代码 diff，未发现新规则冲突。
+- **Security — PASS（文字）**：新文本继续禁止参考音频/转写/声线映射进事件流、LLM、client 构建与静态路由；没有新增客户端输入面。没有新代码可审计，不重查旧实现。
+- **Performance — N/A**：纯文档提交，无运行时改动。
+- **Maintainability — NEEDS WORK**：文档一致性好，但同步清单有省略、旧引文残留；且存在 B7-2 的流程前置环。
+
+### 7. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: Medium**
+
+**Summary**：门禁全绿（typecheck / lint / format / build exit 0；unit+client 130 files / 1273 tests + meta 7 files / 35 tests；e2e 23 passed；selfplay 1 局）。CR-024 对 PRD FR-50 / D57、FEATURES F65 AC4、RULES RUL-24、RFC-027 §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5 与 TEST-STRATEGY 的同步在文字上一致，旧上传要求已无现行残留。但改后的 AC2 / AC6 包含只有 RFC-029 才能实现的里程碑 B 行为，当前无实现、无测试（仅 planned）；同时 RFC-029 又依赖 RFC-027，而 RFC-027 本轮不能恢复 `Reviewed`，形成前置环。故本轮 **Changes requested**，不能恢复 `Reviewed`。
+
+**Blocking Issues**：
+
+1. **B7-1 / C-297** — 新 AC2 / AC6 的 B 分支没有实现与可执行测试；`TEST-STRATEGY:821` 指向 `## RFC-029` AC-5/7/8 的 planned 测试，`5d812d6` 无 `src` / `tests` diff，`grep ... voice-pack ... src tests` 为 0。不能据文字同步置 `Reviewed`。
+2. **B7-2 / C-298** — RFC-029 依赖 RFC-027（`RFC-029:4`、`RFCS.md:110`），RFC-027 本轮前为 `Spec changed`、本轮置 `Changes requested`（`RFCS.md:68`）；新增 AC 的实现又只留给 `/implement-rfc 029`（`RFC-027:176-181`、`RFC-029:291-292`）→ 死锁，需 lead / 用户裁决。
+
+**Improvement Suggestions（非阻塞）**：N7-1 ~ N7-6 如上。
