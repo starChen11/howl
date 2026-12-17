@@ -4,7 +4,7 @@
 **Depends on**: RFC-025
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-21, RUL-24
 **Complexity**: Large
-**Status**: Changes requested
+**Status**: Implemented
 
 ---
 
@@ -12,11 +12,12 @@
 
 把 AI 发言从浏览器 `speechSynthesis` 升级为本地开源 **CosyVoice 3（Fun-CosyVoice3-0.5B）** 合成：
 每个 AI 有稳定的真人级音色，语气随人格与当前语境变化；保留现有播放队列、语音门闸和文字回退。
-第一版只做内置声线 + 人格/语境演绎；参考音频作为某 AI 的音色样本属于后续里程碑 B。
-里程碑 B 的口径已于 2026-12-17 由 `CHANGE-REQUEST-024` 改为「项目内置真人参考音频声线包」；
-本文件 §3.2 / §3.6 / §4 AC2 / AC6 / §5 已同步，其余 A 阶段已评审事实不变。
+第一版只做内置声线 + 人格/语境演绎（里程碑 A，已实现）。
+后续里程碑 B（内置真人参考音频声线包）的范围、设计与全部验收归 RFC-029；本文件只记已实现的
+A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 
-来源：`changes/CHANGE-REQUEST-022.md`（2026-12-15 已接受）；调研见该文件第 2 节。
+来源：`changes/CHANGE-REQUEST-022.md`（2026-12-15 已接受）；里程碑 B 的范围变更见
+`changes/CHANGE-REQUEST-024.md`（2026-12-17 已接受）；调研见 CR-022 第 2 节。
 
 ## 2. 边界
 
@@ -34,7 +35,7 @@
 - 环境变量：`HOWL_TTS_URL`（默认 `http://127.0.0.1:8765`）、`HOWL_TTS_TIMEOUT_MS`、`HOWL_TTS_ENABLED`；仅服务端读取。
 - `GET /health`：就绪与模型名。
 - `POST /synthesize`：`{ text, voiceId, instruction }` → `audio/wav`（首版整句返回；首包/流式优化留待实测）。
-- 首版模型：CosyVoice 3 0.5B；`voiceId` 为下节 12 个内置声线档案之一（里程碑 B 起为 RFC-029 的 `vpack-*` 采样）；`instruction` 是中文演绎提示。
+- 首版模型：CosyVoice 3 0.5B；`voiceId` 为下节 12 个内置声线档案之一，`instruction` 是中文演绎提示。里程碑 B 的寻址与验收见 RFC-029。
 - 结果按 `voiceId + instruction + text` 缓存；相同句不重复合成。
 
 ### 3.2 声线档案（里程碑 A）
@@ -42,9 +43,7 @@
 - `src/server/voice/profiles.ts` 定义 12 个稳定档案：id、显示名、性别/年龄感、音色描述、语调底子。
 - 每个 AI 座位按人格固定映射，整局不变；不是按身份。玩家无人格，不分配也不播。
 - 里程碑 A 的映射保证同局 8 个 AI 声线不同、整局不变，且不是按身份；纯函数、可测试。
-  **里程碑 B 起（CR-024 / RFC-029）**：有效内置声线包加载后，每局 8 个 AI 从 20 条内置参考
-  音频中抽 8 条互不重复的声线，同局固定、下一局可换；不再按人格固定，也不承诺同一人格
-  跨局相同。旧 12 档案保留为兼容与启动降级（RFC-029 §4.2）。
+- 里程碑 B（CR-024）的声线来源、分配与验收见 RFC-029；本节的 12 个 A 阶段档案与人格映射不改。
 
 ### 3.3 人格 + 语境 → 演绎指令
 
@@ -63,11 +62,10 @@
 - `POST /api/games/:id/voice/synthesize`，body `{ seq }`。
 - 沿用会话校验；只允许该 `seq` 的事件（公开或当前玩家可见的私有）且为 `SPEECH` / `SHERIFF_SPEECH` /
   `LAST_WORDS` / `WOLF_CHAT_POSTED`；不信任客户端传的文本。
-- 用 `voiceIdForSeat(state, seat)` 与 `voiceDirection(...)` 调 sidecar；返回 `audio/wav`。
-  里程碑 B（CR-024）起有效内置声线包时 `voiceIdForSeat` 返回 RFC-029 的每局抽样 `vpack-NN`；
-  无包/旧调用仍按人格 `voice-<persona>`。
+- 用 `voiceProfileForPersona(seat.personaId).id` 与 `voiceDirection(...)` 调 sidecar；返回 `audio/wav`。
+  里程碑 B 的 `voiceId` 接线与验收见 RFC-029；本节只记 A 阶段已实现的 `voice-<persona>` 入口。
 - sidecar 离线/超时 → `503`（带明确 code），客户端回退浏览器语音或纯文字；不影响事件流/状态。
-- 不缓存用户原始录音到事件流；音频只在内存/短期磁盘缓存（按 content hash）。
+- 不缓存参考音频到事件流；音频只在内存/短期磁盘缓存（按 content hash）。
 
 ### 3.5 客户端 `<audio>` 队列
 
@@ -77,36 +75,31 @@
 - 合成失败：自动用 `speakAnnouncement()` 旧浏览器语音（如支持）；浏览器语音也不可用或报错则 `off` 并继续文字流程。
 - 继续复用 `VoiceGate` 心跳；用户取消/播放失败时由上一条回退浏览器语音，浏览器语音也失败必须 `off`，不能把真人回合挂住。
 
-### 3.6 参考音频（里程碑 B，不在本轮代码内）
+### 3.6 参考音频（里程碑 B，接口背景；验收与实现见 RFC-029）
 
-- 2026-12-17 CR-024 改为**项目内置真人参考音频声线包**：仓库 `audio/` 的 20 条女生录音，
-  离线裁成 5–30 秒片段、统一 16 kHz 单声道 PCM16 WAV，并由本地 ASR 对截取片段自动转写；
-- 每局 8 个 AI 从 20 条中抽 8 条互不重复的声线，同局固定、下一局可换；分配只在服务端由
-  `gameId` 确定性派生，不写 `GameState`、不发事件、不读角色/隐藏信息；
-- sidecar 仍走同一 `/synthesize`；`vpack-NN` 只解析到内置包 WAV；参考音频与转写不进事件流、
-  LLM prompt、客户端构建或静态路由；
-- 不做玩家上传 UI、授权勾选、绑定或删除；旧 12 个 `voice-<persona>` 档案保留为兼容层与
-  启动加载失败时的降级。详细设计与验收见 RFC-029；
+- 里程碑 B 为 RFC-029 的「内置真人参考音频声线包」；范围变更见 `changes/CHANGE-REQUEST-024.md`。
+- 接口背景：复用本文件 §3.1 的 sidecar `POST /synthesize` 契约与 §3.4 的
+  `POST /api/games/:id/voice/synthesize { seq }` 入口，客户端仍只传 `{ seq }`、`voiceId`
+  仍由服务端决定；参考音频与转写不进事件流、LLM prompt、客户端构建或静态路由。
+- 里程碑 B 的声线来源、每局分配、隔离与全部验收归 RFC-029（§8 AC1–AC14）；
+  本文件不为 B 写验收标准。
 - 如将来要「一段录音换声但保留内容」，另用 voice conversion（Seed-VC 等），不混在 TTS 里。
 
 ## 4. 验收标准
 
 1. 启用 TTS 且 sidecar 就绪时，AI 一句发言播放 `<audio>` 的 WAV，不走 `speechSynthesis` 系统音色。
-2. 8 个 AI 座位各有不同声线，整局固定；里程碑 B（CR-024 / RFC-029）起，有效包时声线为
-   每局从 20 条内置参考声线抽出的 8 条（互不重复，下一局可换），无包/加载失败时仍按
-   里程碑 A 的 12 档人格映射；玩家自己的发言不合成不播。
+2. 8 个 AI 座位各有不同声线档案，整局固定；玩家自己的发言不合成不播。
 3. 同一句话在不同人格/语境（普通发言、归票、遗言）生成的 instruction 不同，且测试可直接断言。
 4. sidecar 超时/500/离线时自动回退旧语音或文字；游戏事件、计时门闸、下一句队列不挂。
 5. 合成仅对当前玩家可见的发言事件成功；不存在的 seq/别人的狼聊返回 404/403，不泄露内容；不信任客户端文本。
-6. 事件流中无音频、参考样本、声线包转写或声线映射；LLM prompt 不含这些数据；`HOWL_TTS_URL`、
-   `HOWL_VOICE_PACK_DIR` 与任何 key 不进入 client 构建。
+6. 事件流中无音频、参考样本或声线内容；LLM prompt 不含这些数据；`HOWL_TTS_URL` 与任何 key 不进入 client 构建。
 7. 旧 `speechSynthesis` 语音、Galgame 队列、自动下一条、VoiceGate/TurnGate 全部回归通过；文本模式不受影响。
 8. 测试用 fake TTS sidecar 可走完「发言 → 请求 → WAV → ended → 下一条」；真实 CosyVoice 延迟另行实测记录（不是自动硬门槛）。
 
 ## 5. 里程碑
 
 - A（已实现并通过评审）：sidecar、12 个内置声线、人格/语境 instruction、`<audio>` 队列、回退、测试。
-- B：内置真人参考音频声线包（CR-024 / RFC-029）：20 条离线导入、每局 8 抽、`vpack` 寻址；无上传/授权/绑定/删除。
+- B：内置真人参考音频声线包（CR-024 / RFC-029）：由 RFC-029 定义、实现与验收；本文件只记 §3.6 的接口背景。
 - C（可选）：voice conversion。
 
 ## 6. Implementation Notes
@@ -169,13 +162,18 @@
 
 - 2026-12-16 用户明确选择：取消「被查杀反驳/对跳」这两类特殊语气，避免读取其他席位的内部思考。AC3 语境收窄为普通发言、归票、遗言。
 
-### 2026-12-17 规格变更（CR-024，Status: Reviewed → Spec changed）
+### 2026-12-17 CR-024 范围变更收口（C-297 / C-298）
 
-- 用户 2026-12-17 改变 RFC-027 里程碑 B 范围：不做参考音频上传、授权勾选、绑定或删除，改为
-  `audio/` 20 条内置真人参考声线包；每局 8 个 AI 无重复抽 8 条（同局固定、下一局可换），
-  片段 5–30 秒并由本地 ASR 自动转写，无新上传端点。本文件 §3.2 / §3.4 / §3.6、§4 AC2 / AC6
-  与 §5 已按 `CHANGE-REQUEST-024` 更新；详细设计见 RFC-029。
-- 此前已评审的 A 阶段事实（12 个 `voice-<persona>` 档案、`voiceDirection`、合成路由、
-  播放与回退链、客户端 `{seq}` 请求和隔离扫描）不变，原实现与评审记录不改。因 AC 文本
-  变更，Status 置 `Spec changed`；实现与复核留待后续 `/implement-rfc 029`，本文件不自行
-  改回 `Reviewed`。
+- 2026-12-17 用户按 `CHANGE-REQUEST-024` 把里程碑 B 改为项目内置真人参考音频声线包。
+  5d812d6 曾把 B 口径写进本文件 AC2 / AC6；Round 7 复核指出 B 分支未实现且与 RFC-029 形成
+  前置环（C-297 / C-298）。按 lead 裁决，B 的全部验收只归 RFC-029（§8 AC1–AC14），本文件
+  回到已实现的 A 阶段事实：12 个 `voice-<persona>` 档案、人格映射、`voiceDirection`、
+  合成路由、播放/回退链、客户端 `{seq}` 请求与隔离扫描。
+- 同步范围：§1、§3.1、§3.2、§3.4、§3.6、§4 AC2 / AC6、§5 与本 Implementation Notes；
+  §3.6 只保留 B 的接口背景，§4 不再列 B 的验收。N7-1 的 §3.1 / §3.4 清单遗漏已补；
+  §3.4 的旧措辞改为「参考音频」（N7-2）；RFC-029 不再引用已删的跨局
+  档案口径（N7-3）。
+- RFC-029 仍 `Depends on: RFC-025, RFC-027`；RFC-027 现只含 A 阶段已实现事实，Status 置
+  `Implemented`（待复核），满足硬规则 2 的开工前置，前置环解除。RFC-029 仍 `Planned`。
+- 本轮不改代码，不改 `reviews/REVIEW-RFC-027.md` 的 Round 7 结论；C-242 仍为旧非阻塞项，
+  本轮不重开。

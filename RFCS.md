@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.255 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 · 最后更新 2026-12-17
+> 版本 v2.256 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -65,14 +65,14 @@
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
-| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Changes requested |
+| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Implemented |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Planned |
 
 **复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 14、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 29 个 RFC。
 
-> 2026-12-17 CR-024：RFC-027 里程碑 B 口径改为项目内置真人参考音频声线包，其 AC2 / AC6 改变，状态由 `Reviewed` 置 `Spec changed`（A 阶段已评审事实不变）；RFC-029 整体重写为同名文件，复杂度 Large → Medium，仍 `Planned`。按硬规则 2，RFC-029 开工前 RFC-027 需重新满足 `Implemented` / `Reviewed`。RFC-029 未开始评审。
-> Round 7 窄复核：CR-024 文档口径一致，但 AC2 / AC6 的里程碑 B 分支无实现、无测试，且与 RFC-029 形成前置环；RFC-027 → `Changes requested`（§8.133，C-297 / C-298），仍不能恢复 `Reviewed`。
+> 2026-12-17 CR-024：RFC-027 里程碑 B 口径改为项目内置真人参考音频声线包；B 的全部验收归 RFC-029（§8 AC1–AC14）。RFC-027 回到仅含已实现 A 阶段事实的 Reviewed 口径（§4 AC2 / AC6 不含 B；§3.6 只留 B 的接口背景），Status → `Implemented`（待复核）；RFC-029 仍 `Planned` 且 `Depends on: RFC-025, RFC-027`，前置已满足。
+> Round 7 窄复核（§8.133，C-297 / C-298）后按 lead 裁决收口：B 验收只归 RFC-029，RFC-027 从 `Changes requested` → `Implemented`，前置环解除；详见 §8.134。
 
 ---
 
@@ -1903,10 +1903,15 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 **非阻塞**：N7-1 RFC-027 同步清单漏 §3.1 / §3.4；N7-2 `:70` 残留「用户原始录音」旧措辞；N7-3 `RFC-029:207-208` 仍引已删的「同一人格跨局仍同一档案」；N7-4 `TEST-STRATEGY:821` AC2 行仍标 `existing`；N7-5 v2.254 变更行漏记改动节；N7-6 既有 C-242（`PRD.md:373` D55 仍写 8 个内置声线，RFC-027 已为 12 档）仍非阻塞未关。
 
+### 8.134 RFC-027 Round 7 阻塞收口（C-297 / C-298，2026-12-17）
+
+> 按 lead 指令收口 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 7 的 C-297 / C-298，不改评审结论，未启动独立评审。**C-297**：RFC-027 §1 / §3.1 / §3.2 / §3.4 / §3.6 / §4 AC2 / AC6 / §5 与 Implementation Notes 回到已实现的 A 阶段事实（12 个 `voice-<persona>` 档案、人格映射、`voiceDirection`、合成入口、播放/回退与隔离）；20 抽 8、同局固定/下一局可换、无包降级、`HOWL_VOICE_PACK_DIR` 等 B 验收只在 RFC-029 §8，§3.6 只留 B 的接口背景与指针。**C-298**：B 的验收全部归 RFC-029；RFC-027 只记 A 阶段已实现事实与 B 接口背景并置 `Implemented`（待复核），RFC-029 仍 `Planned` 且依赖 RFC-027，硬规则 2 的前置已满足、前置环解除。同步 `TEST-STRATEGY.md` RFC-027 AC2 行（回到 A 阶段事实、`existing`）、RFC-029 §1 / §4.2 / §7 / §10 的引用、`changes/CHANGE-REQUEST-024.md` 的 B 验收归属与同步清单（补 §3.1 / §3.4）。仅文档变更：未改 `src/` / `tests/` / `reviews/`；旧非阻塞 C-242 不动。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.256 | RFC-027 Round 7 阻塞收口（C-297 / C-298）：B 的验收只归 RFC-029；RFC-027 回到 A 阶段已实现事实（§1 / §3.1 / §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5 / Implementation Notes），§3.6 仅留 B 接口背景，Status → `Implemented`（待复核）；RFC-029 前置已满足、§4.2 旧引文与 §7 前置说明同步；TEST-STRATEGY v1.45 AC2 行回到 A 阶段并标 `existing`；CR-024 补 B 验收归属与 §3.1 / §3.4 同步清单；仅文档、无代码 diff |
 | 2026-12-17 | v2.255 | RFC-027 Round 7 窄复核（CR-024 / Spec changed 后，Status → `Changes requested`）：文字口径一致（PRD FR-50 / D57、FEATURES F65 AC4、RULES RUL-24、RFC-027 §3.1 / §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5、TEST-STRATEGY v1.44 与 RFC-029 的 14 AC / 14 行）；但新 AC2 / AC6 的 B 分支无实现、无测试（仅 RFC-029 planned），且 RFC-029 依赖 RFC-027 形成前置环 → 不能恢复 `Reviewed`，新增 **C-297 / C-298**。门禁 typecheck / lint / format:check / build exit 0，unit+client 130 files / 1273 tests + meta 7 files / 35 tests，e2e 23 passed，selfplay 1 局；无代码 diff、无变异探针；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 7 |
 | 2026-12-17 | v2.254 | 按 CR-024 将 RFC-029 重写为「内置真人参考音频声线包」：`audio/` 20 条离线导入（5–30s、ASR）、`voice-pack` 20 条档案、每局 8 AI 抽 8 无重复同局固定、`gameId` 服务端派生不写 GameState、`vpack-` sidecar 寻址、旧 12 声线兼容降级、无上传 UI/端点；RFC-027 Status `Reviewed` → `Spec changed`（§3.2 / §3.6 / AC2 / AC6）；索引标题/复杂度与依赖关系流程提示、TEST-STRATEGY RFC-029 重写（14 AC / 14 行）；trace-check 0 FAIL |
 | 2026-12-17 | v2.253 | 新增 RFC-029（F65 AC4 / RFC-027 里程碑 B：参考音频声线档案）：上传 UI 与三项声明、WAV-only / 5–30 s 校验、用户转写、本地目录与元数据、按人格绑定、`vref-` voiceId 与同一 sidecar `/synthesize` 的衔接、删除与失效回退；索引与依赖表补 029（并补 028 缺行）；TEST-STRATEGY 新增 RFC-029 小节（14 AC / 14 行，planned）并补总览漏列；trace-check 0 FAIL |

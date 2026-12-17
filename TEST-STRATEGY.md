@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.44 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 / `RFCS.md` v2.254 · 最后更新 2026-12-17
+> 版本 v1.45 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 / `RFCS.md` v2.256 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -582,6 +582,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.45 | RFC-027 Round 7 收口（C-297 / C-298）：AC2 行回到 A 阶段已实现事实（12 个档案、`voice-<persona>` 接线、玩家自己发言不播）并保持 `existing`；B 的每局抽样等验收只在 RFC-029；RFC-029 前置说明改为 RFC-027 `Implemented`（待复核）；引用 RFCS v2.256 |
 | 2026-12-17 | v1.44 | 按 CR-024 重写 RFC-029 小节为内置真人参考音频声线包（14 AC / 14 行 / 1 人工，除既有回归外全部 planned）；新增 voice-pack manifest/导入/抽样/路由/sidecar/隔离计划；RFC-027 AC2 行补新口径指向；总览标题改、合计仍 387 / 310 / 8；引用 PRD v0.12 / FEATURES v1.6 / RULES v1.15 / RFCS v2.254 |
 | 2026-12-17 | v1.43 | 新增 RFC-029 小节（14 AC / 14 行，planned，F65 AC4）；补总览此前漏列的 RFC-026 / RFC-027 并加 RFC-029，合计 354 / 276 / 6 → 387 / 310 / 8；RFCS 引用 v2.253 |
 | 2026-12-17 | v1.42 | RFC-021 Round 1 阻塞修复回填（C-291 ~ C-296）：按现行 19 env / 21 个有时长相位 / 6 个自动相位重写 RFC-021 小节为 10 AC / 10 行（含 9 个 sheriff env、`HOWL_LAST_WORDS_MS`、CR-020 的 RUL-22 / RUL-23 delta 与前端服务端 timer）；总览 5 / 5 → 10 / 10，合计 349 / 271 → 354 / 276 |
@@ -818,7 +819,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/voice-stage.test.tsx` + `tests/client/api.test.ts` + `tests/server/voice-synth-route.test.ts`：voiceAudio 真实返回 Blob、预取去重；路由返回 WAV；voiceTts 开关接线 | server + client | existing | Must |
-| 2 | 里程碑 A 事实：`tests/server/voice-profiles.test.ts` 锁 12 个档案各有唯一、非空、映射稳定，`tests/server/voice-tts.test.ts` 锁无包上下文的 `voice-<persona>` 接线。CR-024 后 AC2 的新口径（每局 8 个 AI 从 20 条内置参考声线抽 8 条不重复、同局固定、下一局可换）见 `## RFC-029` AC-5/7/8 的 planned 测试；旧 12 档是兼容降级，不是新抽样 | server | existing | Should |
+| 2 | 里程碑 A 事实：`tests/server/voice-profiles.test.ts` 锁 12 个档案各有唯一、非空、映射稳定（同局 8 个 AI 按人格各取一声线）；`tests/server/voice-tts.test.ts` 锁 `voice-<persona>` 接线与玩家自己的发言不合成不播 | server | existing | Should |
 | 3 | `tests/server/voice-profiles.test.ts`：同一人格在遗言/夜聊/普通发言得到不同演绎指令；结构化 claim 的查杀/指认会改变指令 | server | existing | Must |
 | 4 | `tests/client/voice-stage.test.tsx`：voiceAudio 返回 null 回退浏览器 speech；`NotAllowedError` 保留当前句、点击后重试；`tests/server/voice-synth-route.test.ts`：503 超时/离线；`voice-tts.test.ts`：缓存 | client + server | existing | Must |
 | 5 | `tests/server/voice-tts.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；玩家自己的发言被拒 | server | existing | Must |
@@ -848,4 +849,4 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 13 | `tests/server/voice-pack-route.test.ts`：fake fetch 404（sidecar 缺 vpack 文件）→ 路由 503；超时/离线/500 沿用 503 `TTS_*`；`tests/client/voice-stage.test.tsx` 既有 503 → 浏览器语音 → off；这些失败路径不改 state/事件/计时；启动坏包不 500 | integration + client | planned | Should |
 | 14 | 既有回归：`tests/server/voice-profiles.test.ts`、`voice-tts.test.ts`、`voice-synth-route.test.ts`、`voice-visibility.test.ts`、`tests/client/voice-stage.test.tsx`、`tests/e2e/voice-tts.spec.ts` 全绿（仅按新口径改必要 voiceId 期望）；`voice-tts` 的无包上下文旧返回、`voiceDirection`、可见性与回退链保持 | regression | existing | Should |
 
-**测试数据与替身**：直接读仓库 `voice-pack/manifest.json` 与 20 个 WAV（真实内置资源）做一致性断言；需要坏包/导入边界时复制到 `mkdtemp` 的临时目录，绝不改仓库资源。导入测试注入 fake ASR 命令，避免加载 Whisper；sidecar 测试用子进程 + fake `load_audio`/model 捕获 `ref_audio`，不用 1.3 GB 模型、不联网（沿用 RFC-027 的 fake sidecar）；真实 CosyVoice 3 冒烟只在实现验收时人工跑一次并写 Implementation Notes，听感相似度不设自动阈值。前置：RFC-025 已 `Reviewed`；RFC-027 在 CR-024 后为 `Spec changed`，按硬规则 2 开工前需先使其重新满足前置，尚无评审。
+**测试数据与替身**：直接读仓库 `voice-pack/manifest.json` 与 20 个 WAV（真实内置资源）做一致性断言；需要坏包/导入边界时复制到 `mkdtemp` 的临时目录，绝不改仓库资源。导入测试注入 fake ASR 命令，避免加载 Whisper；sidecar 测试用子进程 + fake `load_audio`/model 捕获 `ref_audio`，不用 1.3 GB 模型、不联网（沿用 RFC-027 的 fake sidecar）；真实 CosyVoice 3 冒烟只在实现验收时人工跑一次并写 Implementation Notes，听感相似度不设自动阈值。前置：RFC-025 已 `Reviewed`；RFC-027 现为 `Implemented`（A 阶段收口、待复核），按硬规则 2 满足 RFC-029 的开工前置；RFC-029 仍 `Planned`，尚无评审。

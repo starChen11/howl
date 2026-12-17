@@ -6,6 +6,7 @@
 改用仓库 `audio/` 下 20 条女生录音作项目内置声线包
 **分类**: Scope Change / Feature Modification；Medium；Should have（F65）
 **Decision**: Accepted
+**收口**: 2026-12-17 Round 7 后按 lead 裁决：B 的验收只归 RFC-029，RFC-027 只记已实现 A 阶段事实与 B 接口背景（见 §8）；RFC-027 Status → Implemented（待复核）。
 
 ## 1. 总结与建议
 
@@ -18,7 +19,7 @@ RFC-027 里程碑 B 原来按「用户上传 5–30 秒有授权的真人参考�
 
 1. 使用仓库 `audio/` 下 20 条女生录音（mp3）作为内置声线样本；不做上传 UI，不存在用户上传。
 2. 每局 8 个 AI 从 20 条里抽 8 条不同声线，同局固定、不重复；下一局可换。
-   因此 RFC-027 §3.2 原「同一人格跨局仍同一档案」的口径被取代（A 阶段其余事实不变）。
+   该口径只属于里程碑 B，验收归 RFC-029；RFC-027 回到已实现的 A 阶段事实，仅保留 B 的接口背景。
 3. 20 条中有 10 条超过 30 秒（最长 56.54s）；导入时截取合适一段，最终保持 5–30 秒，
    转写按截取片段。实测另有 `girl20-chicheng.mp3` 仅 3.56s：用户已确认保留它，整段后补
    1.44s 静音到 5.000s，转写只覆盖原话。
@@ -33,7 +34,7 @@ RULES RUL-24、RFC-027 与 RFC-029 相关口径、RFCS 索引和 TEST-STRATEGY �
 
 ## 2. 影响分析
 
-### 2.1 逐文件修改清单（本提交）
+### 2.1 逐文件修改清单（最终收口口径）
 
 | 文件 | 修改 |
 |---|---|
@@ -41,15 +42,16 @@ RULES RUL-24、RFC-027 与 RFC-029 相关口径、RFCS 索引和 TEST-STRATEGY �
 | `FEATURES.md` | F65 AC4 改为内置声线包口径（无上传/授权/删除）；版本 v1.5 → v1.6，变更记录 |
 | `RULES.md` | **RUL-24** 由「授权」改为「声线资料隔离（内置声线包）」：保留隔离、回退、不依赖隐藏身份、每局 8 条不重复同局固定；取消用户上传授权声明要求；版本 v1.14 → v1.15，规则数 89 不变 |
 | `RFCs/RFC-029-voice-reference-profiles.md` | 全文件重写为内置真人参考音频声线包（14 条 AC，不新增上传设计） |
-| `RFCs/RFC-027-ai-voice-persona-delivery.md` | Status `Reviewed` → `Spec changed`；§3.1 档案数量、§3.2 跨局口径、§3.4、§3.6、§4 AC2/AC6、§5 与 Implementation Notes 的规格变更说明；A 阶段已评审事实保留 |
-| `RFCS.md` | RFC-027 状态 → `Spec changed`；RFC-029 标题/复杂度/摘要、索引、依赖表与流程提示；v2.253 → v2.254，变更历史 |
-| `TEST-STRATEGY.md` | 重写 `## RFC-029` 为 14 条 AC / 14 行计划（含 1 行人工）；同步 RFC-027 AC2 的新口径；v1.43 → v1.44 |
+| `RFCs/RFC-027-ai-voice-persona-delivery.md` | 回到已实现 A 阶段事实的 Reviewed 口径，Status → `Implemented`（待复核）；§1 / §3.1 / §3.2 / §3.4 / §3.6 / §4 AC2 / AC6 / §5 与 Implementation Notes 同步；B 只留接口背景与 RFC-029 指针，验收归 RFC-029 |
+| `RFCS.md` | RFC-027 → `Implemented`（待复核）；RFC-029 标题/复杂度/摘要、索引、依赖表与流程提示；Round 7 收口记录 §8.134 与变更历史 v2.256；v2.253 → v2.256 |
+| `TEST-STRATEGY.md` | 重写 `## RFC-029` 为 14 条 AC / 14 行计划（含 1 行人工）；RFC-027 AC2 行回到 A 阶段已实现事实并保持 `existing`；前置说明改为 RFC-027 `Implemented`；v1.43 → v1.45 |
 | `changes/CHANGE-REQUEST-022.md` | 顶部交叉引用本 CR：里程碑 B 的上传/授权/绑定/删除口径由 CR-024 取代，A 阶段决定仍有效；原文不整段改写 |
 | `audio/girl*.mp3`（20 条） | 从工作树 untracked 变为 git 跟踪的源资源 |
 | `changes/CHANGE-REQUEST-024.md`（本文件） | 新建 |
 
 未改：`reviews/REVIEW-RFC-027.md` 的既有评审、RFC-027 A 阶段的实现记录、其他 RFC、索引的
 既有未决冲突与历史日志。本 CR 不修改 `src/`、`tests/`、`services/`、`package.json`。
+`5d812d6` 首轮同步曾把 B 写进 RFC-027 AC2 / AC6 并置 `Spec changed`；Round 7 后按 §8 收口，本表以最终状态为准。
 
 ### 2.2 受影响的未来实现面（仅登记，不在本提交实施）
 
@@ -65,8 +67,8 @@ RULES RUL-24、RFC-027 与 RFC-029 相关口径、RFCS 索引和 TEST-STRATEGY �
   `voice-careful` 的旧调用只有在不传包上下文时仍成立，路由测试另断言实际抽样结果。
 - 部署：`HOWL_VOICE_PACK_DIR`（默认 `<repo>/voice-pack`）由 Node 与 sidecar 共读；无任何新
   HTTP 端点、上传 UI 或客户端设置入口。
-- 流程：RFC-027 从 `Reviewed` 变 `Spec changed`，按 `AGENTS.md` 硬规则 2 现在不满足
-  RFC-029 的开工前置；待后续按流程实现/复核，本 CR 不启动评审。
+- 流程：B 的全部验收归 RFC-029；RFC-027 只含已实现 A 阶段事实并置 `Implemented`（待复核），
+  按 `AGENTS.md` 硬规则 2 满足 RFC-029 的开工前置；RFC-029 仍 `Planned`，本 CR 不启动评审。
 
 ## 3. 冲突检查
 
@@ -78,9 +80,9 @@ RULES RUL-24、RFC-027 与 RFC-029 相关口径、RFCS 索引和 TEST-STRATEGY �
   原方向来自 2026-12-15 的用户选择，当前用户已明确改为内置包，旧要求不再成立；原文保留为
   历史，顶部加 CR-024 的交叉引用。**被保留**的是本地 CosyVoice 3、人格/语境演绎、A 阶段
   先行的节奏与失败回退。
-- **RFC-027 §3.2 的「同一人格换局仍同一档案」**：原 rationale 是让玩家跨局认出「同一个
-  声音」；新需求要每局从 20 条独立抽 8 条、下一局可换，所以这一条不再成立。原 rationale
-  中「同局稳定、8 个 AI 互不重复、不按身份」仍成立并保留；「是否按人格固定」不再作为契约。
+- **RFC-027 §3.2 的跨局固定档案口径**：原 rationale 是让玩家跨局认出「同一个声音」；
+  新需求要每局从 20 条独立抽 8 条、下一局可换，因此 B 的跨局口径只在 RFC-029 §4.2；
+  RFC-027 只记已实现 A 阶段事实（按人格映射、整局固定、同局 8 个 AI 互不重复、不按身份）。
 - **RULES RUL-24 旧文**：旧文要求「必须本人同意并确认来源，拒绝未授权/公众人物样本」。
   新范围没有玩家上传，无法再以用户勾选声明为门槛；若不改写会产生直接矛盾。已将 RUL-24
   改为内置声线包口径（隔离、回退、不依赖隐藏身份、每局 8 条不重复同局固定），仍禁止
@@ -142,7 +144,8 @@ RULES RUL-24、RFC-027 与 RFC-029 相关口径、RFCS 索引和 TEST-STRATEGY �
 ## 7. 决策记录与 Open Questions
 
 2026-12-17：用户确认按上述 1–6 改变范围；本 CR 为 **Accepted**。旧的 RFC-029 上传草案不保留；
-RFC-027 置 `Spec changed` 并在 Implementation Notes 记录；RFC-029 仍为 `Planned`。
+B 的验收归 RFC-029，RFC-027 只记 A 阶段已实现事实与 B 的接口背景并置 `Implemented`（待复核）；
+RFC-029 仍为 `Planned`（前置已满足，见 §8）。
 
 | ID | 待定问题 | 已采用的 assumption（不阻塞；RFC / 测试按此写） |
 |---|---|---|
@@ -151,3 +154,24 @@ RFC-027 置 `Spec changed` 并在 Implementation Notes 记录；RFC-029 仍为 `
 | Q-029-3 | 现有 12 个 `voice-<persona>` 怎么共存 | **(assumption)** 有效包时全部替换为每局 20 抽 8；旧 12 档案/映射保留为旧调用与启动加载失败降级；同一局不混用 |
 | Q-029-4 | 参考转写是否进模型 | **(assumption)** 不进；只作 manifest 元数据与非空校验，保持 instruct 模式的 `voiceDirection` |
 | Q-029-5 | 下一局一定与上局不同吗 | **(assumption)** 不保证；每个新 `gameId` 独立重抽，可能碰巧相同 |
+
+## 8. Round 7 收口：里程碑 B 验收归属（2026-12-17）
+
+Round 7 窄复核（`reviews/REVIEW-RFC-027.md`）指出 C-297（RFC-027 AC2 / AC6 的 B 分支未实现、
+无测试）与 C-298（RFC-029 需实现 B，而 RFC-029 又依赖 RFC-027，形成前置环）。lead 裁决：
+**B 的验收全部归 RFC-029，RFC-027 只记已实现 A 阶段事实与 B 的接口背景**；不主张顺序豁免。
+
+- **验收归属**：里程碑 B 的行为与验收只以 RFC-029 §8 AC1–AC14 为准，测试见 `TEST-STRATEGY.md`
+  的 `## RFC-029`（planned）。RFC-027 §4 AC2 / AC6 已回收为 A 阶段事实（12 个
+  `voice-<persona>` 档案、同局固定、玩家自己的发言不播；事件流无音频/参考样本/声线内容，
+  `HOWL_TTS_URL` 不进 client），不再含 20 抽 8、无重复、同局固定/下一局可换、无包降级或
+  `HOWL_VOICE_PACK_DIR` 等 B 验收。
+- **接口背景**：RFC-027 §3.6 只保留「B 复用 §3.1 sidecar 契约与 §3.4 服务端合成入口、
+  参考音频/转写不进事件流/LLM/client/静态路由」的指针；B 的声线来源、每局分配、加载降级与
+  隔离验收见 RFC-029。§3.1 / §3.2 / §3.4 / §5 同样只留 A 事实与指针。
+- **状态与前置**：RFC-027 Status → `Implemented`（待复核），RFC-029 仍 `Planned` 且
+  `Depends on: RFC-025, RFC-027`。按硬规则 2，`Implemented` / `Reviewed` 都算满足前置；
+  前置环解除。Round 7 的评审结论不改，`reviews/REVIEW-RFC-027.md` 不改；后续由独立复核确认。
+- **同步范围（N7-1）**：RFC-027 §1 / §3.1 / §3.2 / §3.4 / §3.6 / §4 AC2 / AC6 / §5 /
+  Implementation Notes；`TEST-STRATEGY.md` RFC-027 AC2 行与 RFC-029 前置说明；RFC-029
+  §1 / §4.2 / §7 / §10；`RFCS.md`。旧非阻塞 C-242（PRD D55 的 8 档旧文）本轮不动、不重开。

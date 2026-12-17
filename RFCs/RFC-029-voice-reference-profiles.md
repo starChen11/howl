@@ -28,7 +28,8 @@ RFC-029 上传草案尚未实现、未评审，由本文件整体取代（不再
   LLM prompt、客户端构建或任何静态路由。
 
 来源：`PRD.md` FR-50（v0.12）、`FEATURES.md` F65 AC4（v1.6）、`changes/CHANGE-REQUEST-024.md`、
-`RFCs/RFC-027-ai-voice-persona-delivery.md` §3.2 / §3.6 与 AC2 / AC6。
+`RFCs/RFC-027-ai-voice-persona-delivery.md` §3.1 sidecar 契约、§3.2 A 阶段声线档案、§3.4 合成入口
+与 §3.6 的 B 接口背景。里程碑 B 的验收全部以本 RFC §8 为准；RFC-027 不再列 B 的验收。
 
 ## 2. 边界与非目标
 
@@ -204,8 +205,8 @@ RFC-027 里程碑 A 的 12 个档案（`src/server/voice/profiles.ts` 的 `VOICE
   `voice-<persona>`，与 A 阶段逐字段一致。
 - **启动时包不可用**（缺文件、清单非法）作为降级：该 app 实例整体沿用 A 阶段 12 档
   `voice-<persona>` 映射（行为与 RFC-027 相同），并记录一条错误日志。进程内不中途切换。
-- 包有效时旧 12 条不会混入选择；RFC-027 所称「同一人格跨局仍同一档案」被本 RFC 的「每局
-  从 20 条抽 8 条、下一局可换」取代（只改这一条跨局口径，A 阶段其余事实不变）。
+- 包有效时旧 12 条不会混入选择；本 RFC 的「每局从 20 条抽 8 条、下一局可换」是里程碑 B
+  的独立口径。RFC-027 只记已实现的 A 阶段事实，不再声明跨局固定档案。
 
 ### 4.3 合成链路（客户端与 API 不变）
 
@@ -288,8 +289,8 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
   听感相似度是主观观察，不设自动阈值；模型 1.3 GB 不进自动套件。
 - 不加载真实 ASR 模型跑普通单测：导入器的 ASR 通过可注入命令测试，manifest 的既有结果用
   文件校验。测试不联网、用 fake sidecar，不要求跑整局真实模型。
-- 前置状态提示：RFC-027 因本次 AC 口径变更已置 `Spec changed`（见 `RFCS.md` §2），在它
-  重新满足前置前，按硬规则 2 不开始 RFC-029 的实现或评审。
+- 前置状态：RFC-027 已回到仅含 A 阶段已实现事实的 `Implemented`（待复核；见 `RFCS.md` §2）；
+  按硬规则 2 它满足 RFC-029 的开工前置，无前置环。RFC-029 仍 `Planned`，其实现与验收按本 RFC 进行。
 
 ## 8. 验收标准
 
@@ -365,8 +366,8 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
 
 - `PRD.md` FR-50（v0.12）；`FEATURES.md` F65 AC4（v1.6）；`RULES.md` RUL-21、RUL-24（v1.15）、
   SEC-5、ARCH-1、ARCH-9、DATA-3；`changes/CHANGE-REQUEST-024.md`。
-- `RFCs/RFC-027-ai-voice-persona-delivery.md` §3.1 sidecar 契约、§3.2 声线档案、§3.4 合成入口、
-  §3.6 参考音频、§4 AC2/AC6、§5；A 阶段已评审事实除本 RFC §4.2 的跨局口径外不改。
+- `RFCs/RFC-027-ai-voice-persona-delivery.md` §3.1 sidecar 契约、§3.2 A 阶段声线档案、§3.4 合成入口、
+  §3.6 B 接口背景、§5；RFC-027 只记已实现的 A 阶段事实与 B 的接口背景，B 的验收全部以本 RFC §8 为准。
 - 当前接口：`src/server/voice/profiles.ts`（`VOICE_PROFILES`、`voiceProfileForPersona`）、
   `src/server/voice/request.ts`（`voiceSynthesisRequest`）、`src/server/voice/tts.ts`
   （`TtsRequest`、`synthesizeVoice`、缓存）、`src/server/voice/direction.ts`（`voiceDirection`）、
