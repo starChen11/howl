@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { SPEECH_MAX_CHARS, charCount, isWithinLimit, normalizeInput } from '@server/speech';
+import { buildApp } from '@server/app';
+import { GameRegistry } from '@server/store/game-registry';
+import { InMemoryMetaStore } from '@server/store/meta-store';
+
+import { advanceToDaySpeech } from '../helpers/day';
 
 /**
  * RFC-011 §5 AC-5 / 7：字数与弃权。前端限制与后端校验共用同一组纯函数（SEC-4）。
@@ -68,255 +73,144 @@ describe('AC-5 / AC-6 的后端保障', () => {
   });
 });
 
-describe('C-111 · 服务端的剩余秒数端点', () => {
-  it('GET /timer 返回剩余秒数与起点', async () => {
-    const { buildApp } = await import('@server/app');
-    const { InMemoryMetaStore } = await import('@server/store/meta-store');
-    const app = buildApp({ store: new InMemoryMetaStore() });
-    const created = await app.inject({
-      method: 'POST',
-      url: '/api/games',
-      payload: { mode: 'slaughter-side' },
-    });
-    const raw = created.headers['set-cookie'];
-    const header = Array.isArray(raw) ? raw[0] : raw;
-    const cookie = String(header).split(';')[0] ?? '';
-    const { gameId } = created.json<{ gameId: string }>();
-
-    const res = await app.inject({
-      method: 'GET',
-      url: `/api/games/${gameId}/timer`,
-      headers: { cookie },
-    });
-
-    expect(res.statusCode).toBe(200);
-    const body = res.json<{ remainingSeconds: number; phase: string }>();
-    expect(body.remainingSeconds).toBeGreaterThanOrEqual(0);
-    expect(body.phase.length).toBeGreaterThan(0);
+async function daySpeechApp(playerSeat: 1 | 2 = 1) {
+  const store = new InMemoryMetaStore();
+  const app = buildApp({ store });
+  const registry = new GameRegistry(store);
+  const session = await registry.createSession();
+  const created = await registry.createGame(session, {
+    mode: 'slaughter-side',
+    seed: 15,
+    playerSeat,
   });
-});
+  const reached = await advanceToDaySpeech(registry, session, created);
+  // 辅助函数用 ts=1 驱动事件；这里把整局时间戳平移到「刚刚」，让 phaseTimer 有新鲜起点。
+  const now = Date.now();
+  const record = { ...reached, events: reached.events.map((event) => ({ ...event, ts: now })) };
+  await store.set(`game:${record.gameId}`, record);
+  expect(registry.stateOf(record).phase).toBe('DAY_SPEECH');
+  return { app, store, registry, session, record };
+}
 
-describe('C-111 · timer 用事件流起点，不是常量', () => {
-  it('一条很旧的发言会让剩余秒数为 0（常量实现会返回 60）', async () => {
-    const { buildApp } = await import('@server/app');
-    const { InMemoryMetaStore } = await import('@server/store/meta-store');
-    const { GameRegistry } = await import('@server/store/game-registry');
-    const { project } = await import('@server/project');
+async function readTimer(
+  app: ReturnType<typeof buildApp>,
+  session: { id: string },
+  gameId: string,
+) {
+  const res = await app.inject({
+    method: 'GET',
+    url: `/api/games/${gameId}/timer`,
+    headers: { cookie: `session=${session.id}` },
+  });
+  expect(res.statusCode).toBe(200);
+  return res.json<{
+    phase: string;
+    startedAt: number | null;
+    remainingSeconds: number;
+    totalSeconds: number | null;
+  }>();
+}
 
-    const store = new InMemoryMetaStore();
-    const app = buildApp({ store });
-    const registry = new GameRegistry(store);
-    const session = await registry.createSession();
+describe('C-278 · /timer 与 phaseTimer / RUL-17 同一口径', () => {
+  it('刚进入 DAY_SPEECH：/timer 与主视图都按 120 秒（不是旧 60 秒）', async () => {
+    const { app, session, record } = await daySpeechApp(1);
+    const body = await readTimer(app, session, record.gameId);
+    expect(body.phase).toBe('DAY_SPEECH');
+    expect(body.totalSeconds).toBe(120);
+    expect(body.remainingSeconds).toBeGreaterThan(110);
+    expect(body.remainingSeconds).toBeLessThanOrEqual(120);
+    expect(body.startedAt).toBeGreaterThan(0);
 
-    // 找一局已经到白天的记录（用注册表推进），再把它的一条 SPEECH 改成 120 秒前
-    const record0 = await registry.createGame(session, { mode: 'slaughter-side', seed: 15 });
-    void project;
-    let current = record0;
-    const stateOf = () => registry.stateOf(current);
-    while (stateOf().phase === 'NIGHT_WOLF_CHAT') {
-      const state = stateOf();
-      const speaker = state.seats.find(
-        (wolf) =>
-          wolf.alive &&
-          wolf.role === 'wolf' &&
-          !(state.wolfChat ?? []).some((entry) => entry.seat === wolf.seat),
-      )?.seat;
-      if (speaker === undefined) break;
-      const r = await registry.submit(
-        session,
-        current,
-        {
-          type: 'WOLF_CHAT',
-          ts: 1,
-          seat: speaker,
-          text: '',
-        } as never,
-        state.seq,
-      );
-      if (!r.ok) break;
-      current = r.record;
-    }
-    for (const type of ['WOLF_KILL', 'SEER_CHECK', 'WITCH_ACT'] as const) {
-      const state = stateOf();
-      if (state.phase === 'DAY_SPEECH') break;
-      const actor =
-        type === 'WOLF_KILL'
-          ? state.seats.find((seat) => seat.alive && seat.role === 'wolf')?.seat
-          : type === 'SEER_CHECK'
-            ? state.seats.find((seat) => seat.alive && seat.role === 'seer')?.seat
-            : state.seats.find((seat) => seat.alive && seat.role === 'witch')?.seat;
-      if (actor === undefined) break;
-      const action =
-        type === 'WITCH_ACT'
-          ? { type, ts: 1, seat: actor, potion: 'none' }
-          : {
-              type,
-              ts: 1,
-              seat: actor,
-              target: state.seats.find((seat) => seat.alive && seat.seat !== actor)?.seat,
-            };
-      const r = await registry.submit(session, current, action as never, state.seq);
-      if (!r.ok) break;
-      current = r.record;
-    }
-
-    // 把最后一条发言事件的 ts 改成 120 秒前，再放回存储
-    const events = current.events.map((event) =>
-      event.type === 'SPEECH' || event.type === 'SPEECH_SKIPPED'
-        ? { ...event, ts: Date.now() - 120_000 }
-        : event,
-    );
-    await store.set(`game:${current.gameId}`, { ...current, events });
-
-    const res = await app.inject({
+    const view = await app.inject({
       method: 'GET',
-      url: `/api/games/${current.gameId}/timer`,
+      url: `/api/games/${record.gameId}`,
       headers: { cookie: `session=${session.id}` },
     });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json<{ remainingSeconds: number }>().remainingSeconds).toBe(0);
+    expect(view.statusCode).toBe(200);
+    const timer = view.json<{
+      timer: { phase: string; totalSeconds: number; remainingSeconds: number };
+    }>().timer;
+    expect(timer.phase).toBe('DAY_SPEECH');
+    expect(timer.totalSeconds).toBe(120);
+    expect(Math.abs(timer.remainingSeconds - body.remainingSeconds)).toBeLessThanOrEqual(1);
   });
-});
 
-describe('C-111 · timer 的三种起点', () => {
-  async function timerFor(
-    eventsMutator: (
-      events: import('@shared/events').EventEnvelope[],
-    ) => import('@shared/events').EventEnvelope[],
-  ) {
-    const { buildApp } = await import('@server/app');
-    const { InMemoryMetaStore } = await import('@server/store/meta-store');
-    const { GameRegistry } = await import('@server/store/game-registry');
+  it('DAY_PK_SPEECH 也走 phaseTimer（120 秒），不再漏在旧快路径之外', async () => {
+    const { app, store, session, record } = await daySpeechApp(1);
+    const last = record.events[record.events.length - 1];
+    if (last === undefined) throw new Error('没有事件');
+    await store.set(`game:${record.gameId}`, {
+      ...record,
+      events: [
+        ...record.events,
+        {
+          gameId: record.gameId,
+          seq: last.seq + 1,
+          ts: Date.now(),
+          type: 'PHASE_CHANGED',
+          visibleTo: 'public',
+          payload: { from: 'DAY_SPEECH', to: 'DAY_PK_SPEECH' },
+        } as never,
+      ],
+    });
 
-    const store = new InMemoryMetaStore();
-    const app = buildApp({ store });
-    const registry = new GameRegistry(store);
-    const session = await registry.createSession();
-    const record = await registry.createGame(session, { mode: 'slaughter-side' });
+    const body = await readTimer(app, session, record.gameId);
+    expect(body.phase).toBe('DAY_PK_SPEECH');
+    expect(body.totalSeconds).toBe(120);
+    expect(body.remainingSeconds).toBeGreaterThan(110);
+  });
 
-    const events = eventsMutator(record.events);
-    await store.set(`game:${record.gameId}`, { ...record, events });
+  it('旧起点会归零、两次读取会递减；SPEECH_SKIPPED 开新一轮（不是常量）', async () => {
+    const { app, store, session, record } = await daySpeechApp(1);
+    const eventsAt = (ts: number) =>
+      record.events.map((event) =>
+        event.type === 'PHASE_CHANGED' && (event.payload as { to?: string }).to === 'DAY_SPEECH'
+          ? { ...event, ts }
+          : event,
+      );
 
+    await store.set(`game:${record.gameId}`, { ...record, events: eventsAt(Date.now() - 120_000) });
+    expect((await readTimer(app, session, record.gameId)).remainingSeconds).toBe(0);
+
+    await store.set(`game:${record.gameId}`, { ...record, events: eventsAt(Date.now()) });
+    const first = (await readTimer(app, session, record.gameId)).remainingSeconds;
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const second = (await readTimer(app, session, record.gameId)).remainingSeconds;
+    expect(second).toBeLessThan(first);
+    expect(second).toBeGreaterThanOrEqual(0);
+
+    // 跳过也结束这一位，下一位重新拿满 120 秒（旧起点 100 秒前）。
+    const old = eventsAt(Date.now() - 100_000);
+    const last = old[old.length - 1];
+    if (last === undefined) throw new Error('没有事件');
+    await store.set(`game:${record.gameId}`, {
+      ...record,
+      events: [
+        ...old,
+        {
+          gameId: record.gameId,
+          seq: last.seq + 1,
+          ts: Date.now(),
+          type: 'SPEECH_SKIPPED',
+          visibleTo: 'public',
+          payload: { seat: 2 },
+        } as never,
+      ],
+    });
+    const skipped = await readTimer(app, session, record.gameId);
+    expect(skipped.totalSeconds).toBe(120);
+    expect(skipped.remainingSeconds).toBeGreaterThan(110);
+  });
+
+  it('已释放（无事件）→ 410', async () => {
+    const { app, store, session, record } = await daySpeechApp(1);
+    await store.set(`game:${record.gameId}`, { ...record, events: [] });
     const res = await app.inject({
       method: 'GET',
       url: `/api/games/${record.gameId}/timer`,
       headers: { cookie: `session=${session.id}` },
     });
-    return { res, record };
-  }
-
-  function speechAt(ts: number) {
-    return (events: import('@shared/events').EventEnvelope[]) => [
-      ...events,
-      {
-        gameId: events[0]?.gameId ?? 'g',
-        seq: events.length + 1,
-        ts,
-        type: 'SPEECH',
-        visibleTo: 'public',
-        payload: { seat: 1, text: '一句发言' },
-      } as import('@shared/events').EventEnvelope,
-    ];
-  }
-
-  it('刚刚的发言 → 接近 60 秒', async () => {
-    const { res } = await timerFor(speechAt(Date.now()));
-    const body = res.json<{ remainingSeconds: number }>();
-    expect(body.remainingSeconds).toBeGreaterThan(50);
-    expect(body.remainingSeconds).toBeLessThanOrEqual(60);
-  });
-
-  it('120 秒前的发言 → 0（常量实现会返回 60）', async () => {
-    const { res } = await timerFor(speechAt(Date.now() - 120_000));
-    expect(res.json<{ remainingSeconds: number }>().remainingSeconds).toBe(0);
-  });
-
-  it('SPEECH_SKIPPED 也算新一轮的起点', async () => {
-    const skipped = (events: import('@shared/events').EventEnvelope[]) => [
-      ...events,
-      {
-        gameId: events[0]?.gameId ?? 'g',
-        seq: events.length + 1,
-        ts: Date.now(),
-        type: 'SPEECH_SKIPPED',
-        visibleTo: 'public',
-        payload: { seat: 1 },
-      } as import('@shared/events').EventEnvelope,
-    ];
-    const { res } = await timerFor(skipped);
-    expect(res.json<{ remainingSeconds: number }>().remainingSeconds).toBeGreaterThan(50);
-  });
-
-  it('已释放（无事件）→ 410', async () => {
-    const { res } = await timerFor(() => []);
     expect(res.statusCode).toBe(410);
-  });
-});
-
-describe('B-R8-2 · timer 的 DAY_STARTED 起点与递减', () => {
-  async function timerTwice(
-    eventsMutator: (
-      events: import('@shared/events').EventEnvelope[],
-    ) => import('@shared/events').EventEnvelope[],
-  ) {
-    const { buildApp } = await import('@server/app');
-    const { InMemoryMetaStore } = await import('@server/store/meta-store');
-    const { GameRegistry } = await import('@server/store/game-registry');
-
-    const store = new InMemoryMetaStore();
-    const app = buildApp({ store });
-    const registry = new GameRegistry(store);
-    const session = await registry.createSession();
-    const record = await registry.createGame(session, { mode: 'slaughter-side' });
-    await store.set(`game:${record.gameId}`, { ...record, events: eventsMutator(record.events) });
-
-    const read = async () =>
-      (
-        await app.inject({
-          method: 'GET',
-          url: `/api/games/${record.gameId}/timer`,
-          headers: { cookie: `session=${session.id}` },
-        })
-      ).json<{ remainingSeconds: number }>().remainingSeconds;
-
-    const first = await read();
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    const second = await read();
-    return { first, second };
-  }
-
-  it('只有 DAY_STARTED 且刚发生 → 60 秒', async () => {
-    const { first } = await timerTwice((events) => [
-      ...events,
-      {
-        gameId: events[0]?.gameId ?? 'g',
-        seq: events.length + 1,
-        ts: Date.now(),
-        type: 'DAY_STARTED',
-        visibleTo: 'public',
-        payload: { day: 1, diedLastNight: [], speechStartSeat: 1 },
-      } as import('@shared/events').EventEnvelope,
-    ]);
-
-    expect(first).toBe(60);
-  });
-
-  it('两次读取之间剩余秒数递减（不是常量）', async () => {
-    const { first, second } = await timerTwice((events) => [
-      ...events,
-      {
-        gameId: events[0]?.gameId ?? 'g',
-        seq: events.length + 1,
-        ts: Date.now(),
-        type: 'DAY_STARTED',
-        visibleTo: 'public',
-        payload: { day: 1, diedLastNight: [], speechStartSeat: 1 },
-      } as import('@shared/events').EventEnvelope,
-    ]);
-
-    expect(second).toBeLessThan(first);
-    expect(second).toBeGreaterThanOrEqual(0);
   });
 });
 

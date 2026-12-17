@@ -5,6 +5,8 @@ export interface PhaseTimer {
   phase: string;
   totalSeconds: number;
   remainingSeconds: number;
+  /** 本轮计时的起点（毫秒）。传入 `startedAtOverride` 时是门闸给出的放行时刻。 */
+  startedAt: number;
 }
 
 /**
@@ -87,5 +89,6 @@ export function phaseTimer(
     phase,
     totalSeconds: total,
     remainingSeconds: Math.max(0, Math.ceil(total - elapsed)),
+    startedAt,
   };
 }

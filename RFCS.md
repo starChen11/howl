@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.239 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.240 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -49,7 +49,7 @@
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
 | [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
-| [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Changes requested |
+| [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Implemented |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Spec changed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
@@ -1772,10 +1772,23 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 >
 > **0 项关闭，5 项新增阻塞 → RFC-011 Status = `Changes requested`（不能恢复 `Reviewed`）。** 非阻塞：§8.4 / §8.6 / 重复 §8.9 的旧措辞（并入 C-274）；Round 10 的旧非阻塞项本轮未重查、未代改。
 
+### 8.122 RFC-011 Round 11 阻塞修复（C-274 ~ C-278，2026-12-17）
+
+> 按 lead 指令：只修复 Round 11 的 C-274 ~ C-278；不重开已关闭项，不改 [`reviews/REVIEW-RFC-011.md`](reviews/REVIEW-RFC-011.md) 的结论，不启动独立评审。
+
+- **C-274（规范同步）**：RFC-011 的 §1–§7 / AC / Rules 头 / §8 按现行 27 phase / 18 action / 39 event 与 RUL-14/15/17/18/19/22/23 回写。§2.2 改为 RUL-17 可配置时长（白天 120 / 狼聊 100 / 狼队投票 20，全可用环境变量覆盖），补空 `SPEECH` 400 → `SPEECH_SKIP`、多类 action 兑现、`WOLF_READY`、`VoiceGate` / `TurnGate`、`stale → null`、RUL-22；§2.3 换成 `InputPrompt.kind`、`read(prompt)`、`OutputChannel.thinking?/degraded?` 与 14 条兑现映射表；Rules 头补 RUL 七条；§4 改「门闸放行后起算」；§6 改语音现状（RFC-025 / 027 已交付、玩家语音输入归 RFC-028）；§3 / §8.3 / §8.4 / §8.6 回写现行文件与证据；重复的 `### 8.9` 顺号为 8.16–8.18，新增 8.19。
+- **C-275（TEST-STRATEGY）**：重写 RFC-011 小节为 17 条现行 AC / 13 行计划，全部指向实际存在的文件（`tests/server/{speech,channels,channel-fulfillment,turn-gate,phase-timer,sheriff-integration,orchestrator,orchestrator-full,voice-gate}.test.ts`、`tests/security/channel-isolation.test.ts`、`tests/shared/*` 等），删除不存在的 4 个旧计划文件；总览 RFC-011 行 14 / 7 → 17 / 13，并按逐节合计校正 330 / 243。
+- **C-276（七条兑现回归锁）**：新增 `tests/server/channel-fulfillment.test.ts`（8 例）：七条路径逐条先 `channels.forGame(...).input.read(...)`，再真实 `buildApp` + `POST /actions`（`WOLF_CHAT` / `WOLF_READY` / `SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER`），断言 200、无 `REJECTED`、挂起 Promise 收到 `channels.submit` 文本；另测被拒 400 不兑现。逐条短路 `channels.submit` 的变异探针 7 / 7 都红（各 1 failed；WOLF_CHAT 连同拒绝例 2 failed）。
+- **C-277（TurnGate 接线锁）**：`tests/server/turn-gate.test.ts` 新增两条 `runGame(..., turnGate)`：blocked 80ms 内不调 `input.read`，`report(ready)` 后才收到 120 秒 prompt，`startedAtFor` 即起点且 `/api/games/:id` 与 `/api/games/:id/timer` 都从该点给 120 秒；计时开始后 blocked → `input.pause()`，ready → `resume()`。`tests/server/channels.test.ts` 补 `HttpInputChannel.pause/resume`。变异：删 `waitForReady` → 2 failed；短路 pause/resume → 1 failed。
+- **C-278（/timer 统一）**：`routes/games.ts` 抽出 `viewerActionActor` / `viewTimer`，主视图与 `/timer` 同用 `phaseTimer(record, state.phase, loadPhaseTimers(), Date.now(), startedAt ?? Date.now())`，全相位（含 `DAY_PK_SPEECH`）+ `TurnGate.startedAtFor`；`phaseTimer` 返回 `startedAt`；`SPEECH_TIMEOUT_MS` 对齐 120_000 并改 `speech.test.ts` 的真实 `DAY_SPEECH` 夹具（120 秒 / PK / 递减 / `SPEECH_SKIPPED` 重置 / 410）。
+- **验证（实跑，2026-12-17）**：`pnpm typecheck` / `lint` / `format:check` exit 0；受影响 11 files / 144 tests passed；全量 unit+client **125 files / 1217 tests**、meta **7 files / 35 tests** 全绿。`reviews/` 未改。
+- **状态**：RFC-011 Status → `Implemented`（由评审会话决定是否恢复 `Reviewed`）。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.240 | RFC-011 Round 11 阻塞修复（Status → `Implemented`）：C-274 正文 / AC / Rules 头 / §8 对齐 27 / 18 / 39 与 RUL-14/15/17/18/19/22/23（120 秒、`InputPrompt.kind`、多类 action 兑现、TurnGate / VoiceGate、`stale → null`、§6 语音、§8 编号）；C-275 TEST-STRATEGY RFC-011 重写为 17 AC / 13 行（实际文件、总览 17 / 13、合计 330 / 243）；C-276 新增 `channel-fulfillment` 7 条兑现回归锁（7 / 7 变异红）；C-277 新增 `runGame` + `TurnGate` 接线锁（waitForReady / pause-resume 变异红）；C-278 `/timer` 全相位 `phaseTimer` + `startedAtFor`，`SPEECH_TIMEOUT_MS` 120000，speech.test 重写；typecheck / lint / format exit 0，unit+client 125 / 1217 + meta 7 / 35；详见 §8.122 |
 | 2026-12-17 | v2.239 | RFC-011 Round 11 窄复核（Spec changed 后，Status → `Changes requested`）：只核对共享契约 / 玩家视图 delta（RFC-018 / 022、CR-020、RUL-17 / 19 / 22 / 23）；**C-274** RFC-011 正文 / AC / Rules 头 / §8 仍是 60 秒旧规格；**C-275** TEST-STRATEGY RFC-011 小节仍是旧计划；**C-276** 六条新通道兑现无回归锁（M-R11-1 / 2 全量 124 / 1210 仍绿，M-R11-3 只有 SHERIFF_SIGNUP 有牙）；**C-277** TurnGate 接线无锁（M-R11-4 全绿）；**C-278** 旧 `/timer` 60 vs phaseTimer 120（P-R11-T）；门禁 typecheck / lint / format / build exit 0，unit+client 124 / 1210 + meta 7 / 35，e2e 21 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.121 |
 | 2026-12-17 | v2.238 | RFC-010 Round 14 窄复核（Status → `Reviewed`）：C-269 / C-273 均 Closed——`App` 给单次 degraded 的短句行标「模型降级」（live + 刷新 committed，2 条 App 级锁）、`withDecisionDeadline` + `AbortSignal` 使 deadline 后迟到 `onSpeechDelta` / 重试失效（5 条服务端锁）；4 个反向探针打红（2 / 3 / 3 / 2 failed）；门禁 typecheck / lint / format / build exit 0，unit+client 124 / 1210 + meta 7 / 35，e2e 21 passed，coverage 104 / 996（95.53 / 88.55 / 98.63 / 96.56）；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.120 |
 | 2026-12-17 | v2.237 | RFC-010 Round 13 阻塞修复（Status → `Implemented`）：C-269 单次 `degraded.fallbackText` 在 App 发言行显示「模型降级」并补 2 条 App 级用例；C-273 决策 deadline 传 `AbortSignal`、到点 / 结算 abort 并守卫 `onSpeechDelta`，`createLlmAgent` 取消低层调用且在已中止后不再重试，补 5 条服务端用例；typecheck / lint / format / build exit 0，unit+client 124 files / 1210 tests + meta 7 / 35；详见 §8.119 |

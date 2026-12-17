@@ -55,7 +55,7 @@ describe('AC-6 / AC-7 · 超时与弃权归一', () => {
 describe('AC-13 · 倒计时以服务端为准', () => {
   it('刷新不回满：剩余秒数只由服务端起点决定', () => {
     expect(remainingSeconds({ startedAt: 0, now: 0 })).toBe(SPEECH_TIMEOUT_MS / 1000);
-    expect(remainingSeconds({ startedAt: 0, now: 30_000 })).toBe(30);
+    expect(remainingSeconds({ startedAt: 0, now: 30_000 })).toBe(SPEECH_TIMEOUT_MS / 1000 - 30);
     expect(remainingSeconds({ startedAt: 0, now: SPEECH_TIMEOUT_MS })).toBe(0);
   });
 });
@@ -80,6 +80,24 @@ describe('AC-13 · HttpInputChannel 由服务端计时', () => {
     const channel = new HttpInputChannel({ timeoutMs: 10 });
     const pending = channel.read({ seat: 1 as never, timeoutMs: 10, kind: 'action' });
     expect(await pending).toEqual({ kind: 'timeout', text: '' });
+  });
+
+  it('pause 冻结倒计时，resume 用剩余时间继续（不提前超时）', async () => {
+    const channel = new HttpInputChannel({});
+    let resolved: PlayerInput | undefined;
+    const pending = channel
+      .read({ seat: 1 as never, timeoutMs: 30, kind: 'speech' })
+      .then((value) => {
+        resolved = value;
+        return value;
+      });
+
+    channel.pause();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(resolved).toBeUndefined();
+
+    channel.resume();
+    expect(await pending).toEqual({ kind: 'skip' });
   });
 
   it('没有挂起时 submit 返回 false（不是覆盖下一轮）', () => {
@@ -531,7 +549,7 @@ describe('AC-9 · 路由接受发言时通知挂起通道（正向用例）', ()
 });
 
 describe('C-115 · 弃权与空输入必须接上通道', () => {
-  it('POST SPEECH_SKIP 会兑现挂起的输入（不是等 60 秒超时）', async () => {
+  it('POST SPEECH_SKIP 会兑现挂起的输入（不是等整轮超时）', async () => {
     const { buildApp } = await import('@server/app');
     const { ChannelRegistry } = await import('@server/channels/session');
     const { StreamBus } = await import('@server/stream/bus');

@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.37 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.235 · 最后更新 2026-12-17
+> 版本 v1.38 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.240 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -122,7 +122,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-008 会话与存储 | 16 | 9 | 0 |
 | RFC-009 人格与打法 | 11 | 7 | 1 |
 | RFC-010 流式与降级 | 12 | 8 | 1 |
-| RFC-011 玩家视角与通道 | 14 | 7 | 0 |
+| RFC-011 玩家视角与通道 | 17 | 13 | 0 |
 | RFC-012 界面与引导 | 15 | 8 | 2 |
 | RFC-013 面板与观战 | 15 | 6 | 0 |
 | RFC-014 复盘 | 14 | 6 | 1 |
@@ -137,9 +137,9 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
 | RFC-025 语音播报同步与 Galgame 界面 | 10 | 10 | 0 |
-| **合计** | **310** | **217** | **6** |
+| **合计** | **330** | **243** | **6** |
 
-**覆盖率**：300 / 300 条验收标准都有对应的测试行（由脚本逐 RFC 比对"验收标准编号集合"与"表格 Criterion 列"得出，无遗漏、无越界引用）。
+**覆盖率**：330 / 330 条验收标准都有对应的测试行（按逐节表格重算；原 300 / 300 与旧总计 310 / 217 是前几轮漏更的旧值，本轮重写 RFC-011 后一并校正）。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -399,15 +399,25 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-011: 玩家视角、发言输入与通道抽象
 
+> 2026-12-17 按 Round 11 的现行 AC 重写（C-275）：17 条 AC、实际存在的测试文件；旧 14 条与不存在的 `tests/client/id-card.test.tsx` 等计划已删。
+
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2、3 | `tests/client/id-card.test.tsx`：对 9 个 `playerSeat` 渲染断言只含自己角色；预言家/女巫/猎人/狼各自的额外项出现；DOM 扫描无他人角色名 | component | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
-| 4、5、6、7 | `tests/client/speech-input.test.tsx`：60 秒倒计时可见；301 字符无法继续输入且服务端拒绝；倒计时归零自动提交；空输入产出 `SPEECH_SKIPPED` | component | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
-| 8 | `tests/server/inject/current-speech.test.ts`：提交后的文本原样出现在他人投影的 `<public_utterance>` 中并带 `seat` | integration | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
-| 9、12 | `tests/meta/dependency-direction.test.ts`：断言 `src/engine/` 不出现 `InputChannel`/`OutputChannel`；`engine` 仍只依赖 `shared` | unit | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
-| 10、11 | `tests/server/channels.test.ts`：用 `ScriptedChannel` 在无浏览器、无 LLM 下跑完整局；新增一个通道实现不修改 `engine` 与 `shared` 之外的文件 | integration | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
-| 13 | `tests/server/channels.test.ts`：刷新后剩余时间不回满，超时仍按原起点触发 | integration | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
-| 14 | 见 AC-9/12 同文件 | unit | existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts | Must |
+| 1、2 | `tests/server/id-card.test.ts`：9 席位投影只含自己的角色（结构扫描 + `"role":` 一次）；五角色技能 / 目标；预言家查验史、女巫两瓶药、狼人队友、猎人开枪条件 | unit | existing: tests/server/id-card.test.ts | Must |
+| 3 | D-5 顺延 RFC-012：界面 DOM 扫描（AC-3）不在本 RFC 的验收范围 | component | deferred: RFC-012（D-5） | Must |
+| 4 | `tests/server/phase-timer.test.ts`：全相位默认值（白天 120 / 狼聊 100 / 狼聊投票 20）与 `HOWL_DAY_SPEECH_MS` 等覆盖；`tests/server/speech.test.ts` 的 C-278 timer 120 秒；`tests/client/components.test.tsx` / `tests/client/a11y.test.tsx` 的 `SpeechInput` 倒计时展示 | unit + integration | existing: tests/server/phase-timer.test.ts, tests/server/speech.test.ts | Must |
+| 5 | `tests/server/speech.test.ts`：Unicode 计数（emoji 算 1）；300 可 / 301 不可；真实 `POST /actions` 301 字 → 400 | unit + integration | existing: tests/server/speech.test.ts | Must |
+| 6、7 | `tests/server/channels.test.ts`：`setDraft` → 超时 `timeout` 带草稿；空输入 → `skip`；`SPEECH_SKIP` 兑现挂起输入；空 `SPEECH` → 400；`tests/server/orchestrator.test.ts`：skip / timeout 写进事件流 | integration | existing: tests/server/channels.test.ts, tests/server/orchestrator.test.ts | Must |
+| 8 | `tests/server/llm/prompts.test.ts`：`public_utterance seat="5"` 原样进入上下文；`tests/server/orchestrator.test.ts`：玩家原话成为 `SPEECH`；`tests/server/inject/injection.test.ts` | unit + integration | existing: tests/server/llm/prompts.test.ts, tests/server/orchestrator.test.ts | Must |
+| 9 | `tests/security/channel-isolation.test.ts`：`src/engine/` 无 `InputChannel` / `OutputChannel`；`tests/server/channels.test.ts`：接受后兑现 / 拒绝不兑现；`tests/server/channel-fulfillment.test.ts`：`WOLF_CHAT` / `WOLF_READY` / `SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER` 七条（C-276，删 `channels.submit` 必红）；`tests/server/sheriff-integration.test.ts` | integration + static | existing: tests/server/channel-fulfillment.test.ts, tests/server/channels.test.ts, tests/server/sheriff-integration.test.ts, tests/security/channel-isolation.test.ts | Must |
+| 10、14 | `tests/security/channel-isolation.test.ts`：`src/client/` 不 import engine、不出现 `reduce(`；`src/engine/` 只依赖 `src/shared/` | static | existing: tests/security/channel-isolation.test.ts | Must |
+| 11、12 | `tests/server/orchestrator.test.ts` + `tests/server/orchestrator-full.test.ts` + `tests/server/channels.test.ts`：stub 通道整局推进到 `FINISHED`（无浏览器 / 无 LLM）；脚本化新 `InputChannel` 不改 engine | integration | existing: tests/server/orchestrator.test.ts, tests/server/orchestrator-full.test.ts, tests/server/channels.test.ts | Must |
+| 13 | `tests/server/speech.test.ts` C-278：`/timer` 与主视图同口径 120 秒、`DAY_PK_SPEECH` 120 秒、旧起点归零 / 递减、`SPEECH_SKIPPED` 重回满、410；`tests/server/turn-gate.test.ts`：`TurnGate.startedAtFor` 覆盖主视图与 `/timer`；`tests/server/phase-timer.test.ts` | integration + unit | existing: tests/server/speech.test.ts, tests/server/turn-gate.test.ts, tests/server/phase-timer.test.ts | Must |
+| 15 | `tests/server/turn-gate.test.ts`：`runGame` + `TurnGate` 接线（blocked 不 `input.read`、ready 才放行、放行点即计时起点、计时后 blocked → pause / ready → resume）；`tests/server/channels.test.ts`：`HttpInputChannel.pause` / `resume`；`tests/server/voice-gate.test.ts` | integration | existing: tests/server/turn-gate.test.ts, tests/server/channels.test.ts, tests/server/voice-gate.test.ts | Must |
+| 16 | `tests/server/playtest-regressions.test.ts`：路由已落盘后仍继续计票 / 自曝；`tests/server/orchestrator.test.ts`：相位 / 席位已变不重复提交 | integration | existing: tests/server/playtest-regressions.test.ts, tests/server/orchestrator.test.ts | Must |
+| 17 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/server/orchestrator.test.ts`：玩家相位（含 `DAY_LAST_WORDS` / `DAY_PK_SPEECH` / `NIGHT_WOLF_CHAT` / sheriff）与 `InputPrompt.kind` | unit | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts | Must |
+
+**D-5 说明**：AC-3 / AC-4 的界面部件与 DOM 断言按用户选 A（`CHANGE-REQUEST-010`）顺延给 RFC-012；AC-4 的服务端 120 秒倒计时已由 `phase-timer.test.ts` / `speech.test.ts` 验收。旧计划里不存在的 `tests/client/id-card.test.tsx`、`tests/client/speech-input.test.tsx`、`tests/server/inject/current-speech.test.ts`、`tests/meta/dependency-direction.test.ts` 已删除。
 
 ---
 
@@ -538,6 +548,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.38 | RFC-011 Round 11 阻塞修复回填（C-275）：按现行 AC 重写 RFC-011 小节——14→17 条 AC、7→13 行计划；回填真实文件（`channel-fulfillment` / `turn-gate` / `speech` / `phase-timer` / `sheriff-integration` 等），删除不存在的 `tests/client/id-card.test.tsx` / `speech-input.test.tsx` / `tests/server/inject/current-speech.test.ts` / `tests/meta/dependency-direction.test.ts` 计划；120 秒、`InputPrompt.kind`、RFC-018 / 022 / 024 相位、`TurnGate` / `VoiceGate`、7 条兑现与 `/timer` 同口径；总览 14 / 7 → 17 / 13，并按逐节合计校正 330 / 243 |
 | 2026-12-17 | v1.37 | RFC-010 Round 12 阻塞修复回填（C-268 ~ C-272）：RFC-010 小节删掉不存在的 `stream.spec.ts` / `sse.test.ts` / `replay-degrade.test.ts`，8 行计划全部指向实际文件；新增生产 token 流式回归锁（`tests/server/orchestrator-streaming.test.ts`）、`SHERIFF_SPEECH` / `LAST_WORDS` 的 committed `done`、30 秒总预算 / `TIMEOUT` 不重试、短句降级 + `degraded` SSE + `consecutive → markUnstable` 的计划行；汇总 12 / 7 → 12 / 8 |
 | 2026-12-17 | v1.36 | RFC-006 Round 5 阻塞修复回填（C-266）：RFC-006 小节按现行 LLM 决策契约重写——AC 1–14 的 Test 列回填实际文件，新增 AC-15 ~ 22 的 8 行 delta 计划（19 action `DecisionSchema` / `direction`、`kill → WOLF_VOTE`、`ready`、6 个 sheriff action、vote / abstain 分派、6 个发言相位、shoot 无 target / expose 9 相位、prompt 的 sheriff / speech / lastWords / pending 提示）；汇总表 14 / 8 → 22 / 16 |
 | 2026-12-17 | v1.35 | RFC-007 Round 4 阻塞修复回填（C-263）：RFC-007 小节按现行投影契约重写——旧 AC-1 ~ 16 / C-28 留档不重查，新增 AC-17 ~ 23 的 7 行 delta 计划（警长公开视图 / 首夜死讯不泄露 / sheriff `legalTargets` / 狼队投票可见性 / `lastWords` / `SpeechContext` 5 相位全字段 / `PendingDecision` 全集与缺省口径）；汇总表 16 / 10 → 23 / 17 |

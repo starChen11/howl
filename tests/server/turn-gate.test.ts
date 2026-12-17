@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import type { InputChannel, InputPrompt, PlayerInput } from '@shared/channels';
+
+import { buildApp } from '@server/app';
+import { ChannelRegistry } from '@server/channels/session';
 import { TurnGate, turnKey } from '@server/channels/turn';
+import { runGame } from '@server/orchestrator';
+import { GameRegistry } from '@server/store/game-registry';
+import { InMemoryMetaStore } from '@server/store/meta-store';
+import { StreamBus } from '@server/stream/bus';
+
+import { advanceToDaySpeech } from '../helpers/day';
 
 describe('CR-020 · 真人回合可操作门闸', () => {
   it('客户端 blocked 时等待；改报 ready 后才放行并记录起点', async () => {
@@ -88,4 +98,165 @@ describe('CR-020 · 真人回合可操作门闸', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(gate.isBlocked(key)).toBe(false);
   });
+});
+
+async function until(condition: () => boolean, timeoutMs = 1_500): Promise<void> {
+  const startedAt = Date.now();
+  while (!condition()) {
+    if (Date.now() - startedAt > timeoutMs) throw new Error('等待接线超时');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** seed 15、玩家坐 2 号（狼）：走完首夜 → 全员不上警 → 白天第一个发言者是玩家。 */
+async function daySpeechForPlayer() {
+  const store = new InMemoryMetaStore();
+  const bus = new StreamBus();
+  const channels = new ChannelRegistry(bus);
+  const app = buildApp({ store, bus, channels });
+  const registry = new GameRegistry(store);
+  const session = await registry.createSession();
+  const created = await registry.createGame(session, {
+    mode: 'slaughter-side',
+    seed: 15,
+    playerSeat: 2,
+  });
+  const record = await advanceToDaySpeech(registry, session, created);
+  const state = registry.stateOf(record);
+  expect(state.phase).toBe('DAY_SPEECH');
+  expect(state.speech?.startSeat).toBe(2);
+  return { app, channels, registry, session, record, state };
+}
+
+describe('RFC-011 AC-15 / C-277 · runGame + TurnGate 接线', () => {
+  it('blocked 时不调 input.read；ready 后才放行，计时从放行点起算', async () => {
+    const { app, channels, registry, session, record, state } = await daySpeechForPlayer();
+    const gate = channels.turnFor(record.gameId);
+    const key = turnKey('DAY_SPEECH', state.day, 2);
+    gate.report(key, 'blocked');
+
+    let reads = 0;
+    let prompt: InputPrompt | undefined;
+    let resolveInput!: (value: PlayerInput) => void;
+    const input: InputChannel = {
+      read(p) {
+        reads += 1;
+        prompt = p;
+        return new Promise<PlayerInput>((resolve) => {
+          resolveInput = resolve;
+        });
+      },
+      close() {},
+    };
+
+    const running = runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input,
+      output: { emit() {}, async flush() {} },
+      decide: async () => ({ action: undefined }),
+      turnGate: gate,
+      maxSteps: 1,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(reads).toBe(0);
+
+    const readyAt = Date.now();
+    gate.report(key, 'ready');
+    await until(() => reads === 1);
+
+    expect(prompt?.seat).toBe(2);
+    expect(prompt?.kind).toBe('speech');
+    expect(prompt?.timeoutMs).toBe(120_000);
+
+    const startedAt = gate.startedAtFor(key);
+    expect(startedAt).not.toBeNull();
+    expect(startedAt as number).toBeGreaterThanOrEqual(readyAt);
+
+    // 两个服务端计时接口都使用门闸的放行点：120 秒整，不是旧 60 秒。
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/timer`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<{
+      phase: string;
+      startedAt: number | null;
+      totalSeconds: number;
+      remainingSeconds: number;
+    }>();
+    expect(body.phase).toBe('DAY_SPEECH');
+    expect(body.totalSeconds).toBe(120);
+    expect(body.remainingSeconds).toBe(120);
+    expect(body.startedAt).toBe(startedAt);
+
+    const view = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(view.statusCode).toBe(200);
+    const timer = view.json<{
+      timer: { totalSeconds: number; remainingSeconds: number };
+    }>().timer;
+    expect(timer.totalSeconds).toBe(120);
+    expect(timer.remainingSeconds).toBe(120);
+
+    resolveInput({ kind: 'speak', text: '我过关。' });
+    await running;
+  }, 10_000);
+
+  it('计时开始后 blocked → input.pause，ready → input.resume', async () => {
+    const { channels, registry, session, record, state } = await daySpeechForPlayer();
+    const gate = channels.turnFor(record.gameId);
+    const key = turnKey('DAY_SPEECH', state.day, 2);
+    gate.report(key, 'ready');
+
+    let reads = 0;
+    let pauses = 0;
+    let resumes = 0;
+    let resolveInput!: (value: PlayerInput) => void;
+    const input: InputChannel & { pause(): void; resume(): void } = {
+      read() {
+        reads += 1;
+        return new Promise<PlayerInput>((resolve) => {
+          resolveInput = resolve;
+        });
+      },
+      close() {},
+      pause() {
+        pauses += 1;
+      },
+      resume() {
+        resumes += 1;
+      },
+    };
+
+    const running = runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input,
+      output: { emit() {}, async flush() {} },
+      decide: async () => ({ action: undefined }),
+      turnGate: gate,
+      maxSteps: 1,
+    });
+
+    await until(() => reads === 1);
+    expect(pauses).toBe(0);
+
+    gate.report(key, 'blocked');
+    await until(() => pauses === 1);
+    expect(resumes).toBe(0);
+
+    gate.report(key, 'ready');
+    await until(() => resumes === 1);
+
+    resolveInput({ kind: 'speak', text: '我过关。' });
+    await running;
+  }, 10_000);
 });
