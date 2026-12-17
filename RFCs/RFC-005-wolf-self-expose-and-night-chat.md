@@ -255,3 +255,5 @@ $ coverage → 行 96.96% / 分支 93.31%
 - **N-R3-1**：`tests/engine/self-expose.test.ts` 新增「最后一只狼自曝 → `GAME_ENDED`、`FINISHED`」回归锁；反向探针把 `self-expose.ts` 的 `if (win !== null)` 改为 `if (false)` → 该文件 **1 failed / 9 passed**，恢复后 **10 passed**（源码与共享契约一致）。另补 `DAY_PK_SPEECH` 自曝用例与 `transitions.test.ts` 的 9 相位允许集断言。
 
 **验证（实跑，2026-12-17）**：`pnpm typecheck` → exit 0；受影响 7 files / 105 tests passed（`tests/engine/{self-expose,transitions,wolf-chat,visibility,sheriff}.test.ts`、`tests/server/{strengthen,wolf-chat-room}.test.ts`）；全量 unit+client 120 files / 1176 tests passed；`pnpm lint` / `pnpm format:check` → exit 0。
+
+**Round 4 复核（2026-12-17）**：C-260、C-261 均闭合，N-R3-1 回归锁已验证有牙，无新阻塞；`bc96536` 的修复经 `/review-rfc 005` 复核通过，RFC-005 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-005.md` Round 4。

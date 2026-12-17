@@ -585,3 +585,107 @@ $ git status --porcelain
 - **Blocking Issues**：C-260（RFC-005 正文 / AC / Implementation Notes 未同步现行契约）、C-261（TEST-STRATEGY.md 的 RFC-005 小节旧计划）。
 - **Improvement Suggestions**：N-R3-1 补自曝触发胜负的回归锁；N-R3-2 清旧注释 / `pendingChatters`；同步 `FEATURES.md` F9 / F10 的 RUL-14 口径。
 - **本次评审对仓库的改动**：仅追加本 Round 3 到本文件，更新 `RFCS.md`（RFC-005 Status → `Changes requested`，新增 §8.107 / C-260 / C-261 与变更历史 v2.225）；未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC 正文；探针已恢复，工作树仅剩这两个评审文档改动；没有 `git commit`。
+
+---
+
+## Round 4 -- 2026-12-17（Round 3 阻塞修复后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-005-r4`，全新上下文；未参与 RFC-005 的实现或此前轮次评审。
+> **评审时 HEAD**：`bc96536a3040dbee21ec4d4aaa3586973bc25a53`（`fix(rfc-005): close Round 3 narrow review blockers`）；评审前 `git status --porcelain` 为空，探针恢复后也为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 3 的 **C-260**（RFC-005 正文 / AC / Implementation Notes 与现行契约同步）与 **C-261**（`TEST-STRATEGY.md` 的 RFC-005 小节）是否闭合、**N-R3-1** 的 `checkWin` 回归锁是否有牙，以及 `bc96536` 是否引入回归。Round 1–3 已通过旧项不重查。
+> **结论**：**`Reviewed`**。C-260 / C-261 均闭合，N-R3-1 已补且有牙；0 条阻塞。
+> **整体风险**：**Low**。
+
+Product Type 沿用 PRD 的 **game（主）+ web app（交付形态）**。`bc96536` 只改 1 个源文件（`src/engine/phases/wolf-chat.ts`，删无调用的 `pendingChatters` + 改注释，无行为变化）、3 个测试文件与 3 个文档；无 UI / HTTP / LLM / 存储变化。显式跳过 UI、响应式、无障碍、浏览器兼容与性能检查；e2e / selfplay / coverage 未跑（窄复核沿用既有基线）。
+
+### R4.1 门禁实跑（真实）
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `bc96536`，评审前工作树 clean。以下为本轮实跑（非转述）：
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+
+$ pnpm exec vitest run --project unit \
+    tests/engine/self-expose.test.ts tests/engine/transitions.test.ts \
+    tests/engine/wolf-chat.test.ts tests/engine/visibility.test.ts \
+    tests/engine/sheriff.test.ts tests/server/strengthen.test.ts \
+    tests/server/wolf-chat-room.test.ts
+  → Test Files  7 passed (7) · Tests  105 passed (105)（exit 0）
+
+$ pnpm test
+  → unit+client: Test Files 120 passed (120) · Tests 1176 passed (1176)
+  → meta:        Test Files   7 passed (7)    · Tests 35 passed (35)
+  → exit 0
+```
+
+以上计数与 `bc96536` 的提交记录 / RFC-005 §8.11 一致（Round 3 的 1173 + 新增 3 条 = 1176）。
+
+### R4.2 C-260（阻塞 → **Closed**）：逐项对账
+
+| Round 3 要求 | 本轮核对（现状） | 判定 |
+|---|---|---|
+| §2.2 按 RUL-14 / RFC-018 重写：多条 `WOLF_CHAT`、`WOLF_READY` / `WOLF_READY_MARKED` / `wolfReady`、全员准备、`ALREADY_READY`、`EMPTY_WOLF_CHAT`、服务端计时 | RFC-005 `:33-42` 已写全；`src/engine/phases/wolf-chat.ts:18-46`（多条、截断 500）、`:49-84`（准备 / 全员推进 / `ALREADY_READY`）、`src/engine/apply.ts:130-131`（`wolfReady` 派生）、`:245-246`（入夜清空）、`src/server/routes/games.ts:487-497`（400 `EMPTY_WOLF_CHAT`）、`src/server/config/phase-timers.ts:32,65`（100 秒 / `HOWL_WOLF_CHAT_MS`）、`src/client/App.tsx:774` + `NightAction.tsx:76`（30 秒 / 脚本 5 秒门槛）均一致 | **Closed** |
+| §2.3 / §4 按 RUL-4 + 现行 self-expose 重写（9 相位、立即出局、`checkWin`、`GAME_ENDED`、竞选 / 警长分支） | RFC-005 `:44-59`、`:83-89` 与 `src/engine/phases/self-expose.ts:25-42,70-98` 一致；9 相位 = `src/engine/transitions.ts:35-40,50,52,54`；`PLAYER_DIED { cause:'self-expose' }` 在 `self-expose.ts:86-90`，`checkWin` → `GAME_ENDED` 在 `:92-96` | **Closed** |
+| §5 AC-5..8 / 10 / 13 改写，补 AC-15 / 16 | §5 `:97-108` 已是 16 条；AC-8 改为 `EMPTY_WOLF_CHAT` + 空串不推进，AC-13 改为「死亡后立即 `checkWin` → `GAME_ENDED` / `FINISHED`」；AC-15 / 16 覆盖竞选自曝与警长移交，与 `tests/engine/sheriff.test.ts:697-714,825-900` 一致 | **Closed** |
+| Rules 头补 RUL-1 / 14 / 17 / 18（并补 ARCH-4） | `:5` = `ARCH-4, ARCH-5, ARCH-6, ARCH-11, DATA-2, RUL-1, RUL-4, RUL-14, RUL-17, RUL-18`；逐条在 `RULES.md:237,251-255` 有原文 | **Closed** |
+| §3 / §8.5 补 RFC-018 / 020 / 022 触及的文件；§8.2 / §8.6 / §8.7 旧结论回写或标历史；Implementation Notes 补 delta | §3 `:73-81` 已列 `wolf-chat.ts` / `self-expose.ts` / shared / transitions / 4 个测试；§8.5 `:173-176` 三行「后续…」；§8.2 `:140,145,147-148` 的 D-2 / D-4 / D-5 已注「原决定，已由 RFC-018 取代」；§8.6 `:180` 按现行 16 条 AC 回填、旧 14 条作废；§8.7 `:201` 标「历史」；§8.10 / §8.11 补 RFC-018 / 020 / 022 / `1c7240f` | **Closed** |
+| 清旧注释 / 悬空 `pendingChatters`（N-R3-2） | `wolf-chat.ts:6-12`、`tests/engine/wolf-chat.test.ts:10-14` 已改为限时聊天室口径；全仓 `grep pendingChatters` 0 引用；`tests/engine/wolf-chat.test.ts` 的旧断言改为 `wolfChat` / `wolfReady` 初值为空 | **Closed** |
+
+反查 `RFC-005` 正文只剩两处旧口径，均**显式标为历史 / 被取代**：§8.2 D-2 / D-4 的「原决定，已由 RFC-018 取代」与 §8.10 / §8.11 的修复记录；规范性段落（§2 / §4 / §5）已无「每狼一句」「空串推进」「自曝不改变存活计数」的残留。`§8.6` 的旧数字（44 files / 366 tests）只留在 §8.7 的「历史」标题下。
+
+### R4.3 C-261（阻塞 → **Closed**）
+
+| Round 3 要求 | 本轮核对（现状） | 判定 |
+|---|---|---|
+| RFC-005 小节重写为现行计划、无旧行 | `TEST-STRATEGY.md:258-274` 已重写；`:260` 写明 C-261 口径；旧「空串也算提交并推进」「自曝前后存活计数不变」等 normative 行已删除（旧词只在该行说明与 v1.17 changelog 引用中出现） | **Closed** |
+| 16 条 AC / 汇总表同步 | `:264-274` 共 11 行，覆盖 1、2、3、4、14 / 5、11 / 6 / 7 / 8 / 9 / 10 / 12 / 13 / 15 / 16 全部 16 条；`:119` 汇总表已改 16 / 11 / 0；`:504` v1.34 变更记录 | **Closed** |
+| 多条聊天 / `WOLF_READY` / `EMPTY_WOLF_CHAT` / 9 相位 / 立即出局 + `GAME_ENDED` / 竞选自曝 / 警长移交 / `DAY_PK_SPEECH` 各有一行 | 分别在 `:264-274` 的对应行（6 / 7 / 8 / 10 / 13 / 15 / 16）；交叉引用 RFC-018 / 020 / 022 在 `:260` | **Closed** |
+| `:119` 的旧 14 条计数同步 | 已改 16；同表 `7 → 11` 与 11 行一致 | **Closed** |
+
+### R4.4 N-R3-1 回归锁与反向探针（本轮实跑，已恢复）
+
+`tests/engine/self-expose.test.ts:153-170` 新增「最后一只狼自曝 → checkWin 判好人胜，GAME_ENDED 且 FINISHED」：用 `stateWithRoles` 构造只剩 1 狼 + 1 神 + 1 民（`deadSeats: [2,3,5,6,8,9]`），先断言 `checkWin(state) === null`，自曝后断言事件恰为 `SELF_EXPOSE → PLAYER_DIED → GAME_ENDED`、`payload` 为 `{ result:'good', condition:'all-wolves-dead' }`、`phase === 'FINISHED'`。同文件 `:172-198` 另有 `DAY_PK_SPEECH` 自曝用例；`tests/engine/transitions.test.ts:84-100` 新增 9 相位允许集断言。
+
+| 探针 | 注入 | 结果 | 结论 |
+|---|---|---|---|
+| M-R4-1 | `src/engine/phases/self-expose.ts:93` 的 `if (win !== null)` → `if (false)` | `tests/engine/self-expose.test.ts` → **1 failed / 9 passed** | N-R3-1 回归锁有牙；AC-13 胜负分支被锁 |
+| M-R4-2 | `src/engine/transitions.ts:54` 的 `DAY_PK_SPEECH` 去掉 `SELF_EXPOSE` | `tests/engine/transitions.test.ts` + `tests/engine/self-expose.test.ts` → **2 files / 2 failed / 15 passed（17）** | 新增 9 相位允许集断言 / PK 自曝用例有牙 |
+
+恢复证据（备份 `/tmp/rfc005-r4-self-expose.ts.bak` / `/tmp/rfc005-r4-transitions.ts.bak`，逐次 `cp` 回原文件）：
+
+```text
+$ sha256sum src/engine/phases/self-expose.ts src/engine/transitions.ts
+2b7753ccd554303c3837594823838a30c1e1b5402572d8518bbb383384a4aca5  src/engine/phases/self-expose.ts
+f009a201adcaf6cb5e1e7f9a7005b2ed31f1208ef73031378c5f764ed8585d43  src/engine/transitions.ts
+（与探针前一致；self-expose.ts / transitions.ts 的 SHA 也与 Round 3 记录相同）
+$ git status --porcelain
+（空）
+```
+
+### R4.5 无回归核对
+
+- `bc96536`（`git show --stat`）只改 7 个文件：`RFCS.md`、`RFCs/RFC-005…md`、`TEST-STRATEGY.md`、`src/engine/phases/wolf-chat.ts`、`tests/engine/{self-expose,transitions,wolf-chat}.test.ts`。源文件改动只有删除无调用的 `pendingChatters` 与头注释措辞，**无运行时行为变化**（`git show bc96536 -- src/` 逐行确认）。
+- 三种测试改动：`self-expose.test.ts` +51（2 个新用例）、`transitions.test.ts` +18（1 个新用例）、`wolf-chat.test.ts` 6 增 6 删（把 `pendingChatters` 断言改为 `wolfChat` / `wolfReady` 初值断言，语义等价）。
+- 门禁见 R4.1：typecheck / lint / format:check / build 全 exit 0；定向 7 files / 105 tests；全量 unit+client 120 files / 1176 tests + meta 7 / 35，exit 0。
+- 探针后工作树 clean、SHA-256 一致；写评审文档前未改 `src/` / `tests/` / `RULES.md`。
+
+### R4.6 评审维度（仅本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **PASS** | C-260 闭合：RFC-005 §2.2 / §2.3 / §4 / §5（16 条 AC）/ §3 / §8 与 `RULES.md`、现行 `wolf-chat.ts` / `self-expose.ts` / `transitions.ts`、共享契约一致 |
+| 2. RULES COMPLIANCE | **PASS（范围内）** | Rules 头对齐现行 RUL-1 / 4 / 14 / 17 / 18 与 ARCH-4；Implementation Notes 已补 RFC-018 / 020 / 022 与 `1c7240f` 的 delta；C-261 的 TEST-STRATEGY 已同步 |
+| 3. SECURITY | **N/A（本轮）** | 本轮只改文档与测试 / 注释，未见可见性 / 投影 / HTTP 路径变化（未重开已通过的 R1–3 可见性项） |
+| 4. PERFORMANCE | **N/A（本轮）** | 无新的运行时路径（只删无调用 helper） |
+| 5. MAINTAINABILITY | **PASS** | 正文、TEST-STRATEGY、代码、测试四套口径一致；旧表标历史；N-R3-1 有牙；旧注释 / 悬空 helper 已清 |
+
+### R4.7 最终判断
+
+- **Overall Risk Level: Low**
+- **Summary**：`bc96536` 逐项关闭了 Round 3 的 C-260（RFC-005 §2.2 限时聊天室 / §2.3 自曝结算 / §4 / §5 16 条 AC / Rules 头 / §3 / §8.2 / §8.5 / §8.6 / §8.7 / §8.10）与 C-261（`TEST-STRATEGY.md` 的 RFC-005 小节 16 条 AC / 11 行），并补上了 N-R3-1 的「最后一只狼自曝 → `GAME_ENDED` / `FINISHED`」回归锁。M-R4-1 证明该锁会变红（1 failed / 9 passed），M-R4-2 证明新增的 9 相位 / PK 自曝断言有牙；门禁全绿（全量 120 / 1176 + meta 7 / 35），探针已恢复、SHA-256 一致，无新阻塞。**恢复 `Reviewed`。**
+- **Blocking Issues**：无。
+- **Improvement Suggestions**（非阻塞）：无新增。Round 3 的 N-R3-2 已随本次修复关闭；`FEATURES.md` F9 / F10 的 RUL-14 口径同步仍留给 `/manage-changes`（R3 已记，未在本轮范围）。
+- **本次评审对仓库的改动**：仅追加本 Round 4 到本文件；更新 `RFCS.md`（RFC-005 Status → `Reviewed`、新增 §8.109 / C-260 / C-261 的 Round 4 Closed 标记与变更历史 v2.227）；在 RFC-005 末尾加一行 Round 4 复核记录。未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / PRD / FEATURES；两条探针已恢复；没有 `git commit`。
