@@ -708,3 +708,75 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
 2. **B7-2 / C-298** — RFC-029 依赖 RFC-027（`RFC-029:4`、`RFCS.md:110`），RFC-027 本轮前为 `Spec changed`、本轮置 `Changes requested`（`RFCS.md:68`）；新增 AC 的实现又只留给 `/implement-rfc 029`（`RFC-027:176-181`、`RFC-029:291-292`）→ 死锁，需 lead / 用户裁决。
 
 **Improvement Suggestions（非阻塞）**：N7-1 ~ N7-6 如上。
+
+## Round 8 -- 2026-12-17
+
+- **评审对象**：HEAD `629f736`（Round 7 后唯一提交，父 `a34ac3f`）
+- **复核范围**：按 lead 指令只复核 Round 7 的 **C-297 / C-298** 是否闭合、RFC-027 能否恢复 `Reviewed`，以及是否引入回归；Round 1–6 已通过旧项不重查
+- **评审方式**：全新上下文；只读仓库 + 全量门禁；本轮纯文档（`a34ac3f..629f736` 只有 5 个文档文件，无 `src/` / `tests/` / `services/` / `package.json` diff），未做变异探针；未改实现、未 commit
+- **最终结论**：**Reviewed**（C-297 / C-298 Closed，无新阻塞）
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，HEAD `629f736`。评审开始与门禁结束后（写入评审文件前）`git status --porcelain` 为空。
+
+```text
+$ pnpm typecheck    → exit 0（无诊断）
+$ pnpm lint         → exit 0（无诊断）
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0
+$ pnpm test
+ Test Files  130 passed (130)
+      Tests  1273 passed (1273)
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+（exit 0）
+$ pnpm test:e2e → 23 passed (4.8m)（exit 0）
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 82.0 条事件、0.0 秒（exit 0）
+```
+
+测试数量与 Round 7 一致；本轮没有代码 diff，无新增 / 删除 / 跳过测试。无变异探针，因此无源码恢复项。
+
+评审文件写入后复跑 `pnpm test` 曾出现一次既有 1 ms 时序抖动：`tests/server/turn-gate.test.ts:90` 报 `expected 1 to be less than or equal to 0`，并使 meta 的 `coverage.test.ts` 两条连锁失败。定向重跑该文件 10/10 通过，随后全量 `pnpm test` 再次 130 files / 1273 tests + 7 files / 35 tests 全绿；这是 `RFCS.md` §8.132 已登记的既有 flake，本轮无代码 diff，不构成回归或阻塞。
+
+### 2. Product Type 与范围
+
+`PRD.md` 的 Product Type 仍为 **game（主）+ web app（交付形态）**。本轮只改文档：核对验收标准归属、文档口径、依赖状态与回归；没有运行时改动，Security / Performance 不重审（N/A）；Round 1–6 已通过及已闭合旧项不重查。
+
+### 3. Round 7 的两个阻塞逐条复核
+
+| Round 7 阻塞 | 本轮结论 |
+|---|---|
+| C-297：RFC-027 AC2 / AC6 的 B 分支无实现、无测试 | **CLOSED** |
+| C-298：RFC-029 需实现 B 而 RFC-029 又依赖 RFC-027，前置环 | **CLOSED** |
+
+**C-297 — CLOSED。** `629f736` 把 B 的验收从 RFC-027 §4 移除：当前 AC2 回到「8 个 AI 座位各有不同声线档案，整局固定；玩家自己的发言不合成不播」，AC6 只保留既有的隔离口径，与 CR-024 前已评审 A 阶段文本一致；`vpack-*` / `HOWL_VOICE_PACK_DIR` / 20 抽 8 / 无包降级等只作为 B 指针出现在 §3.6，§4 不再有 B 验收。B 的全部验收仍在 RFC-029 §8 AC1–AC14，`TEST-STRATEGY.md` 的 RFC-029 小节仍保留 14 条 planned 测试；没有要求被静默删除。RFC-027 剩余 8 条 A 阶段 AC 沿用 Round 1–6 的已实现事实与已通过测试，本轮不重开。`grep` 检查 RFC-027 已无 `vpack` / `HOWL_VOICE_PACK_DIR` / 20 抽 8 / 无包降级等验收措辞，只有边界与 §3.6 接口背景。
+
+**C-298 — CLOSED。** 提交前 RFC-027 已置 `Implemented`（RFC-027 头、`RFCS.md` 状态表）；硬规则 2 明确 `Implemented` / `Reviewed` 都算满足开工前置，所以 RFC-029（`Depends on: RFC-025, RFC-027`）的合法下一步已经解锁，无需顺序豁免。本轮按本评审结论把 RFC-027 置 `Reviewed`；RFC-025 仍 `Reviewed`，RFC-029 仍 `Planned`。且 B 验收只在 RFC-029，RFC-027 不含需要用 RFC-029 才能实现的 AC，内容依赖不再形成环。`RFCS.md` 依赖表与两份 RFC 的 Depends on 行一致。
+
+### 4. 新回归检查
+
+- `git diff --name-only a34ac3f..629f736` → `RFCS.md`、`RFCs/RFC-027-ai-voice-persona-delivery.md`、`RFCs/RFC-029-voice-reference-profiles.md`、`TEST-STRATEGY.md`、`changes/CHANGE-REQUEST-024.md`；`git diff --stat a34ac3f..629f736 -- src tests services package.json pnpm-lock.yaml` 为空。没有运行时行为改变。
+- 全量门禁全绿，测试计数与 Round 7 一致（130 / 1273 + 7 / 35；e2e 23；selfplay 1 局），无回归。
+- B 验收的唯一归属为 RFC-029；RFC-027 AC2 / AC6 与 CR-024 前已评审的 A 阶段文本逐字一致（对照 `1741abf` 版本）。
+- Round 7 的 N7-1–N7-3（§3.1 / §3.4 同步清单、参考音频措辞、RFC-029 旧引文）已顺带补齐；旧非阻塞 C-242（PRD D55 的 8 档旧文）未重开、未改。
+- RFC-029 §7 与 `TEST-STRATEGY.md` 中「Implemented（待复核）」是 629f736 时点的说明；本轮以 `RFCS.md` Status 列（唯一事实来源）置 `Reviewed`，不影响前置。可在下次文档同步时顺手更新这两处措辞（非阻塞）。
+
+### 5. 评审维度
+
+- **RFC Adherence — PASS**：C-297 / C-298 闭合；B 验收只归 RFC-029，RFC-027 AC2 / AC6 回到已实现 A 阶段事实。
+- **RULES Compliance — PASS**：硬规则 2 的 RFC-027 前置已满足（`Implemented` → 本轮 `Reviewed`）；仅文档变更，遵循 `/review-rfc` 记录。
+- **Security — N/A**：本轮无代码 / 运行时改动，不重开已通过的 A 阶段安全审计；现行文字保留 RUL-21 / RUL-24 隔离口径。
+- **Performance — N/A**：纯文档。
+- **Maintainability — PASS**：B 验收只在 RFC-029 一处维护，依赖关系无环；仅见上述「待复核」时点性说明。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+**Overall Risk Level: Low**
+
+**Summary**：门禁全绿（typecheck / lint / format / build exit 0；unit+client 130 files / 1273 tests + meta 7 files / 35 tests；e2e 23 passed；selfplay 1 局），本轮为纯文档提交。`629f736` 把里程碑 B 的全部验收归 RFC-029 §8（AC1–AC14），RFC-027 §4 AC2 / AC6 回到已实现且已评审的 A 阶段事实；RFC-027 已置 `Implemented` 满足前置、本轮恢复 `Reviewed`，C-297 / C-298 均闭合，无新阻塞。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions（非阻塞）**：更新 RFC-029 §7 与 `TEST-STRATEGY.md` 的 RFC-029 前置说明中「待复核」措辞（Status 列已更新）；沿用旧非阻塞 C-242，本轮未重开。
