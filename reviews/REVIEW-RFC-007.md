@@ -788,3 +788,101 @@ M-R4-1（`speechContextOf` 恒返回 `undefined`，等价于从 `project()` 删�
 - **Blocking Issues**：C-262（RFC-007 正文 / AC / Implementation Notes 未同步投影契约）、C-263（`TEST-STRATEGY.md` 的 RFC-007 小节旧计划）、C-264（`SpeechContext` 投影无回归锁）。
 - **Improvement Suggestions**：N-R4-1 清 `src/shared/project.ts` 的「尚未接入」过期注释；N-R4-2 修 `targets.ts:7` 的 `§2.9` 悬空引用；随 C-262 一并说明可选字段与「空值而非缺键」约定的口径。
 - **本次评审对仓库的改动**：仅追加本 Round 4 到本文件，更新 `RFCS.md`（RFC-007 Status → `Changes requested`，新增 §8.110 / C-262 / C-263 / C-264 与变更历史 v2.228）；未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-007 正文；四个探针已恢复（SHA-256 一致），工作树仅剩这两个评审文档改动；没有 `git commit`。
+
+## Round 5 -- 2026-12-17（C-262 / C-263 / C-264 窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-007-r5`，全新上下文；未参与 RFC-007 的实现或此前轮次评审。
+> **评审时 HEAD**：`c305b65`（`fix(rfc-007): close Round 4 narrow review blockers`）；评审前与探针恢复后 `git status --porcelain` 均为空。
+> **复核范围**：按 lead 指令只复核 Round 4 的 C-262（RFC-007 正文契约）、C-263（TEST-STRATEGY）与 C-264（`speechContextOf` 经 `project()` 的回归锁）是否闭合，并确认 `c305b65` 无回归。Round 1–3 已关闭旧项与 Round 4 已通过的其它检查不重查。
+> **结论**：**Reviewed · Overall Risk Level: Low。** C-262 / C-263 / C-264 全部 **Closed**，无阻塞项、无新增非阻塞项；RFC-007 Status 恢复为 `Reviewed`。
+
+### R5.1 门禁实跑
+
+环境：macOS / HEAD `c305b65`，评审前工作树 clean。以下为本轮实跑：
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0（dist/server/index.js 328.77 kB）
+
+$ pnpm test
+  → unit+client: Test Files 122 passed (122) · Tests 1183 passed (1183)
+  → meta:        Test Files   7 passed (7)   · Tests   35 passed (35)
+  → exit 0
+```
+
+探针恢复后另跑：
+
+```text
+$ pnpm exec vitest run --project unit \
+    tests/server/project/speech-projection.test.ts \
+    tests/server/project/pending-decision.test.ts
+  → Test Files 2 passed (2) · Tests 7 passed (7)（exit 0）
+```
+
+未另跑 e2e / selfplay / coverage；本轮只改文档、注释与测试，没有运行时行为变化。
+
+### R5.2 C-262（阻塞 → Closed）· RFC-007 正文已接住现行投影契约
+
+| Round 4 要求 | 本轮核对（证据） | 判定 |
+|---|---|---|
+| §2.1 的 `pending` 改为 19 个非空值 + `null` | RFC-007:25-47 的 `PendingDecision` 与 `src/shared/project.ts:12-34` 逐值一致；19 个非空值 + `null`，并写明类型以 shared 为准 | **Closed** |
+| §2.2 补 8 个字段、3 个 interface 与 `ProjectedPhase` | RFC-007:53-141 已有 `SheriffElectionStep` / `SheriffElectionView` / `SpeechContext` / `LastWordsView` / `ProjectedPhase`；`ProjectedContext` 有 `wolfVoteOpen` / `wolfCandidates` / `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords` 八个 delta 字段，逐项与 `src/shared/project.ts:37-157` 一致 | **Closed** |
+| 说明「空值而非缺键」与新增可选字段的边界 | RFC-007:141 明确基础字段 / `RoleKnowledge` 继续给空值，delta 可选字段按需缺键；`sheriffSeat` / `badge` / `sheriff` 对所有观察者产出。与 `src/server/project/index.ts:181-199` 的 `project()` 实际返回一致 | **Closed** |
+| §5 补新投影 AC，并覆盖 sheriff、首夜死讯、狼队投票、遗言、`SpeechContext` | 新增 §2.8（RFC-007:213-220）与 §5 AC-17~23（:258-264），覆盖 sheriff 公开视图 / `sheriffSeat` / `badge` / `sheriffOrderOptions`、竞选期 death-hide、全部 sheriff / wolf-vote / last-words `legalTargets`、`wolfVoteOpen` / `wolfCandidates`、`lastWords`、`SpeechContext` 7 字段与 `PendingDecision` 全集 | **Closed** |
+| §8 回填现行文件、AC 证据与验证数字，旧数字标历史 | §8.3（:305-323）、§8.4（:325-351，AC-17~23 均有证据行）、§8.5（:353-364）、§8.9（:401-411）、§8.10（:413-423）已回填；旧 `46 / 389`、`50 / 412` 明确标为历史，未当作现行证据 | **Closed** |
+
+现行规范性段落中已无 Round 4 指出的旧 7 值 `pending` / 旧 `ProjectedContext` / `phase: Phase` / 「尚未接入」口径；旧词只留在标注为历史的修复记录中。C-262 的另一半（代码 / RULES / 既有 delta 测试）Round 4 已通过，本轮未重查，也不重开 RFC-017 / 019 / 020 / 022 / 024 的评审结论。
+
+### R5.3 C-263（阻塞 → Closed）· TEST-STRATEGY 的 RFC-007 小节已重写
+
+- `TEST-STRATEGY.md:295-333` 的 RFC-007 小节已按现行投影契约重写：旧 AC-1~16 / C-28 行放在明确的「Round 1–3 留档，本轮不重查」块中（:299-313），旧 `existing` 声明与新增 delta 计划分开，并在注记中保留既有缺口，不冒充新证据。
+- 新增表（:315-325）有 7 行，覆盖 AC-17~23：sheriff 公开视图、竞选期 death-hide、sheriff `legalTargets` / `sheriffOrderOptions`、狼队投票可见性、`lastWords`、`SpeechContext` 五相位七字段、`PendingDecision` 全集与缺省口径。行内引用与现有测试文件 / 行号相符，并交叉引用 RFC-017 / 019 / 020 / 022 / 024。
+- 汇总表（:121）已从 `16 / 10` 更新为 `23 / 17`；文末 v1.35 变更记录（:522）同步。C-263 要求的「与 C-262 同一提交重写、旧行分开标注、不得拿别的 RFC 小节替代」均已做到。
+
+### R5.4 C-264（阻塞 → Closed）· `speechContextOf` 回归锁确实经 `project()` 且有牙
+
+新增 `tests/server/project/speech-projection.test.ts`（6 条）从 `@server/project` 导入公开的 `project()`，用真实 `step()` 推进并累积事件，不直接调用私有 helper。五个发言相位各有一条整对象断言（:183-396）：`DAY_SPEECH`、`DAY_PK_SPEECH`、`DAY_SHERIFF_SPEECH`、`DAY_SHERIFF_PK`、`DAY_SHERIFF_FINAL_SPEECH`；每条比较 `order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `sheriffFinalAfter` / `next` 全部七字段，且覆盖发言前后的 `spoken` / `current` / 他人 `selfSpoken`、有存活警长的 `DAY_SPEECH` 去向、归票结束后 `speech` 缺键。`tests/server/project/pending-decision.test.ts`（1 条）另锁 19 个非空 `PendingDecision` + `null` 共 20 个值经 `project()` 原样回显。
+
+| 探针 | 注入 | 实跑 | 结论 |
+|---|---|---|---|
+| M-R5-1 | `src/server/project/index.ts:27` 的 `if (!phases.has(state.phase)) return undefined;` 改为 `if (state.day > 0 \|\| !phases.has(state.phase)) return undefined;`（`speechContextOf` 恒 `undefined`） | `pnpm exec vitest run --project unit tests/server/project/speech-projection.test.ts tests/server/project/pending-decision.test.ts` → speech 文件 **5 failed / 1 passed**（五个相位断言全红，仅 `legalTargets` 辅助用例仍绿）；两个文件合计 **5 failed / 2 passed** | **C-264 回归锁有牙**：删掉 `speech` 产出会红 |
+
+探针前备份 `/tmp/rfc007-r5-index.ts.backup`，探针后按备份逐字节恢复：
+
+```text
+$ sha256sum src/server/project/index.ts /tmp/rfc007-r5-index.ts.backup
+3940b045d809bb71b06ee0607753dc7af0cffb82b3493c1e80908c90f658ecdf  src/server/project/index.ts
+3940b045d809bb71b06ee0607753dc7af0cffb82b3493c1e80908c90f658ecdf  /tmp/rfc007-r5-index.ts.backup
+$ git status --porcelain
+（空）
+```
+
+恢复后上述 2 files / 7 tests 全绿（见 R5.1）；未改测试来迁就探针，未 `git commit`。
+
+### R5.5 无回归核对
+
+- `git show --stat c305b65` 只改 7 个文件：`RFCS.md`、RFC-007、`TEST-STRATEGY.md`、`src/shared/project.ts`、`src/server/project/targets.ts` 与两个新增测试文件。
+- `git diff 49ca782..c305b65 -- src/` 的运行时源码只有注释改动：`src/shared/project.ts:24,136-139` 清掉「服务端尚未接入 / 正在接入」旧注释，`src/server/project/targets.ts:7` 的 `§2.9` 改为 `§2.8`；**没有行为改动**。两个新增文件是测试，无既有测试被删除或放宽。
+- 全量 `pnpm test`（unit+client 122 / 1183，meta 7 / 35）与 typecheck / lint / format:check / build 全绿；探针后恢复并重跑受影响测试 7 / 7 通过。未发现新阻塞或回归。
+
+### R5.6 评审维度（仅本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **PASS** | C-262 闭合：RFC-007 §2.1 / §2.2 / §2.8 / §5 AC-17~23 / §8 已与 `src/shared/project.ts` 和现行 `project()` 对齐 |
+| 2. RULES COMPLIANCE | **PASS（范围内）** | DOC-1 的文档要求恢复；既有 `ARCH-8` 签名偏差仍是已登记的非阻塞 C-7，本轮未重查、未改结论 |
+| 3. SECURITY | **N/A（本轮）** | 本轮只有文档、注释与新测试，没有可见性 / HTTP / LLM 运行时改动；未重开已通过的旧安全项 |
+| 4. PERFORMANCE | **N/A（本轮）** | 无运行时路径变化，新增测试只用小轨迹驱动真实 `step()`，未引入新性能路径 |
+| 5. MAINTAINABILITY | **PASS** | RFC-007 正文、TEST-STRATEGY、类型与新增测试四套口径一致；C-264 锁有牙且经公开 `project()`；旧数字 / 旧声明已留档标历史 |
+
+PRD Product Type 为 **game（主）+ web app（交付形态）**。本轮无 UI / 浏览器 / HTTP / LLM / 存储改动，UI、响应式、无障碍、首屏、认证与 e2e / selfplay 检查 N/A（未跑）。
+
+### R5.7 最终判断
+
+- **Overall Risk Level: Low**
+- **Summary**：C-262 的 RFC-007 正文 / AC / Implementation Notes、C-263 的 TEST-STRATEGY 与 C-264 的 `SpeechContext` 回归锁均已闭合；新增测试经真实 `project()` 对五个发言相位断言全部七字段，M-R5-1 让其中五条变红，证明有牙。门禁全绿、源码只改注释、探针已恢复且工作树除本轮评审文档外为空；无回归、无阻塞。
+- **Blocking Issues**：无。
+- **Improvement Suggestions**：无新增。Round 4 的 N-R4-1 / N-R4-2 已随 `c305b65` 清掉；既有非阻塞（C-7 等）保持原状，不在本轮重查。
+- **本次评审对仓库的改动**：仅追加本 Round 5 到本文件；更新 `RFCS.md`（RFC-007 Status → `Reviewed`，C-262 / C-263 / C-264 标记 Round 5 复核 Closed，新增 §8.112 与变更历史 v2.230）。未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-007 正文 / `FEATURES.md`（后者无 Status 列）；探针已恢复；没有 `git commit`。
