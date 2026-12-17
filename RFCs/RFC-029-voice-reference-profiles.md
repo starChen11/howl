@@ -446,4 +446,4 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
     `services/voice/server.py`、`services/voice/mlx_server.py`、`services/voice/README.md`、
     `.env.example`、`.gitignore`、`tests/meta/build.test.ts`、`TEST-STRATEGY.md`、`RFCS.md`、
     `RFCs/RFC-029-voice-reference-profiles.md`。
-  - 提交：本轮 RFC-029 实现提交（branch `main`，见 `git log -1 --stat`）。
+  - 提交：`4970dd5`（feat(rfc-029) 实现）+ `224a46c`（test(rfc-029) 收紧日志断言），branch `main`。
