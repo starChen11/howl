@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.250 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.251 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -59,7 +59,7 @@
 | [RFC-018](RFCs/RFC-018-wolf-night-chat-room.md) | 狼队夜间讨论改为限时聊天室 | F9, F10, F26 | Large | Reviewed |
 | [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Reviewed |
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
-| [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Changes requested |
+| [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Implemented |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Reviewed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
@@ -1874,10 +1874,15 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 >
 > **C-291 ~ C-296 全部 Open（阻塞）**：P-ENV 证明非法 env 不会启动失败（health 200 / create 201 / play 202 / GET 500）；M2 / M8（env 覆盖 / 实际等待）、M3 / M4 / M9（PK / 重投配置与 PK 逐发言人）、M5（AC3 自动相位）、M6 / M7 / M10（前端服务端 timer / 未 ready 整轮）使 unit+client 或 client 全绿而行为已坏；RFC-021 正文 / AC / Rules 头 / TEST-STRATEGY 仍是旧规格。**不能恢复 `Reviewed` → RFC-021 Status = `Changes requested`。** 探针从 `/tmp/rfc021-probes/` 文件备份恢复（未用 `git checkout` / `git restore`），7 个源码文件 SHA-256 一致，`git status --porcelain` 为空；无 commit；未改 `src/` / `tests/`。
 
+### 8.131 RFC-021 Round 1 阻塞修复（C-291 ~ C-296，2026-12-17）
+
+> 按 lead 指令修复 [`reviews/REVIEW-RFC-021.md`](reviews/REVIEW-RFC-021.md) Round 1 的 C-291 ~ C-296，不改评审结论，未启动独立评审。**C-291（AC5）**：`src/server/index.ts` 在监听前调用 `loadPhaseTimers()`；新增 `tests/server/startup.test.ts` 起真实入口，`HOWL_DAY_SPEECH_MS=abc` / `HOWL_SEER_MS=0` / `HOWL_SHERIFF_SIGNUP_MS=-5` 均 exit 1 且 stderr 指出变量名。**C-292（AC2）**：`tests/server/phase-timer.test.ts` 为 9 个原 env 加正向 + 非法 table-driven 覆盖（含 `HOWL_SEER_MS`，`NIGHT_WOLF_RUNOFF` / `DAY_HUNTER_SHOOT` 别名）；`tests/server/game-loop.test.ts` 锁 `HOWL_DAY_SPEECH_MS=37000` → `GameLoop` 的 `input.read({ timeoutMs: 37000 })`。**C-293（AC4）**：37s vs 30s override 区分 `DAY_PK_SPEECH` / `DAY_VOTE_RUNOFF` 只读各自 env；PK 两位发言人各自重置、跳过重置 + 警长竞选发言重置锁。**C-294**：`tests/client/app.test.tsx` 锁 `totalSeconds=120 / remainingSeconds=90` 显示 90；`tests/client/shoot.test.tsx` 锁 `currentRemaining=42` 覆盖 `chatSeconds=100`；`tests/server/turn-gate.test.ts` 锁未 ready 的 `/timer` 与主视图返回整轮 120、ready 后按 env override 37 从 `startedAt` 起算。**C-295（AC3）**：自动相位清单补 `DAY_SHERIFF_RESULT`，并加 21 + 6 = 27 相位分区断言。**C-296（DOC-1）**：RFC-021 §2.1 / §3（19 env 表）/ §4（10 AC，含 CR-016 / RFC-024 / CR-020 delta）/ Rules 头（补 RUL-18 / 19 / 22 / 23）同步；`TEST-STRATEGY.md` RFC-021 小节重写为 10 AC / 10 行，总览 349 / 271 → 354 / 276；新增 `tests/server/timeout-action.test.ts` 锁 `timeoutActionFor` 逐相位默认动作。**RFC-021 Status** 由 `Changes requested` 改为 **`Implemented`**（待 Round 2 复核）。门禁：`pnpm typecheck` exit 0；`pnpm exec vitest run --project unit --project client --maxWorkers=2` **130 files / 1273 tests passed**；未跑 e2e（本轮只改计时配置、测试与文档）。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.251 | RFC-021 Round 1 阻塞修复（Status → `Implemented`）：C-291 启动入口监听前 `loadPhaseTimers()` + `startup.test.ts`（真实进程 exit 1）；C-292 9 个原 env 正向 / 非法 table-driven + `GameLoop` env → `input.read.timeoutMs` 锁；C-293 PK / 重投 37s vs 30s 区分与 PK 逐发言人重置；C-294 App / `NightAction` 服务端 timer、未 ready 整轮 + ready 后 override 37；C-295 `DAY_SHERIFF_RESULT` 自动相位 + 27 相位分区；C-296 RFC-021 §2.1 / §3 / 10 AC / Rules 头与 TEST-STRATEGY 重写（10 AC / 10 行，合计 354 / 276），新增 `timeout-action.test.ts`；typecheck exit 0，unit+client 130 files / 1273 tests；未跑 e2e；详见 §8.131 |
 | 2026-12-17 | v2.250 | RFC-021 Round 1 首次评审（Spec changed 后，Status → `Changes requested`）：AC5 非法 env 启动不失败（P-ENV）；AC2 原 env 覆盖 / 实际等待、AC4 PK / 重投字段与 PK 逐发言人、AC3 `DAY_SHERIFF_RESULT`、前端服务端 timer / 未 ready 整轮均无锁（M2–M10）；RFC-021 正文 / AC / Rules 头 / TEST-STRATEGY 仍是旧规格（C-291 ~ C-296）；门禁 typecheck / lint / format:check / build exit 0，unit+client 128 files / 1230 tests + meta 7 / 35，coverage 95.53 / 88.75 / 98.63 / 96.56，e2e 23 passed，selfplay 2 局；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.130 |
 | 2026-12-17 | v2.249 | RFC-014 Round 5 窄复核（Status → `Reviewed`）：C-285 ~ C-290 全部 Closed——正文 / AC（19 条）/ §8.4 同步，`TEST-STRATEGY.md` RFC-014 19 行 / 合计 349 / 271；M-R5-1 ~ M-R5-4 变异分别 1 failed / 11、22、15、22 passed；门禁 typecheck / lint / format:check / build exit 0，unit+client 128 files / 1230 tests + meta 7 / 35，e2e 23 passed，27 / 18 / 39；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.129 |
 | 2026-12-17 | v2.248 | RFC-014 Round 4 阻塞修复（Status → `Implemented`）：C-285 正文 / AC / §8.4 / §8.5 / Rules 头同步当前 delta（新增 AC-15 ~ AC-19）；C-286 TEST-STRATEGY 重写为 19 条 AC / 19 行，总览 349 / 271；C-287 恢复 AC-10 逐条文本 deep equal（M-R4-1 1 failed / 11 passed）；C-288 恢复 `winCondition === conditionLabel(GAME_ENDED)` + GAME_ENDED 时间线（M-R4-2 1 failed）；C-289 `ReplaySnapshot` 加 `aiMode` / `playerSeat` 修已释放局重开并补可见 alert；C-290 `VOTE_REVEALED` 读 `countedVotes` / `sheriffSeat` 折算票（4:4 → 4.5:4）；顺带 `WOLF_VOTE_CAST.confirmed` / `WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` 入时间线；typecheck / lint / format:check exit 0，unit+client 128 / 1230 + meta 7 / 35，e2e 23 passed；详见 §8.15 |

@@ -849,3 +849,29 @@ describe('RUL-15 · 弃权票显示', () => {
     expect(document.body.textContent).not.toContain('abstain');
   });
 });
+
+describe('RFC-021 · 夜间讨论面板使用服务端剩余秒数', () => {
+  it('currentRemaining=42 覆盖本地 chatSeconds=100 的 elapsed 推算', () => {
+    render(
+      <NightAction
+        pending="chat"
+        targets={[]}
+        potions={{ heal: 'available', poison: 'available' }}
+        killTarget={null}
+        wolfVotes={[]}
+        chatSeconds={100}
+        currentRemaining={42}
+        readyAfterSeconds={30}
+        readySeats={[]}
+        wolfCount={3}
+        onChat={() => undefined}
+        onTarget={() => undefined}
+        onWitch={() => undefined}
+        onReady={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText(/还剩 42 秒/)).toBeTruthy();
+    expect(screen.queryByText(/还剩 100 秒/)).toBeNull();
+  });
+});

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { InputChannel, InputPrompt, PlayerInput } from '@shared/channels';
 
@@ -11,6 +11,8 @@ import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
 
 import { advanceToDaySpeech } from '../helpers/day';
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('CR-020 · 真人回合可操作门闸', () => {
   it('客户端 blocked 时等待；改报 ready 后才放行并记录起点', async () => {
@@ -258,5 +260,69 @@ describe('RFC-011 AC-15 / C-277 · runGame + TurnGate 接线', () => {
 
     resolveInput({ kind: 'speak', text: '我过关。' });
     await running;
+  }, 10_000);
+
+  it('未 ready 的 /timer 与主视图都返回整轮；ready 后按 env override 从放行点起算', async () => {
+    const { app, channels, session, record, state } = await daySpeechForPlayer();
+    const gate = channels.turnFor(record.gameId);
+    const key = turnKey('DAY_SPEECH', state.day, 2);
+    gate.report(key, 'blocked');
+
+    const before = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/timer`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(before.statusCode).toBe(200);
+    const beforeBody = before.json<{
+      phase: string;
+      startedAt: number | null;
+      totalSeconds: number;
+      remainingSeconds: number;
+    }>();
+    expect(beforeBody.phase).toBe('DAY_SPEECH');
+    expect(beforeBody.totalSeconds).toBe(120);
+    expect(beforeBody.remainingSeconds).toBe(120);
+
+    const viewBefore = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(viewBefore.statusCode).toBe(200);
+    const timerBefore = viewBefore.json<{
+      timer: { totalSeconds: number; remainingSeconds: number };
+    }>().timer;
+    expect(timerBefore.totalSeconds).toBe(120);
+    expect(timerBefore.remainingSeconds).toBe(120);
+
+    vi.stubEnv('HOWL_DAY_SPEECH_MS', '37000');
+    gate.report(key, 'ready');
+    const startedAt = await gate.waitForReady(key);
+
+    const after = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/timer`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(after.statusCode).toBe(200);
+    expect(after.json()).toMatchObject({
+      phase: 'DAY_SPEECH',
+      totalSeconds: 37,
+      remainingSeconds: 37,
+      startedAt,
+    });
+
+    const viewAfter = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(viewAfter.statusCode).toBe(200);
+    expect(viewAfter.json<{ timer: unknown }>().timer).toMatchObject({
+      totalSeconds: 37,
+      remainingSeconds: 37,
+      startedAt,
+    });
   }, 10_000);
 });

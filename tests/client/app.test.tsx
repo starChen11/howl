@@ -232,3 +232,26 @@ describe('C-269 · 单次降级在 App 就有可见标注', () => {
     expect(screen.getByText(/模型降级/)).toBeTruthy();
   });
 });
+
+describe('RFC-021 · App 使用服务端权威倒计时', () => {
+  it('服务端 totalSeconds=120 / remainingSeconds=90 时显示 90，而不是本地 60', async () => {
+    const client = {
+      game: async () => ({
+        version: 10,
+        view: view(),
+        timer: { phase: 'DAY_SPEECH', totalSeconds: 120, remainingSeconds: 90 },
+      }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      truth: async () => null,
+      replay: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+
+    const timer = await screen.findByRole('timer');
+    expect(timer.textContent).toContain('90');
+    expect(timer.textContent).not.toContain('60');
+  });
+});

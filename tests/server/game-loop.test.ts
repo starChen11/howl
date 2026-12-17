@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { InputPrompt, PlayerInput } from '@shared/channels';
+
 import { buildApp } from '@server/app';
 import { ChannelRegistry } from '@server/channels/session';
+import { turnKey } from '@server/channels/turn';
 import { GameLoop, resolveWolfReadyMs } from '@server/game-loop';
 import { defaultActionFor, nextActor, seatToSpeak } from '@server/orchestrator';
 import { scriptedAgent } from '@server/ai/agent';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
+
+import { advanceToDaySpeech } from '../helpers/day';
 
 /**
  * RFC-012 §5 AC-16 / AC-17：整局入口 / 不双写。
@@ -246,3 +251,51 @@ describe('C-122 · 同一会话多局时只推进指定的那一局', () => {
     expect(secondAfter?.events.length ?? 0).toBe(secondBefore);
   });
 });
+
+describe('RFC-021 AC2 · env 进入 GameLoop 的实际等待', () => {
+  it('HOWL_DAY_SPEECH_MS=37000 时，玩家 input.read 的 timeoutMs 也是 37000', async () => {
+    vi.stubEnv('HOWL_DAY_SPEECH_MS', '37000');
+    const store = new InMemoryMetaStore();
+    const bus = new StreamBus();
+    const channels = new ChannelRegistry(bus);
+    const registry = new GameRegistry(store);
+    const session = await registry.createSession();
+    const created = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 15,
+      playerSeat: 2,
+    });
+    const record = await advanceToDaySpeech(registry, session, created);
+    const state = registry.stateOf(record);
+    expect(state.phase).toBe('DAY_SPEECH');
+
+    channels.turnFor(record.gameId).report(turnKey('DAY_SPEECH', state.day, 2), 'ready');
+    const channel = channels.forGame(record.gameId);
+    let prompt: InputPrompt | undefined;
+    channel.input.read = async (next): Promise<PlayerInput> => {
+      prompt = next;
+      return { kind: 'speak', text: '我过。' };
+    };
+
+    const loop = new GameLoop({
+      registry,
+      channels,
+      makeDecider: () => scriptedAgent,
+      maxSteps: 1,
+    });
+    expect(loop.start(session, record.gameId)).toBe(true);
+    await waitUntil(() => prompt !== undefined);
+
+    expect(prompt?.seat).toBe(2);
+    expect(prompt?.timeoutMs).toBe(37_000);
+    await waitUntil(() => !loop.isRunning(record.gameId));
+  }, 10_000);
+});
+
+async function waitUntil(condition: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const startedAt = Date.now();
+  while (!condition()) {
+    if (Date.now() - startedAt > timeoutMs) throw new Error('等待 GameLoop 接线超时');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}

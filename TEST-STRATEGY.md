@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.41 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.248 · 最后更新 2026-12-17
+> 版本 v1.42 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.251 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -132,14 +132,14 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-018 狼队夜间讨论改为限时聊天室 | 8 | 8 | 0 |
 | RFC-019 狼队自由投票与确认 | 8 | 8 | 0 |
 | RFC-020 放逐平票的 PK 发言 | 5 | 5 | 0 |
-| RFC-021 可配置的阶段倒计时 | 5 | 5 | 0 |
+| RFC-021 可配置的阶段倒计时 | 10 | 10 | 0 |
 | RFC-022 完整警长竞选与警徽 | 16 | 16 | 0 |
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
 | RFC-025 语音播报同步与 Galgame 界面 | 10 | 10 | 0 |
-| **合计** | **349** | **271** | **6** |
+| **合计** | **354** | **276** | **6** |
 
-**覆盖率**：349 / 349 条验收标准都有对应的测试行（按逐节表格重算；原 300 / 300 与旧总计 310 / 217 是前几轮漏更的旧值，本轮重写 RFC-014 小节后校正 344 → 349、258 → 271）。
+**覆盖率**：354 / 354 条验收标准都有对应的测试行（按逐节表格重算；原 300 / 300 与旧总计 310 / 217 是前几轮漏更的旧值；本轮重写 RFC-021 小节后 349 → 354、271 → 276）。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -579,6 +579,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.42 | RFC-021 Round 1 阻塞修复回填（C-291 ~ C-296）：按现行 19 env / 21 个有时长相位 / 6 个自动相位重写 RFC-021 小节为 10 AC / 10 行（含 9 个 sheriff env、`HOWL_LAST_WORDS_MS`、CR-020 的 RUL-22 / RUL-23 delta 与前端服务端 timer）；总览 5 / 5 → 10 / 10，合计 349 / 271 → 354 / 276 |
 | 2026-12-17 | v1.41 | RFC-014 Round 4 阻塞修复回填（C-286）：按更新后的 19 条 AC 重写 RFC-014 小节为 19 行，删除不存在的两个旧计划文件，补 `replay-thoughts` / `replay-i18n` / `sheriff-integration` / `last-words` / `spectator` 的 410 重开锁与 AC-16 `countedVotes` 锁；总览 14 / 6 → 19 / 19，合计 344 / 258 → 349 / 271 |
 | 2026-12-17 | v1.40 | RFC-012 Round 8 阻塞修复回填（C-284）：AC-9 删去「可键盘访问」，席位改为只读展示（`disabled` + `aria-label`）；补 1023px 单列的 e2e 计划；AC-19 心跳客户端锁（`turn-status.test.tsx`）写入计划；清理「31 delta」笔误 |
 | 2026-12-17 | v1.39 | RFC-012 Round 7 阻塞修复回填（C-280 / C-281）：重写 RFC-012 小节为 29 条现行 AC / 23 行计划，删除 6 个不存在的 `tests/e2e/*.spec.ts`，回填真实文件；补整局入口 / 不双写、服务端计时 100/20/120 秒、TurnGate 客户端接线、VoiceGate / VoiceStage、狼聊 / 自由投票 / 警长 / 遗言 / 结果弹窗 / GameMenu 焦点 / RUL-22 / UI-5 的 delta 行；AC-9 改为 1100×800 两栏 + 菜单内席位面板；总览 15 / 8 → 29 / 23，合计 330 / 243 → 344 / 258 |
@@ -675,13 +676,20 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-021: 可配置的阶段倒计时
 
+> v1.42 回填：按现行 19 个 env / 21 个有时长的相位 / 6 个自动相位重写，并补 RFC-022、RFC-024 与 CR-020 的 delta；旧 5 条 AC 计划留档不重查。
+
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/server/phase-timer.test.ts`：默认值覆盖全部相位 | unit | existing | Must |
-| 2 | 环境变量覆盖（后续补） | unit | planned | Must |
-| 3 | 自动相位返回 null | unit | existing | Must |
-| 4 | 第二夜不沿用第一夜起点 | unit | existing | Must |
-| 5 | 前端使用服务端 timer | client | existing | Must |
+| 1 | `tests/server/phase-timer.test.ts`：「默认值全部是原来的两倍」19 个字段、21 个有时长相位的默认上限、6 个自动 / 终局相位 `phaseTimer === null` | unit | existing | Must |
+| 2 | `tests/server/phase-timer.test.ts`：9 个原 env 的 table-driven 正向 / 非法值（含 `HOWL_SEER_MS`、`HOWL_DAY_VOTE_MS`）、`NIGHT_WOLF_RUNOFF` / `DAY_HUNTER_SHOOT` 复用；`tests/server/game-loop.test.ts`：`HOWL_DAY_SPEECH_MS=37000` → `input.read({ timeoutMs: 37000 })` | unit + integration | existing | Must |
+| 3 | `tests/server/phase-timer.test.ts`：自动相位清单含 `DAY_SHERIFF_RESULT`；21 + 6 个相位与 `PHASES` 全量分区 | unit | existing | Must |
+| 4 | `tests/server/phase-timer.test.ts`：第一夜 / 第二夜起点、`DAY_PK_SPEECH` 只读 `HOWL_PK_SPEECH_MS`（37s vs 30s）、`DAY_VOTE_RUNOFF` 只读 `HOWL_DAY_VOTE_RUNOFF_MS`（37s vs 30s）、PK 两位发言人各自重置（17 → 32）、白天 / 遗言 / 警长竞选发言逐发言人重置 | unit | existing | Must |
+| 5 | `tests/server/startup.test.ts`：真实启动入口在 `HOWL_DAY_SPEECH_MS=abc` / `HOWL_SEER_MS=0` / `HOWL_SHERIFF_SIGNUP_MS=-5` 时监听前非零退出并指出变量名 | integration | existing | Must |
+| 6 | `tests/server/phase-timer.test.ts`「RFC-022 · 警长相位倒计时可配置」：9 个 sheriff env 默认 / 正向 / 非法值；自动相位清单覆盖 `DAY_SHERIFF_RESULT === null` | unit | existing | Must |
+| 7 | `tests/server/phase-timer.test.ts`：「单个环境变量会同时改变倒计时上限」`HOWL_LAST_WORDS_MS`、「非法值明确报错」、「遗言按…重新计时」 | unit | existing | Must |
+| 8 | `tests/server/playtest-regressions.test.ts`「CR-020 · 限时阶段到点必须结算」（白天投票 AI 永不返回 → 合法默认票）；`tests/server/timeout-action.test.ts`：`timeoutActionFor` 8 个旧相位 + sheriff 默认 + 重投缺候选不猜 | unit + integration | existing | Must |
+| 9 | `tests/server/turn-gate.test.ts`：未 ready 的 `/timer` 与主视图返回整轮 120，ready 后按 env override 从门闸放行点起算 37 并带同一 `startedAt`；既有 ready → 120 用例 | integration | existing | Must |
+| 10 | `tests/client/app.test.tsx`：服务端 `totalSeconds=120 / remainingSeconds=90` 时 status timer 显示 90；`tests/client/shoot.test.tsx`：`currentRemaining=42` 覆盖本地 `chatSeconds=100` | client | existing | Must |
 
 ## RFC-022: 完整警长竞选与警徽
 

@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 
 import { buildApp } from './app';
 import { ChannelRegistry } from './channels/session';
+import { loadPhaseTimers } from './config/phase-timers';
 import { GameLoop } from './game-loop';
 import { agentFor } from './ai/agent';
 import { aiModesResponse } from './ai-mode';
@@ -22,6 +23,10 @@ const API_PORT = Number(process.env.PORT ?? 3000);
  * 所以同一个相对路径在两种启动方式下都指向 `<repo>/dist/client`。
  */
 const CLIENT_DIST = fileURLToPath(new URL('../../dist/client', import.meta.url));
+
+// RFC-021 AC5：阶段计时配置非法时在监听前失败退出，不能带着坏配置先启动、
+// 等开局推进到该相位才在 game-loop 里报错卡住。
+loadPhaseTimers();
 
 // 生产入口：cookie 必须带 `Secure`（RFC-008 §2.6 / B3）。
 // 整局入口：默认用模型；`HOWL_FAKE_AI=1` 时用脚本替身（本地演示与端到端测试）。
