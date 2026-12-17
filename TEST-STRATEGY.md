@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.32 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.220 · 最后更新 2026-12-17
+> 版本 v1.33 · 来源 `PRD.md` v0.9 / `FEATURES.md` v1.4 / `RULES.md` v1.14 / `RFCS.md` v2.223 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -228,21 +228,30 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ---
 
-## RFC-004: 白天发言、投票与胜负判定（16 条 AC + 1 条 C-31 补充）
+## RFC-004: 白天发言、投票与胜负判定（16 条 AC + AC-4b；现行 27 phase / 18 action / 39 event）
+
+> 2026-12-17 Round 5 阻塞修复回填：RFC-004 正文已按 CR-014 / 016 / 018 与现行共享契约同步。下表 **1–4 是无警长回退口径**；PK、1.5 票 / 警长定序归票 / 移交、遗言是 RFC-020 / 022 / 024 的 delta（完整验收见 `## RFC-020` / `## RFC-022` / `## RFC-024` 小节），不重开它们的评审结论。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2、3、4 | `tests/engine/day.test.ts`：发言序列单循环不重不漏；有死者时起点为死者下一位；无死者时同 seed 起点相同且写在 `DAY_STARTED.payload`；起点不是死者 | unit | existing: tests/engine/day.test.ts | Must |
+| 1、2、3、4 | `tests/engine/day.test.ts`：**无警长回退**时发言序列从 `DAY_STARTED.speechStartSeat` 起顺时针单循环不重不漏；有死者时起点为「座位最小的死者」的下一位存活者；无死者时同 seed 起点相同且写在 `DAY_STARTED.payload`；起点不是死者 | unit | existing: tests/engine/day.test.ts | Must |
+| 1、7（警长定序 / 归票） | `tests/engine/sheriff.test.ts`：`DAY_SHERIFF_ORDER` 写入起点与方向（`SHERIFF_ORDER_CHOSEN`）；正常轮转后 `DAY_SHERIFF_FINAL_SPEECH` 额外归票一次再进 `DAY_VOTE`；无警长回退 `DAY_STARTED.speechStartSeat` 顺时针、无归票（AC-7 用例） | unit | existing: tests/engine/sheriff.test.ts | Must |
 | 4b（C-31） | `tests/engine/day.test.ts`：真实夜间路径下 `diedLastNight` 按座位升序；`pendingDeaths` 两种顺序得到同一 `speechStartSeat`（按结算顺序会是另一个值） | unit | existing: tests/engine/day.test.ts | Must |
 | 5、6 | `tests/engine/vote.test.ts`：`VOTE_CAST.visibleTo === 'self:<seat>'`；最后一张票之前没有任何公开事件；`VOTE_REVEALED` 覆盖全部存活席位与 `abstain`（「投影」用 `isVisibleTo` 表达，见 RFC-004 §8.1） | unit | existing: tests/engine/vote.test.ts | Must |
+| 6（1.5 票 / 折算票型） | `tests/shared/votes.test.ts` + `tests/engine/sheriff.test.ts` AC-6：普通票 2 / 警长 3 个半票单位；`VOTE_REVEALED.countedVotes` 与 `sheriffSeat` 快照；原始票数打平时由 1.5 票决定唯一最高，平票按 `halfVotes` 判定；旧事件流缺字段时按原始票等权回退 | unit | existing: 两个文件 | Must |
 | 7 | 同上：唯一最高票出局，`PLAYER_DIED.cause === 'lynch'` | unit | existing: tests/engine/vote.test.ts | Must |
-| 8、9 | 同上：并列进重投、`runoff` 仅并列者；弃权或投非并列者 → `INVALID_RUNOFF_TARGET`；重投仍并列 / 全员弃权 → 当日无人出局入夜 | unit | existing: tests/engine/vote.test.ts | Must |
+| 8（PK，RUL-16） | `tests/engine/vote.test.ts`「RUL-16 · 平票后的 PK 发言」与 AC-8：首轮平票 → `DAY_PK_SPEECH`（只有并列者能发言、非并列者被拒、各一次）→ `DAY_VOTE_RUNOFF` | unit | existing: tests/engine/vote.test.ts | Must |
+| 8、9 | 同上：`runoff` 仅并列者；弃权或投非并列者 → `INVALID_RUNOFF_TARGET`；重投仍并列 / 全员弃权 → 当日无人出局入夜（按 `halfVotes` 判） | unit | existing: tests/engine/vote.test.ts | Must |
 | 10、11 | `tests/engine/win.test.ts` + `tests/engine/lynch.test.ts`：屠边三种（狼死于刀 / 毒 / 放逐）与屠城两种 | unit | existing: 两个文件 | Must |
-| 12、13 | `tests/engine/lynch.test.ts`：放逐最后一名神（hunter）→ 第一次判定狼胜、无 `HUNTER_SHOOT`；放逐 hunter 后开枪带走最后一狼 → 第二次判定好人胜 | unit | existing: tests/engine/lynch.test.ts | Must |
+| 12、13 | `tests/engine/lynch.test.ts`：放逐最后一名神（hunter）→ 第一次判定狼胜、无 `HUNTER_SHOOT` 且无 `DAY_LAST_WORDS`；放逐 hunter 先遗言、再开枪带走最后一狼 → 第二次判定好人胜 | unit | existing: tests/engine/lynch.test.ts | Must |
 | 14 | `tests/engine/lynch.test.ts`：无 `draw`；`GameState` 无 `stalemateDays` | unit | existing: tests/engine/lynch.test.ts | Must |
 | 15、16 | `tests/engine/full-game.test.ts`：固定 seed 脚本从 `LOBBY` 跑到 `FINISHED`；终局后提交 → `PHASE_MISMATCH` 且除 `seq` 外不变；`replay` 得同一终局 | integration | existing: tests/engine/full-game.test.ts | Must |
+| 遗言（RUL-19，CR-018） | `tests/engine/last-words.test.ts`：首夜 / 放逐先死亡、判胜负再进 `DAY_LAST_WORDS`（`mode` / `seats` 按座位升序）；首夜 hunter 先遗言再 `NIGHT_HUNTER_SHOOT`、被毒不开枪；放逐 hunter / 警长在遗言后才 `DAY_HUNTER_SHOOT` / `DAY_BADGE_TRANSFER`；终局跳过；`tests/server/last-words.test.ts`、`tests/client/last-words.test.tsx`、`tests/server/phase-timer.test.ts`（`HOWL_LAST_WORDS_MS`） | unit / integration / client | existing | Must |
+| 警长死亡 / 警徽移交（RUL-18，CR-016） | `tests/engine/sheriff.test.ts`：首夜警长死亡 → 死讯后 `DAY_BADGE_TRANSFER`；放逐 / 开枪致警长死亡 → 先结算再移交或撕徽；只能移交存活他人；`BADGE_TRANSFERRED` / `BADGE_DESTROYED` | unit | existing: tests/engine/sheriff.test.ts | Must |
 
-**依赖与夹具**：RFC-003 的夜晚。实际用 `tests/fixtures/day.ts`（沿真实路径走到 `DAY_SPEECH` / 投票），没有 `scripted-game.ts`——脚本内联在 `full-game.test.ts` 里，因为它只服务那一条用例。
+> CR-014 / 016 / 018 的完整 delta 验收见 `## RFC-020`（PK 发言 5 条 AC）、`## RFC-022`（警长竞选 / 1.5 票 / 定序归票 / 移交 16 条 AC）与 `## RFC-024`（首夜与放逐遗言 12 条 AC）。本表只回填 RFC-004 已失效的旧口径，不重开三份 RFC 的评审结论。
+
+**依赖与夹具**：RFC-003 的夜晚。实际用 `tests/fixtures/day.ts`（沿真实路径走到 `DAY_SPEECH` / 投票）与 `tests/fixtures/sheriff.ts`（警长竞选 / 移交），没有 `scripted-game.ts`——脚本内联在 `full-game.test.ts` 里，因为它只服务那一条用例。
 
 ---
 
@@ -486,6 +495,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.33 | RFC-004 Round 5 阻塞修复回填（C-259）：RFC-004 计划行同步现行 27 / 18 / 39 与 CR-014 / 016 / 018——无警长回退的 AC-1、PK（`DAY_PK_SPEECH` → `DAY_VOTE_RUNOFF`）、1.5 票 / `countedVotes` / `sheriffSeat`、警长定序 / 归票 / 移交、`DAY_LAST_WORDS` 各补一行；交叉引用 RFC-020 / 022 / 024 小节 |
 | 2026-12-17 | v1.32 | RFC-002 Round 5 阻塞修复回填：AC-1 改为 18 种 action（`SAMPLE_ACTIONS_BY_TYPE` 编译期穷举，补 8 种）；AC-9 phase 数 14 → 27；基线 unit+client 120 files / 1173 tests + meta 7 / 35 |
 | 2026-12-16 | v1.30 | RFC-022 Round 1 阻塞修复回填：AC7 补 hunter 枪杀后定序基准锁；AC13 补首夜被毒狼竞选期自曝不重复 `PLAYER_DIED` 锁；AC14 补 9 个 `HOWL_*_MS` 可配置 / 非法值测试；AC15 补 AI 上警 / 退水 `AI_THOUGHT` 集成锁 |
 | 2026-12-16 | v1.29 | RFC-020 Round 1 B1 回填：AC5 补 `runGame` 永久集成锁（seed 15 / 玩家 2 号 / runoff [2,3]；PK 的 `input.read(kind='speech')`、玩家席不调用 `decide`、重投 `kind='vote'`）；`isPlayerPhase` 相位清单补 `DAY_PK_SPEECH` |
