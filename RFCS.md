@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.237 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.238 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -48,7 +48,7 @@
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Implemented |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Spec changed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Spec changed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
@@ -1751,10 +1751,20 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 - **验证（实跑，2026-12-17）**：`pnpm typecheck` / `lint` / `format:check` / `build` exit 0；`pnpm test` → unit+client **124 files / 1210 tests**、meta **7 files / 35 tests** 全绿。新增 7 例实现前均红（5 server + 2 App），实现后全绿；定向 `orchestrator-streaming.test.ts` 9、`llm/client.test.ts` 25、`client/app.test.tsx` 7、`client/use-stream.test.ts` 13 全绿。未改 `reviews/`。
 - **状态**：RFC-010 Status → `Implemented`（由评审会话决定是否恢复 `Reviewed`）。
 
+### 8.120 RFC-010 Round 14 窄复核（C-269 / C-273 闭环复核，2026-12-17）
+
+> 由 `/review-rfc 010` 执行；完整证据见 [`reviews/REVIEW-RFC-010.md`](reviews/REVIEW-RFC-010.md) Round 14。**按 lead 指令只逐条复核 Round 13 的 C-269（单次 degraded 无可见提示）与 C-273（deadline 后迟到 delta / 重试重新拿预算）在 `b28474e` 上的修复是否闭合、是否引入回归；C-268 / C-270 / C-271 / C-272 与更早已关闭项不重查。** 评审时 HEAD `b28474e`，工作树 clean；`pnpm typecheck` / `lint` / `format:check` / `build` 全 exit 0；全量 unit+client **124 files / 1210 tests** + meta **7 files / 35 tests** 全绿；`pnpm test:e2e` **21 passed**；`--project unit --coverage` 104 files / 996 tests，Statements 95.53% / Branches 88.55% / Functions 98.63% / Lines 96.56%。
+>
+> **C-269 Closed**：`App.tsx:332-348,368,377-406` 用 committed `DEGRADED.fallbackText` 回指同席位同文的 `SPEECH`（并处理 live `degraded` 的 `fallbackText`）标 `degraded`，由 `SpeechFeed.tsx:134` 显示「（模型降级）」；第一次降级即出现，刷新后仍在；`tests/client/app.test.tsx:165-234` 新增 2 条 App 级用例；M-R14-4 去掉标注后 **2 failed / 5 passed**。
+> **C-273 Closed**：`orchestrator.ts:660-674` 的 `withDecisionDeadline` 到点 / 结算 abort 同一个 controller，四个调用点（`:551-565,948-971,1078-1091,1635-1638`）共用一个 `signal`；主路径 `onSpeechDelta` 查 `signal.aborted`（`:959`）；`agent.ts:258-262,275,292,325` 监听外层 signal → abort 低层 controller，`llm/client.ts:156-159` 经 `AbortSignal.any` 合流；`tests/server/orchestrator-streaming.test.ts:310-508` 新增 5 条。M-R14-1（禁用守卫）**2 failed / 7 passed**、M-R14-2（去掉 abort）**3 failed / 6 passed**、M-R14-3（去掉 agent 外层监听）**3 failed / 6 passed** 均有牙。
+>
+> **0 条阻塞 → RFC-010 Status = `Reviewed`。** 探针从 `/tmp/howl-rfc010-r14-backup/` 恢复（未用 `git checkout`），6 个文件 `sha256sum -c` 全 OK，`git status --porcelain` 为空；无 commit。非阻塞：`degradedSeqs` 的「同席位 + 同文」向前匹配在同文重复轮可能短暂标错旧行；`withDeadline` 的 `ms <= 0` 分支已不可达；Round 13 的旧非阻塞项未重查。环境记录：首轮 `pnpm test` 的 `turn-gate.test.ts:78` 1ms 计时抖动 1 failed，隔离单跑 7/7 与重跑 meta 7 / 35 通过（`b28474e` 未触该文件）。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.238 | RFC-010 Round 14 窄复核（Status → `Reviewed`）：C-269 / C-273 均 Closed——`App` 给单次 degraded 的短句行标「模型降级」（live + 刷新 committed，2 条 App 级锁）、`withDecisionDeadline` + `AbortSignal` 使 deadline 后迟到 `onSpeechDelta` / 重试失效（5 条服务端锁）；4 个反向探针打红（2 / 3 / 3 / 2 failed）；门禁 typecheck / lint / format / build exit 0，unit+client 124 / 1210 + meta 7 / 35，e2e 21 passed，coverage 104 / 996（95.53 / 88.55 / 98.63 / 96.56）；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.120 |
 | 2026-12-17 | v2.237 | RFC-010 Round 13 阻塞修复（Status → `Implemented`）：C-269 单次 `degraded.fallbackText` 在 App 发言行显示「模型降级」并补 2 条 App 级用例；C-273 决策 deadline 传 `AbortSignal`、到点 / 结算 abort 并守卫 `onSpeechDelta`，`createLlmAgent` 取消低层调用且在已中止后不再重试，补 5 条服务端用例；typecheck / lint / format / build exit 0，unit+client 124 files / 1210 tests + meta 7 / 35；详见 §8.119 |
 | 2026-12-17 | v2.236 | RFC-010 Round 13 窄复核（Status → `Changes requested`）：C-268 / C-270 / C-271 / C-272 Closed（规范同步、30 秒总预算 / `TIMEOUT` 不重试、三类发言 `committed`、生产流式回归锁均有反向探针）；C-269 仍 Open（短句与 SSE 已闭合，但单次 `degraded` 的 App 可见提示缺失，AC-9 仍 FAIL）；新 **C-273**：30 秒后迟到 `onSpeechDelta` 仍可发 `delta id=38`（记录止于 37），违反 API-2 / RUL-22；门禁 unit+client 124 / 1203 + meta 7 / 35、e2e 21 passed、coverage 95.53 / 88.55 / 98.63 / 96.56；探针恢复 SHA-256 一致、工作树 clean；详见 §8.118 |
 | 2026-12-17 | v2.235 | RFC-010 Round 12 阻塞修复（Status → `Implemented`）：C-268 RFC-010 正文 / AC / Rules 头 / §8 按现行 27 / 18 / 39 契约与 RUL-15 / 17 / 22 同步、§8.17 ~ §8.20 编号修正；C-269 发言相位失败 / 超时恢复 ≤10 字 `SPEECH` + `DEGRADED.fallbackText` + `degraded` SSE，`consecutive` → `markUnstable`；C-270 `HARD_TIMEOUT_MS=30_000`、`TIMEOUT` 不重试、总预算接线；C-271 `isSpeechEvent` 覆盖 `SHERIFF_SPEECH` / `LAST_WORDS`；C-272 新增 `tests/server/orchestrator-streaming.test.ts` 生产流式 / 降级回归锁；C-269 冲突按 `PRD > FEATURES > RULES > RFC` 在 §8.117 裁决；详见 §8.117 |

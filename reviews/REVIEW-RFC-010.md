@@ -3700,3 +3700,111 @@ C-268 的规范同步、C-270 的预算 / 不重试、C-271 的三类 `committed
 - **Improvement Suggestions**：见 §6（总预算/重试、prefetch/重试/狼聊的超时锁、真实 HTTP 刷新、warned 文案）。
 - **Suggested status**：**`Changes requested`**。
 - **Open conflicts**：本轮没有新的权威冲突；Round 12 的 C-269 冲突裁决已登记在 `RFCS.md` §8.117，C-269 / C-273 的结果记录在 §8.118。旧已关闭项不重查。
+
+## Round 14 -- 2026-12-17
+
+> 窄复核：只逐条复核 Round 13 的 C-269（单次 `degraded` 可见提示）与 C-273（deadline 后迟到 delta / 重试重新拿预算）在 `b28474e` 上的修复是否闭合，以及该提交是否引入回归。评审时 HEAD `b28474e`，工作树 clean。C-268 / C-270 / C-271 / C-272 已关闭；C-85 ~ C-89 / C-96 ~ C-98 亦已关闭，本轮不重查。
+
+### 1. STEP 0 · 门禁实跑
+
+```
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → exit 0
+$ pnpm build → exit 0
+$ pnpm test → unit+client: 124 files / 1210 tests passed；meta: 7 files / 35 tests passed
+$ pnpm test:e2e → 21 passed
+$ pnpm exec vitest run --project unit --coverage → 104 files / 996 tests passed
+  Statements 95.53% / Branches 88.55% / Functions 98.63% / Lines 96.56%
+```
+
+- `b28474e` 共改 8 个文件（+552 / −120）：`src/client/App.tsx`、`src/client/use-stream.ts`、`src/server/orchestrator.ts`、`src/server/ai/agent.ts`、两份测试、`RFCS.md`、RFC-010。`git status --porcelain` 为空；未执行 `git commit`。
+- 环境记录（非回归）：首轮 `pnpm test` 的 unit 阶段 `tests/server/turn-gate.test.ts:78` 因 1ms 的 `Date.now()` 抖动失败（`expected 1 to be less than or equal to 0`），meta 的 coverage 子进程随之 exit 1、summary 未生成；单独重跑该文件 **7/7 passed**，重跑 `--project meta` **7 files / 35 tests** 全绿，单跑 `--project unit --coverage` **104 files / 996 tests** 全绿。`b28474e` 未触 `turn.ts` / `turn-gate.test.ts`，该计时断言是既有环境抖动。
+
+### 2. Round 13 的两条阻塞
+
+#### C-269 · 关闭
+
+- App 侧把 committed 的 `DEGRADED.fallbackText` 回指同席位、同文的最近一条 `isSpeechEvent`（`App.tsx:332-348`），给对应 `SpeechLine` 设 `degraded: true`（`:368`）；live 的 `stream.phase === 'degraded'` 也把 `stream.fallbackText` 作为带标注的发言行（`:377-393`）；当 live 短句与 committed `SPEECH` 同文时只给既有行补标注、不新增重复行（`:394-406`）。`SpeechFeed.tsx:134` 已把 `degraded === true` 渲染成「（模型降级）」。
+- `use-stream.ts` 的 `StreamState.fallbackText` 由 `degraded` 消息带入（`:109,117`），在 `thinking` / `delta` / `done` 时清空（`:57,82,97`）；没有 `fallbackText` 的降级仍不生成 live 行。
+- App 级回归锁：`tests/client/app.test.tsx:165-234` 两条 —— 单次 `degraded`（`consecutive: 1`）立即出现「模型降级」且不出现「连续 3 次」；刷新后视图里 committed `SPEECH:36 → DEGRADED:37` 仍给对应发言标「模型降级」。M-R14-4 同时去掉 committed 与 live 的 `degraded` 标记后该文件 **2 failed / 5 passed**，证明锁有牙。
+
+AC-9 的「并显示可见提示」现在在第一次降级就有可读文字，不必等到 `warned`；C-269 闭合。
+
+#### C-273 · 关闭
+
+- `withDecisionDeadline`（`orchestrator.ts:660-674`）为每轮决策建一个 `AbortController`：`withDeadline` 在到点 / 成功 / 异常 / 非有限预算的结算处 abort（`:609-651`），`withDecisionDeadline` 的 `finally` 再兜一次（`:672`），并把同一个 `signal` 交给 decider。
+- 四个决策调用点都改用该口径：主决策（`:948-971`）、引擎拒绝后的重试（`:1078-1091`，预算仍是 `decisionDeadlineAt` 的剩余）、`prefetchVotes`（`:551-565`）、狼聊（`:1635-1638`）。主决策的 `onSpeechDelta` 在闭包内先查 `if (signal.aborted) return;`（`:959`）才写总线，因此到点后 / 正常结算后的迟到 token 都不会再 `output.emit`。
+- `createLlmAgent` 把外层 `signal` 监听成 `controller.abort()`（`agent.ts:258-262`），低层 `decide` 的 `signal` 与超时经 `AbortSignal.any([...])` 合流（`client.ts:156-159`）；每次 attempt 前（`agent.ts:275`）、`runDecide` 后（`:292`）与 catch 中（`:325`）都查 `controller.signal.aborted`，外层已取消时不再进入 `toAction` 被拒后的第二轮，也不会把迟到结果当成功。`finally` 移除监听（`:341`）。
+- `tests/server/orchestrator-streaming.test.ts:310-508` 新增 5 条：超时后 signal 已 abort 且迟到 `onSpeechDelta` 不入总线（总线 id 仍都对应事件）；正常返回后同样失效；外层 abort → 低层 signal abort、调用结束；`toAction` 被拒且外层已中止不再发起第二轮；`runGame(hardTimeoutMs=30)` 经 `createLlmAgent` 中止生产低层 decide。定向该文件 **9 passed**。
+- 反向探针：M-R14-1 禁用 `onSpeechDelta` 的 aborted 守卫 → **2 failed / 7 passed**；M-R14-2 去掉 `withDecisionDeadline` 的 abort（`withDeadline` 不传 controller、finally 不 abort）→ **3 failed / 6 passed**；M-R14-3 去掉 `createLlmAgent` 的外层 signal 监听 → **3 failed / 6 passed**。三项都会打红，回归锁有效。
+
+### 3. 回归检查
+
+- 全量 unit+client 124 files / 1210 tests、meta 7 files / 35 tests、e2e 21 passed，typecheck / lint / format:check / build 全 exit 0；`b28474e` 没有破坏 Round 12 已关闭的 4 项（无需重查）。
+- `agent.ts` 的 restructure 保持了原语义：`loadLlmConfig` 仍在 attempt 循环外、失败仍返回 `{ action: undefined, degraded: true }`、两次被拒仍 `degraded: true`；新增的早退只在 `signal` 已 abort 时发生。
+- `use-stream.ts` 的 `fallbackText` 只在 `degraded` 时非 null；`thinking` / `delta` / `done` 都清空，不会把上一轮的短句带进新发言。`App.tsx` 的 live / committed 去重逻辑原样保留（`matchesLive` → 已有 committed 就不新增行）。
+- 窄扫描未在 `b28474e` 的 diff 中发现新的阻塞或越界改动。
+
+### 4. 逐条 AC（只列 Round 13 相关）
+
+| AC | Round 13 | Round 14 | 依据 |
+|---|---|---|---|
+| 5 | FAIL（新 C-273） | **PASS** | 结算后 `onSpeechDelta` 守卫 + abort；M-R14-1 / 2 打红；新测试断言见到的总线 id 都对应事件 |
+| 9 | FAIL（仍 C-269） | **PASS** | 首次 `degraded` 即有「模型降级」行标；刷新后 committed `DEGRADED` 仍标注；App 级用例 + M-R14-4 |
+
+### 5. 五个审查维度
+
+#### 5.1 RFC ADHERENCE —— **PASS**
+
+C-269 的单次降级可见提示与 C-273 的 deadline 失效 / 取消 / 不再重试均落地，并与 RFC-010 §2.3、AC-5 / AC-9 / AC-12 与 RUL-22 一致；AC-9 的证据表（§8.4）现在有对应的 App 级测试。
+
+#### 5.2 RULES COMPLIANCE —— **PASS**
+
+| 规则 | 结论 |
+|---|---|
+| `API-2` | **PASS**：`signal.aborted` 守卫 + abort 封住迟到 delta；探针 M-R14-1 / 2 打红 |
+| `UI-5` | **PASS**：单次 `degraded` 在发言行显示「（模型降级）」，刷新后仍在 |
+| `TEST-1` | **PASS**：新增的 7 条用例有反向锁（M-R14-1 ~ 4 均会打红） |
+| `RUL-22` | **PASS**：到点后迟到结果不再生效（`withDecisionDeadline` abort） |
+| `DOC-1` | **PASS**：RFC-010 §8.22 与 §8.4 AC-5 / AC-9 证据已同步；无新冲突 |
+| `DATA-1` / `ARCH-1` | **PASS（未重查）**：本轮未改事件 seq / 引擎边界 |
+
+#### 5.3 SECURITY —— **PASS（窄范围）**
+
+本轮没有新增对外输入面或密钥路径。`signal` 是服务端内部对象；`fallbackText` 已是公开 `DEGRADED` payload。未发现新的信息暴露；旧安全面不重查。
+
+#### 5.4 PERFORMANCE —— **N/A**
+
+窄复核未重测 p95。`degradedSeqs` 的 backward scan 以棋盘事件量为界，实测未见阻塞级开销；NFR-1 的 p95 手工门禁仍按既有口径保留。
+
+#### 5.5 MAINTAINABILITY —— **PASS（有非阻塞建议）**
+
+代码路径清晰：deadline 与 abort 统一到 `withDecisionDeadline`，测试名称直接对应两条阻塞。非阻塞建议见下节。
+
+### 6. 非阻塞建议
+
+- `App.tsx:334-348` 的 `degradedSeqs` 用「同席位 + 同文」向前回指 `SPEECH`。若同一席位在不同轮恰好说了完全相同的短句，且新一轮的 committed 事件尚未随轮询到达，可能短暂把旧行标成「模型降级」；后续可让 `DEGRADED` 带上被替代发言的 seq（或在 payload 中用 seq 关联）来消除这一启发式。
+- `withDeadline` 的 `ms <= 0` 分支在 `withDecisionDeadline` 先判 `ms <= 0` 之后已不可达；是可选的清理点，不影响行为。
+- Round 13 留下的非阻塞项（prefetch / retry / 狼聊各自的超时锁、跨重试总预算的计时锁、真实 HTTP 刷新路径）本轮未重查，仍按 Round 13 记录为非阻塞。
+- `tests/server/turn-gate.test.ts:78` 是既有 1ms 计时抖动，可考虑加容差；与 RFC-010 无关，本轮据实记录为环境记录。
+
+### 7. 探针与恢复
+
+| 探针 | 改动 | 定向结果 |
+|---|---|---|
+| M-R14-1 | `orchestrator.ts:959` 的 `if (signal.aborted) return;` 改成 `if (false) return;` | `orchestrator-streaming.test.ts` **2 failed / 7 passed** |
+| M-R14-2 | `withDecisionDeadline` 的 `withDeadline(run(...), ms, controller)` 去掉 controller，`finally` 不再 `controller.abort()` | 同文件 **3 failed / 6 passed** |
+| M-R14-3 | `agent.ts:261-262` 的外层 signal → controller 监听替换为空操作 | 同文件 **3 failed / 6 passed** |
+| M-R14-4 | `App.tsx` 同时去掉 committed `degradedSeqs` 标注与 live `degraded` 标注 | `tests/client/app.test.tsx` **2 failed / 5 passed** |
+
+探针前文件备份到 `/tmp/howl-rfc010-r14-backup/`（未用 `git checkout`），记录 `baseline.sha256`；每次探针后从备份恢复。恢复后 `sha256sum -c` 6 个文件全 `OK`：`orchestrator.ts 7243aaf9…`、`agent.ts 72539b06…`、`App.tsx 077ce134…`、`use-stream.ts 6b92f8ad…`、`app.test.tsx 89b4c528…`、`orchestrator-streaming.test.ts 2297a54a…`；`git status --porcelain` 为空；恢复后 `pnpm exec vitest run --project unit --coverage` 104 / 996 全绿。本轮未执行 `git commit`。
+
+### 8. 结论
+
+- **Overall Risk Level: Low**
+- **Summary**：`b28474e` 把 C-269 的单次降级可见提示接到 App 发言行（live 与刷新后的 committed 都有「模型降级」），并把 C-273 的决策 deadline 变成真正的 abort：`onSpeechDelta` 在结算后失效，`createLlmAgent` 的在途请求被取消、不再重试。4 个反向探针都会打红，全量 typecheck / lint / format / build / 1210 unit+client / 35 meta / 21 e2e 全绿，未发现回归。**可以恢复 `Reviewed`。**
+- **Blocking Issues**：无。
+- **Improvement Suggestions**：见 §6（同文回指启发式、不可达的 `ms <= 0` 分支、Round 13 遗留非阻塞项、turn-gate 计时容差）。
+- **Suggested status**：**`Reviewed`**。
+- **Open conflicts**：本轮没有新的权威冲突（Round 12 的 C-269 裁决见 `RFCS.md` §8.117）；C-269 / C-273 的闭合记录在 §8.120。旧已关闭项不重查。
