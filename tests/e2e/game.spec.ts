@@ -6,7 +6,7 @@ import { dismissResultModal, passSheriffElection, startFromHome, waitForMyTurn }
  * RFC-012 §5 AC-1 / AC-8 / AC-9 / AC-10 / AC-11。
  *
  * 覆盖两条真浏览器才测得出的东西：
- * - 布局（360px 无横滚、1024px 侧栏、输入区不遮挡状态）；
+ * - 布局（360px 无横滚、1100px 两栏 / 1023px 单列、输入区不遮挡状态）；
  * - 键盘（Tab 可达、Enter 可触发）。
  */
 
@@ -57,6 +57,20 @@ test.describe('整局界面', () => {
     await expect(page.locator('.seats')).toBeVisible();
     await expect(page.locator('.seat__button')).toHaveCount(9);
     await expect(page.getByRole('button', { name: /^1 号：/ })).toBeVisible();
+  });
+
+  test('1023px 视口是单列布局（<1024px 断点）', async ({ page }) => {
+    await page.setViewportSize({ width: 1023, height: 800 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+    await dismissResultModal(page);
+
+    const columns = await page.evaluate(() => {
+      const main = document.querySelector('.app__main');
+      if (main === null) return '';
+      return getComputedStyle(main).gridTemplateColumns;
+    });
+    expect(columns.split(' ').filter(Boolean)).toHaveLength(1);
   });
 
   test('ESC 菜单：初始焦点在对话框内，Tab 不逃逸，关闭后焦点归还原按钮', async ({ page }) => {

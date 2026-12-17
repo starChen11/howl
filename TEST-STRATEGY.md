@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.39 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.243 · 最后更新 2026-12-17
+> 版本 v1.40 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 / `RFCS.md` v2.245 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -423,7 +423,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-012: 对局界面、新手引导与响应式
 
-> 2026-12-17 Round 7 重写（C-280）。原表 8 行指向 6 个不存在的 `tests/e2e/*.spec.ts`，且没有现行 UI / TurnGate / VoiceStage / 整局入口 / 不双写 / 31 delta 的计划。现行 RFC-012 有 **29 条 AC**（原 AC-15 重复：读屏仍为 AC-15，整局入口重编号为 AC-16、不双写为 AC-17；新增 18 ~ 29）。
+> 2026-12-17 Round 7 重写（C-280）。原表 8 行指向 6 个不存在的 `tests/e2e/*.spec.ts`，且没有现行 UI / TurnGate / VoiceStage / 整局入口 / 不双写 / delta 的计划。现行 RFC-012 有 **29 条 AC**（原 AC-15 重复：读屏仍为 AC-15，整局入口重编号为 AC-16、不双写为 AC-17；新增 18 ~ 29）。Round 8 C-284 同步 AC-9：席位只读（按钮 `disabled`，有 `aria-label`），另由 1023px 用例锁 `<1024px` 单列。
 > 测试证据的权威记录见 RFC-012 §8.4 / §8.23。
 
 | Criterion | Test | Level | Exists? | Priority |
@@ -433,14 +433,14 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 4、5 | `tests/client/components.test.tsx`：`SpeechInput` 的提示语是独立段落、不代填；`OnboardingHints` 关闭写 `localStorage`，重挂载不再出现 | component | existing: tests/client/components.test.tsx | Must |
 | 6、7 | `tests/client/game-state.test.ts`：`buildBoard` 的当前 / 已发言 / 已出局与跨天重置，按 `DAY_STARTED.speechStartSeat` 推导下一位；`tests/client/components.test.tsx`：席位三态 + 可访问名称 + 键盘选中；`tests/client/last-words.test.tsx`：遗言状态 | unit + component | existing: tests/client/game-state.test.ts, tests/client/components.test.tsx, tests/client/last-words.test.tsx | Must |
 | 8、10 | `tests/e2e/game.spec.ts`：360px `scrollWidth - clientWidth <= 0`；390px 输入区与状态条 / 计时器几何不重叠、`elementFromPoint` 真可点；`waitForMyTurn` 走完夜间 / 弹窗 | e2e | existing: tests/e2e/game.spec.ts | Must |
-| 9 | `tests/e2e/game.spec.ts`：1100×800 `.app__main` 两栏（`.app__side` 身份卡 + 菜单入口 / `.feed` 发言流）；未开菜单 `.seats` count 0；「菜单（ESC）→ 席位」tab 打开 `.seats` 可见且 9 个 `.seat__button`、1 号按钮可见（C-281 改写，不再用「至少两列」假绿） | e2e | existing: tests/e2e/game.spec.ts | Must |
+| 9 | `tests/e2e/game.spec.ts`：1100×800 `.app__main` 两栏（`.app__side` 身份卡 + 菜单入口 / `.feed` 发言流）；1023px 单列（`gridTemplateColumns` 只有 1 列）；未开菜单 `.seats` count 0；「菜单（ESC）→ 席位」tab 打开 `.seats` 可见且 9 个 `.seat__button`、1 号按钮可见（席位只读展示：App 不传 `onSelect`，按钮 `disabled`，各有 `aria-label`；C-281 / C-284 改写，不再用「至少两列」假绿） | e2e | existing: tests/e2e/game.spec.ts | Must |
 | 11 | `tests/e2e/game.spec.ts`：真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts`：VoiceStage 的 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/components.test.tsx | Must |
 | 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、正文 / 次要文字真实 computed 对比度 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts | Must |
 | 15 | `tests/client/a11y.test.tsx`：`boardAnnouncement` 含身份 / 阶段 / 轮到谁、席位有 list 语义；`tests/client/app.test.tsx`：`role=status` 公告且不含倒计时；`tests/client/components.test.tsx`：`role=timer` 的 `aria-live=off` | component | existing: tests/client/a11y.test.tsx, tests/client/app.test.tsx, tests/client/components.test.tsx | Must |
 | 16 | `tests/server/game-loop.test.ts`：`POST /play` 后一局推进到 `FINISHED`、`seq` 连续、重复 `/play` 不开双循环；`tests/server/release-and-entry.test.ts`：真实路由入口 | integration | existing: tests/server/game-loop.test.ts, tests/server/release-and-entry.test.ts | Must |
 | 17 | `tests/server/channels.test.ts`：路由先写入时编排层重读后跳过，整局无 `REJECTED`；`tests/server/game-loop.test.ts`：整局事件流无重复提交 / 无 `REJECTED` | integration | existing: tests/server/channels.test.ts, tests/server/game-loop.test.ts | Must |
 | 18 | `tests/server/phase-timer.test.ts`：默认狼聊 100 / 狼队投票 20 / 其余 27 phase 中限时相位 120 秒、`HOWL_*_MS` 覆盖、自动相位无 timer；`tests/server/speech.test.ts`：`/timer` 与主视图同口径、410；`tests/server/turn-gate.test.ts`：`startedAtFor` 覆盖主视图与 `/timer` | unit + integration | existing: tests/server/phase-timer.test.ts, tests/server/speech.test.ts, tests/server/turn-gate.test.ts | Must |
-| 19 | `tests/client/turn-status.test.tsx`（C-283 新增）：关键结果弹窗挡着时 `api.turnStatus` 报 `blocked`、点「知道了」报 `ready`；语音舞台播放时 `blocked`、点「下一条」队列清空后 `ready`，断言 `blocked → ready → blocked → ready`；`tests/server/turn-gate.test.ts`：blocked 不 `read` / ready 才放行 / 放行点即起点 / pause → resume / 15 秒心跳 / 刷新不回满 | client + integration | existing: tests/client/turn-status.test.tsx, tests/server/turn-gate.test.ts | Must |
+| 19 | `tests/client/turn-status.test.tsx`（C-283 新增）：关键结果弹窗挡着时 `api.turnStatus` 报 `blocked`、点「知道了」报 `ready`；语音舞台播放时 `blocked`、点「下一条」队列清空后 `ready`，断言 `blocked → ready → blocked → ready`；blocked 期间 5 秒重报心跳、转 ready 后停止（C-284 顺带补锁）；`tests/server/turn-gate.test.ts`：blocked 不 `read` / ready 才放行 / 放行点即起点 / pause → resume / 15 秒心跳 / 刷新不回满 | client + integration | existing: tests/client/turn-status.test.tsx, tests/server/turn-gate.test.ts | Must |
 | 20 | `tests/server/voice-gate.test.ts` + `voice-wait-placement.test.ts` + `voice-visibility.test.ts`：只拦真人、心跳 / 15 秒放行 / 可见性；`tests/client/voice-stage.test.tsx`：Galgame 队列、Enter / 空格、队列空发 `played`、错误立即 `off`、自动推进开关、TTS 回退；`tests/e2e/voice.spec.ts`、`voice-tts.spec.ts`：舞台不露输入区 / TTS 路由 | server + client + e2e | existing: tests/server/voice-gate.test.ts, tests/server/voice-wait-placement.test.ts, tests/server/voice-visibility.test.ts, tests/client/voice-stage.test.tsx, tests/e2e/voice.spec.ts, tests/e2e/voice-tts.spec.ts | Must |
 | 21 | `tests/server/wolf-chat-room.test.ts`：100 秒聊天室 / 多条聊 / 准备门槛；`tests/server/strengthen.test.ts`：空 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不推进；`tests/client/shoot.test.tsx`：30 秒门槛 / 脚本局 5 秒 / 多条聊天 / 空消息不触发 onChat / 只算本夜 | server + client | existing: tests/server/wolf-chat-room.test.ts, tests/server/strengthen.test.ts, tests/client/shoot.test.tsx | Must |
 | 22 | `tests/client/shoot.test.tsx`：RUL-15 自由选目标 / 待确认 / 确认 `confirmed:true` / 锁定 / 无弃权 / 实时票型；`tests/server/wolf-vote-visibility.test.ts` + `tests/engine/wolf-vote.test.ts`：只统计已确认票、重投不能弃权 | client + server + unit | existing: tests/client/shoot.test.tsx, tests/server/wolf-vote-visibility.test.ts, tests/engine/wolf-vote.test.ts | Must |
@@ -566,6 +566,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.40 | RFC-012 Round 8 阻塞修复回填（C-284）：AC-9 删去「可键盘访问」，席位改为只读展示（`disabled` + `aria-label`）；补 1023px 单列的 e2e 计划；AC-19 心跳客户端锁（`turn-status.test.tsx`）写入计划；清理「31 delta」笔误 |
 | 2026-12-17 | v1.39 | RFC-012 Round 7 阻塞修复回填（C-280 / C-281）：重写 RFC-012 小节为 29 条现行 AC / 23 行计划，删除 6 个不存在的 `tests/e2e/*.spec.ts`，回填真实文件；补整局入口 / 不双写、服务端计时 100/20/120 秒、TurnGate 客户端接线、VoiceGate / VoiceStage、狼聊 / 自由投票 / 警长 / 遗言 / 结果弹窗 / GameMenu 焦点 / RUL-22 / UI-5 的 delta 行；AC-9 改为 1100×800 两栏 + 菜单内席位面板；总览 15 / 8 → 29 / 23，合计 330 / 243 → 344 / 258 |
 | 2026-12-17 | v1.38 | RFC-011 Round 11 阻塞修复回填（C-275）：按现行 AC 重写 RFC-011 小节——14→17 条 AC、7→13 行计划；回填真实文件（`channel-fulfillment` / `turn-gate` / `speech` / `phase-timer` / `sheriff-integration` 等），删除不存在的 `tests/client/id-card.test.tsx` / `speech-input.test.tsx` / `tests/server/inject/current-speech.test.ts` / `tests/meta/dependency-direction.test.ts` 计划；120 秒、`InputPrompt.kind`、RFC-018 / 022 / 024 相位、`TurnGate` / `VoiceGate`、7 条兑现与 `/timer` 同口径；总览 14 / 7 → 17 / 13，并按逐节合计校正 330 / 243 |
 | 2026-12-17 | v1.37 | RFC-010 Round 12 阻塞修复回填（C-268 ~ C-272）：RFC-010 小节删掉不存在的 `stream.spec.ts` / `sse.test.ts` / `replay-degrade.test.ts`，8 行计划全部指向实际文件；新增生产 token 流式回归锁（`tests/server/orchestrator-streaming.test.ts`）、`SHERIFF_SPEECH` / `LAST_WORDS` 的 committed `done`、30 秒总预算 / `TIMEOUT` 不重试、短句降级 + `degraded` SSE + `consecutive → markUnstable` 的计划行；汇总 12 / 7 → 12 / 8 |

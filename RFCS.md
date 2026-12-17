@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.244 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.245 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -50,7 +50,7 @@
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
 | [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Reviewed |
-| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Changes requested |
+| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Implemented |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
@@ -1816,11 +1816,25 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 >
 > **1 条阻塞 → RFC-012 Status = `Changes requested`。**
 
+### 8.126 RFC-012 Round 8 阻塞修复（C-284，2026-12-17）
+
+> 按 lead 指令修复 Round 8 的唯一阻塞 C-284；lead 授权 review 给的两条路二选一，本次选「删措辞、不改席位交互」；不改 `reviews/REVIEW-RFC-012.md` 结论，不启动独立评审。
+
+**C-284**：AC-9 / §8.23 的「9 个 `.seat__button` 可键盘访问」不成立（App 不传 `onSelect` → `SeatGrid` 9 / 9 `disabled`）。本次不改代码行为，改为如实描述：
+
+- AC-9 / §8.23 / TEST-STRATEGY 同步：9 个 `.seat__button` 渲染、各有 `aria-label`；席位是只读展示，App 不传 `onSelect`，按钮 `disabled`，不要求可键盘到达。
+- AC-9 的「`<1024px` 单列」保留并补 e2e：`tests/e2e/game.spec.ts` 新增 1023×800 用例，断言 `.app__main` 的 `gridTemplateColumns` 只有 1 列；1100×800 两栏断言保留。反向探针：把 `.app__main` 的 `@media (min-width: 1024px)` 断点改成 1000px（重建）→ 该用例 **1 failed**（received 2 列 `["280px","707px"]`）。
+- 非阻塞 AC-19 心跳：`tests/client/turn-status.test.tsx` 新增「blocked 期间每 5 秒重报心跳，转 ready 后停止」；反向探针：`setInterval(report, 5_000)` 改成 50_000 → **1 failed / 2 passed**（`expected 1 to be greater than 1`）；还原后 3 passed。
+- 顺带：`tests/e2e/game.spec.ts` 头注释改「1100px 两栏 / 1023px 单列」，TEST-STRATEGY「31 delta」笔误删除。
+- 实跑：`pnpm typecheck` / `pnpm lint` exit 0；受影响 client 6 files / 53 tests passed；`E2E_PORT=4321 pnpm exec playwright test tests/e2e/game.spec.ts -g "1100×800|1023px" --project=chromium` **2 passed**；prettier check 通过。
+- **RFC-012 → `Implemented`**（等待下一轮独立评审；本次不改 `reviews/`）。
+
 
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.245 | RFC-012 Round 8 阻塞修复（Status → `Implemented`）：C-284 按 review 路径 ① 删去 AC-9 / §8.23 的「可键盘访问」措辞并同步 TEST-STRATEGY（席位只读、`disabled` + `aria-label`）；保留 `<1024px` 单列并补 1023px e2e（断点探针 1 failed）；顺带补 AC-19 blocked 5 秒心跳客户端锁（interval 探针 1 failed）；typecheck exit 0、受影响 client 6 files / 53 tests、定向 e2e 2 passed；未改 reviews、未启独立评审 |
 | 2026-12-17 | v2.244 | RFC-012 Round 8 窄复核（Status → `Changes requested`）：C-279 / C-280 / C-282 / C-283 Closed（变异红：turnStatus 2 failed、初始焦点 2 failed、Tab 陷阱 e2e 1 failed）；C-281 AC-9 的两栏 + 菜单改口径合理、e2e 有牙（改列数 1 failed、删席位面板 1 failed），但新写的「9 个 .seat__button 可键盘访问」不成立（App 不传 onSelect → 9 / 9 disabled，Tab 到不了，P-R8-1）→ 新 **C-284** 阻塞；门禁 typecheck / lint / format:check / build exit 0，unit+client 128 / 1223 + meta 7 / 35，e2e 22 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.125 |
 | 2026-12-17 | v2.243 | RFC-012 Round 7 阻塞修复（Status → `Implemented`）：**C-279** 正文 / AC / Rules 头 / §8 按现行 27 phase / 18 action / 39 event、RUL-14/15/16/17/18/19/20/21/22/23、UI-5 重写（100 / 20 / 120 秒、多条狼聊 + `WOLF_READY`、`EMPTY_WOLF_CHAT` 400、`TurnGate` / `VoiceGate`、`VoiceStage`、警长 / 遗言 / 结果弹窗 / 设置菜单；旧 50 / 10 / 60 秒与每狼一句标为历史）；**C-280** TEST-STRATEGY RFC-012 小节重写（29 AC / 23 行，删 6 个不存在文件，补整局入口 / 不双写 / TurnGate / VoiceStage 等，合计 344 / 258 / 6）；**C-281** AC-9 按现行两栏 + ESC 菜单席位面板改写（1100×800 e2e 断言 9 个 `.seat__button`，删「至少两列」假绿）；**C-282** `GameMenu` 初始焦点 / Tab 焦点陷阱 / 关闭还焦点 + `tests/client/game-menu.test.tsx` + e2e；**C-283** `api.turnStatus` App 级回归锁（`tests/client/turn-status.test.tsx`：blocked → ready → blocked → ready，删调用即红）+ `tests/client/settlement.test.tsx`。typecheck / lint / format:check exit 0；unit+client 128 files / 1223 tests + meta 7 / 35；e2e 22 passed。未改 `reviews/`。 |
 | 2026-12-17 | v2.242 | RFC-012 Round 7 窄复核（Spec changed 后，Status → `Changes requested`）：只核对 UI / 通道 / 舞台 delta；**C-279** RFC 正文 / AC / Rules 头仍停 Round 6 之前且 §8 旧数字与 RUL-14 / 17、EMPTY_WOLF_CHAT 相反；**C-280** TEST-STRATEGY RFC-012 仍指向 6 个不存在的 e2e 文件、无 delta 行；**C-281** 1100×800 `.seats`=0（席位进 ESC 菜单）而 AC-9 仍称侧栏、e2e 只数列数假绿；**C-282** GameMenu 模态无初始焦点 / 焦点陷阱，Tab 进入背景；**C-283** 删 App turnStatus 调用后 125 / 1217 + e2e 21 仍绿；门禁 typecheck / lint / format:check / build exit 0、unit+client 125 / 1217 + meta 7 / 35、e2e 21 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.124 |

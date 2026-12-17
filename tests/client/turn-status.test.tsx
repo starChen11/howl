@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
@@ -117,6 +117,52 @@ describe('AC-19 · App 的 TurnGate 接线', () => {
 
     await waitFor(() => expect(turnCalls.at(-1)).toBe('ready'));
     expect(turnCalls[0]).toBe('blocked');
+  });
+
+  it('blocked 期间每 5 秒重报心跳，关闭弹窗转 ready 后停止', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { client, turnCalls } = fakeClient(
+        view({
+          aliveSeats: [1, 3],
+          deadSeats: [2],
+          publicEvents: [
+            ...view().publicEvents,
+            {
+              gameId: 'g',
+              seq: 2,
+              ts: 0,
+              type: 'PLAYER_DIED',
+              visibleTo: 'public',
+              payload: { seat: 2, cause: 'lynch' },
+            } as never,
+          ],
+        }),
+      );
+      render(<App gameId="g" client={client} />);
+
+      await screen.findByRole('heading', { name: '你的身份' });
+      await waitFor(() => expect(turnCalls).toContain('blocked'));
+      const before = turnCalls.filter((status) => status === 'blocked').length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(turnCalls.filter((status) => status === 'blocked').length).toBeGreaterThan(before);
+      expect(turnCalls.at(-1)).toBe('blocked');
+
+      fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+      await waitFor(() => expect(turnCalls.at(-1)).toBe('ready'));
+      const afterReady = turnCalls.length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(turnCalls.length).toBe(afterReady);
+      expect(turnCalls.at(-1)).toBe('ready');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('语音舞台播放时上报 blocked，播完（队列清空）再上报 ready', async () => {

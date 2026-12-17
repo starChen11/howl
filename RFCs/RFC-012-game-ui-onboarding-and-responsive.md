@@ -124,7 +124,7 @@ ESC 菜单的「设置」有语音播报与「语音播完后自动下一条」�
 6. 发言顺序可视化显示：当前发言者、已发言、未发言、已出局，以及警长 / 警上 / 警下标签，且与实际状态一致。
 7. 发言顺序由事件流推导：以最近一次 `DAY_STARTED.speechStartSeat` 与之后的发言事件为准；当前发言者与事件流一致，跨天不串。
 8. 360px 视口下页面无横向滚动（`document.documentElement.scrollWidth <= clientWidth`）。
-9. 1024px 及以上视口（含 1100×800）为桌面两栏布局：左列身份卡 + 菜单入口，右列发言流；`<1024px` 单列。席位面板不再常驻侧栏，而从「菜单（ESC）→ 席位」打开，打开后 9 个 `.seat__button` 渲染并可键盘访问（C-281）。
+9. 1024px 及以上视口（含 1100×800）为桌面两栏布局：左列身份卡 + 菜单入口，右列发言流；`<1024px` 单列。席位面板不再常驻侧栏，而从「菜单（ESC）→ 席位」打开，打开后 9 个 `.seat__button` 渲染且各有可访问名称（`aria-label`）；席位是只读展示，App 不传 `onSelect`，按钮 `disabled`（C-281 / C-284）。
 10. 手机视口下输入框不遮挡状态条、倒计时与当前发言（元素几何不重叠）。
 11. 全部交互可用键盘完成：Tab 可达、Enter/Space 可触发，存在纯键盘完成「发言 → 投票」的 e2e。
 12. 焦点元素有可见样式：扫描 CSS 不存在无替代的 `outline: none`。
@@ -208,7 +208,7 @@ ESC 菜单的「设置」有语音播报与「语音播完后自动下一条」�
 | 6 | `game-state.test.ts` 三态 + `components.test.tsx`；`last-words.test.tsx` 已发言状态 | PASS |
 | 7 | `game-state.test.ts` 按 `speechStartSeat` 推导下一位，跨天重置 | PASS |
 | 8 | e2e `game.spec.ts` 360px `scrollWidth - clientWidth <= 0` | PASS |
-| 9 | e2e `game.spec.ts` 1100×800 两栏（`.app__side` 身份卡 + `.feed`），菜单→席位 9 个 `.seat__button`；C-281 改写 | PASS |
+| 9 | e2e `game.spec.ts` 1100×800 两栏（`.app__side` 身份卡 + `.feed`），菜单→席位 9 个 `.seat__button`（只读：`disabled` + `aria-label`）；1023px 单列；C-281 改写 / C-284 改口 | PASS |
 | 10 | e2e `game.spec.ts` 状态条 / 计时器几何与 `elementFromPoint` | PASS |
 | 11 | e2e `game.spec.ts` 真 Tab 到输入 / 投票 + Enter；`components.test.tsx` 席位按钮 Enter | PASS |
 | 12 | `a11y.test.tsx` `:focus-visible` 有可见 outline；无无替代的 `outline: none` | PASS |
@@ -218,7 +218,7 @@ ESC 菜单的「设置」有语音播报与「语音播完后自动下一条」�
 | 16 | `game-loop.test.ts` `POST /play` 后一局跑到 `FINISHED`，`seq` 连续；`release-and-entry.test.ts` | PASS |
 | 17 | `channels.test.ts` 路由写入后编排重读、不重复；整局用例无 `REJECTED` | PASS |
 | 18 | `phase-timer.test.ts` 100 / 20 / 120 默认值 + 覆盖；`speech.test.ts` /timer 同口径 | PASS |
-| 19 | `tests/client/turn-status.test.tsx`（C-283 新增）+ `turn-gate.test.ts`（blocked / ready / pause-resume） | PASS |
+| 19 | `tests/client/turn-status.test.tsx`（C-283 新增 + C-284 心跳锁）+ `turn-gate.test.ts`（blocked / ready / pause-resume） | PASS |
 | 20 | `voice-gate.test.ts` / `voice-wait-placement.test.ts` / `voice-visibility.test.ts` + `voice-stage.test.tsx` + e2e `voice.spec.ts` / `voice-tts.spec.ts` | PASS |
 | 21 | `wolf-chat-room.test.ts` + `strengthen.test.ts`（`EMPTY_WOLF_CHAT` 400）+ `shoot.test.tsx` 聊天室 | PASS |
 | 22 | `shoot.test.tsx`（RUL-15 选择 / 确认 / 锁定）+ `wolf-vote-visibility.test.ts` | PASS |
@@ -440,14 +440,50 @@ $ pnpm test → 80 files / 689 tests
 ### 8.23 Round 7 阻塞修复（C-279 ~ C-283，2026-12-17）
 
 > 按 lead 指令处理 Round 7 窄复核的 5 条阻塞；不重开旧项，不改 `reviews/REVIEW-RFC-012.md` 结论，不启动独立评审。
+> 后续 Round 8 的 C-284 由 lead 明确授权 review 两条路径二选一，本次选删措辞（见 §8.24）。
 
 | 项 | 处理 |
 |---|---|
 | **C-279** 规范同步 | §1 ~ §7 按现行 27 phase / 18 action / 39 event、RUL-14/15/16/17/18/19/20/21/22/23 与 UI-5 重写；Rules 头补 UI-1 / UI-5 / RUL-* / ARCH-9 / SEC-5。§2.6 写入 100 / 20 / 120 秒、`TurnGate` / `VoiceGate` 与 `api.turnStatus`，§2.7 写入 `EMPTY_WOLF_CHAT 400`、多条狼聊、`WOLF_READY` 与 30 / 5 秒门槛，§2.8 写入警长 / 遗言 / 结果弹窗，§2.9 写入设置 / `autoAdvance` / CR-020 21。§8.12 / 8.13 / 8.15 的旧数字与旧口径标为历史并指向现行 §2；§8.18 ~ §8.21 的标题统一编号，并新增 §8.22 / §8.23。§8.4 的 PASS 表改成现行 29 条证据。 |
 | **C-280** TEST-STRATEGY | 重写 `## RFC-012` 小节：删除 6 个不存在的 `tests/e2e/{terms,onboarding,order,responsive,keyboard,a11y}.spec.ts`；23 行计划全部指向真实存在的文件；补整局入口 (AC-16) / 不双写 (AC-17)、服务端计时 (AC-18)、TurnGate (AC-19)、VoiceStage / VoiceGate (AC-20)、狼聊 / 自由投票 / 警长 / 遗言 / 结果弹窗 / GameMenu 焦点 / RUL-22 / UI-5 / 契约 delta (AC-21 ~ AC-29)；总览 `15 / 8` → `29 / 23`，合计同步为 `344 / 258 / 6`。 |
-| **C-281** AC-9 布局 | 复核点实为：1100×800 下 `.seats` / `.seat__button` 为 0，原 e2e 只数两列即标「席位在侧栏」PASS。复核给出两条合规路径；本次采用「确认 `3d85f7d` 的菜单布局是既定界面，改写 AC-9 / e2e 名称与断言」（不恢复侧栏）。AC-9 现在要求 1100×800 两栏（`.app__side` 身份卡 + 菜单入口；`.feed` 发言流）、`<1024px` 单列、从「菜单（ESC）→ 席位」打开后 `.seats` 可见且 9 个 `.seat__button` 可键盘访问；e2e 同时断言未开菜单时 `.seats` count 0、打开后 9 个。旧的「至少两列」假绿断言已删。 |
+| **C-281** AC-9 布局 | 复核点实为：1100×800 下 `.seats` / `.seat__button` 为 0，原 e2e 只数两列即标「席位在侧栏」PASS。复核给出两条合规路径；本次采用「确认 `3d85f7d` 的菜单布局是既定界面，改写 AC-9 / e2e 名称与断言」（不恢复侧栏）。AC-9 现在要求 1100×800 两栏（`.app__side` 身份卡 + 菜单入口；`.feed` 发言流）、`<1024px` 单列、从「菜单（ESC）→ 席位」打开后 `.seats` 可见且 9 个 `.seat__button` 渲染。Round 8 C-284 已删去「可键盘访问」的错误措辞并补上 1023px 单列断言（见 §8.24）。e2e 同时断言未开菜单时 `.seats` count 0、打开后 9 个。旧的「至少两列」假绿断言已删。 |
 | **C-282** GameMenu 焦点 | `GameMenu` 增加 `dialogRef` / `restoreFocus`：`section[tabIndex=-1]` 打开即聚焦；window keydown 的 Tab / Shift+Tab 在对话框可聚焦控件间回绕；关闭（Escape / 关闭按钮 / backdrop）把焦点还给打开按钮。新增 `tests/client/game-menu.test.tsx`（初始焦点 / 双向循环 / Escape 还焦点）与 `tests/e2e/game.spec.ts` 真浏览器 Tab 路径。 |
 | **C-283** turnStatus 回归锁 | 新增 `tests/client/turn-status.test.tsx`：关键结果弹窗挡住输入时 `api.turnStatus` 报 `blocked`，点「知道了」后报 `ready`；语音舞台播放时 `blocked`，队列清空（点「下一条」）后 `ready`，断言调用序列 `blocked → ready → blocked → ready`。另补 `tests/client/settlement.test.tsx` 锁 RUL-22 的「时间到，正在…」与「刷新状态」。 |
 | **本轮改动文件** | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`RFCs/RFC-013-event-panel-spectator-and-truth-view.md`、`TEST-STRATEGY.md`、`RFCS.md`、`src/client/components/GameMenu.tsx`、`tests/client/game-menu.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/settlement.test.tsx`、`tests/server/game-loop.test.ts`、`tests/e2e/game.spec.ts`。 |
 | **验证（实跑）** | 见 §8.5。 |
 | **状态** | RFC-012 Status → `Implemented`（等待下一轮独立评审；本次不改 `reviews/`）。 |
+
+### 8.24 Round 8 阻塞修复（C-284，2026-12-17）
+
+> 按 lead 指令处理 Round 8 的唯一阻塞 C-284（lead 授权 review 给的两条路二选一）；不重开旧项，不改 `reviews/REVIEW-RFC-012.md` 结论，不启动独立评审。
+
+Round 8 指出新 AC-9 / §8.23 的「9 个 `.seat__button` … 可键盘访问」与生产相反：`App` 渲染的是 `<SeatGrid seats={board.seats} />`（不传 `onSelect`），`SeatGrid` 在 `onSelect === undefined` 时把 9 个按钮全部 `disabled`；席位面板是只读展示，不是选择器。本次采用 review 的处理路径 ①（删措辞、不把席位改成选择器）：
+
+| 项 | 处理 |
+|---|---|
+| **C-284** AC-9 措辞 | AC-9 删去「可键盘访问」，明确 9 个 `.seat__button` 渲染且各有可访问名称（`aria-label`）；席位只读，App 不传 `onSelect`，按钮 `disabled`。§8.23 的 C-281 行同步并指向本节。 |
+| **`<1024px` 单列** | 保留 AC-9 的这句话并补真浏览器断言：`tests/e2e/game.spec.ts` 新增 1023×800 用例，断言 `.app__main` 的 `gridTemplateColumns` 只有 1 列；1100×800 的两栏断言保留。 |
+| **TEST-STRATEGY** | AC-9 行同步为只读席位（`disabled` + `aria-label`）与 1023px 单列断言，删去「可键盘访问」措辞。 |
+| **AC-19 心跳（非阻塞）** | `tests/client/turn-status.test.tsx` 增加「blocked 期间每 5 秒重报心跳，转 ready 后停止」用例（假时钟 + 不自动收起的放逐结果弹窗），锁 `App.tsx` 的 `setInterval(report, 5_000)`。 |
+| **顺带清理** | `tests/e2e/game.spec.ts` 头注释的「1024px 侧栏」改为「1100px 两栏 / 1023px 单列」；`TEST-STRATEGY.md` 的「31 delta」笔误删除。 |
+| **本轮改动文件** | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`TEST-STRATEGY.md`、`RFCS.md`、`tests/client/turn-status.test.tsx`、`tests/e2e/game.spec.ts`。 |
+| **验证（实跑）** | 见本节下方。 |
+| **状态** | RFC-012 Status → `Implemented`（等待下一轮独立评审；本次不改 `reviews/`、不启动评审）。 |
+
+实跑（2026-12-17，工作树含本轮改动）：
+
+```
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm exec vitest run --project client tests/client/{turn-status,components,a11y,app,game-state,key-result}.test.tsx
+  → 6 files / 53 tests passed
+$ E2E_PORT=4321 pnpm exec playwright test tests/e2e/game.spec.ts -g "1100×800|1023px" --project=chromium
+  → 2 passed
+$ pnpm exec prettier --check tests/client/turn-status.test.tsx tests/e2e/game.spec.ts
+  → All matched files use Prettier code style!
+```
+
+反向探针（文件备份还原，未用 `git checkout` / `git restore`）：
+
+- **C-284 单列断言**：把 `.app__main` 的 `@media (min-width: 1024px)` 改成 1000px（重建）→ 1023px 用例 **1 failed**（`received 2`：`["280px","707px"]`）；还原后 CSS SHA-256 一致。
+- **AC-19 心跳锁**：把 `setInterval(report, 5_000)` 改成 `setInterval(report, 50_000)` → `turn-status.test.tsx` **1 failed / 2 passed**（`expected 1 to be greater than 1`）；还原后 `App.tsx` SHA-256 一致、3 passed。
