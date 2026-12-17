@@ -1598,3 +1598,135 @@ B-R9-1 的核心（相位回归）已按用户声明闭环：仓库里现在有�
 **状态**：RFC-011 → `Reviewed`。本轮没有 `git commit`；探针源码已从 `/tmp/howl-rfc011-r10-probes/backup/` 的文件备份恢复（**未用 `git checkout` / `git restore`**），四个文件 SHA-256 与探针前一致；没有临时探针测试残留；探针恢复后（写入本评审前）全量 **75 files / 643 tests** 绿、`git status --porcelain` 为空；随后只修改本文件与 `RFCS.md`。
 
 **Non-blocking**：`startSeat = 2` 的说明与实际 seed 13（`startSeat = 3`）不一致；`setTimeout(30)` 的时序启发式；helper 的 `HUNTER_SHOOT` actor 与 `REJECTED` 检查；缺少第一位发言者 / `SPEECH_SKIP` 的端到端变体（M-R10-4：只留相位的调用点回退全量仍绿）；`TEST-STRATEGY.md` 的 RFC-011 小节仍为 `proposed`；README 状态计数仍是旧值（C-114）。
+
+---
+
+## Round 11 — 2026-12-17（Spec changed 后的窄复核）
+
+> 被评审提交：`3f4b60e docs(review): RFC-010 reviewed after degradation and deadline fixes`；评审时 HEAD `3f4b60e`，工作树 clean。
+> 评审方式：全新上下文的 subagent `reviewer-rfc-011-r11`，只读仓库文件后实跑；本会话没有写过 RFC-011 的实现代码。
+> 结论：**Changes requested**（不能恢复 `Reviewed`）
+> 范围：按 lead 指令只核对导致 `Spec changed` 的**共享契约 / 玩家视图 delta**——RFC-018（`88feca0`，狼队限时聊天室与输入通道）、RFC-022（`1f9d752`，竞选 / 警徽输入）、CR-020（`64888a4`，`stale → null`、`TurnGate`）；并对照已经进入同一共享契约的 RUL-17 可配置计时（RFC-021）、RUL-19 / RFC-024 遗言、RFC-025 语音门闸与 27 phase / 18 action / 39 event。已关闭的 C-99 ~ C-115 以及 AC-3 / AC-4 的 D-5 界面顺延不重查；Round 10 的旧非阻塞项不重查。
+
+### 0. STEP 0 · 实跑门禁
+
+环境：macOS · Node `v22.22.2` · pnpm `10.33.0`；评审开始与每次探针恢复后 `git status --porcelain` 为空。
+
+```text
+$ pnpm typecheck      → exit 0
+$ pnpm lint           → exit 0
+$ pnpm format:check   → All matched files use Prettier code style!（exit 0）
+$ pnpm build          → exit 0
+
+$ pnpm test
+  unit+client: Test Files 124 passed (124) · Tests 1210 passed (1210)
+  meta:        Test Files 7 passed (7) · Tests 35 passed (35)
+  → exit 0
+
+$ pnpm test:e2e        → 21 passed (4.7m) · exit 0
+```
+
+共享契约实测：`tests/shared/domain.test.ts:46` PHASES = 27、`tests/shared/actions.test.ts:43` ACTION_TYPES = 18、`tests/shared/events.test.ts:146` GAME_EVENT_TYPES = 39。
+
+### 1. 本轮核对到的现行共享契约 / 玩家视图 delta
+
+| Delta | 现行事实（一手） | RFC-011 的跟进 |
+|---|---|---|
+| RFC-018 狼队限时聊天室 | `RULES.md:255` RUL-14；`src/server/orchestrator.ts:1593-1925` 的 `driveWolfChat` 多次读 `InputChannel`（轮询 `timeoutMs: 200, kind: 'action'`）；`src/server/routes/games.ts:541-547` 对 `WOLF_CHAT` / `WOLF_READY` 唤醒挂起输入；`src/server/channels/http.ts:77-80` 的 `action` 空超时返回 `timeout` 而不是 `skip` | 只在 §8 末尾补了一句「讨论阶段可多次 submit，`WOLF_READY` 会唤醒」（`RFCs/RFC-011…:300-303`）；§2–§5 无对应 AC，`WOLF_READY` 唤醒无回归锁（M-R11-1 全绿） |
+| RFC-022 竞选 / 警徽输入 | `RULES.md:251` RUL-18；`src/shared/project.ts` 新增 `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` 等投影字段；`src/server/routes/games.ts:567-588` 为 `SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER` 各加一条 `channels.submit` | 只在 §8 末尾补一句（`:305-307`）；除 `SHERIFF_SIGNUP` 外五条新兑现路径均无回归锁（M-R11-2 全绿） |
+| CR-020 `stale → null` / `TurnGate` | `RULES.md:247-248` RUL-22 / RUL-23；`src/server/orchestrator.ts:934-937` 的 `playerAction === null` 继续主循环、`:1266-1281` 的 stale 轮询、`:1286` 的 `turnGate.waitForReady(gateKey)`、`:1311-1331` 的 pause/resume；`src/server/channels/turn.ts` 的 `TurnGate`；`src/server/routes/games.ts:181-196` 用 `startedAtFor` 重置计时 | §8 末尾有一句（`:310-315`）；无 AC；`stale → null` 有锁（M-R11-5 2 failed / 2 passed），但 `TurnGate` 的 `runGame` 接线无锁（M-R11-4 全绿） |
+| RUL-17 可配置计时 / RFC-021 | `RULES.md:252`；`src/server/config/phase-timers.ts:32-50` 的 `daySpeechMs: 120_000`（`wolfChatMs: 100_000` / `wolfVoteMs: 20_000` / `lastWordsMs: 120_000`…）；主视图 `src/server/routes/games.ts:189-196` 用 `phaseTimer(..., startedAtOverride)`；`tests/server/phase-timer.test.ts:39` 期望 `DAY_SPEECH` 120 秒 | **§2.2 `:33` / AC-4 `:92` / Q-011-1 `:116` 仍写 60 秒**；Rules 头 `:5` 仍无 RUL-17；§2.3 `:44` 的 `InputChannel` 签名、`OutputChannel` 接口（`src/shared/channels.ts:17-23,50-55` 已新增 `InputPrompt.kind`、`thinking?` / `degraded?`）未同步；旧 `GET /api/games/:id/timer` 还返回 60（C-278） |
+| RFC-024 遗言 / RFC-025 语音门闸 | `RULES.md:250` RUL-19；`DAY_LAST_WORDS` 成为发言相位（`isPlayerPhase` / `isSpeechPhase`，`orchestrator.ts:284-333`）；`src/server/channels/voice.ts` 的 `VoiceGate`、`:1261` 的 `await deps.voiceGate?.waitForPlayback()`、`:1619` 的狼聊门闸 | RFC 正文仍只按「白天发言 + 60 秒」描述；§6 `:108` 仍写「不做语音识别与合成（F48 是 Won't）」，与已交付的 F60 / F65 / RFC-025、027 不符 |
+| 共享契约 | 27 phase / 18 action / 39 event；19 个 pending 值 + `null`（`src/shared/project.ts`） | RFC-011 的 §2 / §5 / §8.4 证据表未按现行契约回写 |
+
+### 2. 阻塞项
+
+#### B-R11-1 / C-274（阻塞）· RFC-011 的规范正文 / AC / Rules 头 / §8 仍是旧规格
+
+- `RFCs/RFC-011…:33`「倒计时 **60 秒**（`SPEECH_TIMEOUT_MS`，可通过配置覆盖）」、AC-4 `:92`「发言阶段有 60 秒倒计时」与 `RULES.md:252` RUL-17（默认 120 秒、全部可用环境变量覆盖）及 `src/server/config/phase-timers.ts:37`（`daySpeechMs: 120_000`）、`tests/server/phase-timer.test.ts:39` 直接冲突。`§2.2 :36` 的「空输入 → 弃权 / `SPEECH_SKIPPED`」也没有写现行路由的空 `SPEECH` 400 + `SPEECH_SKIP` 归一（`src/server/routes/games.ts:458-464`）。
+- `§2.3 :44` 的 `read(prompt: InputPrompt, timeoutMs: number)` 与现行 `src/shared/channels.ts:17-23`（`InputPrompt { seat; timeoutMs; kind: 'speech' | 'vote' | 'action' }`、`read(prompt: InputPrompt)`）不一致；`OutputChannel` 缺 `thinking?` / `degraded?`（`src/shared/channels.ts:50-55`）。`§2.3 :57` 只说「等玩家发言 / POST actions 兑现」，没有写现行路由会把多类被接受的 action（`routes:525-589`：VOTE / SELF_EXPOSE / WOLF_CHAT / WOLF_READY / SEER_CHECK / WITCH_ACT / HUNTER_SHOOT / 竞选 / 警徽等）交给挂起的输入、`WOLF_READY` 的唤醒、`HttpInputChannel` 的 pause/resume（`channels/http.ts:84-96`）、`TurnGate` / `VoiceGate`（`channels/turn.ts`、`channels/voice.ts`）以及 `stale → null`（`orchestrator.ts:934-937,1266-1281`）。`AC-9 :97` 仍只覆盖「`POST /actions` 的发言」。
+- `Rules` 头 `:5` 只有 `ARCH-1, SEC-4, SEC-5, UI-1, UI-2, UI-4, STYLE-2`，缺现在约束这条输入链的 RUL-14 / 15 / 17 / 18 / 19 / 22 / 23；`§4 :80` 仍说「刷新页面不会重置计时」而未写 RUL-23 的「可操作后起算」（`routes:181-196`）；`§6 :108` 仍写「不做语音识别与合成（F48 是 Won't）」，与已交付的 F60 / F65（RFC-025 / 027）相反。
+- `§8` 只追加了三小节（`:300-303` / `:305-307` / `:310-315`），其中 `:300` 的 `### 8.9 Spec changed` 与 `:215` 的 `### 8.9 Round 3` 编号碰撞；`§8.4` 的 AC 证据表 `:154-169` 仍是旧证据；`§8.6 :178-184` 仍写「`HttpInputChannel` 超时交空文本」的旧缺口。`§3` 的交付物 / 文件清单也没有 `channels/turn.ts`、`channels/voice.ts`、`channels/session.ts` 与新的测试。
+- 这不是措辞问题：按权威顺序 `RULES.md > RFC`，AC-4 / §2.2 的 60 秒已被 RUL-17 取代；**在正文 / AC / Rules 头 / §8 按现行 27-18-39 契约与 RUL-14/15/17/18/19/22/23 回写之前，不能恢复 `Reviewed`**。
+
+#### B-R11-2 / C-275（阻塞）· TEST-STRATEGY 的 RFC-011 小节仍是旧计划
+
+- `TEST-STRATEGY.md:400-414` 的 RFC-011 表仍是 14 条旧 AC：`AC 4、5、6、7` 写「60 秒倒计时」；计划文件 `tests/client/id-card.test.tsx`、`speech-input.test.tsx`、`tests/server/inject/current-speech.test.ts`、`tests/meta/dependency-direction.test.ts` 都不存在；`Exists?` 统一写 `existing: tests/server/{channels,speech,id-card,orchestrator}.test.ts`（同一个占位串，不是实际路径）；总览 `:125` 仍是 `14 | 7 | 0`。没有 120 秒可配置计时、`InputPrompt.kind`、RFC-018 / 022 的新输入相位、TurnGate / VoiceGate 或新路由兑现的测试行。
+- 这是 Round 1 就登记、从未关闭的 C-104 的延续；本轮因为 `Spec changed` 后规范变化把它**升级为阻塞**（新增编号 C-275），要求按现行 AC / 实际落地的 `tests/server/{channels,speech,id-card,orchestrator,turn-gate,voice-gate,sheriff-integration}.test.ts` 重写。
+
+#### B-R11-3 / C-276（阻塞）· 新增的输入通道兑现路径没有回归锁
+
+- **M-R11-1**：删掉 `src/server/routes/games.ts:545-547` 的 `WOLF_READY → channels.submit` → 全量 unit+client **124 files / 1210 tests 全绿**。RFC-011 `:302-303` 自己写的「`WOLF_READY` 会唤醒编排层的等待」没有任何测试会因它消失而变红。
+- **M-R11-2**：删掉 `routes/games.ts:541-543`（`WOLF_CHAT`）以及 `:570-588`（`SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER`）的 `channels.submit` → 全量 **124 / 1210 仍绿**。
+- **M-R11-3** 对照：删掉 `:567-569` 的 `SHERIFF_SIGNUP → channels.submit` → `tests/server/sheriff-integration.test.ts` **1 failed / 9 passed**（`:747-813` 的「SHERIFF_SIGNUP 提交后唤醒挂起通道」）。也就是说七条新兑现路径里只有一条有牙。
+- 这几条正是本次 `Spec changed` 说明点名的「输入通道新增用法」。要求为 `WOLF_CHAT` / `WOLF_READY` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER` 补路由级用例（先挂起 `channels.forGame(gameId).input.read(...)`，真实 `POST /actions` 接受后 promise 兑现；拒绝时不兑现），并让删掉对应 `channels.submit` 会红。
+
+#### B-R11-4 / C-277（阻塞）· RUL-23 的 `TurnGate` 接线没有回归锁
+
+- **M-R11-4**：删掉 `src/server/orchestrator.ts:1286` 的 `await deps.turnGate.waitForReady(gateKey);` → 全量 unit+client **124 / 1210 全绿**（首次运行 `tests/server/turn-gate.test.ts:78` 的 1ms 计时抖动 1 failed，隔离单跑 7/7 与全量复跑均绿；与本次改动无关）。
+- `turnGate` 只在 `src/server/game-loop.ts:76` 接线；`tests/` 里没有任何 `runGame(..., turnGate)` 用例（`grep turnGate tests` 零命中），只有 `tests/server/turn-gate.test.ts:5-89` 的 `TurnGate` 纯类测试和 `tests/server/voice-http.test.ts` 的路由校验。`GET /api/games/:id` 的 `startedAtFor` 覆盖（`routes:181-196`）与 `playerAction` 的 pause/resume 循环（`orchestrator.ts:1311-1331`）也都没有接线锁。
+- RUL-23「语音播完、阻塞弹窗关闭、输入区可操作后，服务端才放行并开始本轮倒计时」是 CR-020 的核心新规则，现在删掉编排层的门闸仍然全绿。要求补 `runGame` + `TurnGate` 的接线测试（blocked 时不调 `input.read`、ready 后才放行、计时从放行点起算），以及 pause/resume 的回归锁。`stale → null` 的回归锁已有牙（**M-R11-5**：把 `orchestrator.ts:934-937` 的 `continue` 改成 `break` → `tests/server/playtest-regressions.test.ts` **2 failed / 2 passed**），可作对照。
+
+#### B-R11-5 / C-278（阻塞）· 旧 `GET /api/games/:id/timer` 与 RUL-17 / 主视图的计时冲突
+
+- `src/server/routes/games.ts:347-364` 只对 `SHERIFF_TIMED_PHASES`（`:79-91`，含 `DAY_LAST_WORDS`，**不含 `DAY_PK_SPEECH` / `DAY_SPEECH` / 夜间**）走 `phaseTimer`；其余相位仍走 `remainingSeconds({ startedAt, now })` 且不传 `timeoutMs`，默认用 `src/shared/speech.ts:10` 的 `SPEECH_TIMEOUT_MS = 60_000`，也不读 `TurnGate.startedAtFor`。
+- **P-R11-T**（临时探针，已删除）：同一份刚进入 `DAY_SPEECH` 的记录，`GET /api/games/:id/timer` 返回 `{"phase":"DAY_SPEECH","remainingSeconds":60}`，而 `phaseTimer(record, 'DAY_SPEECH')` 返回 `{ totalSeconds:120, remainingSeconds:120 }`。`GET /api/games/:id` 的 `timer` 走后者（`routes:189-196`），于是**两条服务端接口对同一时刻给出 60 秒 vs 120 秒**。
+- `tests/server/speech.test.ts:225-227`（`<= 60`）与 `:302`（`first === 60`）仍把旧值锁成期望；`DAY_PK_SPEECH` 的 120 秒新相位也被漏在快路径之外。这是 RFC-011 AC-13 现在唯一可直接引用的服务端计时端点（`§8.11 :248` 自己交代），必须与 RUL-17 / CR-020 一起回写：要么全相位 `phaseTimer` + gate 覆盖并改测试，要么把端点显式 `deprecated` 并改 AC-13 的证据口径。
+
+### 3. 正向核对（本轮范围内一致的部分）
+
+- RUL-14 / RUL-17 / RUL-18 / RUL-19 / RUL-22 / RUL-23 的规范文本在 `RULES.md:247-255`，与代码的默认值（`phase-timers.ts:32-50`）、`InputPrompt.kind`（`shared/channels.ts:17-23`）、`driveWolfChat` 的多次读 + `WOLF_READY`（`orchestrator.ts:1593-1925`）、`TurnGate`（`channels/turn.ts`）、`VoiceGate`（`channels/voice.ts`）一致。
+- `SHERIFF_SIGNUP` 的路由兑现与 `pending` 查询有真实 `buildApp` + `POST /actions` 用例（`sheriff-integration.test.ts:747-813`）；删掉兑现会红（M-R11-3）。
+- `stale → null` 的编排分支有牙（M-R11-5）；`phaseTimer` 的 120 秒默认与 `startedAtOverride` 纯函数有测试（`phase-timer.test.ts:39,89-95`）。
+- 共享契约 27 / 18 / 39 与现行 `project()` 的 19 个 pending + `null` 一致（`tests/shared/*.test.ts`）。
+- 门禁见 §0 全绿。未发现新的投影泄漏或依赖方向回归（沿用已通过的 RFC-007 / RFC-011 旧判，不重查）。
+
+### 4. 变异探针 / 临时探针与恢复
+
+全部探针从 `/tmp/rfc011-r11-probes/backup/` 的**文件备份**恢复（**未用 `git checkout` / `git restore`**）。探针前源码 / 测试 SHA-256：
+
+```text
+6c8f52779b6b8bbdb555e841250058dab0ea65ad7261f4c015daf6d69aad3bc8  src/server/routes/games.ts
+7243aaf9dd24b5d4bb79db24023b977b32a9a6f3692f545b78dcd20e03f37ecd  src/server/orchestrator.ts
+00dbeac2f7ed9682e5524b69858269763816278788a6fb075b5b552b1f1646bd  src/server/channels/http.ts
+1e7bd16c26e6465c1e636e0f2891f40948c9b3db3280d432f52b287286758a81  src/server/channels/turn.ts
+7ee1a935c5a6295175f637e9ce245b12c82d754fd43cddab502c446930d58bc9  tests/server/sheriff-integration.test.ts
+```
+
+逐个恢复后 `shasum -a 256 -c` 五个 `OK`；临时探针测试 `tests/server/zz-r11-probe.test.ts` 已删除；`git status --porcelain` 为空；没有 `git commit`。
+
+| 探针 | 注入 / 场景 | 结果 | 证明 |
+|---|---|---|---|
+| **M-R11-1** | 删 `routes/games.ts:545-547` 的 `WOLF_READY → channels.submit` | 全量 unit+client **124 / 1210 全绿** | `WOLF_READY` 唤醒挂起输入无回归锁 |
+| **M-R11-2** | 删 `WOLF_CHAT` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER` 的 `channels.submit`（5 个块） | 全量 **124 / 1210 全绿** | 五条新兑现路径无回归锁 |
+| **M-R11-3** | 删 `SHERIFF_SIGNUP → channels.submit` | `sheriff-integration.test.ts` **1 failed / 9 passed**（`:747`） | 只有这一条新兑现路径有牙 |
+| **M-R11-4** | 删 `orchestrator.ts:1286` 的 `await deps.turnGate.waitForReady(gateKey);` | 全量 **124 / 1210 全绿**（首次 1 条无关 1ms 抖动，隔离与复跑绿） | RUL-23 的 `TurnGate` 接线无回归锁 |
+| **M-R11-5** | 把 `orchestrator.ts:934-937` 的 `if (playerResult === null) continue;` 改成 `break;` | `playtest-regressions.test.ts` **2 failed / 2 passed** | CR-020 的 `stale → null` 回归锁有牙（对照） |
+| **P-R11-T** | 刚进入 `DAY_SPEECH` 的记录分别读旧 `/timer` 与 `phaseTimer` | 旧端点 **60** vs `phaseTimer` **120** | 两个服务端计时口径不一致（C-278） |
+
+### 5. 五个维度（本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **NEEDS WORK** | RFC-011 §1–§7 / AC / Rules 头 / §8 与现行共享契约、RULES、代码不一致（C-274）；AC-4 / §2.2 的 60 秒与 RUL-17 冲突；新输入相位 / 通道兑现没有进 AC。 |
+| 2. RULES COMPLIANCE | **NEEDS WORK** | RUL-14/15/17/18/19/22/23 已生效，但 RFC 未引用 RUL-17/23 的计时与门闸口径；旧 `/timer` 返回 60（C-278）；TEST-STRATEGY 仍是旧计划（C-275）。 |
+| 3. SECURITY | **PASS（范围内）** | 本轮 delta 没有新的投影泄漏 / 越权路径；`SHERIFF_SIGNUP` 路由测试断言响应只含观察者可见事件。旧 SEC 项不重查。 |
+| 4. PERFORMANCE | **N/A** | 本轮是共享契约 / 文档与已有接线，未引入新的网络或计算热路径。 |
+| 5. MAINTAINABILITY | **NEEDS WORK** | 新通道兑现与 TurnGate 接线的回归锁缺位（C-276 / C-277）；文档旧口径与重复 §8.9 编号需清。 |
+
+### 6. 结论
+
+**Overall Risk Level: Medium。**
+
+现行 RULES、核心代码与 27 / 18 / 39 共享契约本身一致，门禁全绿（unit+client 124 / 1210 + meta 7 / 35、e2e 21 passed）；`stale → null` 分支有牙，`SHERIFF_SIGNUP` 的通道兑现也有牙。但 RFC-011 的规范正文 / AC / Rules 头 / §8 仍是 60 秒时代与「只有发言」的旧契约，TEST-STRATEGY 的 RFC-011 小节仍全是旧计划，且本次 `Spec changed` 明确点名的多条新输入兑现路径与 RUL-23 的 `TurnGate` 接线删掉后全量 124 / 1210 仍绿，旧 `/timer` 还与 RUL-17 的 120 秒口径直接冲突（60 vs 120 实测）。**不能恢复 `Reviewed`，RFC-011 → `Changes requested`。**
+
+**Blocking Issues**：C-274（RFC-011 正文 / AC / Rules 头 / §8 未同步现行契约）、C-275（TEST-STRATEGY RFC-011 旧计划）、C-276（新通道兑现无回归锁：M-R11-1 / M-R11-2）、C-277（TurnGate 接线无回归锁：M-R11-4）、C-278（旧 `/timer` 60 秒 vs `phaseTimer` 120 秒）。
+
+**Improvement Suggestions（非阻塞）**：
+- 顺手清理 `§8.4` 旧证据表、`§8.6` 的「超时交空文本」旧缺口，以及 `§8.9` 的重复节号。
+- `TEST-STRATEGY` 重写时把 `Exists?` 按实际文件回填（如 `tests/server/sheriff-integration.test.ts`、`tests/server/turn-gate.test.ts`、`tests/server/phase-timer.test.ts`），并把 AC-3 / AC-4 的 D-5 顺延标明。
+- 旧 `/timer` 若保留，建议只作 `GET /api/games/:id` 的别名或显式 deprecated；客户端当前不消费它。
+
+**状态**：RFC-011 → `Changes requested`。本轮没有 `git commit`；探针源码已从 `/tmp/rfc011-r11-probes/backup/` 的文件备份恢复，五个文件 SHA-256 与探针前一致（`shasum -c` 全 `OK`），临时探针已删除，`git status --porcelain` 为空；随后只修改本文件与 `RFCS.md`。
+
+**Non-blocking**：§8.4 旧证据表 / §8.6 旧缺口与重复 §8.9（并入 C-274 的文档要求）；Round 10 的旧非阻塞项（`startSeat=2` 说明、`setTimeout(30)`、helper 的 `HUNTER_SHOOT` actor、第一位发言者 e2e、README 计数）本轮未重查、未代改。
