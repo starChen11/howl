@@ -2714,3 +2714,258 @@ $ pnpm test:e2e → 8 passed
 ```
 
 **状态**：RFC-012 → **`Reviewed`**。
+
+## Round 7 -- 2026-12-17
+
+> 评审方式：全新上下文 subagent，只读仓库文件；本会话没有写过 RFC-012 的实现代码。
+> 评审时 HEAD `4385b37`，工作树 clean。
+> 结论：**Changes requested**（5 条阻塞：C-279 ~ C-283，见下表）。
+>
+> **本轮范围（按 lead 指令的窄复核）**：Round 6 的 `840916f` 之后，`88feca0`
+> （RFC-018 狼队聊天室）把 RFC-012 置为 `Spec changed`；此后 RFC-018 / 019 / 020 / 021 /
+> 022 / 024 / 025 / 026 / 027、CR-020 / 021 与 RFC-011 的通道 / 计时更新都没有再经过
+> RFC-012 评审。本轮只核对与 **UI / 通道 / 舞台** 相关的这些 delta：服务端权威计时与
+> TurnGate / VoiceGate、狼队聊天室与自由投票、警长 UI、遗言、Galgame 语音舞台、
+> 关键结果弹窗、设置菜单及 CR-020 / 021 的界面修复。Round 1 ~ 6 已关闭的 C-116 ~ C-133
+> 与 C-127 / C-133 的旧结论**不重查**；旧的非阻塞项不重新裁决（但旧问题若被本轮
+> delta 变成事实冲突，仍按本轮当前规格记录）。
+
+---
+
+### 0. STEP 0 · 实跑门禁
+
+环境：macOS · Node `v22.22.2` · pnpm `10.33.0` · HEAD `4385b37` · 评审开始时工作树 clean。
+
+```text
+$ pnpm typecheck                         → TYPECHECK_EXIT=0
+$ pnpm lint                              → LINT_EXIT=0
+$ pnpm format:check                      → All matched files use Prettier code style! / FORMAT_EXIT=0
+$ pnpm build                             → BUILD_EXIT=0
+$ pnpm test
+  Test Files  125 passed (125)
+       Tests  1217 passed (1217)
+  Test Files  7 passed (7)
+       Tests  35 passed (35)             → TEST_EXIT=0
+$ E2E_PORT=4231 pnpm test:e2e            → 21 passed (4.7m) / E2E_EXIT=0
+$ pnpm exec vitest run --project unit --coverage → COVERAGE_EXIT=0
+```
+
+产品类型仍为 `PRD.md` §Product Type 的 **game（主）+ web app（交付形态）**；沿用 Round 1 ~ 6
+的检查口径。平台认证、移动 App、SEO 等不适用的维度跳过。
+
+### 1. 本轮登记（先看这张表）
+
+| # | 判定 | 证据摘要 |
+|---|---|---|
+| **C-279** | **Open（阻塞）** | RFC-012 的 §1 ~ §7 / AC / Rules 头仍停在 Round 6 之前；`git diff --stat 840916f..HEAD` 对该 RFC 只有 **76 insertions / 1 deletion**，全部是 §8 末尾追加的笔记。正文反而有多处与现行 RULES / 代码相反的陈述（50 秒、10 秒、每狼一句、空 `WOLF_CHAT` 推进、投票 UI 未做）。 |
+| **C-280** | **Open（阻塞）** | `TEST-STRATEGY.md:424-437` 的 RFC-012 小节仍是旧计划：6 个 `tests/e2e/{terms,onboarding,order,responsive,keyboard,a11y}.spec.ts` 全不存在，却标 `existing`；没有整局入口 / 不双写 / 新 UI / TurnGate / VoiceStage 的行；`:126` 仍写 15 AC / 8 行。 |
+| **C-281** | **Open（阻塞）** | 1100×800 真浏览器：`.app__main` 仍是两列（`280px 784px`），但 `.seats` / `.seat__button` 数均为 **0**——席位列表已经被收进 ESC 菜单，不再在侧栏。AC-9「席位列表为侧栏」失败；`game.spec.ts:37-48` 只数列数，仍绿（假绿）。 |
+| **C-282** | **Open（阻塞）** | `GameMenu` 的 `role="dialog" aria-modal="true"` 打开后不聚焦到内部，也没有焦点约束 / 初始焦点。1100×800 实测：打开后 activeElement 仍是对话框外的「菜单（ESC）」；Tab 第 1 次到背景的「公开发言」，第 2 次到「狼队讨论」。违反 A11Y-1 / AC-11，且没有覆盖该路径的键盘测试。 |
+| **C-283** | **Open（阻塞，测试）** | `App.tsx:172-184` 的 `turnStatus` 客户端接线没有任何回归锁。M-R7-1 把 `:178` 的 `api.turnStatus(...)` 调用删成注释后，unit+client **125 files / 1217 tests 全绿**，`pnpm test:e2e` **21 passed** 也全绿。RUL-23 的「阻塞弹窗 / 语音结束后才开始回合计时」客户端一半可以从生产凭空消失而 CI 全绿。 |
+
+### 2. RFC 正文 / RULES 对账（C-279）
+
+Round 6 之后的 RFC-012 追加笔记没有回写正文。几个可直接证伪的冲突：
+
+1. **规则头过期**：`RFCs/RFC-012-game-ui-onboarding-and-responsive.md:5` 仍只列
+   `UI-2, UI-3, UI-4, A11Y-1..4`；现行 `RULES.md:182` 新增了 **UI-5**，`RULES.md:245-256`
+   的 **RUL-14 / RUL-17 / RUL-18 / RUL-19 / RUL-20 / RUL-21 / RUL-22 / RUL-23** 以及
+   `TurnGate` / `VoiceGate` 均未出现在 RFC-012。正文检索 `RUL-14 .. RUL-23`、`UI-5`、
+   `TurnGate`、`VoiceGate`、`VoiceStage`、`警长`、`遗言` 全部 **0 命中**。
+2. **60 秒、50/10 秒都是旧数字**：§8.12 `:290`、§8.14 `:312` 还让代码等 **60 秒**；
+   §8.15 `:316-317` 写聊天室 **50 秒** / 投票 **10 秒** / `?fast=1` 为 5 秒。
+   现行 RUL-17 与 `src/server/config/phase-timers.ts:31-50` 是 **100 秒狼聊 / 20 秒狼票 /
+   120 秒其余**；`tests/server/phase-timer.test.ts:33-53` 逐个锁 100 / 20 / 120；
+   准备门槛由 `App.tsx:818` 按 `ai.mode === 'scripted' ? 5 : 30` 判定，不是 URL 参数。
+3. **「每名狼每晚只能说一句」「空 WOLF_CHAT 也会推进」是现行规则的相反面**：
+   §8.13 `:299` 与 §8.12 `:284` 仍这样写；RUL-14（`RULES.md:255`）允许**任意多条**聊天，
+   `WOLF_READY` 才是准备，且 `src/server/routes/games.ts:457-464` 对空白 `WOLF_CHAT`
+   返回 **400 `EMPTY_WOLF_CHAT`**（`tests/server/strengthen.test.ts` 有锁）。
+4. **布局 / 交付物已不是当前实现**：§2.1 `:21-27` 仍是「主区 = 席位列表 + 发言流」，
+   但 `App.tsx:647-666` 的主区是 `IdCard + 菜单按钮` 的 `.app__side` 和 `SpeechFeed`；
+   `SeatGrid` 只在 `GameMenu` 的内部（`App.tsx:937`，`GameMenu.tsx:44` 未打开直接
+   `return null`）。§3 `:64-75` 的交付物没有 `IdCard` / `NightAction` / `VoteInput` /
+   `SheriffPanel` / `VoiceStage` / `GameMenu` / `ResultModal` / `SelfExposeButton` 等
+   现行真实文件；§8.6 `:191` 仍写「投票 UI 目前只有发言输入…RFC-013」，与现在的
+   `VoteInput` + e2e 投票路径相反。
+5. **AC 没有接收 delta**：§5 `:84-102` 仍是原先 16 个编号（15 重复，实际 17 条），
+   没有狼聊 / 警长 / 遗言 / 语音舞台 / 服务端计时 / 门闸 / 结果弹窗 / 设置菜单；
+   §8.4 `:153-173` 的「逐条 PASS」仍是早期 79/671 时代的证据，例如 AC-9 仍写 PASS，
+   而本轮真机已证明 AC-9 不成立（C-281）。
+
+**处理**：按现行 27 phase / 18 action / 39 event 与 RUL-14/17/18/19/20/21/22/23 / UI-5
+重写 §1 ~ §5（含交付物、AC 与 Rules 头），§8.4 的 PASS 表改为当前证据；把 §8 里
+50/10 秒、每狼一句、60 秒、空 WOLF_CHAT 等旧笔记标为历史或改写成现行口径，并整理
+`### 9.x` 与无编号标题。否则不能以「UI 已实现」恢复 `Reviewed`。
+
+### 3. TEST-STRATEGY RFC-012 小节（C-280）
+
+`TEST-STRATEGY.md:424-437` 的 8 行计划仍写 6 个**不存在**的文件名：
+
+```text
+tests/e2e/terms.spec.ts       NO
+tests/e2e/onboarding.spec.ts  NO
+tests/e2e/order.spec.ts       NO
+tests/e2e/responsive.spec.ts  NO
+tests/e2e/keyboard.spec.ts    NO
+tests/e2e/a11y.spec.ts        NO
+```
+
+每行的 `Exists?` 却统一写 `existing: tests/client + tests/e2e`，没有任何一行真正指向
+现行 `tests/client/{shoot,sheriff,last-words,voice-stage,key-result,playtest-ui}.test.tsx`
+或 `tests/client/app.test.tsx`；也没有 RFC-012 的 AC-15（整局入口）/ AC-16（不双写）
+测试行，以及对 TurnGate / VoiceGate / `autoAdvance` / 设置菜单 / `GameMenu` 键盘路径的
+覆盖。总览 `:126` 仍写「15 AC / 8 计划测试行 / 2 人工」，与 RFC-012 现有的 17 条
+编号（仍含一条重复的 15）和本轮的 delta 不一致。
+
+这不是重开旧 C-131：旧的 `proposed` 问题此前被记为非阻塞；本轮「Spec changed」以后
+目录与 AC 又扩大了这么多，旧计划在验收时已经无法作为 TEST-1 的计划，必须在
+`TEST-STRATEGY.md` 的 RFC-012 小节重写，回填真实存在的文件并加现行 AC / delta 行。
+
+### 4. 真浏览器探针（C-281 / C-282）
+
+用临时 Playwright spec（运行后已删除）在 1100×800、`/?seed=13` 上观察，结果：
+
+```text
+PROBE_LAYOUT {"columns":"280px 784px","seatsCount":0,"seatButtons":0,
+              "sideText":"你的身份1 号 · 狼人… 菜单（ESC）"}
+
+PROBE_MENU_OPEN {"dialog":true,"active":"BUTTON:菜单（ESC）","activeInsideDialog":false}
+PROBE_MENU_TAB1 {"active":"BUTTON:公开发言","activeInsideDialog":false}
+PROBE_MENU_TAB2 {"active":"BUTTON:狼队讨论 仅狼可见","activeInsideDialog":false}
+```
+
+- **AC-9 / §2.4、§2.3 的席位可视化**：`App.tsx:647-666` 的 `.app__main` 只有侧栏
+  `IdCard + 菜单按钮` 和 `SpeechFeed`；`SeatGrid` 仅在 `GameMenu` 的「席位」tab 内。
+  未打开菜单时页面没有任何 `.seats` / `.seat__button`。`game.spec.ts:37-48` 只看
+  `gridTemplateColumns.split(' ').length >= 2`，因此两列仍然是 IdCard + feed 时也会通过；
+  测试标题「席位在侧栏」与实际不符。
+  处理：恢复 1024px 的席位侧栏并让 e2e 断言真实席位；若这是有意的新布局，则必须走
+  规格变更并改写 AC-9、e2e 名称与断言，不能保留「席位在侧栏 PASS」。
+- **A11Y-1 / AC-11**：`GameMenu.tsx:44-52` 的 `role="dialog" aria-modal="true"` 没有
+  `useRef` / `useEffect` 来做初始焦点或 Tab 循环，也没有 `inert` / 焦点约束；打开后
+  焦点仍在菜单外，Tab 穿到背景的发言 tab。给对话框补初始焦点、焦点陷阱、关闭后恢复
+  焦点，并补一条真浏览器 Tab 路径回归锁（现有 `GameMenu` 测试都只是 mouse click）。
+
+### 5. 通道 / 舞台接线（C-283 与正向确认）
+
+**正向**：本轮 delta 的底层规则 / 服务端测试与代码彼此一致，未发现新的信息泄漏：
+`phase-timers.ts:31-50` 与 `phase-timer.test.ts` 的 100 / 20 / 120 一致；
+RUL-15 / RUL-18 / RUL-19 / RUL-20 / RUL-21 / RUL-22 / RUL-23 的服务端路径有
+`wolf-chat-room` / `sheriff-integration` / `last-words` / `turn-gate` / `voice-gate` /
+`voice-visibility` 等现有测试；`tests/client/voice-stage.test.tsx`、`shoot.test.tsx`、
+`sheriff.test.tsx`、`last-words.test.tsx`、`key-result.test.tsx` 均存在并通过。
+本轮不重查这些 RFC 的已 Reviewed 结论。
+
+**客户端 → TurnGate 的接线仍无永久锁**（这是一个真实的新 delta，不是旧 C-133）：
+
+- `App.tsx:172-184` 是唯一生产 `api.turnStatus` 调用点（`api.turnStatus` 的 `src/` 调用者
+  可用 `grep -rn "turnStatus" src` 核对；`tests/client` 只有 `playtest-ui.test.tsx:125,205`
+  的两个假 client stub，没有任何断言）。
+- **M-R7-1**：将 `App.tsx:178` 的
+  `if (typeof api.turnStatus === 'function') void api.turnStatus(gameId, status);`
+  改为注释；`pnpm exec vitest run --project unit --project client --maxWorkers=2` →
+  **125 files / 1217 tests passed**；`E2E_PORT=4233 pnpm test:e2e` → **21 passed**。
+  恢复后 `App.tsx` 的 SHA-256 与探针前一致（见 §6）。
+- 为什么假绿：`tests/server/turn-gate.test.ts:131-262` 只覆盖服务端 `runGame + TurnGate`；
+  `tests/e2e/helpers.ts:216` 的 API 辅助直接 `POST /turn {status:'ready'}`，且
+  `TurnGate` 的 `initialTimeoutMs=1_000` 会在没有客户端上报时自行放行——e2e 没等
+  客户端真的报 blocked / ready。`App.tsx:176` 的 `blockingOpen || voiceActive ? 'blocked' : 'ready'`
+  没有测试保护。删掉后玩家在语音 / 结果弹窗挡住时仍会走服务端 1 秒放行，开始消耗
+  120 秒回合，违反 RUL-23 / RFC-025 AC4。
+- 处理：加 App 级（假 `ApiClient`、可控 voice/result 状态）回归锁：`pending` 时
+  阻塞态报 `blocked`，关闭弹窗 / 语音结束再报 `ready`；若可，e2e 不再由 helper 直接
+  POST ready，而让 UI 自己完成门闸。至少加「删掉 `turnStatus` 调用会红」的用例。
+
+额外非阻塞观察：**M-R7-2** 把 `App.tsx:677` 的 `autoAdvance={autoAdvance}` 删掉后，
+unit+client 仍 **125 files / 1217 tests** 全绿。`VoiceStage` 组件测试和设置菜单的
+checkbox 测试分别成立，但 App 把设置值传给舞台的那一层没有集成锁，未来删掉属性时
+「关闭自动推进」会静默失效。建议补一条 App 级（打开设置关掉后渲染 VoiceStage 的
+`autoAdvance=false`）用例。本轮未跑这组 e2e，不将其判为阻塞。
+
+### 6. 探针恢复与干净状态
+
+探针备份：`/tmp/howl-rfc012-r7-probes/backup/App.tsx`。恢复用文件拷贝（**未用
+`git checkout` / `git restore`**），未创建永久测试文件，临时 Playwright spec 已删除。
+
+```text
+$ shasum -a 256 -c /tmp/howl-rfc012-r7-probes/backup/App.tsx.sha256
+src/client/App.tsx: OK
+$ git diff --exit-code -- src/client/App.tsx → 0
+$ git status --porcelain=v1 → 空
+$ head: 077ce13487fc8e85200f78de5d0e39254cb9c0553e4a0ab4880ffc730aeebb55  src/client/App.tsx
+```
+
+没有 `git commit`。恢复后门禁结果即 §0（`pnpm test` 125/1217 + meta 7/35；e2e 21）。
+
+### 7. 五个维度（本轮窄范围）
+
+#### RFC ADHERENCE — **FAIL**
+
+- C-279：§1 ~ §7 / AC / Rules 头未接收 Spec changed 的 UI / 通道 / 舞台 delta；
+  §8 笔记内仍有当前 RULES 的反面（50 / 10 秒、每狼一句、空 `WOLF_CHAT`、60 秒）。
+- C-281：AC-9 的「>=1024 席位为侧栏」在 1100×800 实测失败且 e2e 假绿。
+- C-282：AC-11 / A11Y-1 的键盘可达性在 `GameMenu` 模态上实现错误。
+- `VoiceStage`、警长、遗言、夜间输入等本体组件 / 测试有，但未被 RFC-012 的验收
+  文字接收；已关闭的 C-116 ~ C-133 旧结论不重开。
+
+#### RULES COMPLIANCE — **FAIL**
+
+- **A11Y-1 / AC-11**：`GameMenu.tsx:44-52` 的 `aria-modal` 对话框打开后焦点不在它
+  内部，Tab 进入背景（C-282）。
+- **TEST-1 / RUL-23**：`App.tsx:176-183` 的 blocked / ready 客户端门闸没有回归锁
+  （C-283，M-R7-1）；RFC-012 没有把新 RULES / AC 写进去（C-279）。
+- **DOC-1**：§8 的旧数字 / 旧行为与现行代码相冲突，而且没有更改说明。
+- UI-1 / SEC-5 本轮未发现新的投影泄漏；`VoiceStage` / `wolfVoteOpen` 的可见性旧测试
+  继续通过（本轮按 narrow scope 不重测 RFC-025/019 的旧结论）。
+
+#### SECURITY — **PASS（本轮范围）**
+
+- 本轮新增的 UI / 舞台路径仍只消费 `project()` 的 `safeView` / `privateEvents`；
+  没发现越过投影的可见字段；`tests/server/strengthen.test.ts` / `voice-visibility`
+  等既有保护仍在。C-283 是门闸测试缺口，不是信息泄漏。
+
+#### PERFORMANCE — **NEEDS WORK（非阻塞）**
+
+- `App.tsx:198-209` 的轮询由早期的 1 秒改为 **150ms** 一次 `GET /api/games/:id`，
+  每次服务端 `project()` 全量重放事件；SSE 同时存在。长局下这是比 Round 1 更重的
+  重复计算。建议恢复到按需 / 降频，或由 SSE/`timer` 驱动，本轮没有测出 Must
+  级别失败，故非阻塞。
+
+#### MAINTAINABILITY — **NEEDS WORK**
+
+- `App.tsx` 已 1111 行（`STYLE-6` 400 行上限）；新功能叠在一个函数上，设置
+  `autoAdvance` 的 App 接线没有集成锁（M-R7-2 的非阻塞观察）。
+- `RFC-012` 的 §8 用 `### 9.x` 夹在 §8.17 后面，若干标题没有编号；`§8.4` 的
+  PASS 表、RFC 的 AC 编号重复（两条 15）等旧文档债仍在。
+- 但这些不是新开的额外阻塞，主要收敛在 C-279 / C-280。
+
+### 8. 结论
+
+**Overall Risk Level: High（本轮 Spec changed 后）。**
+
+底层新 UI 组件、RUL-14..23 的服务端路径和大量测试都真实存在，gate 21/21 也通过；
+但 RFC-012 的规范正文还停留在 Round 6 之前的「三段式 UI + 旧 timer」规格，
+TEST-STRATEGY 的 RFC-012 小节还指向六个不存在的文件，且真正的桌面席位布局与
+模态键盘焦点已经和 AC-9 / AC-11 冲突。客户端 TurnGate 接线也可以被删除后全量
+测试仍绿。**当前不能恢复 `Reviewed`；Status = `Changes requested`。**
+
+**Blocking Issues（必须修复后才能恢复 Reviewed）**
+
+1. **C-279**：同步 RFC-012 §1 ~ §5 / AC / Rules 头与现行 RULES / 代码的 UI、通道、
+   舞台 delta；§8 的旧数字改为现行或标历史。
+2. **C-280**：重写 `TEST-STRATEGY.md:424-437`，回填真实测试文件 / 新 AC，校正 `:126`
+   总览。
+3. **C-281**：恢复 AC-9 的桌面席位侧栏并让 e2e 断言真实席位，或走规格变更改
+   AC-9 与测试（当前 1100×800 实测席位数为 0）。
+4. **C-282**：`GameMenu` 模态补初始焦点 / 焦点陷阱 / 关闭恢复焦点，补键盘 e2e；
+   当前 Tab 进入背景。
+5. **C-283**：补 `App` 的 TurnGate `blocked → ready` 客户端接线回归锁（M-R7-1
+   删 `turnStatus` 调用后全量测试 + e2e 仍全绿）。
+
+**Improvement Suggestions（非阻塞）**
+
+- 补 App 到 `VoiceStage` 的 `autoAdvance` 接线测试（M-R7-2）。
+- 将 `App` 的 150ms 全量轮询降频或改为 SSE / timer 驱动。
+- `VoiceStage` 的 Escape 同时被 `App` 全局菜单监听使用，建议分离键位，避免舞台
+  Escape 推进与菜单切换同时发生（本轮未做真浏览器断言，仅从事件监听代码观察）。
