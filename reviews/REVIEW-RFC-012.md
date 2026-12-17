@@ -2969,3 +2969,187 @@ TEST-STRATEGY 的 RFC-012 小节还指向六个不存在的文件，且真正的
 - 将 `App` 的 150ms 全量轮询降频或改为 SSE / timer 驱动。
 - `VoiceStage` 的 Escape 同时被 `App` 全局菜单监听使用，建议分离键位，避免舞台
   Escape 推进与菜单切换同时发生（本轮未做真浏览器断言，仅从事件监听代码观察）。
+
+---
+
+## Round 8 -- 2026-12-17
+
+> 评审方式：全新上下文 subagent，只读仓库文件；本会话没有写过 RFC-012 的实现代码。
+> 评审时 HEAD `91e678f`，工作树 clean。
+> 结论：**Changes requested**（C-279 / C-280 / C-282 / C-283 闭合；C-281 的布局改口径
+> 方向合理且有牙，但新 AC-9 夹带一条不成立的「可键盘访问」→ 新阻塞 C-284）。
+>
+> **本轮范围（按 lead 指令的窄复核）**：只逐条复核 Round 7 的 C-279 ~ C-283 在
+> `91e678f` 是否闭合、是否引入回归。Round 1 ~ 6 已关闭项与 Round 7 之前已通过项不重查。
+
+### 0. STEP 0 · 实跑门禁
+
+环境：macOS · Node `v22.22.2` · pnpm `10.33.0` · HEAD `91e678f` · 评审开始时工作树 clean。
+
+```text
+$ pnpm typecheck                       → TYPECHECK_EXIT=0
+$ pnpm lint                            → LINT_EXIT=0
+$ pnpm format:check                    → All matched files use Prettier code style! / FORMAT_EXIT=0
+$ pnpm build                           → BUILD_EXIT=0
+$ pnpm test
+  Test Files  128 passed (128)
+       Tests  1223 passed (1223)
+  Test Files  7 passed (7)
+       Tests  35 passed (35)             → TEST_EXIT=0
+$ E2E_PORT=4242 pnpm test:e2e           → 22 passed (4.7m) / E2E_EXIT=0
+```
+
+### 1. 本轮登记
+
+| # | 判定 | 证据摘要 |
+|---|---|---|
+| **C-279** | **Closed** | RFC-012 的 Rules 头补了 `ARCH-9 / SEC-5 / UI-1 ~ UI-5 / A11Y-1 ~ 4 / RUL-14 ~ RUL-23`；§1 ~ §5 按 27 phase / 18 action / 39 event 重写（`tests/shared/{domain,actions,events}.test.ts` 的 `toHaveLength` 分别 27 / 18 / 39）；AC 1 ~ 29 连续不重复；50 / 10 / 60 秒与「每狼一句」已标历史并指向 §2.7 / RUL-17，`phase-timers.ts:32-50` 的 100 / 20 / 120 与 `routes/games.ts:461` 的 `400 EMPTY_WOLF_CHAT` 对得上。 |
+| **C-280** | **Closed** | `TEST-STRATEGY.md:424-457` 的 RFC-012 小节已重写：23 条数据行、覆盖 AC 1 ~ 29（逐行核对无漏号）；被引用的测试文件逐个 `test -f` 都存在；6 个不存在的 `terms/onboarding/order/responsive/keyboard/a11y` e2e 名已删；总览 `:126` 由 15 / 8 改 29 / 23，逐行求和与合计 344 / 258 一致。 |
+| **C-281** | **部分闭合** | 布局改口径**方向合理**（PRD FR-23 / FEATURES F26 只要求发言顺序可视化，未要求席位常驻侧栏；`3d85f7d` 起的「身份卡 + 菜单」两栏已在主线）；新 e2e 把断言落到真实 DOM，**不是假绿**（M-R8-4 / M-R8-5 都红）。但改写的 AC-9（`:127`）新写了「9 个 `.seat__button` 渲染**并可键盘访问**」——生产里 9 / 9 是 disabled，Tab 永远到不了（P-R8-1），也没有测试 → **C-284**。 |
+| **C-282** | **Closed** | `GameMenu.tsx:34,49,56-83,91-92` 加 `dialogRef` / `restoreFocus` / `tabIndex=-1` / Tab 双向回绕；`tests/client/game-menu.test.tsx` 3 tests 与 e2e「ESC 菜单」都带牙：删 `dialogRef.current?.focus()` → 2 failed / 1 passed（M-R8-2）；e2e 关掉 Tab 陷阱 → 1 failed「Tab 焦点逃出了 aria-modal 对话框」（M-R8-3）；Escape 关闭后焦点回到「菜单（ESC）」。 |
+| **C-283** | **Closed** | `tests/client/turn-status.test.tsx` 两条 App 级用例：结果弹窗挡着 `blocked` → 点「知道了」`ready`；语音舞台 `blocked` → 「下一条」清空队列 `ready`，调用序列 `blocked → ready → blocked → ready`。M-R8-1 把 `App.tsx:178` 的 `api.turnStatus(...)` 换成 `void status;` → **2 failed / 2**（`expected [] to include 'blocked'` / `expected undefined to be 'ready'`）。 |
+| **C-284** | **Open（阻塞，新）** | AC-9 / §8.23 的「9 个 `.seat__button` … 可键盘访问」不成立：`App.tsx:937` 不传 `onSelect` → `SeatGrid.tsx:50` 把 9 个按钮全部 `disabled`；真浏览器 40 次 Tab 到不了（P-R8-1），且无测试。见 §2.3 / §5。 |
+
+### 2. C-279 ~ C-283 定点复核
+
+#### 2.1 C-279 规范同步 — Closed
+
+- Rules 头 `RFCs/RFC-012...:5` 已有 ARCH-9、SEC-5、UI-1 ~ UI-5、A11Y-1 ~ 4、RUL-14 ~ 23。
+- §1 ~ §5 按现行规格重写：27 / 18 / 39（`tests/shared/domain.test.ts:46`、`actions.test.ts:43`、`events.test.ts:146`）；狼聊 100 秒 / 狼票 20 秒 / 其余 120 秒（`src/server/config/phase-timers.ts:32-50`）；`EMPTY_WOLF_CHAT` 400（`src/server/routes/games.ts:461`）；WOLF_READY / TurnGate / VoiceGate / VoiceStage / 警长 / 遗言 / 结果弹窗 / 设置菜单见 §2.6 ~ §2.9。
+- 旧数字已标历史（`:349,371,375,392`），不再作为当前口径；`?fast=1` 已写明不再有效。
+- 抽查现行值：脚本局门槛 5 秒 / 普通 30 秒（`App.tsx:818`）、TurnGate 15 秒 / 初始 1 秒（`channels/turn.ts:30-31`）与文档一致。
+
+#### 2.2 C-280 测试计划 — Closed
+
+- 23 条数据行（旧表 8 行），Criterion 覆盖 AC 1 ~ 29；`tests/e2e/game.spec.ts` 等引用文件存在。
+- 总览 `:126` 已改 29 / 23；逐行求和 = 344 / 258，与合计行一致；`TEST-STRATEGY.md:436` 的 AC-9 行已换成新口径。
+
+#### 2.3 C-281 / AC-9 — 布局改口径合理，但「可键盘访问」不成立（C-284）
+
+**合理部分（不是假绿）**：新 AC-9（`:127`）把「≥1024 两栏 = 身份卡 + 菜单入口 | 发言流」写进验收，
+与 PRD FR-23 / FEATURES F26（只要求「发言顺序可视化」）不冲突；`game.spec.ts:37-59` 现在断言两栏的
+真实内容（`.app__side .idcard` / `.feed`）、未开菜单 `.seats` count 0、菜单 → 席位后 `.seats` 可见 /
+9 个 `.seat__button` / 1 号按钮可见；旧的「只数两列」断言已删。反向探针：
+
+- **M-R8-4**：把 ≥1024 的 `grid-template-columns` 由 `280px minmax(0, 1fr)` 改成单列 →
+  同 e2e 1 failed（expected length 2, received 1 `["1076px"]`，`:49`）。
+- **M-R8-5**：`App.tsx:937` 的 `seatsPanel` 设 `undefined` → 同 e2e 1 failed（等不到「席位」tab，`:56`）。
+
+所以「按当前两栏 + 菜单布局改 AC-9」这件事本身成立。
+
+**不成立的新增条款（C-284）**：新 AC-9 与 §8.23（`:448`）还写了「9 个 `.seat__button` 渲染
+**并可键盘访问**」。生产里 `App.tsx:937` 是 `<SeatGrid seats={board.seats} />`（不传 `onSelect`），
+`SeatGrid.tsx:50` 的 `disabled={onSelect === undefined}` 让 **9 个按钮全部 disabled**：
+真浏览器探针 P-R8-1 的 `disabled` 全 true，Tab 40 次只在 4 个 tab +「关闭」之间循环，
+从未聚焦任何 `.seat__button`（`SEAT_FOCUSED=false`）。`tests/e2e/game.spec.ts:58` 只
+`toHaveCount(9)`；`TEST-STRATEGY.md:436` 只写「1 号按钮可见」；`tests/client/components.test.tsx:70-82`
+的「键盘可达」自己传了 `onSelect` 且先 `el.focus()`，不能代表 App 里的只读席位。
+同一 AC 新写的「`<1024px` 单列」也没有断言（e2e 只在 1100×800 读 `gridTemplateColumns`）。
+
+**处理（二选一）**：要么把 AC-9 / §8.23 的「可键盘访问」改成「渲染」（局内席位只读展示，
+读屏有可访问名称），并同步 TEST-STRATEGY；要么让 App 的席位真可键盘到达
+（传 `onSelect` / 去掉 disabled）并补 Tab 断言。`<1024px` 单列建议一并补断言或删掉这句。
+
+#### 2.4 C-282 GameMenu 焦点 — Closed
+
+- 初始焦点：`dialogRef.current?.focus()` + `<section tabIndex={-1}>`；Tab / Shift+Tab 的
+  `focusable` 列表按 DOM query 计算，首尾回绕；`useEffect([open])` 记录 `document.activeElement`
+  并在关闭时 `focus()` 回去。
+- `tests/client/game-menu.test.tsx`（3 tests）覆盖初始焦点、双向循环、Escape 还焦点；
+  真浏览器 e2e（`:62-90`）从「菜单（ESC）」按 Enter 打开 → 24 次 Tab 不逃出 → Shift+Tab →
+  Escape → 焦点回 opener。
+- 探针：M-R8-2（删初始 focus）2 failed / 1 passed；M-R8-3（Tab 分支提前 return，关掉陷阱）
+  e2e 1 failed「Tab 焦点逃出了 aria-modal 对话框」（`:85`）。
+- 注：e2e 用 `opener.focus()` 定位起点，不是 Tab 到 opener；opener 的键盘可达性有既有
+  Tab 路径覆盖，本轮不单列。
+
+#### 2.5 C-283 TurnGate 接线锁 — Closed
+
+- `tests/client/turn-status.test.tsx` 直接渲染 `App` + 假 `ApiClient`，`turnCalls` 记录序列。
+- 用例 1：初始 `pending:'speak'`、`blockingOpen` → `blocked`；点「知道了」→ `ready`。
+- 用例 2：注入 speechSynthesis → 新 `SPEECH` 触发 VoiceStage → `blocked`；点「下一条」→
+  队列空 → `ready`；最后断言 `blocked → ready → blocked → ready`。
+- M-R8-1 删除调用 → 2 failed / 2（`turnCalls` 为空）。测试不依赖服务端 1 秒初始放行。
+- 非阻塞观察：AC-19 的「blocked 每 5 秒心跳」这一半仍无客户端测试
+  （删 `App.tsx:182` 的 `setInterval(report, 5_000)` 不会红）。
+
+### 3. 探针（文件备份恢复）
+
+备份：`/tmp/howl-rfc012-r8-probes/backup/{App.tsx,GameMenu.tsx,global.css}`；
+恢复用文件拷贝（**未用 `git checkout` / `git restore`**），未创建永久测试文件。
+
+| 编号 | 变异 | 命令 | 结果 |
+|---|---|---|---|
+| M-R8-1 | `App.tsx:178` 的 `api.turnStatus(gameId, status)` → `void status;` | `pnpm exec vitest run tests/client/turn-status.test.tsx` | **2 failed / 2** |
+| M-R8-2 | 删 `GameMenu.tsx:49` 的 `dialogRef.current?.focus();` | `pnpm exec vitest run tests/client/game-menu.test.tsx` | **2 failed / 1 passed** |
+| M-R8-3 | `GameMenu.tsx:56` Tab 分支后加 `return;`（禁用陷阱） | `playwright test tests/e2e/game.spec.ts -g "ESC 菜单" --project chromium` | **1 failed**（`:85`） |
+| M-R8-4 | `global.css` ≥1024 列改 `minmax(0, 1fr)` | 同上 `-g "1100×800 桌面布局"` | **1 failed**（`:49`，received 1 列） |
+| M-R8-5 | `App.tsx:937` 的 `seatsPanel={undefined}` | 同上 `-g "1100×800 桌面布局"` | **1 failed**（等不到「席位」tab，`:56`） |
+
+P-R8-1（真浏览器，1100×800，`/?seed=13`，临时 node 脚本跑完即删）：
+
+```text
+SEAT_BUTTONS {"count":9,"disabled":[true,true,true,true,true,true,true,true,true],"tabIndex":[0,0,0,0,0,0,0,0,0]}
+TAB_SEQ ["menu__tab|公开事件","menu__tab|记事板","menu__tab|设置","button|关闭","menu__tab|帮助","menu__tab menu__tab--active|席位", …]
+SEAT_FOCUSED false
+```
+
+恢复后：
+
+```text
+$ shasum -a 256 -c /tmp/howl-rfc012-r8-probes/before.sha
+src/client/App.tsx: OK
+src/client/components/GameMenu.tsx: OK
+src/client/styles/global.css: OK
+$ git status --porcelain=v1 → 空
+$ pnpm exec vitest run tests/client/{turn-status,game-menu,settlement}.test.tsx → 3 files / 6 tests passed
+```
+
+恢复后重新 `pnpm build` exit 0；无 commit；探针产生的 `test-results/` 已删。
+
+### 4. 五个维度（本轮窄范围）
+
+#### RFC ADHERENCE — **NEEDS WORK**
+
+- C-279 / C-280 / C-282 / C-283 闭合；C-281 的布局改口径方向合理、e2e 有牙。
+- C-284：新 AC-9 的「可键盘访问」与实际（9 / 9 disabled）相反且无测试；`<1024px` 单列无断言。
+
+#### RULES COMPLIANCE — **PASS（本轮改动）**
+
+- 未发现新的违反；A11Y-1 的 GameMenu 路径已修并锁；TEST-1 的 turnStatus 锁成立。
+- 过程建议（非阻塞）：WORKFLOW 要求 Implementation Notes 记录偏离的「用户是否同意」；
+  §8.23 只写「复核给出两条合规路径；本次采用…」，没记用户 / lead 对 AC-9 改写的同意。
+
+#### SECURITY — **PASS（本轮范围）**
+
+- 本轮改动只涉及菜单焦点、文档与测试，无投影 / 鉴权变化；旧 SEC 结论不重查。
+
+#### PERFORMANCE — **N/A（本轮范围）**
+
+- 未动轮询 / 投影路径；Round 7 的 150ms 轮询不在本轮范围。
+
+#### MAINTAINABILITY — **PASS（可接受）**
+
+- 新测试文件（game-menu / turn-status / settlement）与 e2e 的断言直白，有牙。
+- 文档小疵（非阻塞）：`tests/e2e/game.spec.ts:6-12` 头注释还写「1024px 侧栏」；
+  `TEST-STRATEGY.md:426` 的「31 delta」笔误；AC-19 心跳无客户端锁。
+
+### 5. 结论
+
+**Overall Risk Level: Medium.**
+
+C-279 / C-280 / C-282 / C-283 逐条复核确认闭合，反向探针都能打红；全量门禁与 e2e 无回归。
+AC-9 的「两栏 + 菜单席位」改口径本身合理、不是假绿；但新 AC 多写了一句生产不成立的
+「可键盘访问」，这是一条需修正的验收文字 / 测试问题，不能带着它恢复 `Reviewed`。
+
+**Blocking Issues（必须修复后才能恢复 Reviewed）**
+
+1. **C-284**：AC-9 / §8.23 的「9 个 `.seat__button` … 可键盘访问」不成立（App 不传
+   `onSelect` → 9 / 9 disabled；40 次 Tab 到不了；无测试）。删掉该措辞并同步
+   TEST-STRATEGY，或让席位真可键盘到达并补断言；`<1024px` 单列一并补断言或删。
+
+**Improvement Suggestions（非阻塞）**
+
+- 补 AC-19 的 blocked 5 秒心跳客户端锁（当前删 `setInterval(report, 5_000)` 不会红）。
+- 在 §8.23 记一句「用户 / lead 是否同意 AC-9 改口径」，符合 WORKFLOW 对 Implementation Notes 的要求。
+- 清理 `tests/e2e/game.spec.ts` 头注释的「1024px 侧栏」与 TEST-STRATEGY 的「31 delta」笔误。
