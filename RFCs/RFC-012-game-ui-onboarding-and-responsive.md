@@ -2,7 +2,7 @@
 
 **Features**: F24, F26, F30, F40
 **Depends on**: RFC-011
-**Rules**: UI-2, UI-3, UI-4, A11Y-1, A11Y-2, A11Y-3, A11Y-4
+**Rules**: ARCH-9, SEC-5, UI-1, UI-2, UI-3, UI-4, UI-5, A11Y-1, A11Y-2, A11Y-3, A11Y-4, RUL-14, RUL-15, RUL-16, RUL-17, RUL-18, RUL-19, RUL-20, RUL-21, RUL-22, RUL-23
 > 关联需求：NFR-6、NFR-11
 **Complexity**: Medium
 
@@ -10,103 +10,148 @@
 
 ## 1. 摘要
 
-把 RFC-011 的接口层组装成**一个能看的对局界面**，并补上新手真正需要的东西：身份说明、术语解释、发言提示。
+把 RFC-011 的接口层组装成**一个能看的对局界面**，并补上新手真正需要的东西：身份说明、术语解释、发言提示；无障碍与响应式同时是硬要求。
 
-同时把无障碍与响应式做成硬要求——v1 的展示场景包含手机与投屏，这两条不是加分项。
+现行界面承接了 RFC-018 / 019 / 020 / 022 / 024 / 025 与 CR-020 / CR-021 的 delta：共享契约是 **27 个 phase / 18 类 action / 39 类 event**；倒计时由服务端权威给出（RUL-17：狼队讨论 100 秒、狼队投票 20 秒、其余 120 秒，全部可配）；真人回合先后经过 `VoiceGate` / `TurnGate` 门闸（RUL-20 ~ RUL-23）；狼队聊天室（RUL-14）、狼队自由确认投票（RUL-15）、警长竞选与警徽（RUL-18）、首夜与放逐遗言（RUL-19）、Galgame 语音舞台 `VoiceStage`、关键结果弹窗 `ResultModal` 与 ESC 设置菜单都是现行界面的一部分。`UI-1` ~ `UI-5` 与 A11Y-1 ~ 4 全程适用。
 
 ## 2. 技术方案
 
 ### 2.1 页面结构
 
-单页应用，三个稳定区域：
+单页应用（`src/client/App.tsx`），三段式（`.app` 的 grid rows：`auto minmax(0, 1fr) auto`）：
 
 | 区域 | 内容 |
 |---|---|
-| 顶部状态条 | 当前阶段、第几天、发言进度、倒计时 |
-| 主区 | 席位列表（存活/出局、是否已发言）+ 发言流 |
-| 底部 | 玩家输入区（轮到自己时出现） |
+| 顶部状态条 `StatusBar` | 第 N 天 / 第 N 夜、阶段、存活人数、当前发言者（遗言时为「N 号遗言」）、警长 / 警徽（1.5 票）、AI 模式（真实模型名 / 离线演示）与 `role="timer"` 倒计时（`aria-live="off"`，不逐秒播报） |
+| 主区 `app__main`（≥1024px 两栏） | 左列 `app__side`：`IdCard` + 「菜单（ESC）」按钮；右列 `SpeechFeed`：公开发言 / 狼队讨论两个 tab、竞选发言 / 遗言标签、新发言提示 |
+| 主区（<1024px） | 单列：身份卡 + 菜单入口，再是发言流；席位不常驻主区，由菜单的「席位」tab 打开 `SeatGrid` |
+| ESC 菜单 `GameMenu` | `role="dialog" aria-modal="true"`：帮助（`OnboardingHints`）、席位、公开事件、记事板、设置；打开后初始焦点在对话框内，Tab / Shift+Tab 焦点陷阱，Escape 关闭并还焦点给打开按钮 |
+| 底部 `app__footer` | `VoiceStage`（当前台词 / 阶段提示）、`SpeechInput` / `VoteInput` / `NightAction` / `ShootInput` / `SheriffPanel` / `SelfExposeButton` 等玩家操作区，以及 RUL-22 的结算状态 |
+| 弹窗 | `ResultModal`（`role="alertdialog"`，只读公开结果）、`GameMenu` |
 
 ### 2.2 新手引导（F24）
 
-三件套，互不依赖，可分别关闭：
+三件套，互不依赖：
 
-1. **身份卡说明**：技能、目标、剩余次数（复用 RFC-011 的卡片）。
-2. **术语悬停**：任何术语（刀、验、放逐、悍跳、自曝、屠边、屠城、垫飞）出现时，悬停/聚焦显示解释。术语与解释全部取自 `src/shared/terms.ts`（UI-2）。
-3. **发言引导**：轮到玩家时，输入框上方显示提示语（例如「你可以说说：你怀疑谁、为什么；你相信谁、为什么」）。提示**不代填**。
+1. **身份卡说明**：`IdCard` 展示技能、目标、剩余次数（在页首侧栏；详见 RFC-011）。
+2. **术语提示**：任何术语（刀、验、放逐、悍跳、自曝、屠边、屠城、垫飞）出现时，悬停 / 键盘聚焦 / 触屏点击显示解释；术语与解释全部取自 `src/shared/terms.ts`（UI-2），用 `aria-describedby` + `role="tooltip"`，不用 `title`。
+3. **发言引导**：轮到玩家发言 / 遗言时，输入框上方显示提示语（例如「你可以说说：你怀疑谁、为什么」）；提示**不代填**。
 
-关闭后写入本地标记，刷新后不再出现。
+引导（`OnboardingHints`）放在菜单「帮助」tab，可关闭；关闭后写入 `localStorage`（`howl.onboarding.dismissed`），刷新不再出现。
 
 ### 2.3 发言顺序可视化（F26）
 
-- 当前发言者高亮；
-- 未发言者与已发言者可区分；
-- 已出局者置灰并标注。
-
-状态必须由投影与事件流推导，不得在前端另算一份。
+- 当前发言者高亮（`aria-pressed`）；未发言、已发言、已出局均有文字（不只靠颜色）；已出局者置灰并标注；
+- 警长 / 警上 / 警下 / 已退水也有文字标签（RFC-022）；
+- 席位列表（`SeatGrid`）由菜单「席位」tab 打开；数据来自 `buildBoard()` 对投影与公开事件的推导，不得在前端另算一份；跨天只取最近一次 `DAY_STARTED` 之后的发言。
 
 ### 2.4 响应式（F40）
 
 两档断点：
 
-- `< 1024px`：席位列表压缩为两行网格，发言流占满宽度；
-- `>= 1024px`：席位列表侧栏，发言流居中。
+- `< 1024px`：单列，发言流占满宽度；360px 宽度下不得出现横向滚动；输入框用 `position: sticky`，不得遮挡轮次、倒计时与当前发言。
+- `>= 1024px`：桌面两栏——左列 280px（`IdCard` + 菜单入口），右列 `SpeechFeed`；席位面板从「菜单（ESC）→ 席位」打开（C-281：按现行布局改写，不再要求席位常驻侧栏）。
 
-360px 宽度下不得出现横向滚动。输入框在手机端固定在底部，但**不得遮挡**轮次、倒计时与当前发言。
+### 2.5 无障碍（F30）与 UI-5
 
-### 2.5 无障碍（F30）
-
-- 全部交互可用键盘完成（A11Y-1）；
-- 焦点可见（A11Y-2），不得 `outline: none` 无替代；
+- 全部交互可用键盘完成（A11Y-1）；焦点可见（A11Y-2），不得 `outline: none` 且无替代；
 - 倒计时、阵营、存活状态都有文字表达（A11Y-3）；
 - 使用 `main` / `ul` / `button` 等语义标签（A11Y-4）；
-- 屏幕阅读器能读出：我的身份、当前阶段、轮到谁。
+- 屏幕阅读器能读出：我的身份、当前阶段、轮到谁（`boardAnnouncement` + `role="status"`，只在阶段 / 天数 / 轮到谁变化时更新）；
+- `GameMenu` 的 `role="dialog" aria-modal="true"` 打开后聚焦到对话框本身（`tabIndex=-1`），Tab 在对话框内循环，关闭后把焦点还给打开按钮；
+- `UI-5`：降级 / 超时必须有可见提示——committed `DEGRADED` 与 live `degraded` 的发言行显示「（模型降级）」，连续 3 次显示系统补位警告，不静默跳过。
+
+### 2.6 服务端权威计时与门闸
+
+- **计时（RUL-17）**：`src/server/config/phase-timers.ts` 的 `PhaseTimers` 是唯一来源；默认狼队讨论 100 秒、狼队投票 20 秒，其余（预言家、女巫、猎人开枪、白天发言、PK 发言、白天投票 / 重投、警长竞选全部相位、遗言）均 120 秒，全部可用 `HOWL_*_MS` 覆盖。`GET /api/games/:id` 的 `timer`（`totalSeconds` / `remainingSeconds` / `phase` / `startedAt`）与 `GET /api/games/:id/timer` 同口径；自动结算相位没有 timer；过期返回 410。旧 60 秒固定值与 `?fast=1` 已由 RUL-17 取代。
+- **`TurnGate`（RUL-23）**：真人回合在 `input.read` 之前等 `VoiceGate.waitForPlayback()`，再等 `TurnGate.waitForReady(turnKey(phase, day, seat))`。客户端在关键结果弹窗还开着 / 语音舞台正在播报时调 `api.turnStatus(gameId, 'blocked')`（`POST /api/games/:id/turn`），恢复可操作后报 `ready`；blocked 每 5 秒心跳，连续 15 秒无心跳（或从未上报的初始 1 秒）自动放行。放行点由 `startedAtFor` 记住，刷新不回满；开始计时后 blocked → `HttpInputChannel.pause()`、ready → `resume()`。
+- **`VoiceGate`（RUL-20 / RUL-21）**：只拦真人回合；`playing` 心跳（每 5 秒）、`played` / `off` 放行；15 秒无心跳自动放行；关闭 / 不支持 / 播放失败立即 `off`。`VoiceStage` 是按 `seq` 排序的 Galgame 台词队列：点击 / Enter / 空格推进下一条，队列空发 `played`；只播 `publicEvents` 与本人可见事件；`autoAdvance` 默认开启，设置可关。
+- 客户端 `App.tsx` 的 `useEffect` 以 `blockingOpen || voiceActive ? 'blocked' : 'ready'` 调 `api.turnStatus`；这是 RUL-23 的客户端一半（AC-19 专门锁）。
+
+### 2.7 夜间聊天室与自由投票（RUL-14 / RUL-15）
+
+- `NIGHT_WOLF_CHAT`：默认 100 秒；存活狼可连续发任意多条 `WOLF_CHAT`；界面显示 `已准备 x/y`，准备门槛普通 30 秒 / 脚本替身局 5 秒（`App.tsx` 按 `ai.mode === 'scripted'` 取 5，不是 URL 参数）；全员准备立即进狼队投票，到点未准备者视为准备。
+- 空 `WOLF_CHAT`：`POST /api/games/:id/actions` 返回 **`400 EMPTY_WOLF_CHAT`**，不能当成准备或跳过。
+- `NIGHT_WOLVES` / `NIGHT_WOLF_RUNOFF`：自由投票（`WOLF_VOTE`），选择后确认（`confirmed`）才计数，确认后锁定；全员确认立即结算；到点未确认者自动确认当前选择（没有选择则弃权），重投不能弃权。界面区分未确认意向 / 已确认，显示实时票型；只给当前玩家可选的合法目标。
+- 当晚历史的狼聊在白天仍可回看（狼队档案），但准备状态与票型只算本夜。
+
+### 2.8 警长、遗言与关键结果（RUL-18 / RUL-19）
+
+- **警长**：`DAY_SHERIFF_SIGNUP` / `SPEECH` / `WITHDRAW` / `VOTE` / `PK` / `RUNOFF` / `RESULT`、`DAY_BADGE_TRANSFER`、`DAY_SHERIFF_ORDER`、`DAY_SHERIFF_FINAL_SPEECH` 的界面对话与动作接线；1.5 票；警长决定发言顺序并最后发言；警徽移交 / 撕徽。
+- **遗言**：首夜全部死者按座位升序、白天被放逐者发表遗言；每人 120 秒（`HOWL_LAST_WORDS_MS` 可覆盖）；首夜猎人先遗言、再 `NIGHT_HUNTER_SHOOT` / `DAY_HUNTER_SHOOT`；死者本人仍可输入 / 跳过，界面显示遗言进度。
+- **关键结果弹窗**：`latestKeyResult` 只读 `publicEvents`；天亮公布、放逐、猎人开枪、自曝、终局等公开结果用 `role="alertdialog"` 弹窗；夜间死亡 / 查验 / 狼票等私有结果不弹。入夜同类信息提示 2 秒后自动收起；出局 / 终局必须点「知道了」。弹窗未关时 App 的 `turnStatus` 报 blocked。
+
+### 2.9 设置与体验回归（CR-020 / CR-021）
+
+ESC 菜单的「设置」有语音播报与「语音播完后自动下一条」开关（`autoAdvance` 默认 true，传给 `VoiceStage`）；`voiceOn` 关闭后不渲染 `VoiceStage`。CR-020 / 021 还交付了：首页 / 顶栏的 AI 模式卡（真实模型名 / 离线演示）、投票成功回执、第 1 天竞选发言标签、发言流只在底部时跟随并显示「有新发言」、倒计时归零的计票 / 结算中与「刷新状态」、死因中文化与系统补位记录、女巫自救隐藏、猎人二次确认、确认模式后的「正在发牌…」。
 
 ## 3. 交付物
 
 | 文件 | 内容 |
 |---|---|
-| `src/client/components/StatusBar.tsx` | 阶段、天数、倒计时 |
-| `src/client/components/SeatGrid.tsx` | 席位与发言顺序 |
-| `src/client/components/SpeechFeed.tsx` | 发言流（流式渲染） |
-| `src/client/components/TermHint.tsx` | 术语悬停解释 |
-| `src/client/components/OnboardingHints.tsx` | 引导提示与关闭 |
-| `src/client/styles/*` | 响应式布局 |
-| `tests/e2e/game.spec.ts` | Playwright 主路径 |
-| `tests/client/a11y.test.ts` | 键盘与语义断言 |
+| `src/client/App.tsx` | 整页装配：投影轮询、SSE、`VoiceStage`、TurnGate 接线、ESC 菜单 |
+| `src/client/components/{StatusBar,IdCard,SeatGrid,SpeechFeed,SpeechInput,TermHint,OnboardingHints}.tsx` | RFC-012 核心部件 |
+| `src/client/components/{NightAction,VoteInput,SheriffPanel,ShootInput,SelfExposeButton}.tsx` | 夜间聊天室 / 自由投票、警长、遗言、自曝界面（RFC-018 / 019 / 022 / 024） |
+| `src/client/components/{VoiceStage,ResultModal,GameMenu}.tsx` | 语音舞台、关键结果弹窗、ESC 菜单 |
+| `src/client/{game-state,key-result,voice,use-stream}.ts`、`src/client/api.ts` | 从投影推导视图、关键结果、公告、流式状态与客户端 API |
+| `src/client/styles/global.css` | 响应式布局、focus-visible、菜单 / dialog 样式 |
+| `src/server/config/phase-timers.ts`、`src/server/project/timer.ts` | RUL-17 阶段时长与 `phaseTimer`（RFC-021 / RFC-011） |
+| `src/server/channels/{turn,voice,session}.ts`、`src/server/routes/games.ts` | `TurnGate` / `VoiceGate` / `ChannelRegistry`、`/turn` `/voice` `/timer`（RFC-011 / 025） |
+| `tests/client/{game-state,components,a11y,app,playtest-ui,shoot,sheriff,last-words,voice-stage,key-result,game-menu,turn-status}.test.tsx` | 组件、整页、键盘 / 焦点、门闸接线回归 |
+| `tests/e2e/{game,voice,voice-tts,browsers}.spec.ts` | Playwright 主路径 / 键盘 / 语音 / 浏览器 |
+| 文档 | 本文件 §8、`TEST-STRATEGY.md`、`RFCS.md` |
 
 ## 4. 实现要点
 
-- 术语解释用 `aria-describedby` 而非纯 `title` 属性，否则触屏与读屏都拿不到。
-- 倒计时文字使用 `aria-live="polite"`，但**不要每秒都播报**——每 10 秒或最后 10 秒才更新。
-- 发言流的滚动跟随只在用户位于底部时启用，否则会把用户顶走。
-- 移动端输入框用 `position: sticky` 而非 `fixed`，避免遮挡并被键盘顶起时错位。
+- 术语解释用 `aria-describedby` 而非纯 `title` 属性（触屏与读屏都拿得到）。
+- 倒计时文字使用 `role="timer"` 且 `aria-live="off"`，由阶段播报负责读屏；不要每秒播报。
+- 发言流的滚动跟随只在用户位于底部时启用，否则会把用户顶走；上翻时显示「有新发言」。
+- 移动端输入框用 `position: sticky` 而非 `fixed`；三段式 grid 让底部不压主区。
+- `GameMenu` 必须把焦点收进 `role="dialog" aria-modal="true"`：`tabIndex=-1` 的容器接收初始焦点，Tab / Shift+Tab 在内部循环，关闭后焦点回到打开按钮。焦点陷阱按 DOM 里的可聚焦控件计算，不依赖布局（jsdom 没有布局）。
+- 玩家的回合倒计时只能在「语音播完 + 关键结果弹窗关闭 + 输入区可操作」后开始（RUL-23）；客户端 `turnStatus` 是这条规则的接线，不能只靠服务端 1 秒兜底。
+- 所有重算状态都从投影 / 事件流推导，不另存一份（UI-1 / ARCH-9）：席位顺序、发言进度、警长、遗言进度、票型同理。
+- 倒计时归零后显示「时间到，正在计票 / 结算…」，3 秒宽限后出现「刷新状态」；不承诺强制重启正在运行的循环（RUL-22 的已接受边界）。
+- `autoAdvance` 默认开启；关闭后 `VoiceStage` 停在当前句，不自动下一条。
+- 降级 / 超时在发言行标「（模型降级）」，连续 3 次显示系统补位警告（UI-5）。
 
 ## 5. 验收标准
 
-1. 页面包含顶部状态条、席位列表、发言流三块区域，且当前阶段与天数正确显示
-2. 术语「刀」「验」「放逐」「悍跳」「自曝」「屠边」「屠城」「垫飞」出现时可通过悬停或键盘聚焦查看解释
-3. 术语与解释文本全部来自 `src/shared/terms.ts`：扫描 `src/client/` 断言不出现术语字面量（与 RFC-001 的 AC 一致，此处扩展检查客户端组件）
-4. 轮到玩家发言时显示引导提示语，且提示语不会被自动填入输入框
-5. 引导可关闭；关闭后刷新页面不再出现
-6. 发言顺序可视化显示三项信息：当前发言者、未发言者、已出局者，且与实际状态一致
-7. 发言顺序由事件流推导：注入一段预置事件流，界面显示的当前发言者与事件流最后一条发言事件的下一位一致
-8. 360px 视口下页面无横向滚动（`document.documentElement.scrollWidth <= clientWidth`）
-9. 1024px 及以上视口采用桌面布局（席位列表为侧栏）
-10. 手机视口下输入框不遮挡轮次、倒计时与当前发言（元素几何不重叠断言）
-11. 全部交互可用键盘完成：Tab 可达、Enter/Space 可触发，存在一条用纯键盘完成「发言 → 投票」的 Playwright 用例
-12. 焦点元素有可见样式：扫描 CSS 断言不存在无替代的 `outline: none`
-13. 文字对比度满足 WCAG AA（自动化断言，正文 ≥ 4.5:1）
-14. 倒计时、阵营、存活状态均有文字表达，不只依赖颜色
-15. 屏幕阅读器可读出三件事：我的身份、当前阶段、轮到谁（以可访问名称断言）
-15. **整局入口（由 `CHANGE-REQUEST-010` 从 RFC-011 迁入）**：存在一个生产入口启动整局循环——轮到 AI 时调用 `runGame` 的编排（`src/server/orchestrator.ts`），轮到玩家时挂起 `ChannelRegistry` 的输入通道并显示倒计时；一局能从开局推进到 `FINISHED`
-16. 该入口与 `POST /actions` **不双写**：玩家发言只经由一条路径写入事件流（编排层每轮重读记录）
-
+1. 页面包含顶部状态条、身份卡侧栏与发言流三块区域，当前阶段与天数正确显示；状态条同时显示当前 AI 模式、警长 / 警徽与倒计时。
+2. 术语「刀」「验 / 查验」「放逐」「悍跳」「自曝」「屠边」「屠城」「垫飞」出现时，可通过悬停或键盘聚焦查看解释（`aria-describedby`，不是 `title`）。
+3. 术语与解释文本全部来自 `src/shared/terms.ts`：静态扫描 `src/client/` 不出现术语字面量。
+4. 轮到玩家发言 / 遗言时显示引导提示语，且提示语不会被自动填入输入框。
+5. 引导可关闭；关闭后写入 `localStorage`，刷新或重挂载不再出现。
+6. 发言顺序可视化显示：当前发言者、已发言、未发言、已出局，以及警长 / 警上 / 警下标签，且与实际状态一致。
+7. 发言顺序由事件流推导：以最近一次 `DAY_STARTED.speechStartSeat` 与之后的发言事件为准；当前发言者与事件流一致，跨天不串。
+8. 360px 视口下页面无横向滚动（`document.documentElement.scrollWidth <= clientWidth`）。
+9. 1024px 及以上视口（含 1100×800）为桌面两栏布局：左列身份卡 + 菜单入口，右列发言流；`<1024px` 单列。席位面板不再常驻侧栏，而从「菜单（ESC）→ 席位」打开，打开后 9 个 `.seat__button` 渲染并可键盘访问（C-281）。
+10. 手机视口下输入框不遮挡状态条、倒计时与当前发言（元素几何不重叠）。
+11. 全部交互可用键盘完成：Tab 可达、Enter/Space 可触发，存在纯键盘完成「发言 → 投票」的 e2e。
+12. 焦点元素有可见样式：扫描 CSS 不存在无替代的 `outline: none`。
+13. 文字对比度满足 WCAG AA（正文 / 次要文字在三个背景上 ≥ 4.5:1）。
+14. 倒计时、阵营、存活状态均有文字表达，不只依赖颜色。
+15. 屏幕阅读器可读出三件事：我的身份、当前阶段、轮到谁（`role="status"` 的 `boardAnnouncement`，且不逐秒播报）。
+16. 整局入口（由 `CHANGE-REQUEST-010` 从 RFC-011 迁入）：生产入口 `POST /play` 启动整局循环 `runGame`，玩家轮次挂起通道并显示服务端倒计时；一局能从开局推进到 `FINISHED`，`seq` 连续。
+17. 该入口与 `POST /actions` 不双写：玩家发言只经由一条路径写入事件流（编排层每轮重读记录），不出现 `REJECTED`。
+18. 服务端权威计时（RUL-17）：默认狼聊 100 秒 / 狼队投票 20 秒 / 其余（含所有竞选、PK、遗言）120 秒，全部可通过 `HOWL_*_MS` 覆盖；`GET /api/games/:id` 的 `timer` 与 `GET /api/games/:id/timer` 同口径，自动结算相位无 timer，过期返回 410。
+19. 真人回合门闸客户端接线（RUL-23）：关键结果弹窗或语音舞台挡住输入时 App 调 `api.turnStatus(..., 'blocked')`，恢复可操作后再报 `ready`；blocked 期间每 5 秒心跳。服务端 blocked 不 `input.read`、ready 才放行、放行点即计时起点；之后 blocked → pause / ready → resume，刷新不回满。
+20. 语音舞台（RUL-20 / RUL-21）：`VoiceGate.waitForPlayback()` 只拦真人回合；播放中每 5 秒心跳，`played` / `off` 放行，15 秒无心跳自动放行。`VoiceStage` 以 Galgame 当前台词呈现，点击 / Enter / 空格推进下一条，队列空发 `played`；浏览器语音不可用 / 失败立即 `off`；只播公开 / 本人可见内容；`autoAdvance` 默认开启，可从设置关闭并传给 `VoiceStage`。
+21. 狼队夜间聊天室（RUL-14）：`NIGHT_WOLF_CHAT` 默认 100 秒，可连续发送多条 `WOLF_CHAT`，显示 `已准备 x/y` 与准备门槛（普通 30 秒 / 脚本局 5 秒）；全员准备立即进狼队投票，到点视为准备；空 `WOLF_CHAT` 路由返回 `400 EMPTY_WOLF_CHAT`，不会被当成准备。
+22. 狼队自由确认投票（RUL-15）：存活狼可随时选目标、确认后锁定；只统计已确认票；全员确认立即结算；到点未确认者自动确认当前选择（无选择则弃权），重投不能弃权；界面区分已确认 / 未确认。
+23. 警长竞选与警徽（RUL-18）：`DAY_SHERIFF_*` 的上警、竞选发言、退水、投票 / PK / 重投、结果、警徽移交 / 撕徽、发言顺序与警长归票均有界面与动作接线；警长 1.5 票。
+24. 遗言（RUL-19）：首夜全部死者按座位升序、白天被放逐者发表遗言（120 秒）；首夜猎人先遗言再开枪；死者本人仍可输入 / 跳过，界面显示遗言进度。
+25. 关键结果弹窗：天亮公布、放逐、猎人开枪、自曝等公开结果用 `role="alertdialog"` 呈现并可「知道了」关闭；私有结果不弹、不泄漏；弹窗未关时 TurnGate 报 blocked；信息级入夜提示自动收起。
+26. ESC 设置菜单（`GameMenu`）：`role=dialog aria-modal="true"`，打开后初始焦点在对话框内，Tab / Shift+Tab 焦点陷阱不逃到背景，Escape 关闭并把焦点还给打开按钮；帮助 / 席位 / 公开事件 / 记事板 / 设置五个 tab 可切换；设置里的 `voiceOn` / `autoAdvance` 生效。
+27. 到点硬结算（RUL-22）：限时阶段到达服务端截止点后用合法默认动作结算，迟到结果不生效；界面显示「时间到，正在计票 / 结算…」，宽限后给出「刷新状态」入口。
+28. 降级可见（UI-5）：单次 `DEGRADED` / live `degraded` 在对应发言行显示「（模型降级）」，连续 3 次显示系统补位警告，刷新后仍保留。
+29. 共享契约与现行 UI delta：27 个 phase / 18 类 action / 39 类 event 的投影驱动界面（输入相位覆盖 `DAY_LAST_WORDS` / `DAY_PK_SPEECH` / `NIGHT_WOLF_CHAT` 等）；CR-020 / 021 的模式卡、投票回执、竞选标签、滚动跟随、结算状态、死因中文化与系统补位记录保持。
 
 ## 6. 边界与测试
 
 - **不做**：事件面板、观战、真相视图（RFC-013）；复盘（RFC-014）。
 - **不做**：视觉设计方向。本 RFC 只保证结构、响应式与无障碍；配色与排版属于实现者选择，但必须满足 AC-13。
 - **测试**：Playwright 覆盖主路径与键盘路径；对比度与语义用自动化断言，避免「看起来还行」。
+- **依赖的 delta**：RUL-14 / 15 / 17 / 18 / 19 / 20 / 21 / 22 / 23 与 RFC-018 / 019 / 020 / 021 / 022 / 024 / 025；接口细节以各自 RFC 为准。
 
 ## 7. Open Questions
 
@@ -114,7 +159,7 @@
 |---|---|---|
 | Q-012-1 | 引导状态存在哪里 | **(assumption)** `localStorage`，不随会话同步 |
 | Q-012-2 | 是否提供深色模式 | **(assumption)** v1 不做，但配色需在 AA 阈值下同时满足两种背景可读 |
-| Q-012-3 | 术语提示在移动端的触发方式 | **(assumption)** 点击触发气泡，与桌面端的悬停等价 |
+| Q-012-3 | 术语提示在移动端的触发方式 | **(assumption)** 点击触发气泡，与桌面端的悬停等价（已实现：focus / hover / click） |
 
 ---
 
@@ -126,13 +171,13 @@
 
 | 项 | 结论 |
 |---|---|
-| 范围 | **B 方案**（用户选）：A（整局入口）+ B（界面骨架）+ C（无障碍/响应式）一次做完，覆盖全部 16 条验收标准 |
+| 范围 | **B 方案**（用户选）：A（整局入口）+ B（界面骨架）+ C（无障碍/响应式）一次做完，当时的 16 条验收标准（Round 7 已按现行 delta 重写为 29 条，见 §8.23） |
 
 ### 8.2 偏离与实现决定
 
 | # | 决定 | 为什么 |
 |---|---|---|
-` | **D-1** | 端到端用 `channel: 'chrome'`，不下载 Playwright 自带浏览器 | 本机与 CI 都已有 Chrome；`pnpm test:e2e` 因此能真的跑起来，而不是停在「没装浏览器」 |
+| **D-1** | Chromium 用本机 Chrome（`channel: 'chrome'`），Firefox / WebKit 用 Playwright 自带浏览器 | `pnpm test:e2e` 能真的跑起来，且 `browsers.spec.ts` 覆盖其它引擎 |
 | **D-2** | 端到端服务端用 `HOWL_FAKE_AI=1` 的脚本化 AI | 一局要稳定跑完，不能依赖模型与网络；脚本替身与真模型共用同一个 `Decider` 接口（RFC-011 的通道抽象） |
 | **D-3** | 客户端从投影推导席位状态（`src/client/game-state.ts`），**不另存状态** | UI-1 / ARCH-9：前端只渲染投影；当前发言者按 `DAY_STARTED.speechStartSeat` 起算，与引擎一致 |
 | **D-4** | 术语解释用 `aria-describedby` + 条件渲染的 `role="tooltip"` | `title` 在触屏与读屏上都拿不到；`hidden` 会让读屏也跳过 |
@@ -143,52 +188,79 @@
 
 | 类别 | 文件 |
 |---|---|
-| 共享 | `src/shared/speech.ts`（发言规则，前后端共用） |
-| 服务端新增 | `src/server/game-loop.ts`（整局入口）、`src/server/ai/agent.ts`（模型/脚本 decider） |
-| 服务端修改 | `src/server/app.ts`（注入 loop）、`src/server/routes/games.ts`（`POST /play`、`GET /timer`）、`src/server/orchestrator.ts`（`pendingForPhase` / `nextActor` / `isStillTheirTurn`）、`src/server/index.ts`（生产入口装配） |
-| 客户端新增 | `src/client/App.tsx`、`game-state.ts`、`components/{StatusBar,SeatGrid,SpeechFeed,SpeechInput,TermHint,OnboardingHints}.tsx`、`styles/global.css` |
-| 测试新增 | `tests/server/game-loop.test.ts`、`tests/client/{game-state,components,a11y}.test.tsx`、`tests/e2e/game.spec.ts` |
-| 配置 | `vitest.config.ts` 增加 `client`（jsdom）project；`playwright.config.ts` 用 Chrome + `webServer`；`scripts/e2e-server.ts` |
+| 共享 | `src/shared/speech.ts`（发言规则，前后端共用）、`src/shared/terms.ts`、`src/shared/phase-labels.ts` |
+| 服务端 | `src/server/game-loop.ts`（整局入口）、`src/server/ai/agent.ts`、`src/server/app.ts`、`src/server/routes/games.ts`（`POST /play`、`GET /timer`、`/turn`、`/voice`）、`src/server/orchestrator.ts`、`src/server/config/phase-timers.ts`、`src/server/channels/{turn,voice,session}.ts`、`src/server/project/timer.ts`、`src/server/index.ts` |
+| 客户端 | `src/client/App.tsx`、`api.ts`、`game-state.ts`、`key-result.ts`、`voice.ts`、`use-stream.ts`、`components/{StatusBar,IdCard,SeatGrid,SpeechFeed,SpeechInput,TermHint,OnboardingHints,NightAction,VoteInput,SheriffPanel,ShootInput,SelfExposeButton,VoiceStage,ResultModal,GameMenu}.tsx`、`styles/global.css` |
+| 测试 | `tests/client/{game-state,components,a11y,app,playtest-ui,shoot,sheriff,last-words,voice-stage,key-result,game-menu,turn-status,settlement}.test.tsx`、`tests/e2e/{game,voice,voice-tts,browsers}.spec.ts`、`tests/server/{game-loop,turn-gate,voice-gate,phase-timer,sheriff-integration,last-words,wolf-chat-room,strengthen}.test.ts` |
+| 配置 | `vitest.config.ts` 的 `client`（jsdom）project；`playwright.config.ts` 的 Chrome + `webServer`；`scripts/e2e-server.ts` |
 
 ### 8.4 验收逐条
 
+> 2026-12-17 Round 7 按现行 29 条 AC 与真实存在的测试回填（C-279）。
+
 | AC | 证据 | 结果 |
 |---|---|---|
-| 1 | `components.test.tsx` 状态条；e2e 主路径 | PASS |
-| 2 | `components.test.tsx` · 聚焦/点击显示解释 + `aria-describedby` | PASS |
-| 3 | 术语来自 `TERMS`；`no-hardcoded-terms` 静态扫描仍生效 | PASS |
-| 4 | `SpeechInput` 的提示语是独立段落，不写入 textarea | PASS |
-| 5 | `OnboardingHints` 关闭后写 `localStorage`，重挂载不再出现 | PASS |
-| 6 | `game-state.test.ts` · 当前/已发言/已出局三态 | PASS |
-| 7 | `game-state.test.ts` · 按 `speechStartSeat` 推导下一位 | PASS |
-| 8 | e2e · 360px `scrollWidth - clientWidth <= 0` | PASS |
-| 9 | e2e · 1100px 下 `gridTemplateColumns` 至少两列 | PASS |
-| 10 | e2e · 状态条与计时器几何关系 | PASS |
-| 11 | e2e · 键盘聚焦输入框、Enter 提交；`components.test.tsx` 席位按钮回车选中 | PASS |
-| 12 | `a11y.test.tsx` · `:focus-visible` 有可见 outline | PASS |
-| 13 | 同上 · 正文/次要文字在三个背景上 ≥ 4.5:1 | PASS |
-| 14 | 状态均有文字（发言/出局/倒计时），不只靠颜色 | PASS |
-| 15 | `boardAnnouncement` 可访问名称含身份、阶段、轮次 | PASS |
-| 15（整局入口） | `game-loop.test.ts` · `POST /play` 后一局跑到 `FINISHED`，`seq` 连续 | PASS |
-| 16 | 编排层提交前重读（RFC-011 C-113）；整局用例断言无 `REJECTED` | PASS |
+| 1 | `components.test.tsx` 状态条；`app.test.tsx` 整页身份卡 / 读屏区；`game.spec.ts` 主路径 | PASS |
+| 2 | `components.test.tsx` 术语 hover / focus + `aria-describedby`；`a11y.test.tsx` 八术语覆盖 | PASS |
+| 3 | `tests/security/no-hardcoded-terms.test.ts` 客户端字面量扫描 | PASS |
+| 4 | `components.test.tsx` / `SpeechInput` 提示语是独立段落，不代填 | PASS |
+| 5 | `components.test.tsx` `OnboardingHints` 关闭写 `localStorage`，重挂载不再出现 | PASS |
+| 6 | `game-state.test.ts` 三态 + `components.test.tsx`；`last-words.test.tsx` 已发言状态 | PASS |
+| 7 | `game-state.test.ts` 按 `speechStartSeat` 推导下一位，跨天重置 | PASS |
+| 8 | e2e `game.spec.ts` 360px `scrollWidth - clientWidth <= 0` | PASS |
+| 9 | e2e `game.spec.ts` 1100×800 两栏（`.app__side` 身份卡 + `.feed`），菜单→席位 9 个 `.seat__button`；C-281 改写 | PASS |
+| 10 | e2e `game.spec.ts` 状态条 / 计时器几何与 `elementFromPoint` | PASS |
+| 11 | e2e `game.spec.ts` 真 Tab 到输入 / 投票 + Enter；`components.test.tsx` 席位按钮 Enter | PASS |
+| 12 | `a11y.test.tsx` `:focus-visible` 有可见 outline；无无替代的 `outline: none` | PASS |
+| 13 | `a11y.test.tsx` 正文 / 次要文字三背景 ≥ 4.5:1；e2e 真实 computed style 采样 | PASS |
+| 14 | 状态均有文字（发言 / 遗言 / 已出局 / 倒计时），不只靠颜色 | PASS |
+| 15 | `a11y.test.tsx` `boardAnnouncement` 含身份、阶段、轮次；`app.test.tsx` `role=status` | PASS |
+| 16 | `game-loop.test.ts` `POST /play` 后一局跑到 `FINISHED`，`seq` 连续；`release-and-entry.test.ts` | PASS |
+| 17 | `channels.test.ts` 路由写入后编排重读、不重复；整局用例无 `REJECTED` | PASS |
+| 18 | `phase-timer.test.ts` 100 / 20 / 120 默认值 + 覆盖；`speech.test.ts` /timer 同口径 | PASS |
+| 19 | `tests/client/turn-status.test.tsx`（C-283 新增）+ `turn-gate.test.ts`（blocked / ready / pause-resume） | PASS |
+| 20 | `voice-gate.test.ts` / `voice-wait-placement.test.ts` / `voice-visibility.test.ts` + `voice-stage.test.tsx` + e2e `voice.spec.ts` / `voice-tts.spec.ts` | PASS |
+| 21 | `wolf-chat-room.test.ts` + `strengthen.test.ts`（`EMPTY_WOLF_CHAT` 400）+ `shoot.test.tsx` 聊天室 | PASS |
+| 22 | `shoot.test.tsx`（RUL-15 选择 / 确认 / 锁定）+ `wolf-vote-visibility.test.ts` | PASS |
+| 23 | `sheriff.test.tsx` + `sheriff-integration.test.ts` | PASS |
+| 24 | `last-words.test.tsx` + `tests/server/last-words.test.ts` + `tests/engine/last-words.test.ts` | PASS |
+| 25 | `key-result.test.tsx` + `app.test.tsx` blocked + e2e `game.spec.ts` 弹窗 | PASS |
+| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）+ e2e `game.spec.ts` 菜单键盘路径 | PASS |
+| 27 | `playtest-regressions.test.ts` 到点硬结算 + `tests/client/settlement.test.tsx`（新增） | PASS |
+| 28 | `app.test.tsx` live / committed `DEGRADED` 标注 + `use-stream.test.ts` 连续 3 次 warned | PASS |
+| 29 | `tests/shared/{domain,actions,events}.test.ts` 27 / 18 / 39；`playtest-ui.test.ts` CR-020 / 021；e2e | PASS |
 
 ### 8.5 验证输出（实跑）
 
+> 2026-12-17 Round 7 修复后。
+
 ```
-$ pnpm typecheck / lint / format:check / build → 全 exit 0
-$ pnpm test → 79 files / 671 tests（unit + client）
-$ pnpm test:e2e → 5 passed
-$ coverage（引擎）→ 行 96.96% / 分支 92.85%
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style! / exit 0
+$ pnpm build → exit 0
+$ pnpm exec vitest run --project unit --project client --maxWorkers=2
+  Test Files  128 passed (128) · Tests  1223 passed (1223)
+$ pnpm test（meta）→ Test Files 7 passed / Tests 35 passed
+$ E2E_PORT=4231 pnpm test:e2e → 22 passed (4.7m)
+受影响 client（新增 3 个 + 既有 10 个）：13 files / 129 tests passed
 ```
+
+反向探针（临时改生产代码后用文件备份还原，未用 `git checkout`）：
+
+- **C-283**：`App.tsx` 的 `api.turnStatus(gameId, status)` 调用改成 `void status;` → `tests/client/turn-status.test.tsx` **2 failed / 2**；还原后 SHA-256 一致、测试 2 passed。
+- **C-282**：删除 `GameMenu` 打开时的 `dialogRef.current?.focus()` → `tests/client/game-menu.test.tsx` **2 failed / 1 passed**；还原后 SHA-256 一致、3 passed。
+- **C-281**：e2e 直接断言 `.seats` 未开菜单 count 0、菜单→席位后 `.seat__button` 9 个；原「只数两列」断言已删（见 §8.23）。
 
 ### 8.6 已知缺口
 
 | 缺口 | 说明 | 归属 |
 |---|---|---|
-| 大厅/多局 | 启动即开一局；没有「继续上一局」的列表 | 后续 |
-| 深色/浅色主题 | v1 只有深色，对比度按深色背景验证 | 后续（Q-012-2） |
+| 大厅 / 多局 | 已有首页与「开始一局」；没有「继续上一局」的列表 | 后续 |
+| 深色 / 浅色主题 | v1 只有深色，对比度按深色背景验证 | 后续（Q-012-2） |
 | 真实模型端到端 | e2e 用脚本替身；真模型只在手工验收 | 手工 |
-| 投票 UI | 目前只有发言输入；投票走 API | RFC-013 |
+| 席位常驻侧栏 | 2026-12-09 `3d85f7d` 把席位 / 公开事件 / 记事板收进 ESC 菜单；Round 7 C-281 按现行两栏（身份卡侧栏 + 发言流）与「菜单→席位」布局改写 AC-9，不再要求未开菜单时存在 `.seats` | 现行（C-281） |
+| 语音 / 真实模型听感 | 浏览器 TTS 与本地 sidecar 的品质、VoiceOver 实际听感 | 手工 |
 
 ### 8.7 Round 1 回应（Changes requested）
 
@@ -274,6 +346,8 @@ $ pnpm test → 80 files / 689 tests
 
 ### 8.12 后续修复：夜间行动也交给玩家
 
+> 2026-11 初的历史记录；其中 `WOLF_KILL` / 「空文本也会推进」/ 60 秒已被 RFC-017 / 018 / 019 与 RUL-17 取代（现行见 §2.7）。下表已按现行动作回写。
+
 用户实测「当狼人却一觉醒来天亮了」——原因是 `isPlayerPhase` 只覆盖白天发言/投票与
 开枪，夜间的讨论、刀人、查验、用药全都走注入的 `decide`（脚本或模型）代打。
 
@@ -281,22 +355,24 @@ $ pnpm test → 80 files / 689 tests
 
 | 相位 | 玩家看到 | 提交的动作 |
 |---|---|---|
-| `NIGHT_WOLF_CHAT` | 一条讨论输入框 + 「跳过」 | `WOLF_CHAT`（空文本也会推进） |
-| `NIGHT_WOLVES` | 「刀 N 号」按钮（只列合法目标，不含队友） | `WOLF_KILL` |
+| `NIGHT_WOLF_CHAT` | 讨论输入框 + `已准备 x/y` + 「准备完成」 | `WOLF_CHAT`（可多条）；`WOLF_READY`（空文本 400） |
+| `NIGHT_WOLVES` | 「选 N 号」+「确认」 | `WOLF_VOTE`（`confirmed`） |
 | `NIGHT_SEER` | 「查验 N 号」按钮 | `SEER_CHECK` |
 | `NIGHT_WITCH` | 「用解药救 N 号」/「用毒药毒 N 号」/「不用药」 | `WITCH_ACT`（`none` / `heal:N` / `poison:N`） |
 
 服务端在投影给出的 `legalTargets` 上选目标，客户端只负责把选择送回去；路由收到动作后
-兑现挂起的输入（否则会等 60 秒超时后提交迟到动作）。
+兑现挂起的输入（否则会等 120 秒超时后提交迟到动作，RUL-17）。
 
 回归：`tests/server/death-matrix.test.ts`（玩家是狼时先被问讨论）、
 `tests/client/shoot.test.tsx`（讨论与刀人界面）、e2e 的夜间辅助函数覆盖所有旧用例。
 
 ### 8.13 试玩反馈：狼队讨论与投票分布
 
+> 历史记录：「规则上每名狼每晚只能说一句」的旧规则已由 RUL-14 取代（不限条数、`WOLF_READY` 准备制，见 §2.7）。本节其余内容保留当时的试玩背景。
+
 真机试玩又发现三处「看起来能用、实际不合理」：
 
-1. **狼队讨论看不见队友**：规则上每名狼每晚只能说**一句**（引擎在全员发言后自动进入
+1. **狼队讨论看不见队友**：当时规则是每名狼每晚只能说**一句**（已由 RUL-14 取代；引擎在全员发言后自动进入
    刀人），而队友的话是在你发言之后才产生的。现在刀人界面会列出整段狼队频道，
    并写明「狼队今晚只有一刀：你选谁，今晚就刀谁」——玩家在决定前能看到队友的话，
    也明白这一刀是共同的。
@@ -309,12 +385,13 @@ $ pnpm test → 80 files / 689 tests
 
 规则早在 RFC-005 就实现了（`SELF_EXPOSE`，白天任意时刻、当日立即结束），但界面一直没有入口。
 现在存活狼在白天会看到「自曝身份（狼）」按钮，点击后先出现确认（提醒「白天立即结束、投票取消」），
-确认后才提交。提交后路由会兑现挂起的发言等待，避免编排层等 60 秒超时。
+确认后才提交。提交后路由会兑现挂起的发言等待，避免编排层等 120 秒超时（RUL-17）。
 
 ### 8.15 Spec changed（CHANGE-REQUEST-012 / RFC-018）
 
-新增狼队聊天室界面：50 秒倒计时、`已准备 x/y`、30 秒后可点「准备完成」
-（`?fast=1` 为 5 秒）、10 秒投票倒计时。见 RFC-018。
+> 当时的笔记写「50 秒狼聊 / 10 秒狼票 / `?fast=1` 5 秒」；这些数字已被 RUL-17 与现行 App 门槛取代：狼队讨论 **100 秒**、狼队投票 **20 秒**、其余 **120 秒**；准备门槛 **30 秒**（脚本局 5 秒，按 `ai.mode` 判断，不再有 URL 参数）。现行口径见 §2.7。
+
+新增狼队聊天室界面：`已准备 x/y`、准备完成；见 RFC-018。
 
 ### 8.16 夜晚标签改成「第 N 夜」
 
@@ -326,23 +403,51 @@ $ pnpm test → 80 files / 689 tests
 天亮公布（平安夜/死者）、放逐、猎人带走、狼人自曝会弹出 `alertdialog`，点击「知道了」关闭；
 夜间死亡/查验/狼票等私有结果不会弹（不在公开事件里）。
 
-### 9.x 阶段倒计时改为服务端权威（2026-11-24）
+### 8.18 阶段倒计时改为服务端权威（2026-11-24）
 
 `GET /api/games/:id` 返回 `timer`（本阶段上限与剩余秒数），前端不再用全局 60 秒假倒数；
 每个相位、每天都从进入该相位的事件重新起算。自动结算相位没有 timer。
 界面同时保留状态条秒数与操作区大号计时。
 
-### CHANGE-REQUEST-016 / RFC-022
+### 8.19 警长竞选与警徽（CHANGE-REQUEST-016 / RFC-022）
 
-CHANGE-REQUEST-016 / RFC-022：新增竞选、警徽、1.5 票、发言顺序 UI。
+新增竞选、警徽、1.5 票、发言顺序 UI；后续 RFC-024 增加了首夜 / 放逐遗言界面。
 
-### CR-020（2026-12-15）
+### 8.20 CR-020（2026-12-15）
 
 体验报告后的 UI 修复：开局前先读取并显示 AI 模式卡（真实大模型 · 模型名 / 离线演示，
 需主动确认）；对局顶栏持续显示当前模式；投票成功后显示锁定回执；首日竞选发言标
 「第 1 天」；发言流按「新内容到达前是否在底部」决定是否跟随，上翻时显示「有新发言」；
 倒计时归零后显示结算中与重试；真相视图死因用中文并显示系统补位记录。
 
-### CR-021（2026-12-15）
+### 8.21 CR-021（2026-12-15）
 
 女巫被刀时隐藏不能用的自救按钮并说明不能自救；白天投票不再等 `nextActor` 才给候选；猎人开枪增加二次确认；确认模式后显示「正在发牌…」；语音默认自动下一条，可在设置关闭。
+
+### 8.22 其它 delta 回写（2026-12-17）
+
+- **RFC-018 / RUL-14**：狼队聊天室默认 100 秒、任意多条 `WOLF_CHAT`、`WOLF_READY` 准备、普通 30 秒 / 脚本局 5 秒门槛、`400 EMPTY_WOLF_CHAT`；旧的「每狼一句 / 空文本推进 / 50 秒」只是历史记录（§8.12 / §8.13 / §8.15）。
+- **RFC-019 / RUL-15**：自由选目标 + 确认锁定，只计已确认票；超时自动确认当前选择，重投不能弃权。
+- **RFC-020 / RUL-16**：平票 → `DAY_PK_SPEECH` → `DAY_VOTE_RUNOFF`。
+- **RFC-021 / RUL-17**：100 / 20 / 120 秒默认值，全部环境变量可配；`?fast=1` 不再有效。
+- **RFC-022 / RUL-18**：警长竞选、1.5 票、发言顺序、归票、警徽移交 / 撕徽。
+- **RFC-024 / RUL-19**：首夜与放逐遗言；120 秒；首夜猎人先遗言再开枪。
+- **RFC-025 / RUL-20 / 21**：`VoiceGate` + `VoiceStage`；`autoAdvance` 设置。
+- **CR-020 / RUL-22 / RUL-23**：`TurnGate`、服务端权威计时、模式卡、投票回执、滚动跟随、结算状态；客户端 `api.turnStatus` 接线。
+- **CR-021 / RFC-026**：女巫自救隐藏、投票候选、猎人确认、自动下一条等。
+- **共享契约**：27 phase / 18 action / 39 event（`src/shared/{domain,actions,events}.ts`）。
+
+### 8.23 Round 7 阻塞修复（C-279 ~ C-283，2026-12-17）
+
+> 按 lead 指令处理 Round 7 窄复核的 5 条阻塞；不重开旧项，不改 `reviews/REVIEW-RFC-012.md` 结论，不启动独立评审。
+
+| 项 | 处理 |
+|---|---|
+| **C-279** 规范同步 | §1 ~ §7 按现行 27 phase / 18 action / 39 event、RUL-14/15/16/17/18/19/20/21/22/23 与 UI-5 重写；Rules 头补 UI-1 / UI-5 / RUL-* / ARCH-9 / SEC-5。§2.6 写入 100 / 20 / 120 秒、`TurnGate` / `VoiceGate` 与 `api.turnStatus`，§2.7 写入 `EMPTY_WOLF_CHAT 400`、多条狼聊、`WOLF_READY` 与 30 / 5 秒门槛，§2.8 写入警长 / 遗言 / 结果弹窗，§2.9 写入设置 / `autoAdvance` / CR-020 21。§8.12 / 8.13 / 8.15 的旧数字与旧口径标为历史并指向现行 §2；§8.18 ~ §8.21 的标题统一编号，并新增 §8.22 / §8.23。§8.4 的 PASS 表改成现行 29 条证据。 |
+| **C-280** TEST-STRATEGY | 重写 `## RFC-012` 小节：删除 6 个不存在的 `tests/e2e/{terms,onboarding,order,responsive,keyboard,a11y}.spec.ts`；23 行计划全部指向真实存在的文件；补整局入口 (AC-16) / 不双写 (AC-17)、服务端计时 (AC-18)、TurnGate (AC-19)、VoiceStage / VoiceGate (AC-20)、狼聊 / 自由投票 / 警长 / 遗言 / 结果弹窗 / GameMenu 焦点 / RUL-22 / UI-5 / 契约 delta (AC-21 ~ AC-29)；总览 `15 / 8` → `29 / 23`，合计同步为 `344 / 258 / 6`。 |
+| **C-281** AC-9 布局 | 复核点实为：1100×800 下 `.seats` / `.seat__button` 为 0，原 e2e 只数两列即标「席位在侧栏」PASS。复核给出两条合规路径；本次采用「确认 `3d85f7d` 的菜单布局是既定界面，改写 AC-9 / e2e 名称与断言」（不恢复侧栏）。AC-9 现在要求 1100×800 两栏（`.app__side` 身份卡 + 菜单入口；`.feed` 发言流）、`<1024px` 单列、从「菜单（ESC）→ 席位」打开后 `.seats` 可见且 9 个 `.seat__button` 可键盘访问；e2e 同时断言未开菜单时 `.seats` count 0、打开后 9 个。旧的「至少两列」假绿断言已删。 |
+| **C-282** GameMenu 焦点 | `GameMenu` 增加 `dialogRef` / `restoreFocus`：`section[tabIndex=-1]` 打开即聚焦；window keydown 的 Tab / Shift+Tab 在对话框可聚焦控件间回绕；关闭（Escape / 关闭按钮 / backdrop）把焦点还给打开按钮。新增 `tests/client/game-menu.test.tsx`（初始焦点 / 双向循环 / Escape 还焦点）与 `tests/e2e/game.spec.ts` 真浏览器 Tab 路径。 |
+| **C-283** turnStatus 回归锁 | 新增 `tests/client/turn-status.test.tsx`：关键结果弹窗挡住输入时 `api.turnStatus` 报 `blocked`，点「知道了」后报 `ready`；语音舞台播放时 `blocked`，队列清空（点「下一条」）后 `ready`，断言调用序列 `blocked → ready → blocked → ready`。另补 `tests/client/settlement.test.tsx` 锁 RUL-22 的「时间到，正在…」与「刷新状态」。 |
+| **本轮改动文件** | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`RFCs/RFC-013-event-panel-spectator-and-truth-view.md`、`TEST-STRATEGY.md`、`RFCS.md`、`src/client/components/GameMenu.tsx`、`tests/client/game-menu.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/settlement.test.tsx`、`tests/server/game-loop.test.ts`、`tests/e2e/game.spec.ts`。 |
+| **验证（实跑）** | 见 §8.5。 |
+| **状态** | RFC-012 Status → `Implemented`（等待下一轮独立评审；本次不改 `reviews/`）。 |

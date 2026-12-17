@@ -135,7 +135,7 @@
 | 4 | 同上 · 点击回调带上对应 `seq`；`App` 用它给发言流加高亮 | PASS |
 | 5 | `spectator.test.tsx` · 出局后仍渲染发言流与面板 | PASS |
 | 6 | 同上 · 没有输入框、没有投票按钮，只有观战提示 | PASS |
-| 7 | 对局由 `GameLoop` 推进到 `FINISHED`（RFC-012 AC-15），观战态不影响 | PASS |
+| 7 | 对局由 `GameLoop` 推进到 `FINISHED`（RFC-012 AC-16），观战态不影响 | PASS |
 | 8 | `event-panel.test.tsx` · 默认关；`aria-pressed` 反映状态 | PASS |
 | 9 | `spectator.test.tsx` · 打开后显示所有席位角色 | PASS |
 | 10 | 同上 · 再点关闭，真相区消失 | PASS |

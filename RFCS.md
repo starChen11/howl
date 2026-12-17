@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.242 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.243 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -50,7 +50,7 @@
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
 | [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Reviewed |
-| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Changes requested |
+| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Implemented |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
@@ -1808,6 +1808,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.243 | RFC-012 Round 7 阻塞修复（Status → `Implemented`）：**C-279** 正文 / AC / Rules 头 / §8 按现行 27 phase / 18 action / 39 event、RUL-14/15/16/17/18/19/20/21/22/23、UI-5 重写（100 / 20 / 120 秒、多条狼聊 + `WOLF_READY`、`EMPTY_WOLF_CHAT` 400、`TurnGate` / `VoiceGate`、`VoiceStage`、警长 / 遗言 / 结果弹窗 / 设置菜单；旧 50 / 10 / 60 秒与每狼一句标为历史）；**C-280** TEST-STRATEGY RFC-012 小节重写（29 AC / 23 行，删 6 个不存在文件，补整局入口 / 不双写 / TurnGate / VoiceStage 等，合计 344 / 258 / 6）；**C-281** AC-9 按现行两栏 + ESC 菜单席位面板改写（1100×800 e2e 断言 9 个 `.seat__button`，删「至少两列」假绿）；**C-282** `GameMenu` 初始焦点 / Tab 焦点陷阱 / 关闭还焦点 + `tests/client/game-menu.test.tsx` + e2e；**C-283** `api.turnStatus` App 级回归锁（`tests/client/turn-status.test.tsx`：blocked → ready → blocked → ready，删调用即红）+ `tests/client/settlement.test.tsx`。typecheck / lint / format:check exit 0；unit+client 128 files / 1223 tests + meta 7 / 35；e2e 22 passed。未改 `reviews/`。 |
 | 2026-12-17 | v2.242 | RFC-012 Round 7 窄复核（Spec changed 后，Status → `Changes requested`）：只核对 UI / 通道 / 舞台 delta；**C-279** RFC 正文 / AC / Rules 头仍停 Round 6 之前且 §8 旧数字与 RUL-14 / 17、EMPTY_WOLF_CHAT 相反；**C-280** TEST-STRATEGY RFC-012 仍指向 6 个不存在的 e2e 文件、无 delta 行；**C-281** 1100×800 `.seats`=0（席位进 ESC 菜单）而 AC-9 仍称侧栏、e2e 只数列数假绿；**C-282** GameMenu 模态无初始焦点 / 焦点陷阱，Tab 进入背景；**C-283** 删 App turnStatus 调用后 125 / 1217 + e2e 21 仍绿；门禁 typecheck / lint / format:check / build exit 0、unit+client 125 / 1217 + meta 7 / 35、e2e 21 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.124 |
 | 2026-12-17 | v2.241 | RFC-011 Round 12 窄复核（Status → `Reviewed`）：C-274 ~ C-278 全部 Closed——规范 / TEST-STRATEGY 同步、7 条通道兑现回归锁（7 / 7 变异红）、TurnGate 接线锁（waitForReady 2 failed / pause-resume 1 failed）、`/timer` 与 `phaseTimer` / RUL-17 统一（去 startedAt 覆盖 1 failed）；门禁 typecheck / lint / format:check / build exit 0，unit+client 125 / 1217 + meta 7 / 35，e2e 21 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.123 |
 | 2026-12-17 | v2.240 | RFC-011 Round 11 阻塞修复（Status → `Implemented`）：C-274 正文 / AC / Rules 头 / §8 对齐 27 / 18 / 39 与 RUL-14/15/17/18/19/22/23（120 秒、`InputPrompt.kind`、多类 action 兑现、TurnGate / VoiceGate、`stale → null`、§6 语音、§8 编号）；C-275 TEST-STRATEGY RFC-011 重写为 17 AC / 13 行（实际文件、总览 17 / 13、合计 330 / 243）；C-276 新增 `channel-fulfillment` 7 条兑现回归锁（7 / 7 变异红）；C-277 新增 `runGame` + `TurnGate` 接线锁（waitForReady / pause-resume 变异红）；C-278 `/timer` 全相位 `phaseTimer` + `startedAtFor`，`SPEECH_TIMEOUT_MS` 120000，speech.test 重写；typecheck / lint / format exit 0，unit+client 125 / 1217 + meta 7 / 35；详见 §8.122 |

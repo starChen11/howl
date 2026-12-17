@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Role } from '@shared/domain';
 
@@ -31,11 +31,50 @@ export function GameMenu({
   notesPanel?: ReactNode;
 }) {
   const [tab, setTab] = useState<'help' | 'seats' | 'events' | 'notes' | 'settings'>('help');
+  const dialogRef = useRef<HTMLElement>(null);
+  const restoreFocus = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      // 关闭后把焦点还给打开菜单的人；否则键盘用户会被留在已卸载的节点上。
+      const previous = restoreFocus.current;
+      restoreFocus.current = null;
+      if (previous !== null && previous.isConnected) previous.focus();
+      return;
+    }
+    const active = document.activeElement;
+    restoreFocus.current = active instanceof HTMLElement ? active : null;
+    // 初始焦点落在对话框容器本身（tabIndex=-1）：读屏会先报出「游戏菜单」，
+    // 下一次 Tab 再进入关闭按钮与 tab 列表。
+    dialogRef.current?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (dialog === null) return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const leavingForward = active === last || active === dialog || !dialog.contains(active);
+      const leavingBackward = active === first || active === dialog || !dialog.contains(active);
+      if (event.shiftKey ? leavingBackward : leavingForward) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -49,6 +88,8 @@ export function GameMenu({
         role="dialog"
         aria-modal="true"
         aria-label="游戏菜单"
+        tabIndex={-1}
+        ref={dialogRef}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="menu__header">

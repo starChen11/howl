@@ -34,18 +34,63 @@ test.describe('整局界面', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
-  test('1024px 视口用桌面布局（席位在侧栏）', async ({ page }) => {
+  test('1100×800 桌面布局：身份卡侧栏 + 发言流两栏，席位面板从菜单打开', async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     await page.goto('/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
+    await dismissResultModal(page);
 
     const columns = await page.evaluate(() => {
       const main = document.querySelector('.app__main');
       if (main === null) return '';
       return getComputedStyle(main).gridTemplateColumns;
     });
-    // 侧栏 280px + 主栏
-    expect(columns.split(' ').length).toBeGreaterThanOrEqual(2);
+    // 侧栏 280px + 主栏（C-281：只数两列会假绿；这里还要断言真正的两栏内容）
+    expect(columns.split(' ').filter(Boolean)).toHaveLength(2);
+    await expect(page.locator('.app__side .idcard')).toBeVisible();
+    await expect(page.locator('.feed')).toBeVisible();
+
+    // 席位当前收在「菜单（ESC）→ 席位」：不是页面里没有席位，而是必须从菜单打开。
+    await expect(page.locator('.seats')).toHaveCount(0);
+    await page.getByRole('button', { name: '菜单（ESC）' }).click();
+    await page.getByRole('tab', { name: '席位' }).click();
+    await expect(page.locator('.seats')).toBeVisible();
+    await expect(page.locator('.seat__button')).toHaveCount(9);
+    await expect(page.getByRole('button', { name: /^1 号：/ })).toBeVisible();
+  });
+
+  test('ESC 菜单：初始焦点在对话框内，Tab 不逃逸，关闭后焦点归还原按钮', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+    await dismissResultModal(page);
+
+    const opener = page.getByRole('button', { name: '菜单（ESC）' });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: '游戏菜单' });
+    await expect(dialog).toBeVisible();
+    await expect
+      .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
+      .toBe(true);
+
+    let escaped = false;
+    for (let hop = 0; hop < 24; hop += 1) {
+      await page.keyboard.press('Tab');
+      if (!(await dialog.evaluate((element) => element.contains(document.activeElement)))) {
+        escaped = true;
+        break;
+      }
+    }
+    expect(escaped, 'Tab 焦点逃出了 aria-modal 对话框').toBe(false);
+    await page.keyboard.press('Shift+Tab');
+    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => opener.evaluate((element) => element === document.activeElement))
+      .toBe(true);
   });
 
   test('手机视口下输入区不遮挡状态条', async ({ page }) => {

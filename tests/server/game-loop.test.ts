@@ -10,7 +10,7 @@ import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
 
 /**
- * RFC-012 §5 AC-15 / AC-16：整局入口。
+ * RFC-012 §5 AC-16 / AC-17：整局入口 / 不双写。
  *
  * 一局从开局推进到 `FINISHED`；玩家席位由输入通道兑现；跑完不再重复启动。
  */
@@ -38,7 +38,7 @@ async function makeHarness() {
   return { app, registry, channels, loop, bus };
 }
 
-describe('AC-15 · 一局能从开局跑到 FINISHED', () => {
+describe('AC-16 · 一局能从开局跑到 FINISHED', () => {
   it('RUL-14 / C-248：脚本局准备门槛默认 5 秒，环境变量可缩短到 0', () => {
     expect(resolveWolfReadyMs({})).toBe(5_000);
     expect(resolveWolfReadyMs({ HOWL_WOLF_READY_MS: '0' })).toBe(0);
