@@ -795,3 +795,133 @@ fafadd5a2832a8217145f56e374b7aa46e272aaa572273e83e250f4ea468d3f0  src/client/pag
 **Improvement Suggestions（非阻塞）**：优先补 C-181 / C-182 的两条断言（很小）；C-183 在 `view === null && replay === null` 分支显示错误/重试；C-180 的死代码与 0=0 空真可顺手清理。
 
 **状态**：`RFCS.md` 中 RFC-014 的 Status 置为 **`Reviewed`**。C-156 / C-158 / C-159 / C-161 / C-162 / C-166 等 Round 1/2 已关闭项未重查；C-177 ~ C-180 与 C-167 ~ C-175 的非阻塞状态沿用往轮。
+
+## Round 4 -- 2026-12-17（Spec changed 后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-014-r4`，全新上下文；未参与 RFC-014 的实现或此前轮次评审。
+> **评审时 HEAD**：`520c3d5`（`docs(review): RFC-012 reviewed after layout and focus finalization`）；评审前、门禁后与探针恢复后 `git status --porcelain` 均为空，无 `git commit`。
+> **复核范围**：按 lead 指令只核对 Round 3 之后把 RFC-014 从 `Reviewed` 置为 `Spec changed` 的回放 / 重开 / 投影 delta——CR-016 / RFC-022（警长、警徽、1.5 票、首夜竞选）、RFC-024 遗言、RUL-13 / RUL-15 狼队投票与确认、CR-021 / RFC-026（复盘中文化、降级可解释）、`73fec56` 起的「消息记录 + 底部台词卡」重做、CR-020 后的 `aiMode` 重开要求，以及 27 / 18 / 39 共享契约——是否与 RFC-014 正文、RULES、代码和测试一致。**Round 1–3 已关闭的 C-156 ~ C-183 不重查。**
+> **结论**：**Changes requested · Overall Risk Level: Medium。不能恢复 `Reviewed`。** 现行代码 / RULES / 新增的 sheriff、遗言、狼队票型、推理标记与中文化测试基本自洽；但 **RFC-014 正文 §1~§7 / AC / §8.4 仍停在 Round 3 之前的旧规格（C-285）**，**`TEST-STRATEGY.md` 的 RFC-014 小节自 2026-11-20 后未改（C-286）**；UI 重做删掉了 **AC-10 的逐条文本相等锁（C-287）**（M-R4-1 全量仍绿），中文化把 **AC-6 的 `winCondition` ↔ `GAME_ENDED` 对应锁**削弱为「非空」（C-288，M-R4-2 全量仍绿），**已释放局的「再来一局」**在 CR-020 引入 `aiMode` 要求后点了没反应（C-289，P-R4-1），**复盘时间线不读 `countedVotes`**（C-290，P-R4-2）。
+> 权威顺序：`PRD.md > FEATURES.md > RULES.md > RFC > 计划`。
+
+### R4.1 门禁实跑（真实）
+
+环境：macOS · Node `v22.22.2` · pnpm `10.33.0` · HEAD `520c3d5`，评审前工作树 clean。以下为本轮实跑：
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → client 157 modules / server 83 modules → exit 0
+$ pnpm test         → unit+client 128 files / 1224 tests；meta 7 files / 35 tests → exit 0
+$ E2E_PORT=4361 pnpm test:e2e → 23 passed (4.7m) → exit 0
+$ pnpm exec tsx -e "…PHASES / ACTION_TYPES / GAME_EVENT_TYPES…" → 27 18 39
+```
+
+未跑 coverage / selfplay：本轮只对账回放、重开与投影 delta，不改运行时，沿用既有基线。
+
+### R4.2 对账：Round 3 之后的回放 / 重开 / 投影 delta vs RFC-014 正文
+
+`git diff --numstat 123133c..HEAD -- RFCs/RFC-014-replay-and-restart.md` = **`27 0`**：全部是 `1f9d752` / `5c7dda5` 在 §8 末尾追加的 `8.12 ~ 8.14`、`9.x`、`CHANGE-REQUEST-016`、`CR-021` 一行笔记；**§1 ~ §7 与 §8.4 / §8.5 的 AC 证据表 / 测试数字未动**。`TEST-STRATEGY.md:472-483` 的 RFC-014 小节自 2026-11-20（`5e02bed1`）后未改（`git blame` 全部落在这之前）。
+
+| # | 现行代码 / 测试 | RFC-014 正文现状 | 判定 |
+|---|---|---|---|
+| 1 | `AI_THOUGHT` 新增可选 `phase` / `decisionAction` / `target` / `detail`（`src/shared/events.ts:286-299`）；`buildThoughts` 用它们派生 `ThoughtEntry.kind`（投票 / 夜间行动 / 发言）与 `chose`（投 N 号 / 弃权 / 从 N 号开始 / 移交…，`src/server/replay/snapshot.ts:380-434`）；`tests/server/replay-thoughts.test.ts` 4 条锁住。 | §2.3 的 `ThoughtEntry`（`:44-52`）仍只有原来的 5 个字段，没有任何新字段或 `kind` / `chose` 派生的规则；§8 的 `9.x` 只有一句摘要，连 `detail` 都没写。 | **正文过期** |
+| 2 | `DEGRADED` 新增可选 `reason` / `phase` / `fallbackText`（`events.ts:301-307`）；时间线写「模型超时或调用失败…替代发言：…／按该阶段合法默认动作补齐」（`snapshot.ts:345-359`）；`replay.test.ts:126-145`、`replay-i18n.test.tsx` 有锁。 | §2.2（`:38`）只写「降级轮次在时间线上标注（来自 RFC-010 的 `DEGRADED` 事件）」；没有可选字段契约，也没有可解释文案。 | **正文过期** |
+| 3 | `winCondition` 已改成 `conditionLabel(...)` 的中文文案（`snapshot.ts:33`）；`GAME_ENDED` 时间线同样走 `conditionLabel`（`:361`）。`tests/server/replay.test.ts:514-520` 把原来的 `toBe(payload.condition)` 改成「非空 + 不含 `-`」两项弱断言。 | §2.1（`:27`）的注释是「达成瞬间的描述」；§5 AC-6 仍只笼统写「包含 result 与 winCondition」；§8.4 的旧证据表没有同步为本地化后的口径。 | **契约变更只留了一句笔记；锁被削弱（C-288）** |
+| 4 | 复盘 UI 自 `73fec56` 起改成「消息记录 + 底部台词卡」，身份 / 视角 / 时间线 / 推理 / 赛后拷问进抽屉（`ReplayPage.tsx:1-360`）；新增 `src/client/replay-labels.ts`；`ReplayPageProps` 新增 `postmortem` / `playerSeat` / `voiceEnabled`；赛后拷问（RFC-023）嵌进复盘主流程。 | §2.4（`:56-60`）仍写「按玩家筛选」的静态叠层；§3（`:66-77`）的文件清单没有 `replay-labels.ts`、没有赛后拷问入口，且列了不存在的 `src/server/routes/replay.ts` 与 `tests/e2e/replay.spec.ts`。 | **正文过期（UI 重做无规格归属）** |
+| 5 | 时间线新增 sheriff（13 个 `SHERIFF_*` / `BADGE_*` / `SHERIFF_ORDER_CHOSEN` 分支，`snapshot.ts:216-342`）、遗言（`LAST_WORDS_*`，`:188-214`）、wolf vote（`:83-113`）；`tests/server/sheriff-integration.test.ts:556-575`、`tests/server/last-words.test.ts:201-206`、`tests/server/replay.test.ts:545-591` 有直接断言。 | §2.2 没有新增事件 / 票权口径；§5 的 14 条 AC 没有一条覆盖竞选 / 警长 / 1.5 票 / 遗言 / 狼队票型（CR-016 的全部要求只有 §8 一行）。 | **AC 缺项** |
+| 6 | 新增 39 个事件中有 6 个仍不进时间线：`AI_THOUGHT` / `REJECTED` / `VOTE_CAST` / `NIGHT_STARTED` / `WOLF_READY_MARKED` / `WOLF_VOTE_CONFIRMED`（`snapshot.ts` 的 `switch` 无这些 case）；`WOLF_VOTE_CAST` 的 `confirmed:false` 试探票与确认票显示成同一句「N 号投 M 号（狼队）」。 | §2.2 仍说「按 `seq` 排列，每条显示…」、AC-1 仍说「与对局事件流一致」；§8 的 `8.12` 还说「显示每条 `WOLF_VOTE_CAST`」。旧漏项（C-170）不重开，但新事件 / 新 `confirmed` 语义没有在正文口径里交代。 | **旧项不重开；delta 未记（见 C-285）** |
+| 7 | 新增 / 更新的测试：`replay-thoughts.test.ts`（4）、`replay-i18n.test.tsx`（3）、`sheriff-integration.test.ts` 的复盘断言、`last-words.test.ts:201-206`、`replay.test.ts:126-145`（DEGRADED 文案）。 | `TEST-STRATEGY.md:472-483` 的 RFC-014 小节仍是 14 条旧计划、`tests/server/replay-perspective.test.ts` / `tests/e2e/replay.spec.ts` 两个不存在的文件，一行 delta / 新测试都没有。 | **TEST-STRATEGY 旧计划（C-286）** |
+
+**现行代码 / RULES / 新测试这一侧对得上的（本轮抽检，不是阻塞）**：
+
+- 27 / 18 / 39 共享契约实测一致；`buildTimeline` 对 sheriff、遗言、狼队票型都有分支，`sheriff-integration.test.ts:556-575` 断言「警长竞选开始 / 当选警长 / 把警徽移交给」且所有非开局条目 `day >= 1`；`last-words.test.ts:201-206` 断言复盘时间线有遗言；`replay.test.ts:545-591` 锁狼队票型与弃权中文化。
+- `replay-thoughts.test.ts` 的投票 / 弃权 / 夜间行动 / 旧事件缺 `phase` 回退发言 4 条，`replay-i18n.test.tsx` 的枚举中文化与未知事件兜底、方向词本地化、降级解释 3 条，均在 `pnpm test` 中通过。
+- `replay.test.ts:113-145` 的 `DEGRADED` 一一对应与文案、`tests/client/replay-i18n.test.tsx` 的降级 `details` 断言通过。
+- 按 lead 指示，Round 1–3 已关闭的 C-156 ~ C-183 不重查；本轮不重开 `roleLabel` / `personaLabel`（C-181）、`GAME_ENDED` 时间线条目（C-182）等旧非阻塞。
+
+### R4.3 反向探针（本轮实跑，全部已恢复）
+
+| 探针 | 注入 | 结果 | 结论 |
+|---|---|---|---|
+| **M-R4-1** | `src/client/pages/ReplayPage.tsx:324`：选中席位后把 `Timeline` 的每条 `entry.text` 追加 `·MUT`（条数不变、内容全变） | unit+client **128 files / 1224 tests 全绿** | **AC-10 的逐条文本相等锁缺失** → C-287 |
+| **M-R4-2** | `src/server/replay/snapshot.ts:33`：`winCondition: conditionLabel(...)` 改成常量 `'胜负条件已定'` | unit+client **128 files / 1224 tests 全绿** | **AC-6 的 `winCondition` ↔ `GAME_ENDED` 对应锁缺失** → C-288 |
+| **P-R4-1** | 临时 App 测试（`tests/client/_probe-rfc014-r4-released-restart.test.tsx`）：fake client `game()` 抛 410、`replay()` 返回快照，点「再来一局」，断言 `restart` 被调用 | **1 failed / 1**（`restart` 从未被调用） | **已释放局重开断** → C-289 |
+| **P-R4-2** | 直接 `buildTimeline` 一条带 `countedVotes` / `sheriffSeat` 的 `VOTE_REVEALED`（警长 3 个半票、其余 2 个半票，原始票 4:4） | 仅输出 `2 号投 1 号，3 号投 2 号，4 号投 2 号，5 号投 1 号`；不含「1.5 / 折算 / 半票」 | **复盘不读折算票** → C-290 |
+
+探针从 `/tmp/howl-rfc014-r4/backup/` 文件备份恢复（`cp`，**未用 `git checkout` / `git restore`**），三个源码文件 SHA-256 一致；临时探针测试已删除；`git status --porcelain` 空；没有 `git commit`：
+
+```text
+ffab06e057c4786691ed86b29961c0e459fbf6908009cf89c4bd3d1d260f277b  src/server/replay/snapshot.ts
+18325f00e788fe90dfd5d35bbb2f208b0c910e65dc88b37814d9c675c711e3dd  src/client/pages/ReplayPage.tsx
+077ce13487fc8e85200f78de5d0e39254cb9c0553e4a0ab4880ffc730aeebb55  src/client/App.tsx
+```
+
+### R4.4 阻塞项（必须修复才能恢复 `Reviewed`）
+
+#### B-R4-1 / C-285（阻塞）· RFC-014 正文 / AC / §8.4 未同步 Round 3 之后的回放 / 重开 / 投影 delta
+
+**证据**：R4.2 表第 1–6 行。要点：
+
+- `git diff --numstat 123133c..HEAD -- RFCs/RFC-014-replay-and-restart.md` = `27 0`，全部是 §8 末尾追加的短笔记；§1 ~ §7、§5 的 14 条 AC、§8.4 的 AC 证据表与 §8.5 的 748 tests / 10 e2e 都停在 Round 3 之前。
+- 现行 `AI_THOUGHT` 的 `phase` / `decisionAction` / `target` / `detail` 与 `kind` / `chose` 派生（§2.3）、`DEGRADED` 的 `reason` / `phase` / `fallbackText` 与白话文案（§2.2）、`winCondition` 的 `conditionLabel` 本地化、消息记录 + 底部台词卡 + 抽屉菜单 + 赛后拷问嵌入（§2.4 / §3）、sheriff / 遗言 / 狼队票型等新时间线事件（§2.2 / §5）在正文里都没有契约或 AC；§3 还列着不存在的 `src/server/routes/replay.ts` 与 `tests/e2e/replay.spec.ts`。`Rules` 头（`:5`）仍是 `AI-5, ARCH-3, DATA-1, DATA-3, DATA-6, SEC-5`，没有本轮相关的 `TEST-1` / `DOC-1` / `API-1` / `RUL-13` / `RUL-15` / `RUL-18` / `RUL-19`。
+- §8 的 `8.12` 写「会显示每条 `WOLF_VOTE_CAST`」，但 RUL-15 之后 `WOLF_VOTE_CAST.confirmed` 可为 false；现行 `buildTimeline` 的 `WOLF_VOTE_CAST` 分支（`snapshot.ts:83-96`）不读 `confirmed`，且 `WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` / `NIGHT_STARTED` 没有时间线分支。新语义没有写进口径（旧 C-170 的 `REJECTED` / `VOTE_CAST` 漏项不重开）。
+
+**修法（必须）**：§2.1–§2.5 / §3 / §5 按现行 27 / 18 / 39 与 `src/shared/events.ts` / `src/shared/replay.ts` / `ReplayPage.tsx` 补 delta——至少 `AI_THOUGHT` 可选字段与 `kind`/`chose` 派生、`DEGRADED` 三字段与文案、`conditionLabel`、`WOLF_VOTE_CAST.confirmed` 语义与未进时间线的事件口径、消息记录 + 台词卡的现行 UI、新文件清单与赛后拷问入口；§5 补上 sheriff / 1.5 票 / 遗言 / 狼队票型的 AC（可交叉引用 RFC-022 / 024）；§8.4 / §8.5 的数字更新为实测（128 / 1224 + 7 / 35、23 e2e）或把旧数字标历史。
+
+#### B-R4-2 / C-286（阻塞）· `TEST-STRATEGY.md` 的 RFC-014 小节仍是 2026-11-20 的旧计划
+
+`TEST-STRATEGY.md:472-483`：14 条 AC 的旧表、`tests/server/replay-perspective.test.ts` 与 `tests/e2e/replay.spec.ts` 两个**不存在**的文件；没有 `replay-thoughts.test.ts`、`replay-i18n.test.tsx`、`sheriff-integration.test.ts` 的复盘断言、`last-words.test.ts` 的遗言时间线，也没有大改后的 `ReplayPage` 的 AC-10 / AC-9 现行控件的计划。`git blame` 全部落在 2026-11-20 之前的提交。RFC-022 / 024 / 026 自己小节的测试行不能替代 RFC-014 的回放契约。
+
+**修法（必须）**：与 C-285 同一提交重写该节：按 RFC-014 更新后的 AC 逐条列出实际存在的文件与断言（含本轮新增的 `replay-thoughts` / `replay-i18n`），把 `exists` 指到真实文件，更新汇总行 `TEST-STRATEGY.md:128` 的 14 / 6 / 1 及总数。
+
+#### B-R4-3 / C-287（阻塞）· AC-10 的逐条文本相等回归锁在复盘 UI 重做时被删除
+
+Round 3 的 `tests/client/replay.test.tsx:69-86` 曾在选中席位前后比较时间线 `textContent` 数组（`M3-E` 会红）。`73fec56` 重做后，`tests/client/replay.test.tsx:70-81` 只断言「推理」面板的筛选，`timelineItems()` 与 `before` 的 deep equal 整段被删（`git diff 123133c..HEAD -- tests/client/replay.test.tsx`）。**M-R4-1**：选中席位时把 `Timeline` 的文本追加 `·MUT`，`pnpm exec vitest run --project unit --project client` **128 files / 1224 tests 全绿**。当前行为本身对（筛选只过滤 `thoughts`，时间线读 `snapshot.timeline` 不变，`ReplayPage.tsx:82-88,322-327`），但 AC-10 没有会变红的锁（TEST-1）。
+
+**修法（必须）**：在现行抽屉 UI 下回到「筛选前 / 后打开时间线，按 `data-replay-seq` 记录条目文本并 deep equal」，覆盖条数与内容。
+
+#### B-R4-4 / C-288（阻塞）· AC-6 的 `winCondition` ↔ `GAME_ENDED` 对应锁被中文化改成「非空」
+
+`tests/server/replay.test.ts:514-520` 在 CR-021 中文化时把原来的 `expect(snapshot.winCondition).toBe(payload.condition)` 删掉，只留 `not.toBe('')` 与 `not.toContain('-')`（`void payload;`），`snapshot.winCondition` 现在来自 `conditionLabel(...)`（`snapshot.ts:33`）。**M-R4-2** 把 `winCondition` 固定成 `'胜负条件已定'` → **128 files / 1224 tests 全绿**。也就是任意错误文案都能过 AC-6 的现有证据。
+
+**修法（必须）**：断言 `snapshot.winCondition === conditionLabel(payload.condition)`（并对 `GAME_ENDED` 的 timeline seq 做定位，把旧 C-182 一并收口）。
+
+#### B-R4-5 / C-289（阻塞）· 已释放局的「再来一局」在 CR-020 的 `aiMode` 要求后点了没反应
+
+`src/client/App.tsx:252-263` 的 `restart` 先读 `view?.ai?.mode`，`undefined` 时 `reportError('缺少本局 AI 模式，无法确认再来一局')` 后直接 `return`；而 C-171 的已释放局回落分支是 `view === null`、`replay !== null`（`App.tsx:441-447`），只把 `onRestart={restart}` 传给 `ReplayPage`。这条路径没有任何 `aiMode` 来源（`GET /api/games/:id` 在 `events.length === 0` 时返回 410，只有 `{error,message}`，`routes/games.ts:177-180`）。**P-R4-1**（临时 App 测试：410 的 `game()`、有快照的 `replay()`，点「再来一局」）→ `restart` 回调 **1 failed**（从未被调用）；而且该分支不渲染 `error`，用户看不到任何反馈（C-183 的旧非阻塞在此有叠加）。点击前的 `ReplayPage` 也拿不到 `loadPerspective` / `postmortem` / `restarting`（`App.tsx:445`）。
+
+**修法（必须）**：已释放局也要持有并传递原局的 `aiMode`（例如 `ReplaySnapshot` 带 `aiMode`、或会话 / 最近一次 view 留一份，或让 `ApiClient.restart` 接收调用方保存的 mode），不要依赖 `view`；补 C-171 用例：410 回落后点「再来一局」会调用 `restart(mode)`。这条同时覆盖 AC-12 与 AC-13 的组合路径。
+
+#### B-R4-6 / C-290（阻塞）· 复盘时间线没有读 `countedVotes`，不体现警长 1.5 票
+
+CR-016 要求「复盘要记录警长当选、**票权**、移交原因」，RFC-022 §13.4 更明确「`VOTE_REVEALED` 增加 `countedVotes` / `sheriffSeat` … **复盘全部读折算票**」。现行 `buildTimeline` 的 `VOTE_REVEALED` 分支（`snapshot.ts:175-181`）只读 `votes` 的原始票，`grep countedVotes src/server/replay/snapshot.ts` = 0；`replay.test.ts` 没有任何 `countedVotes` / 1.5 票断言。**P-R4-2** 的带 `countedVotes`（警长 3 个半票、其余 2 个半票，原始 4:4）事件输出只有「2 号投 1 号，…」，没有任何折算票 / 半票 / 1.5。警长 1.5 票改变放逐结果时，读者无法从复盘票型看出结果怎么来。
+
+**修法（必须）**：`VOTE_REVEALED` 分支消费 `countedVotes`（每人 `halfVotes` / 警长 1.5 票 / 原始票保留审计），并补一个「原始 4:4、折算后警长一侧胜」的 `buildTimeline` / `buildReplaySnapshot` 断言；同步 C-285 的 AC。
+
+### R4.5 评审维度（仅本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **NEEDS WORK（阻塞）** | 现行代码 / RULES / 新测试对 sheriff / lastWords / wolfVote 等 delta 一致且有断言；但 RFC-014 正文 / AC / §8.4 仍是旧规格（C-285）、TEST-STRATEGY 旧（C-286）、AC-10 与 AC-6 的锁在重做 / 中文化时丢失（C-287 / C-288）、已释放局重开断（C-289）、票权 delta 未落地（C-290）。 |
+| 2. RULES COMPLIANCE | **NEEDS WORK（TEST-1 / DOC-1）** | `AI-5`（仍只读 `reason`）、`DATA-6`（快照值拷贝）、`SEC-5`（视角仍走 `project`）、`API-1`（fastify 响应 `ReplaySnapshotSchema.parse`）本轮抽查未发现新违反；阻塞在 `TEST-1`（C-287 / C-288）、`DOC-1`（C-285）与 `RUL-15` 语义的未对账（见 C-285；本轮未重开 C-170 旧漏项）。 |
+| 3. SECURITY | **PASS（范围内）** | 复查仍由 `project({observer: seat})` 生成；`/replay/seat` 仍校验 session / finished / 410（`routes/games.ts:233-259`），`AI_THOUGHT` 仍 `self:<seat>`；`eventTypeLabel` 只读事件类型名，不导出新数据。未发现新的越权 / 泄漏面。 |
+| 4. PERFORMANCE | **N/A** | 本轮只对账文档 / 测试 / 重开路径，无新的运行时性能路径（既有 C-172 未重查）。 |
+| 5. MAINTAINABILITY | **NEEDS WORK（阻塞）** | 文档与测试计划旧（C-285 / C-286），两条回归锁丢（C-287 / C-288），重开回归（C-289）与票权缺项（C-290）；新测试 `replay-thoughts` / `replay-i18n` 本身可读。 |
+
+**显式跳过**：PRD Product Type 为 **game（主）+ web app（交付形态）**；本轮无新增认证 / 网络 / 存储 / 性能路径，e2e 已跑（23 passed），未跑 selfplay / coverage；无障碍与响应式沿用既有 e2e 结果（AC-14 的 1024px 旧缺口 C-169 不重查）。
+
+### R4.6 非阻塞（留档）
+
+- **N-R4-1 · 新事件的时间线口径**：`snapshot.ts` 缺 `NIGHT_STARTED` / `WOLF_READY_MARKED` / `WOLF_VOTE_CONFIRMED` 的 case；`WOLF_VOTE_CAST` 不读 `confirmed: false`，试探票与确认票同文（`snapshot.ts:83-96`）。建议在 C-285 的契约同步里明确哪些事件聚合 / 省略，至少把「确认票」和「试探票」区分开，或在 §8.12 说明只显示最终票型。
+- **N-R4-2 · 降级 `details` 的硬编码文案**：`Timeline.tsx:32-40` 永远说「系统用一句短话补位」，但 `snapshot.ts:352-356` 已区分「合法默认动作补齐」；票 / 行动类降级时两处文案互相矛盾。建议传入 `DEGRADED` 的 `reason` / `fallbackText` 渲染。
+- **N-R4-3 · 旧非阻塞沿用**：C-177 ~ C-183 与 C-167 ~ C-175 的既有非阻塞未重查、不改变状态；Round 1–3 已关闭的 C-156 ~ C-166 / C-171 / C-176 保持 Closed。
+
+### R4.7 最终判断
+
+- **Overall Risk Level: Medium**
+- **Summary**：Round 3 之后的 sheriff / 遗言 / 狼队票型 / 推理标记 / 中文化与降级可解释的代码和新增测试基本自洽，探针确认代码侧没有新的越权面；但 RFC-014 自己仍是旧规格（C-285）、`TEST-STRATEGY` 的 RFC-014 小节仍是 2026-11-20 的旧计划（C-286），复盘 UI 重做删掉 AC-10 的逐条锁（C-287）与 AC-6 的 `winCondition` 锁（C-288），CR-020 的 `aiMode` 改动让已释放局的「再来一局」断了（C-289），而 CR-016 的票权 delta 在复盘时间线里完全没有读 `countedVotes`（C-290）。**不能恢复 `Reviewed`。**
+- **Blocking Issues**：C-285（RFC-014 正文 / AC / §8.4 未同步）、C-286（TEST-STRATEGY 旧计划）、C-287（AC-10 锁被删）、C-288（AC-6 的 winCondition 锁被削弱）、C-289（已释放局重开断）、C-290（复盘不读 countedVotes）。
+- **Improvement Suggestions**：N-R4-1 / N-R4-2；随 C-285 把 §8.4 / §8.5 的旧测试数字 / 旧文件清单标历史。
+- **本次评审对仓库的改动**：仅追加本 Round 4 到本文件，更新 `RFCS.md`（RFC-014 Status → `Changes requested`、新增 §8.128 / C-285 ~ C-290 与变更历史 v2.247）；未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-014 正文；探针已恢复（SHA-256 一致），工作树仅剩这两个评审文档改动；没有 `git commit`。
