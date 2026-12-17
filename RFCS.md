@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.248 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
+> 版本 v2.249 · 来源 `PRD.md` v0.11 / `FEATURES.md` v1.5 / `RULES.md` v1.14 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -52,7 +52,7 @@
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
-| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Implemented |
+| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Reviewed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
@@ -1854,10 +1854,19 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 **探针 / 恢复**：M-R4-1 / M-R4-2 各在全量 unit+client 128 files / 1224 tests 中仍绿；P-R4-1 1 failed；P-R4-2 只输出原始票。探针从 `/tmp/howl-rfc014-r4/backup/` 文件备份恢复（未用 `git checkout` / `git restore`），3 个源码文件 SHA-256 一致；临时测试已删除，工作树仅剩两个评审文档；无 commit。**非阻塞**：N-R4-1 新事件未进时间线（`NIGHT_STARTED` / `WOLF_READY_MARKED` / `WOLF_VOTE_CONFIRMED`、`WOLF_VOTE_CAST.confirmed` 未区分）；N-R4-2 `Timeline.tsx` 的降级 details 文案硬编码，与 snapshot 的「合法默认动作补齐」文案矛盾。
 
 
+### 8.129 RFC-014 Round 5 窄复核（Round 4 修复，2026-12-17）
+
+> 由 `/review-rfc 014` 执行；完整证据见 [`reviews/REVIEW-RFC-014.md`](reviews/REVIEW-RFC-014.md) Round 5。**按 lead 指令只逐条复核 Round 4 的 C-285 ~ C-290 在 `9d51cd8` 是否闭合、是否引入回归；Round 1–3 已关闭旧项与 Round 4 旧非阻塞不重查。** 评审时 HEAD `9d51cd8`，工作树 clean；`typecheck` / `lint` / `format:check` / `build` exit 0；unit+client **128 files / 1230 tests** + meta **7 files / 35 tests**；`E2E_PORT=4372 pnpm test:e2e` **23 passed**（4.8m）；共享契约 27 / 18 / 39。
+>
+> **C-285 Closed**（正文 / AC / §8.4 同步 19 AC、Rules 头、§3 真实文件）；**C-286 Closed**（`TEST-STRATEGY.md:472-494` 19 行、`:128` 19 / 19 / 1，重算合计 349 / 271 / 6，引用文件存在）；**C-287 Closed**（`tests/client/replay.test.tsx:83-109` 逐条 `textContent` deep equal；M-R5-1 选中后加 `·MUT` → 1 failed / 11 passed）；**C-288 Closed**（`tests/server/replay.test.ts:533-535` `winCondition === conditionLabel(GAME_ENDED.condition)` + 同 seq 文案；M-R5-2 常量 → 1 failed / 22 passed）；**C-289 Closed**（快照可选 `aiMode` / `playerSeat` + `App.restart` 回退 + 已释放分支全 props / alert；`spectator.test.tsx:341-418`；M-R5-3 去回退 → 1 failed / 15 passed）；**C-290 Closed**（`snapshot.ts:208-238` 读 `countedVotes` / `sheriffSeat`；`replay.test.ts:608-668`；M-R5-4 去读值 → 1 failed / 22 passed）。顺带 N-R4-1 收口（狼队确认状态入时间线，`replay.test.ts:671` 起）。
+>
+> 探针从 `/tmp/howl-rfc014-r5/backup/` 文件备份恢复（未用 `git checkout` / `git restore`），4 个文件 SHA-256 一致，工作树 clean；无 commit。**0 条阻塞 → RFC-014 Status = `Reviewed`。** 非阻塞：N-R4-2（`Timeline.tsx` 降级 details 文案硬编码）留 RFC §8.6；旧非阻塞不改状态。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.249 | RFC-014 Round 5 窄复核（Status → `Reviewed`）：C-285 ~ C-290 全部 Closed——正文 / AC（19 条）/ §8.4 同步，`TEST-STRATEGY.md` RFC-014 19 行 / 合计 349 / 271；M-R5-1 ~ M-R5-4 变异分别 1 failed / 11、22、15、22 passed；门禁 typecheck / lint / format:check / build exit 0，unit+client 128 files / 1230 tests + meta 7 / 35，e2e 23 passed，27 / 18 / 39；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.129 |
 | 2026-12-17 | v2.248 | RFC-014 Round 4 阻塞修复（Status → `Implemented`）：C-285 正文 / AC / §8.4 / §8.5 / Rules 头同步当前 delta（新增 AC-15 ~ AC-19）；C-286 TEST-STRATEGY 重写为 19 条 AC / 19 行，总览 349 / 271；C-287 恢复 AC-10 逐条文本 deep equal（M-R4-1 1 failed / 11 passed）；C-288 恢复 `winCondition === conditionLabel(GAME_ENDED)` + GAME_ENDED 时间线（M-R4-2 1 failed）；C-289 `ReplaySnapshot` 加 `aiMode` / `playerSeat` 修已释放局重开并补可见 alert；C-290 `VOTE_REVEALED` 读 `countedVotes` / `sheriffSeat` 折算票（4:4 → 4.5:4）；顺带 `WOLF_VOTE_CAST.confirmed` / `WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` 入时间线；typecheck / lint / format:check exit 0，unit+client 128 / 1230 + meta 7 / 35，e2e 23 passed；详见 §8.15 |
 | 2026-12-17 | v2.247 | RFC-014 Round 4 窄复核（Spec changed 后，Status → `Changes requested`）：只核对 Round 3 后的回放 / 重开 / 投影 delta；门禁 typecheck / lint / format:check / build exit 0，unit+client 128 files / 1224 tests + meta 7 / 35，e2e 23 passed，shared 27 / 18 / 39；**C-285** RFC 正文 / AC / §8.4 旧、**C-286** TEST-STRATEGY 旧计划、**C-287** AC-10 文本锁被删（M-R4-1 全量绿）、**C-288** AC-6 winCondition 锁被削弱（M-R4-2 全量绿）、**C-289** 已释放局再来一局断（P-R4-1）、**C-290** 复盘不读 countedVotes（P-R4-2）；不能恢复 `Reviewed`；探针恢复 SHA-256 一致、工作树 clean（仅评审文档）、无 commit；详见 §8.128 |
 | 2026-12-17 | v2.246 | RFC-012 Round 9 窄复核（Status → `Reviewed`）：C-284 Closed——AC-9 措辞已改为只读席位（`aria-label` + `disabled`）与生产一致；1023px 单列 e2e 有牙（断点探针 1 failed，received 2 列）；AC-19 5s 心跳锁有牙（interval 探针 1 failed / 2 passed）；typecheck / lint / format:check / build exit 0，unit+client 128 / 1224 + meta 7 / 35，e2e 23 passed；探针恢复 SHA-256 一致、工作树 clean、无 commit；详见 §8.127 |
