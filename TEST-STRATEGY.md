@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.46 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 / `RFCS.md` v2.258 · 最后更新 2026-12-17
+> 版本 v1.47 · 来源 `PRD.md` v0.13 / `FEATURES.md` v1.7 / `RULES.md` v1.16 / `RFCS.md` v2.260 · 最后更新 2026-12-17
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -140,9 +140,10 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-026 第二轮体验报告后的修复 | 11 | 11 | 0 |
 | RFC-027 AI 发言真人声线与人格语境演绎 | 8 | 9 | 1 |
 | RFC-029 内置真人参考音频声线包（RFC-027 里程碑 B） | 14 | 14 | 1 |
-| **合计** | **387** | **310** | **8** |
+| RFC-030 火山引擎 Seed TTS 3.0 云端语音 provider | 9 | 9 | 0 |
+| **合计** | **396** | **319** | **8** |
 
-**覆盖率**：387 / 387 条验收标准都有对应的测试行（按逐节表格重算；v1.44 按 CR-024 重写 RFC-029 小节后仍为 14 AC / 14 行 / 1 人工，四个合计不变；v1.46 RFC-029 实现后 14 行全部 `existing`）。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
+**覆盖率**：396 / 396 条验收标准都有对应的测试行（按逐节表格重算；v1.47 按 CR-025 新增 RFC-030 9 AC / 9 行，合计 387 / 310 / 8 → 396 / 319 / 8）。**注意：RFC-030 的完成不等于 F65 AC2 的「8 席互异声线」已完成**——20 条 vpack→Seed 映射仍未提供（`SEED_TTS_VOICE_MAP` 空、TODO），当前云端为 `VOLC_TTS_VOICE_ID` 单声线兜底；该缺口见 PRD D58 / FEATURES F65 AC2 注 / RFC-030 §7，不能按全部 F65 AC 已验收上报。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -582,6 +583,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v1.47 | 按 CR-025 新增 `## RFC-030`（9 AC / 9 行，先写计划，全部 fake fetch）：Seed TTS 3.0 云端 provider（`X-Api-Key`、JSONL 解析/拼接、`audio/mpeg`、超时/503、缓存、key 隔离、`VOLC_TTS_VOICE_ID` 单声线兜底与未完成声明）；RFC-027 / RFC-029 的本地 sidecar 行改为显式 developer fallback 前提；总览 387/310/8 → 396/319/8；引用 PRD v0.13 / FEATURES v1.7 / RULES v1.16 / RFCS v2.260；**20 条 vpack→Seed 映射未完成、F65 AC2 未验收** |
 | 2026-12-17 | v1.46 | RFC-029 实现后回填：14 条 AC 的测试行全部 `existing`（含 AC-10 的真实 CosyVoice 3 人工冒烟，结果见 RFC-029 §11）；转写语言口径按实际源录音改为 Whisper 自动识别（日语，见 RFC-029 §11 / RFCS C-299）；引用 RFCS v2.258 |
 | 2026-12-17 | v1.45 | RFC-027 Round 7 收口（C-297 / C-298）：AC2 行回到 A 阶段已实现事实（12 个档案、`voice-<persona>` 接线、玩家自己发言不播）并保持 `existing`；B 的每局抽样等验收只在 RFC-029；RFC-029 前置说明改为 RFC-027 `Implemented`（待复核）；引用 RFCS v2.256 |
 | 2026-12-17 | v1.44 | 按 CR-024 重写 RFC-029 小节为内置真人参考音频声线包（14 AC / 14 行 / 1 人工，除既有回归外全部 planned）；新增 voice-pack manifest/导入/抽样/路由/sidecar/隔离计划；RFC-027 AC2 行补新口径指向；总览标题改、合计仍 387 / 310 / 8；引用 PRD v0.12 / FEATURES v1.6 / RULES v1.15 / RFCS v2.254 |
@@ -817,21 +819,23 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-027: AI 发言真人声线与人格语境演绎
 
+> v1.47 按 CR-025 更新：默认云端 Seed TTS 3.0 路径由 `## RFC-030` 验收；本节的本地 sidecar / `audio/wav` / 12 档案行只对显式本地 developer fallback（`HOWL_TTS_PROVIDER=local`，或无云端 key 的旧本地配置）验收。默认云端下 `voiceTts` 为 true，但合成返回 `audio/mpeg`（见 RFC-030）。
+
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/voice-stage.test.tsx` + `tests/client/api.test.ts` + `tests/server/voice-synth-route.test.ts`：voiceAudio 真实返回 Blob、预取去重；路由返回 WAV；voiceTts 开关接线 | server + client | existing | Must |
-| 2 | 里程碑 A 事实：`tests/server/voice-profiles.test.ts` 锁 12 个档案各有唯一、非空、映射稳定（同局 8 个 AI 按人格各取一声线）；`tests/server/voice-tts.test.ts` 锁 `voice-<persona>` 接线与玩家自己的发言不合成不播 | server | existing | Should |
+| 1 | `tests/client/voice-stage.test.tsx` + `tests/client/api.test.ts` + `tests/server/voice-synth-route.test.ts`：voiceAudio 真实返回 Blob、预取去重；**显式本地 fallback** 路由返回 WAV；voiceTts 开关接线（默认云端 `audio/mpeg` 与 503 由 RFC-030 行覆盖） | server + client | existing | Must |
+| 2 | 里程碑 A 事实（本地 fallback）：`tests/server/voice-profiles.test.ts` 锁 12 个档案各有唯一、非空、映射稳定（同局 8 个 AI 按人格各取一声线）；`tests/server/voice-tts.test.ts` 锁 `voice-<persona>` 接线与玩家自己的发言不合成不播 | server | existing | Should |
 | 3 | `tests/server/voice-profiles.test.ts`：同一人格在遗言/夜聊/普通发言得到不同演绎指令；结构化 claim 的查杀/指认会改变指令 | server | existing | Must |
 | 4 | `tests/client/voice-stage.test.tsx`：voiceAudio 返回 null 回退浏览器 speech；`NotAllowedError` 保留当前句、点击后重试；`tests/server/voice-synth-route.test.ts`：503 超时/离线；`voice-tts.test.ts`：缓存 | client + server | existing | Must |
 | 5 | `tests/server/voice-tts.test.ts`：只可合成当前玩家可见的发言事件；无效 seq/别人的狼聊 404/403；玩家自己的发言被拒 | server | existing | Must |
-| 6 | `tests/security/voice-isolation.test.ts`：事件定义无 voiceId/声线档案；AI 决策/prompt 无 voice 引用；client 源码无 TTS 地址/环境变量 | security | existing | Must |
+| 6 | `tests/security/voice-isolation.test.ts`：事件定义无 voiceId/声线档案；AI 决策/prompt 无 voice 引用；client/shared 源码无 `HOWL_TTS_*` / `VOLC_TTS_*` / volces 域名；构建产物扫描见 RFC-030 与 build test | security | existing | Must |
 | 7 | 既有 `voice-gate.test.ts`、`voice-stage.test.tsx`、`turn-gate.test.ts` 与 e2e 回归全绿（Chromium 16 + Firefox 2 通过；已补装缺失的 Firefox binary） | 回归 | existing | Must |
 | 8 | `tests/e2e/voice-tts.spec.ts`：fake TTS 走「发言 → synthesize → <audio> 播放 → 下一条」 | e2e | existing | Should |
 | 9 | 真实 CosyVoice 3 benchmark：MLX 8-bit 稳定后 3.6s 音频/3.8–4.0s，RTF≈1.05（首次 11.5s）；RSS 2.4GB；4-bit 跑飞、OOM 已排除 | manual | partially | Should |
 
 ## RFC-029: 内置真人参考音频声线包（RFC-027 里程碑 B）
 
-> v1.46 实现后回填：RFC-029 已实现（待独立评审）；本节 14 行全部 `existing`（AC-10 的自动部分 `existing`；人工 CosyVoice 3 冒烟已完成，结果见 RFC-029 §11）。转写语言按源录音实际语言自动识别（这批 20 条是日语；见 RFC-029 §11 与 RFCS C-299），不造中文文本。14 条 AC / 14 行；F65 是 Should，优先级均为 Should。
+> v1.47 按 CR-025 更新：默认合成改为 RFC-030 的火山引擎 Seed TTS 3.0 云端（`audio/mpeg`）；本节的 sidecar / `audio/wav` / CosyVoice 行（AC7 / AC10 / AC13）只对显式 `HOWL_TTS_PROVIDER=local`（或无云端 key 的旧本地配置）验收。AC5 的 8 条互异仍是 `vpack` ID 层；**20 条 vpack→Seed 声线映射未补齐、F65 AC2 互异声线未验收**。v1.46 实现后回填：本节 14 行全部 `existing`（AC-10 的自动部分 `existing`；人工 CosyVoice 3 冒烟已完成，结果见 RFC-029 §11）。转写语言按源录音实际语言自动识别（这批 20 条是日语；见 RFC-029 §11 与 RFCS C-299），不造中文文本。14 条 AC / 14 行；F65 是 Should，优先级均为 Should。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
@@ -841,13 +845,34 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 4 | `tests/server/voice-pack.test.ts`：缺/多一条、坏 id、时长越界、空 transcript、错 `wavSha256`、缺 WAV 分别使 loader 整包不可用（不取子集）；`buildApp` 用坏包仍启动并走 `voice-<persona>`，用有效包走 `vpack-*`；有效包加载后改磁盘不影响已构建实例（一次性只读） | integration | existing | Should |
 | 5 | `tests/server/voice-pack-selection.test.ts`：遍历多个 `gameId` × 座位布局：8 个 `isPlayer=false` 座位各得 1 条、8 个 `vpack-*` 互异且都在 20 条；同 `gameId` 重复调用/重放后的 state 相同；跨 `gameId` 可出现不同组合（允许偶合）；同 `gameId` 对调 role / personaId 不改变抽样；合法包才参与 | unit | existing | Should |
 | 6 | 同文件 + `tests/security/voice-pack-isolation.test.ts`：比较 `GameState` 键集/投影快照/事件类型集合，无新增 voicePack/vpack 映射字段；抽样函数只引 `gameId` 与座位序（不读 role/personaId/AI_THOUGHT）；`src/shared`、`src/client` 无 `voicePack`/`vpack-`/`HOWL_VOICE_PACK_DIR` | unit + security | existing | Should |
-| 7 | `tests/server/voice-pack-route.test.ts`：有效包走真实 `buildApp`，对 AI 可见发言 POST `{seq}` → 200 `audio/wav`；fake fetch 捕 `/synthesize` 体严格为 `{text,voiceId,instruction}`，`voiceId` 等于该席位抽样值（`vpack-*`），`text` 等于事件文本，`instruction` 与直接 `voiceDirection` 逐字相同；同席多句/多阶段不变、8 席互异；原 403/404/400 不变 | integration | existing | Should |
+| 7 | **显式本地 fallback（`HOWL_TTS_PROVIDER=local`）**：`tests/server/voice-pack-route.test.ts`：有效包走真实 `buildApp`，对 AI 可见发言 POST `{seq}` → 200 `audio/wav`；fake fetch 捕 `/synthesize` 体严格为 `{text,voiceId,instruction}`，`voiceId` 等于该席位抽样值（`vpack-*`），`text` 等于事件文本，`instruction` 与直接 `voiceDirection` 逐字相同；同席多句/多阶段不变、8 席 `voiceId` 互异；原 403/404/400 不变。**默认云端**的 `audio/mpeg` / 请求契约 / 单声线兜底 / 未验收互异见 RFC-030 | integration | existing | Should |
 | 8 | `tests/server/voice-pack-route.test.ts`：有效包时每个 AI 的 voiceId 都是 `vpack-*`、不出现 `voice-<persona>`；无包上下文 `voiceSynthesisRequest` 仍返回 `voice-careful` 等；`tests/server/voice-profiles.test.ts` 的 12 项/映射与 `voiceDirection` 旧断言全绿；启动坏包时整实例走旧路径，不混用 | integration + regression | existing | Should |
 | 9 | `tests/meta/voice-pack-sidecar.test.ts`（子进程 + fake `load_audio`）：`vpack-NN` 只解析 `HOWL_VOICE_PACK_DIR/wav/<id>.wav`；白名单外 id（`..`、`/`、`voice-` 等）→ 400，白名单内缺文件 → 404；`voice-<persona>` 仍解析 `HOWL_TTS_REFERENCE_DIR` 的 `.wav`+`.txt`；两个 sidecar 后端同规则；`/synthesize` 体不含 transcript/path，不新增 `/references` 或删除端点 | integration | existing | Should |
-| 10 | `tests/meta/voice-pack-sidecar.test.ts`：fake model 捕获 `ref_audio` 是 `voice-pack/wav/<voiceId>.wav`，字节 SHA 等于 manifest 的 `wavSha256`，不是旧 12 或默认参考；两个 vpack 得到不同输入。**人工**：真实 CosyVoice 3 用两个 vpack 对同一句合成，记录各自 reference 与不同输出到 Implementation Notes（不设听感门槛） | integration + manual | existing | Should |
+| 10 | **显式本地 fallback**：`tests/meta/voice-pack-sidecar.test.ts`：fake model 捕获 `ref_audio` 是 `voice-pack/wav/<voiceId>.wav`，字节 SHA 等于 manifest 的 `wavSha256`，不是旧 12 或默认参考；两个 vpack 得到不同输入。**人工**：真实 CosyVoice 3 用两个 vpack 对同一句合成，记录各自 reference 与不同输出到 Implementation Notes（不设听感门槛）。云端不做参考音频、无此断言 | integration + manual | existing | Should |
 | 11 | `tests/security/voice-pack-isolation.test.ts`：`src/server/ai/`、prompt 构建与 logger 无 transcript / `vpack-` / `HOWL_VOICE_PACK_DIR` / wav 路径；`tests/meta/build.test.ts` 扫 `dist/client` 无这些串；`src/shared` 无；`app.inject(GET /voice-pack/manifest.json 或 ...wav)` → 404、`app.printRoutes` 无静态包路由；合成响应无 `voiceId` 头 | security | existing | Should |
 | 12 | `tests/security/voice-pack-isolation.test.ts` + `tests/server/voice-pack-route.test.ts`：`app.printRoutes` 无 `/api/voice-profiles*` 及新增上传/列表/绑定/删除路由；客户端源码无上传控件、file input 或 consent 文案/字段；服务端无 consent / `vref-` / `data/voice-profiles` 存储分支 | security + integration | existing | Should |
-| 13 | `tests/server/voice-pack-route.test.ts`：fake fetch 404（sidecar 缺 vpack 文件）→ 路由 503；超时/离线/500 沿用 503 `TTS_*`；`tests/client/voice-stage.test.tsx` 既有 503 → 浏览器语音 → off；这些失败路径不改 state/事件/计时；启动坏包不 500 | integration + client | existing | Should |
+| 13 | **显式本地 fallback**：`tests/server/voice-pack-route.test.ts`：fake fetch 404（sidecar 缺 vpack 文件）→ 路由 503；超时/离线/500 沿用 503 `TTS_*`；`tests/client/voice-stage.test.tsx` 既有 503 → 浏览器语音 → off；这些失败路径不改 state/事件/计时；启动坏包不 500。默认云端超时/错误 503 由 RFC-030 行覆盖 | integration + client | existing | Should |
 | 14 | 既有回归：`tests/server/voice-profiles.test.ts`、`voice-tts.test.ts`、`voice-synth-route.test.ts`、`voice-visibility.test.ts`、`tests/client/voice-stage.test.tsx`、`tests/e2e/voice-tts.spec.ts` 全绿（仅按新口径改必要 voiceId 期望）；`voice-tts` 的无包上下文旧返回、`voiceDirection`、可见性与回退链保持 | regression | existing | Should |
 
-**测试数据与替身**：直接读仓库 `voice-pack/manifest.json` 与 20 个 WAV（真实内置资源）做一致性断言；需要坏包/导入边界时复制到 `mkdtemp` 的临时目录，绝不改仓库资源。导入测试注入 fake ASR 命令，避免加载 Whisper；sidecar 测试用子进程 + fake `load_audio`/model 捕获 `ref_audio`，不用 1.3 GB 模型、不联网（沿用 RFC-027 的 fake sidecar）；真实 CosyVoice 3 冒烟只在实现验收时人工跑一次并写 Implementation Notes，听感相似度不设自动阈值。前置：RFC-025 / RFC-027 均已 `Reviewed`，按硬规则 2 满足 RFC-029 的开工前置；RFC-029 已 `Implemented`（待独立评审）。转写语言按实际源录音自动识别（日语，lead 2026-12-17 裁决）。
+**测试数据与替身**：直接读仓库 `voice-pack/manifest.json` 与 20 个 WAV（真实内置资源）做一致性断言；需要坏包/导入边界时复制到 `mkdtemp` 的临时目录，绝不改仓库资源。导入测试注入 fake ASR 命令，避免加载 Whisper；sidecar 测试用子进程 + fake `load_audio`/model 捕获 `ref_audio`，不用 1.3 GB 模型、不联网（沿用 RFC-027 的 fake sidecar）；真实 CosyVoice 3 冒烟只在实现验收时人工跑一次并写 Implementation Notes，听感相似度不设自动阈值。前置：RFC-025 为 `Reviewed`；RFC-027 / RFC-029 在 CR-025 后均为 `Implemented`（待 reviewer；原为 `Reviewed`）；RFC-030 依赖的 025/027/029 均已 `Implemented`。转写语言按实际源录音自动识别（日语，lead 2026-12-17 裁决）。
+
+
+## RFC-030: 火山引擎 Seed TTS 3.0 云端语音 provider
+
+> v1.47（计划先于实现写入，实现后回填）：按 CR-025 / RFC-030 新增云端口径。9 条 AC / 9 行，全部 `existing`；F65 是 Should，优先级均为 Should。全部用 fake fetch / fake `ReadableStream`，不用真实 key、不发网络。**20 条 vpack→Seed 声线映射未提供（`SEED_TTS_VOICE_MAP` 空、TODO）→ F65 AC2 互异声线未验收；本轮只验收单声线 `VOLC_TTS_VOICE_ID` 兜底 + 缺口显式，不宣称全部 AC 通过。**
+>
+> 实现回填（2026-12-17）：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` exit 0；unit+client **135 files / 1342 tests passed**，meta **9 files / 50 tests passed**；真实 1 条 `.env` 冒烟 `audio/mpeg` 18285 bytes / 约 808ms（不出 key；见 RFC-030 §12）；`trace-check.py` 0 FAIL。
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/server/voice-tts.test.ts`：`resolveTtsProvider` / `isVoiceTtsConfigured` —— 有 `VOLC_TTS_API_KEY` 默认 `volc`（即使旧 `HOWL_TTS_URL` 在）；`HOWL_TTS_PROVIDER=local` 强制 local；无 key + 旧 URL/ENABLED=1 仍 local；`HOWL_TTS_ENABLED=0` 两边都关；缺 key 显式 volc → 不配置；`tests/server/voice-synth-route.test.ts`：云端配置下 `GET /api/games/:id` 的 `voiceTts:true` | unit + server | existing | Should |
+| 2 | `tests/server/voice-seed-tts.test.ts`：fake fetch 捕 URL `https://voice.cn-beijing.volces.com/api/v3/text-to-speech/<VOLC_TTS_VOICE_ID>/streaming`、`X-Api-Key` = env、`content-type: application/json`；body 严格为 `{text, model_id, voice_settings:{instructions:[instruction]}, output_format:{format:'mp3',sample_rate:24000,bit_rate:64000}, enable_subtitle:false}`；`VOLC_TTS_MODEL` 默认与覆盖；key 不在 URL/body | server | existing | Should |
+| 3 | `tests/server/voice-seed-tts.test.ts`：`ReadableStream` 把 JSONL 行拆到多个 chunk（含多字节字符、一次多行）；`ready` + 两个 base64 `audio` + `final` 按序解码拼接；`alignment` 忽略；`contentType === 'audio/mpeg'`；无 final / 空音频 / 坏 JSON / 非法 base64 / `error` 事件 → `TTS_ERROR` | server | existing | Should |
+| 4 | 同文件：非 2xx → `TTS_ERROR`、网络错 → `TTS_UNAVAILABLE`、AbortSignal 超时 → `TTS_TIMEOUT`（`timeoutMs` 注入）；`tests/server/voice-synth-route.test.ts`：云端路由 200 `audio/mpeg`，超时/错误 → 503 `TTS_*`；既有 `tests/client/voice-stage.test.tsx` 503 → 浏览器语音 → off 回归；失败不改 state/事件/计时 | server + client | existing | Should |
+| 5 | 同文件：同 provider/voice/model/instruction/text 第二次命中 `createVoiceTtsCache()` 不再 fetch；改 instruction / text / provider 重新 fetch；失败不缓存；缓存仍最多 64 条 | server | existing | Should |
+| 6 | `tests/server/voice-seed-tts.test.ts`：`JSON.stringify(result)` / `result.message` 不含 key，`console.*` spy 未被调用，非 2xx 不回传 body；`tests/security/voice-isolation.test.ts`：`src/shared` / `src/client` 无 `VOLC_TTS` 与 volces 域名；`tests/meta/build.test.ts`：`dist/client` 扫描无 `VOLC_TTS_API_KEY` / `voice.cn-beijing.volces.com`（本轮跑 meta） | server + security | existing | Should |
+| 7 | `tests/server/voice-seed-tts.test.ts`：`resolveSeedTtsVoiceId` 注入小映射验证映射优先，未映射回退 `VOLC_TTS_VOICE_ID`，两者都缺 → `TTS_UNAVAILABLE` 且不发 fetch；断言 `SEED_TTS_VOICE_MAP` 当前为空（显式 TODO 的缺口锁）；`tests/server/voice-tts.test.ts` 的 `vpack-NN` 选择不走云端映射、仍由 `voiceSynthesisRequest` 产出 | server | existing | Should |
+| 8 | `tests/server/voice-tts.test.ts` 旧本地测试（显式 `HOWL_TTS_PROVIDER=local` 或仅旧 env）验证 `POST {HOWL_TTS_URL}/synthesize` body `{text,voiceId,instruction}` 与 `audio/wav`、旧缓存、超时错误分类；`voice-synth-route.test.ts` / `voice-pack-route.test.ts` 的本地 WAV 路由回归；云端配置下不调用本地 sidecar | server | existing | Should |
+| 9 | 文档/状态核对：`python3 .dsh/skills/manage-changes/scripts/trace-check.py .`（0 FAIL）；本轮 `rg` 对照 PRD v0.13 / FEATURES v1.7 / RULES v1.16 / RFC-027 / RFC-029 / RFC-030 / RFCS v2.260 / TEST-STRATEGY v1.47 写同一云端口径与未完成缺口；`reviews/` 无修改 | docs | existing | Should |
+
+**测试数据与替身**：全部用 fake `fetchImpl` 或 `globalThis.fetch` stub 返回 `Response`（`ReadableStream` 分块 JSONL）；`afterEach` 还原 `vi.stubEnv` / `vi.stubGlobal`，绝不读取真实 `VOLC_TTS_API_KEY`、不发网络。用来锁定 `X-Api-Key`、body 与字节拼接的字符串都是测试专用假值（如 `test-key-…`），不得来自 `.env`。前置：RFC-025 / RFC-027 / RFC-029 均已 `Implemented`（CR-025 后待 reviewer）；本轮不启动独立评审、不改 `reviews/`。

@@ -105,6 +105,8 @@ function mockSidecar(status = 200): CapturedCall[] {
 function enableTts(): void {
   vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
   vi.stubEnv('HOWL_TTS_ENABLED', '1');
+  // RFC-030：这些是本地 developer fallback 回归，显式选 local 避免环境里的云端 key 抢路由。
+  vi.stubEnv('HOWL_TTS_PROVIDER', 'local');
 }
 
 async function synthesize(

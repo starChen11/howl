@@ -1,8 +1,17 @@
 /**
- * CosyVoice 3 sidecar 的 HTTP 客户端（RFC-027）。
+ * 语音合成 provider 入口（RFC-027 / RFC-030）。
  *
+ * 默认：火山引擎 Seed TTS 3.0 云端（见 volc-tts.ts）。
+ * 可选：本地 CosyVoice 3 sidecar（RFC-027 developer fallback；HOWL_TTS_PROVIDER=local）。
  * 只由服务端调用；模型地址与超时都是服务端配置，不进 client build。
  */
+import {
+  SEED_TTS_BASE_URL,
+  resolveSeedTtsVoiceId,
+  seedTtsModel,
+  synthesizeSeedTts,
+} from './volc-tts';
+
 export interface TtsRequest {
   text: string;
   voiceId: string;
@@ -12,6 +21,8 @@ export interface TtsRequest {
 export type TtsResult =
   | { ok: true; audio: Uint8Array; contentType: string }
   | { ok: false; code: 'TTS_UNAVAILABLE' | 'TTS_TIMEOUT' | 'TTS_ERROR'; message: string };
+
+export type TtsProvider = 'volc' | 'local';
 
 const DEFAULT_TTS_URL = 'http://127.0.0.1:8765';
 const TTS_CACHE_LIMIT = 64;
@@ -34,34 +45,61 @@ export function createVoiceTtsCache(): VoiceTtsCache {
   };
 }
 
-export function isVoiceTtsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  const flag = (env.HOWL_TTS_ENABLED ?? '').trim().toLowerCase();
-  if (['0', 'false', 'off'].includes(flag)) return false;
-  if (['1', 'true', 'on'].includes(flag)) return true;
-  return (env.HOWL_TTS_URL ?? '').trim() !== '';
+function localBaseUrl(env: NodeJS.ProcessEnv): string {
+  return (env.HOWL_TTS_URL ?? '').trim().replace(/\/$/, '') || DEFAULT_TTS_URL;
 }
 
-export async function synthesizeVoice(
+/**
+ * RFC-030 / CR-025 provider 选择。
+ *
+ * - 有 `VOLC_TTS_API_KEY` 时默认云端（旧 `HOWL_TTS_URL` 不能抢回默认）；
+ * - `HOWL_TTS_PROVIDER=local` 显式选择本地 developer fallback；
+ * - 没有云端 key 时沿用旧 `HOWL_TTS_URL` / `HOWL_TTS_ENABLED=1` 本地路径；
+ * - `HOWL_TTS_ENABLED=0/false/off` 关闭所有 TTS（云端或本地）。
+ */
+export function resolveTtsProvider(env: NodeJS.ProcessEnv = process.env): TtsProvider | null {
+  const flag = (env.HOWL_TTS_ENABLED ?? '').trim().toLowerCase();
+  if (['0', 'false', 'off'].includes(flag)) return null;
+  const selector = (env.HOWL_TTS_PROVIDER ?? '').trim().toLowerCase();
+  const hasVolcKey = (env.VOLC_TTS_API_KEY ?? '').trim() !== '';
+  if (selector === 'local' || selector === 'mlx' || selector === 'sidecar') return 'local';
+  if (selector === 'volc' || selector === 'seed' || selector === 'volcengine') {
+    return hasVolcKey ? 'volc' : null;
+  }
+  if (hasVolcKey) return 'volc';
+  if (['1', 'true', 'on'].includes(flag)) return 'local';
+  if ((env.HOWL_TTS_URL ?? '').trim() !== '') return 'local';
+  return null;
+}
+
+export function isVoiceTtsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return resolveTtsProvider(env) !== null;
+}
+
+function voiceCacheKey(provider: TtsProvider, request: TtsRequest, env: NodeJS.ProcessEnv): string {
+  if (provider === 'volc') {
+    return [
+      'volc',
+      SEED_TTS_BASE_URL,
+      seedTtsModel(env),
+      resolveSeedTtsVoiceId(request.voiceId, env) ?? '',
+      request.voiceId,
+      request.instruction,
+      request.text,
+    ].join('\n');
+  }
+  return ['local', localBaseUrl(env), request.voiceId, request.instruction, request.text].join(
+    '\n',
+  );
+}
+
+async function synthesizeLocalVoice(
   request: TtsRequest,
-  options: {
-    env?: NodeJS.ProcessEnv;
-    fetchImpl?: typeof fetch;
-    timeoutMs?: number;
-    cache?: VoiceTtsCache;
-  } = {},
+  env: NodeJS.ProcessEnv,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
 ): Promise<TtsResult> {
-  const env = options.env ?? process.env;
-  if (!isVoiceTtsConfigured(env)) {
-    return { ok: false, code: 'TTS_UNAVAILABLE', message: '未配置语音引擎' };
-  }
-  const base = (env.HOWL_TTS_URL ?? '').trim().replace(/\/$/, '') || DEFAULT_TTS_URL;
-  const cacheKey = `${base}\n${request.voiceId}\n${request.instruction}\n${request.text}`;
-  const cached = options.cache?.get(cacheKey);
-  if (cached !== undefined) {
-    return { ok: true, audio: cached.audio, contentType: cached.contentType };
-  }
-  const timeoutMs = options.timeoutMs ?? Number(env.HOWL_TTS_TIMEOUT_MS ?? 30_000);
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const base = localBaseUrl(env);
   try {
     const response = await fetchImpl(`${base}/synthesize`, {
       method: 'POST',
@@ -78,12 +116,7 @@ export async function synthesizeVoice(
     }
     const audio = new Uint8Array(await response.arrayBuffer());
     const contentType = response.headers.get('content-type') ?? 'audio/wav';
-    options.cache?.set(cacheKey, { audio, contentType });
-    return {
-      ok: true,
-      audio,
-      contentType,
-    };
+    return { ok: true, audio, contentType };
   } catch (cause) {
     const name = cause instanceof Error ? cause.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') {
@@ -95,4 +128,34 @@ export async function synthesizeVoice(
       message: cause instanceof Error ? cause.message : '语音引擎不可用',
     };
   }
+}
+
+export async function synthesizeVoice(
+  request: TtsRequest,
+  options: {
+    env?: NodeJS.ProcessEnv;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    cache?: VoiceTtsCache;
+  } = {},
+): Promise<TtsResult> {
+  const env = options.env ?? process.env;
+  const provider = resolveTtsProvider(env);
+  if (provider === null) {
+    return { ok: false, code: 'TTS_UNAVAILABLE', message: '未配置语音引擎' };
+  }
+  const cacheKey = voiceCacheKey(provider, request, env);
+  const cached = options.cache?.get(cacheKey);
+  if (cached !== undefined) {
+    return { ok: true, audio: cached.audio, contentType: cached.contentType };
+  }
+  const timeoutMs = options.timeoutMs ?? Number(env.HOWL_TTS_TIMEOUT_MS ?? 30_000);
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const result =
+    provider === 'volc'
+      ? await synthesizeSeedTts(request, { env, fetchImpl, timeoutMs })
+      : await synthesizeLocalVoice(request, env, fetchImpl, timeoutMs);
+  if (result.ok)
+    options.cache?.set(cacheKey, { audio: result.audio, contentType: result.contentType });
+  return result;
 }

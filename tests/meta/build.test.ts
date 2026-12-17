@@ -44,7 +44,14 @@ describe('AC-13 · 构建产物', () => {
 
   it('dist/client 内不含模型调用代码（OPS-4）', () => {
     const files = walk(DIST_CLIENT);
-    const markers = ['api.deepseek.com', 'DEEPSEEK_API_KEY', 'openai', '/chat/completions'];
+    const markers = [
+      'api.deepseek.com',
+      'DEEPSEEK_API_KEY',
+      'openai',
+      '/chat/completions',
+      'VOLC_TTS_API_KEY',
+      'voice.cn-beijing.volces.com',
+    ];
     const offenders: string[] = [];
 
     for (const file of files) {

@@ -4,7 +4,7 @@
 **Depends on**: RFC-025
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-21, RUL-24
 **Complexity**: Large
-**Status**: Reviewed
+**Status**: Implemented
 
 ---
 
@@ -16,6 +16,13 @@
 后续里程碑 B（内置真人参考音频声线包）的范围、设计与全部验收归 RFC-029；本文件只记已实现的
 A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 
+**2026-12-17 CR-025 起**：默认 AI 语音改为火山引擎 Seed TTS 3.0 云端（新 RFC-030）；
+本 RFC 的本地 CosyVoice 3 sidecar 保留为**非默认 developer fallback**（显式
+`HOWL_TTS_PROVIDER=local` 或没有云端 key 的旧本地配置）。用户 2026-12-17 推翻了 D55
+「本地跑可避免台词与声音出本机」的选择（新决策 D58）：云端路径会把台词文本、声线 ID
+与演绎指令发往云端。下文 §4 的验收标准均以本地 fallback 路径为前提；**默认云端路径的
+验收归 RFC-030**。
+
 来源：`changes/CHANGE-REQUEST-022.md`（2026-12-15 已接受）；里程碑 B 的范围变更见
 `changes/CHANGE-REQUEST-024.md`（2026-12-17 已接受）；调研见 CR-022 第 2 节。
 
@@ -26,11 +33,16 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 - 语音关闭、TTS 超时/失败/离线必须回退；播放不能卡住规则推进（RFC-025 的 VoiceGate / 15 秒心跳 / `off`）。
 - 原始音频、参考样本、转写不进事件流、不进 LLM 上下文（RUL-24）。
 - 本轮不做玩家语音输入的模型替换、不做实时语音房、不做任意人物换声（voice conversion）。
+- 2026-12-17 起默认云端 provider（Seed TTS 3.0）与 20 条 vpack→Seed 声线映射归 RFC-030；
+  本 RFC 只保留本地 MLX developer fallback 的 A 阶段事实，不验收云端路径，也不声称
+  20 条不同声线已完成。
 
 ## 3. 设计
 
-### 3.1 独立 Python TTS sidecar
+### 3.1 独立 Python TTS sidecar（本地非默认 developer fallback）
 
+- 2026-12-17 CR-025 后：默认走 RFC-030 的云端 Seed TTS 3.0；本节 sidecar 只在显式
+  本地 fallback（`HOWL_TTS_PROVIDER=local` 或无云端 key 的旧配置）时使用。
 - 目录：`services/voice/`，独立 Python 3.12 虚拟环境；不把模型装进 Node。
 - 环境变量：`HOWL_TTS_URL`（默认 `http://127.0.0.1:8765`）、`HOWL_TTS_TIMEOUT_MS`、`HOWL_TTS_ENABLED`；仅服务端读取。
 - `GET /health`：就绪与模型名。
@@ -64,6 +76,9 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
   `LAST_WORDS` / `WOLF_CHAT_POSTED`；不信任客户端传的文本。
 - 用 `voiceProfileForPersona(seat.personaId).id` 与 `voiceDirection(...)` 调 sidecar；返回 `audio/wav`。
   里程碑 B 的 `voiceId` 接线与验收见 RFC-029；本节只记 A 阶段已实现的 `voice-<persona>` 入口。
+  **CR-025 起**：`synthesizeVoice` 默认走 RFC-030 的 Seed TTS 3.0 云端并返回
+  `audio/mpeg`；只有显式本地 fallback 才调 sidecar 返回 `audio/wav`。这里的
+  `voice-<persona>` 入口只适用该本地 fallback；云端用 vpack→Seed 声线回退，见 RFC-030 §7。
 - sidecar 离线/超时 → `503`（带明确 code），客户端回退浏览器语音或纯文字；不影响事件流/状态。
 - 不缓存参考音频到事件流；音频只在内存/短期磁盘缓存（按 content hash）。
 
@@ -87,7 +102,11 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 
 ## 4. 验收标准
 
-1. 启用 TTS 且 sidecar 就绪时，AI 一句发言播放 `<audio>` 的 WAV，不走 `speechSynthesis` 系统音色。
+> **CR-025 起适用前提**：以下 1–8 条只对显式选择的本地 developer fallback
+> （`HOWL_TTS_PROVIDER=local` 或无云端 key 的旧本地配置）验收；默认云端 Seed TTS 3.0
+> 路径的验收归 RFC-030。RFC-027 的 A 阶段本地路径与旧测试保持不变。
+
+1. 显式启用本地 fallback 且 sidecar 就绪时，AI 一句发言播放 `<audio>` 的 WAV，不走 `speechSynthesis` 系统音色。
 2. 8 个 AI 座位各有不同声线档案，整局固定；玩家自己的发言不合成不播。
 3. 同一句话在不同人格/语境（普通发言、归票、遗言）生成的 instruction 不同，且测试可直接断言。
 4. sidecar 超时/500/离线时自动回退旧语音或文字；游戏事件、计时门闸、下一句队列不挂。
@@ -98,7 +117,7 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 
 ## 5. 里程碑
 
-- A（已实现并通过评审）：sidecar、12 个内置声线、人格/语境 instruction、`<audio>` 队列、回退、测试。
+- A（已实现并通过评审；2026-12-17 起仅作非默认 developer fallback）：sidecar、12 个内置声线、人格/语境 instruction、`<audio>` 队列、回退、测试。
 - B：内置真人参考音频声线包（CR-024 / RFC-029）：由 RFC-029 定义、实现与验收；本文件只记 §3.6 的接口背景。
 - C（可选）：voice conversion。
 
@@ -177,3 +196,16 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
   `Implemented`（待复核），满足硬规则 2 的开工前置，前置环解除。RFC-029 仍 `Planned`。
 - 本轮不改代码，不改 `reviews/REVIEW-RFC-027.md` 的 Round 7 结论；C-242 仍为旧非阻塞项，
   本轮不重开。
+
+
+### 2026-12-17 CR-025 云端默认与本地 fallback 界定
+
+- 用户 2026-12-17 按 `changes/CHANGE-REQUEST-025.md` 把默认 AI 语音改为火山引擎
+  Seed TTS 3.0 云端（新 RFC-030），推翻 D55「本地运行不出机」的旧选择（D58）；本 RFC
+  只保留 A 阶段本地 CosyVoice 3 sidecar 作为非默认 developer fallback
+  （`HOWL_TTS_PROVIDER=local` 或无云端 key 的旧配置）。
+- 验收标准 1–8 仍成立，但仅按本地 fallback 路径评（§4 已加上适用前提）；默认云端
+  路径不再由本 RFC 验收。Status：Reviewed → Spec changed（验收归属变化）→ 本轮随
+  CR-025 收口回 Implemented（待复核）。
+- 本轮未改本地 sidecar 代码路径；旧测试仅显式指定 provider 以隔离环境。新增云端
+  provider 与证据见 RFC-030 §12。不启动独立评审、不改 `reviews/` 结论。

@@ -1,9 +1,24 @@
 # Howl Voice Sidecar
 
-RFC-027 的本地 CosyVoice 3 sidecar。Node 服务只通过 `HOWL_TTS_URL`
-（默认未配置，即继续用浏览器 `speechSynthesis`）调用它。
+RFC-027 的本地 CosyVoice 3 sidecar。**2026-12-17 CR-025 起它不再是默认引擎**：
+默认 AI 语音是火山引擎 Seed TTS 3.0 云端（RFC-030），Node 只有显式
+`HOWL_TTS_PROVIDER=local`（或没有云端 key 的旧本地配置）才通过 `HOWL_TTS_URL`
+调用本目录的 sidecar。
 
-## 当前默认：Apple Silicon MLX 8-bit
+## 云端默认（Seed TTS 3.0，RFC-030 / CR-025）
+
+Node 服务端读 `VOLC_TTS_API_KEY`、`VOLC_TTS_MODEL`（默认 `doubao-seed-tts-3.0`）与
+`VOLC_TTS_VOICE_ID`（20 条 vpack→Seed 声线映射补齐前的单声线兜底）。默认向
+`https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming`
+发 `{ text, model_id, voice_settings:{instructions:[instruction]}, output_format:{format:'mp3',
+sample_rate:24000, bit_rate:64000}, enable_subtitle:false }`，逐行解析 JSONL `audio`
+（base64）并拼接，成功返回 `audio/mpeg`。台词文本、声线 ID 与演绎指令发往云端；
+参考音频、转写、清单与 WAV 仍只留在本地。key 只在服务端，不进 client、日志或错误消息。
+
+本目录的 sidecar 只在 `HOWL_TTS_PROVIDER=local`（或无云端 key 的旧配置）时作为
+**非默认 developer fallback** 使用。
+
+## 本地 fallback：Apple Silicon MLX 8-bit
 
 2026-12-16 实测，`pnpm voice:sidecar` 运行的是 `mlx_server.py` + 8-bit
 `mlx-community/Fun-CosyVoice3-0.5B-2512-8bit`，模型常驻在 `.venv-mlx`。
@@ -48,12 +63,12 @@ BlankEN/campplus，不要拉整个 HF 仓库）。`CosyVoice/`、`.venv/`、`mod
 ## 启动
 
 ```bash
-# 默认：MLX 8-bit
+# 本地 fallback：MLX 8-bit
 pnpm voice:sidecar
 # 或旧 CPU 路径（需要重新下载旧模型）
 pnpm voice:sidecar:pytorch
-# 另一个终端 / .env
-HOWL_TTS_URL=http://127.0.0.1:8765 pnpm dev
+# 另一个终端 / .env（必须显式选 local，避免有 VOLC_TTS_API_KEY 时默认走云端）
+HOWL_TTS_PROVIDER=local HOWL_TTS_URL=http://127.0.0.1:8765 pnpm dev
 ```
 
 `GET /health` → 模型状态；`POST /synthesize` → `audio/wav`。

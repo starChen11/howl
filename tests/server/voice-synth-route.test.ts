@@ -75,6 +75,7 @@ describe('RFC-027 · voice synthesize route', () => {
     useSpeechState();
     vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
     vi.stubEnv('HOWL_TTS_ENABLED', '1');
+    vi.stubEnv('HOWL_TTS_PROVIDER', 'local');
     const fetchMock = vi.fn(async () => {
       return new Response(new Uint8Array([1, 2, 3]), {
         headers: { 'content-type': 'audio/wav' },
@@ -110,6 +111,7 @@ describe('RFC-027 · voice synthesize route', () => {
     const { gameId, cookie } = await createGame(app);
     useSpeechState();
     vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
+    vi.stubEnv('HOWL_TTS_PROVIDER', 'local');
     const timeoutSeq = await appendSpeech(registry, gameId, '超时测试');
     vi.stubGlobal(
       'fetch',
@@ -158,5 +160,86 @@ describe('RFC-027 · voice synthesize route', () => {
       payload: { seq: 999 },
     });
     expect(missing.statusCode).toBe(404);
+  });
+});
+
+describe('RFC-030 · cloud Seed TTS route', () => {
+  it('云端配置下默认走 Seed TTS 3.0：200 audio/mpeg，缓存命中，不请求本地 sidecar', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
+    vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
+    vi.stubEnv('HOWL_TTS_ENABLED', '1');
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push({ url: String(input), body });
+      const lines = [
+        JSON.stringify({ event: 'ready', session_id: 's' }),
+        JSON.stringify({ event: 'audio', audio: Buffer.from([1, 2, 3]).toString('base64') }),
+        JSON.stringify({ event: 'final', is_final: true }),
+      ].join('\n');
+      return new Response(`${lines}\n`, { headers: { 'content-type': 'text/plain' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/games/${gameId}`,
+      headers: { cookie },
+    });
+    expect(detail.json()).toMatchObject({ voiceTts: true });
+    const seq = await appendSpeech(registry, gameId, '云端路由测试');
+    const post = () =>
+      app.inject({
+        method: 'POST',
+        url: `/api/games/${gameId}/voice/synthesize`,
+        headers: { cookie },
+        payload: { seq },
+      });
+    const first = await post();
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['content-type']).toContain('audio/mpeg');
+    expect([...first.rawPayload]).toEqual([1, 2, 3]);
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect((await post()).statusCode).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      'https://voice.cn-beijing.volces.com/api/v3/text-to-speech/S_TEST_VOICE/streaming',
+    );
+    expect(calls[0]?.body).toMatchObject({
+      text: '云端路由测试',
+      model_id: 'doubao-seed-tts-3.0',
+      enable_subtitle: false,
+    });
+  });
+
+  it('云端超时统一 503 TTS_TIMEOUT，不泄露 key', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const error = new Error('timed out');
+        error.name = 'TimeoutError';
+        throw error;
+      }),
+    );
+    const seq = await appendSpeech(registry, gameId, '云端超时测试');
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'TTS_TIMEOUT' });
+    expect(response.body).not.toContain('route-test-key');
   });
 });

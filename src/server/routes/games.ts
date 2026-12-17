@@ -349,8 +349,9 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     return reply.send({ ok: true });
   });
 
-  // RFC-027：服务端按 seq 校验可见性后，向本地 CosyVoice sidecar 要一段 WAV。
-  // 客户端只能传 seq，不能自己带文本；声线只跟人格走，玩家自己的发言不合成。
+  // RFC-027 / RFC-030：服务端按 seq 校验可见性后，默认向火山引擎 Seed TTS 3.0 云端要音频；
+  // 显式本地 fallback 才走 CosyVoice sidecar。客户端只能传 seq，不能自己带文本；
+  // 声线由服务端选择，玩家自己的发言不合成。
   app.post<{ Params: { id: string }; Body: { seq?: unknown } }>(
     '/api/games/:id/voice/synthesize',
     async (request, reply) => {
@@ -365,7 +366,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       }
       const state = registry.stateOf(record);
       // RFC-029：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
-      // 声线 id 只发给本机 sidecar，不进响应体/响应头。
+      // 声线 id 只用于服务端合成（云端映射缺失时回退 VOLC_TTS_VOICE_ID），不进响应体/响应头。
       let packedVoiceId: string | undefined;
       if (voicePack !== null) {
         const speech = record.events.find((candidate) => candidate.seq === seq);
@@ -396,7 +397,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       }
       const result = await synthesizeVoice(built.request, { cache: ttsCache });
       if (!result.ok) {
-        // RFC-027：sidecar 超时与不可用统一回退 503，不泄露内部错误。
+        // RFC-027 / RFC-030：TTS 超时与不可用统一回退 503，不泄露内部错误。
         return reply.code(503).send({ error: result.code, message: result.message });
       }
       return reply

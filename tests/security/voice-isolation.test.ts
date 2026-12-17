@@ -12,6 +12,7 @@ describe('RFC-027 · 语音资料隔离', () => {
     expect(findFilesContaining(shared, 'voiceId')).toEqual([]);
     expect(findFilesContaining(shared, 'voiceProfile')).toEqual([]);
     expect(findFilesContaining(shared, 'HOWL_TTS')).toEqual([]);
+    expect(findFilesContaining(shared, 'VOLC_TTS')).toEqual([]);
   });
 
   it('AI 决策/prompt 代码不读取 voice 模块', () => {
@@ -25,5 +26,7 @@ describe('RFC-027 · 语音资料隔离', () => {
     expect(findFilesContaining(client, 'HOWL_TTS_URL')).toEqual([]);
     expect(findFilesContaining(client, 'HOWL_TTS_TIMEOUT_MS')).toEqual([]);
     expect(findFilesContaining(client, '8765')).toEqual([]);
+    expect(findFilesContaining(client, 'VOLC_TTS')).toEqual([]);
+    expect(findFilesContaining(client, 'voice.cn-beijing.volces.com')).toEqual([]);
   });
 });

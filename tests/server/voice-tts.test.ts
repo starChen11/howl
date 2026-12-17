@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { stateWithRoles, FIXTURE_ROLES } from '../fixtures/states';
-import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '@server/voice/tts';
+import {
+  createVoiceTtsCache,
+  isVoiceTtsConfigured,
+  resolveTtsProvider,
+  synthesizeVoice,
+} from '@server/voice/tts';
 import { voiceSynthesisRequest } from '@server/voice/request';
 import { PERSONAS } from '@engine/personas';
 import { voiceProfileForPersona } from '@server/voice/profiles';
@@ -161,6 +166,65 @@ describe('RFC-027 · sidecar client', () => {
       },
     );
     expect(url).toBe('http://127.0.0.1:8765/synthesize');
+  });
+});
+
+describe('RFC-030 · provider selection', () => {
+  it('云端 key 默认选 volc；显式 local 可切本地；无 key 沿用旧本地路径；ENABLED=0 全关', () => {
+    expect(resolveTtsProvider({})).toBeNull();
+    expect(resolveTtsProvider({ VOLC_TTS_API_KEY: 'test-key' })).toBe('volc');
+    expect(
+      resolveTtsProvider({ VOLC_TTS_API_KEY: 'test-key', HOWL_TTS_URL: 'http://127.0.0.1:8765' }),
+    ).toBe('volc');
+    expect(
+      resolveTtsProvider({
+        VOLC_TTS_API_KEY: 'test-key',
+        HOWL_TTS_URL: 'http://127.0.0.1:8765',
+        HOWL_TTS_PROVIDER: 'local',
+      }),
+    ).toBe('local');
+    expect(resolveTtsProvider({ VOLC_TTS_API_KEY: 'test-key', HOWL_TTS_PROVIDER: 'local' })).toBe(
+      'local',
+    );
+    expect(resolveTtsProvider({ HOWL_TTS_URL: 'http://127.0.0.1:8765' })).toBe('local');
+    expect(resolveTtsProvider({ HOWL_TTS_ENABLED: '1' })).toBe('local');
+    expect(resolveTtsProvider({ VOLC_TTS_API_KEY: 'test-key', HOWL_TTS_ENABLED: '0' })).toBeNull();
+    expect(
+      resolveTtsProvider({ HOWL_TTS_URL: 'http://127.0.0.1:8765', HOWL_TTS_ENABLED: '0' }),
+    ).toBeNull();
+    expect(resolveTtsProvider({ VOLC_TTS_API_KEY: '', HOWL_TTS_URL: '' })).toBeNull();
+    expect(resolveTtsProvider({ VOLC_TTS_API_KEY: 'test-key', HOWL_TTS_PROVIDER: 'volc' })).toBe(
+      'volc',
+    );
+    expect(resolveTtsProvider({ HOWL_TTS_PROVIDER: 'volc' })).toBeNull();
+    expect(isVoiceTtsConfigured({ VOLC_TTS_API_KEY: 'test-key' })).toBe(true);
+  });
+
+  it('同时有云端 key 与旧 HOWL_TTS_URL 时默认走云端，不请求本地 sidecar', async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      const body = [
+        JSON.stringify({ event: 'audio', audio: Buffer.from([1]).toString('base64') }),
+        JSON.stringify({ event: 'final', is_final: true }),
+      ].join('\n');
+      return new Response(`${body}\n`, { headers: { 'content-type': 'text/plain' } });
+    }) as typeof fetch;
+    const result = await synthesizeVoice(
+      { text: '你好', voiceId: 'vpack-01', instruction: '自然' },
+      {
+        env: {
+          VOLC_TTS_API_KEY: 'test-key',
+          VOLC_TTS_VOICE_ID: 'S_TEST_VOICE',
+          HOWL_TTS_URL: 'http://127.0.0.1:8765',
+        },
+        fetchImpl,
+      },
+    );
+    expect(result).toMatchObject({ ok: true, contentType: 'audio/mpeg' });
+    expect(urls).toEqual([
+      'https://voice.cn-beijing.volces.com/api/v3/text-to-speech/S_TEST_VOICE/streaming',
+    ]);
   });
 });
 
