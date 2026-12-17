@@ -182,3 +182,95 @@ cf4791ec498721e6d121b988113183ce26fc44c6c6374c5d773f76fa797c32ce  src/server/rou
 
 **Blocking Issues**：B1–B6（见 §8）。
 **Improvement Suggestions**：见 §9。
+
+## Round 2 -- 2026-12-17
+
+### 1. 复核范围与门禁
+
+按 lead 指令，只逐条复核 Round 1 的 C-291 ~ C-296 在 `6558d93` 是否闭合、并确认无回归；Round 1 已通过旧项（默认值、第一夜 / 第二夜起点、既有 sheriff / 遗言配置）不重查。
+
+评审对象：HEAD `6558d93`；最终 `git status --porcelain` 为空；无 commit。环境：macOS，Node v22.22.2，pnpm 10.33.0。
+
+```text
+$ pnpm typecheck                 → exit 0（三份 tsconfig 无诊断）
+$ pnpm lint                      → exit 0
+$ pnpm format:check              → All matched files use Prettier code style!（exit 0）
+$ pnpm build                     → client + server 构建成功（exit 0）
+$ pnpm test                      → Test Files 130 passed (130) / Tests 1273 passed (1273)
+                                   meta: Test Files 7 passed (7) / Tests 35 passed (35)
+$ pnpm exec vitest run --project unit --coverage
+                                   → 107 files / 1047 tests passed；95.53 / 88.75 / 98.63 / 96.56（exit 0）
+$ pnpm test:e2e                  → 23 passed (4.7m)（exit 0）
+$ PORT=0 HOWL_FAKE_AI=1 HOWL_DAY_SPEECH_MS=abc node dist/server/index.js
+                                   → exit 1；stderr：环境变量 HOWL_DAY_SPEECH_MS 必须是正数毫秒，收到 abc
+```
+
+**门禁抖动（非阻塞观察）**：第一次 coverage 运行时既有用例 `tests/server/turn-gate.test.ts:90`（CR-020 计时冻结的 1ms 断言）出现一次失败（`expected 1 to be less than or equal to 0`）；随后两次 coverage 复跑（107 files / 1047 tests）与常规 `pnpm test` 均通过。该断言在 Round 1 前已存在、非 `6558d93` 引入，不影响本轮闭合判定，记为 N-R2-1。
+
+### 2. C-291 ~ C-296 逐条复核
+
+| Round 1 项 | 判定 | 复核证据（含会变红的锁） |
+|---|---|---|
+| **C-291**（AC5 启动 fail fast） | **Closed** | `src/server/index.ts:27-29` 在 `buildApp` 与 `app.listen`（`:69`）之前调用 `loadPhaseTimers()`；`tests/server/startup.test.ts:37-53` 起真实入口（tsx），`HOWL_DAY_SPEECH_MS=abc` / `HOWL_SEER_MS=0` / `HOWL_SHERIFF_SIGNUP_MS=-5` 三例通过，断言 exit 1、未被 killed、stderr 含变量名。**P1** 删去该调用 → `startup.test.ts` **1 failed / 2 skipped**。另实跑 `dist/server/index.js` + `HOWL_DAY_SPEECH_MS=abc` 也是 `exit 1`（见 §1）。 |
+| **C-292**（AC2 env → 实际等待） | **Closed** | `tests/server/phase-timer.test.ts:139-201` 的 `ORIGINAL_TIMER_ENV` 列全 9 个原变量：逐项 `loadPhaseTimers` 字段、`timeoutForPhase`、`phaseTimer` total / remaining 都是 37 / 36，逐项 `abc` / `0` / `-5` 抛错；`:182-189` 锁 `NIGHT_WOLF_RUNOFF` / `DAY_HUNTER_SHOOT` 复用。`tests/server/game-loop.test.ts:255-300` 以 `HOWL_DAY_SPEECH_MS=37000` 推进到 `DAY_SPEECH`，断言 `input.read` 的 `prompt.timeoutMs === 37000`。**P2** 隐藏 `HOWL_SEER_MS` → phase-timer **2 failed / 78 passed**；**P3** `GameLoop` 改 `loadPhaseTimers({})` → game-loop **1 failed / 4 skipped**。 |
+| **C-293**（AC4 PK / 重投 / 逐发言人重置） | **Closed** | `tests/server/phase-timer.test.ts:229-267` 用 30s 与 37s 区分 `DAY_PK_SPEECH` / `DAY_VOTE_RUNOFF` 只读自己的 env；`:325-369` 锁 PK 两位发言人 17 → 32、跳过也重置、`DAY_SHERIFF_SPEECH` 的 `SHERIFF_SPEECH` 重置。**P4** PK 读 `daySpeechMs` → **3 failed / 77 passed**；**P5** 重投读 `dayVoteMs` → **2 failed / 78 passed**；**P6** 去掉 `DAY_PK_SPEECH` 逐发言人分支 → **2 failed / 78 passed**。 |
+| **C-294**（AC5 Notes / 前端 server timer / 未 ready 整轮） | **Closed** | `tests/client/app.test.tsx:236-257`：服务端 `totalSeconds=120 / remainingSeconds=90` 渲染的 `[role=timer]` 是 90 且不含 60；`tests/client/shoot.test.tsx:853-877`：`currentRemaining=42` 覆盖本地 `chatSeconds=100`；`tests/server/turn-gate.test.ts:265-328`：blocked 时 `/timer` 与主视图都 120 / 120，stub env 37000 并 ready 后都为 37、`startedAt` 一致。**P7** App 忽略 remaining → **1 failed / 7 passed**；**P8** NightAction 忽略 `currentRemaining` → **1 failed / 22 passed**；**P9** `startedAt ?? 0` → **1 failed / 9 passed**。 |
+| **C-295**（AC3 自动相位清单） | **Closed** | `tests/server/phase-timer.test.ts:62-71` 自动清单含 `DAY_SHERIFF_RESULT`；`:73-106` 21 个有时长 + 6 个自动恰覆盖全部 27 个 `PHASES`。**P10** 给 `DAY_SHERIFF_RESULT` 加倒计时 → **1 failed / 79 passed**。 |
+| **C-296**（DOC-1 / TEST-1 规范与计划同步） | **Closed** | `RFCs/RFC-021-configurable-phase-timers.md:5` Rules 头补 RUL-18 / 19 / 22 / 23；`:15-16`、`:29-43` 写清 19 env / 21 有时长 / 6 自动与 CR-016 / RFC-024 / CR-020 delta；`:45-70` 19 行 env 表与 `phase-timers.ts:63-93` 一致；`:72-83` 10 条 AC 与当前测试逐条对得上；`TEST-STRATEGY.md:677-692` 重写为 10 AC / 10 行（全 `existing`），`:135` 为 10 / 10 / 0，`:140` 合计 354 / 276，`:142` 已重算。新增 `timeout-action.test.ts` 10 例锁逐相位默认动作，与 TEST-STRATEGY AC8 行一致。 |
+
+所有 C 项判定 Closed；Round 1 的 B1 ~ B6 全部闭合，无新增阻塞。
+
+### 3. 本轮变异探针与恢复
+
+探针前把 7 个源码文件备份到 `/tmp/rfc021-r2-probes/backup/`，每个探针改前断言目标串恰好 1 处，跑后从文件备份 `cp` 恢复并核对 SHA-256。未用 `git checkout` / `git restore`，未 commit。
+
+| 探针 | 注入（改前断言唯一） | 结果 |
+|---|---|---|
+| **P1** | `src/server/index.ts` 删 `loadPhaseTimers();` | `startup.test.ts` **1 failed / 2 skipped**（30s execFile 超时，killed 为 true） |
+| **P2** | `phase-timers.ts:67` 隐藏 `HOWL_SEER_MS` 读取 | phase-timer **2 failed / 78 passed** |
+| **P3** | `game-loop.ts:68` `loadPhaseTimers()` → `loadPhaseTimers({})` | game-loop **1 failed / 4 skipped** |
+| **P4** | `phase-timers.ts:112-113` `DAY_PK_SPEECH` → `timers.daySpeechMs` | phase-timer **3 failed / 77 passed** |
+| **P5** | `phase-timers.ts:116-117` `DAY_VOTE_RUNOFF` → `timers.dayVoteMs` | phase-timer **2 failed / 78 passed** |
+| **P6** | `timer.ts:51` 去掉 `DAY_PK_SPEECH` 的逐发言人重置分支 | phase-timer **2 failed / 78 passed** |
+| **P7** | `App.tsx:119` 忽略 server remaining（非 0 一律 60） | client app **1 failed / 7 passed** |
+| **P8** | `NightAction.tsx:74-75` 恒用本地 `chatSeconds - elapsed` | client shoot **1 failed / 22 passed** |
+| **P9** | `routes/games.ts:116` `startedAt ?? Date.now()` → `startedAt ?? 0` | turn-gate **1 failed / 9 passed** |
+| **P10** | `phase-timers.ts:139` 前给 `DAY_SHERIFF_RESULT` 加 120 秒倒计时 | phase-timer **1 failed / 79 passed** |
+
+7 个被改源码文件恢复后 SHA-256（与探针前一致）：
+
+```text
+3d86fa4f716f5f5e9221e153e39af2b401b06d9398d847c9def9755fb1fb1241  src/server/index.ts
+407a05418e137112c1b073e90290c2aee65862ad754b70d4360e0803da6144a7  src/server/config/phase-timers.ts
+55b93a00c65e0bdc6d7374df25c1ae1c87fafbc0ad9748aef680a8320805520e  src/server/game-loop.ts
+27e7e29e19890efc7e9488588f372612a4ff4a24c01d49c64463995380a11c06  src/server/project/timer.ts
+2993d85254730e0e024829d9e83243d2cecfeab515569af0262dba229fcbfe5f  src/client/App.tsx
+6057799d895f5a74f05682c3773e92797854898d6210418f36b111282d87cb36  src/client/components/NightAction.tsx
+cf4791ec498721e6d121b988113183ce26fc44c6c6374c5d773f76fa797c32ce  src/server/routes/games.ts
+```
+
+恢复后 `git status --porcelain` 为空；其后 `pnpm test:e2e`（23 passed）与 coverage 复跑（107 files / 1047 tests）通过；无 commit。
+
+### 4. 评审维度
+
+- **RFC Adherence — PASS**：C-291 ~ C-296 全部闭合；RFC-021 §2.1 / §3 / §4 的 19 env / 21 有时长相位 / 6 自动相位 / 10 AC 与实现和测试一致，无越界功能。
+- **RULES Compliance — PASS**：TEST-1 的回归锁已补（P1 ~ P10 均能打红），DOC-1 规范与计划同步，TEST-5 门禁全绿；未发现 ARCH-1 / SEC-1 / SEC-5 相关回归。
+- **Security — PASS**：`src/server/index.ts` 只在启动时调用已有的 `loadPhaseTimers()`；错误消息仍只含变量名与字面值，没有新增输入面或数据暴露。
+- **Performance — PASS**：仅新增启动时一次 19 个 env 的校验和测试代码，无运行时开销或新请求。
+- **Maintainability — PASS**：源码改动只有启动入口一行调用；新增测试均为永久回归锁、命名与既有风格一致。非阻塞观察见下。
+
+### 5. 非阻塞观察
+
+- **N-R2-1**：既有 `tests/server/turn-gate.test.ts:90` 的 1ms 断言在首次 coverage 运行下抖动失败一次，随后两次 coverage 复跑与常规 `pnpm test` 均通过；与本轮改动无关。
+- **N-R2-2**：AC-8 的 `withDeadline`「超时后返回的 action 不提交」仍没有专门断言，目前由「AI 永不返回 → 到点合法默认票」集成用例与 C-273 的迟到 `onSpeechDelta` 失效用例间接覆盖（Round 1 §3 已记）；非本轮阻塞。
+- **N-R2-3**：本轮新写的 §2.1 把 `DAY_SHERIFF_PK` 也写进逐发言人重置，而新测试只直接锁了 `DAY_SHERIFF_SPEECH`。去掉 `timer.ts:71` 条件里的 `DAY_SHERIFF_PK` 后 phase-timer + sheriff-integration + speech 仍 **101 / 101 全绿**；这是 RFC-022 既有分支（同一 if 覆盖两者），非本轮阻塞，建议下次补一条 `DAY_SHERIFF_PK` 的 `SHERIFF_SPEECH` 重置用例。
+
+### 6. 总结
+
+**Overall Risk Level：Low。**
+
+**Summary**：Round 1 的 C-291 ~ C-296 在 `6558d93` 全部闭合：启动入口改在监听前校验（真进程 3 例 + 构建产物 exit 1），9 个原 env 与环境 → 实际等待、PK / 重投映射与逐发言人重置、前端服务端 remaining / 未 ready 整轮、`DAY_SHERIFF_RESULT` 自动相位以及 RFC / TEST-STRATEGY 同步都有能打红的永久锁；P1 ~ P10 覆盖 Round 1 的 M2 ~ M10 + 启动调用，全部至少 1 failed。门禁 typecheck / lint / format:check / build exit 0，unit+client 130 files / 1273 tests + meta 7 files / 35 tests，coverage 107 files / 1047 tests，e2e 23 passed；探针已从文件备份恢复、SHA-256 一致、工作树 clean、无 commit。
+
+**Blocking Issues**：无。**RFC-021 Status → `Reviewed`。**
+
+**Improvement Suggestions**：见 §5 的 N-R2-1 ~ N-R2-3（均非阻塞）。
