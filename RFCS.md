@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.258 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 · 最后更新 2026-12-17
+> 版本 v2.259 · 来源 `PRD.md` v0.12 / `FEATURES.md` v1.6 / `RULES.md` v1.15 · 最后更新 2026-12-17
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -67,7 +67,7 @@
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎 | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
-| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Implemented |
+| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 
 **复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 14、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 29 个 RFC。
 
@@ -1919,10 +1919,15 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 >
 > **新登记的冲突 C-299（已由 lead 裁决）**：RFC-029 §3.3 原文写 Whisper「语言中文」，但 20 条源录音实际为日语（语言识别 20/20 = `ja`，0.97–1.0）。lead 2026-12-17 裁决按实际语言自动识别并保留真实转写、不造中文；§3.3 已同步，偏差与结果记入 RFC-029 §11，未改 PRD / FEATURES / `reviews/`。
 
+### 8.137 RFC-029 Round 1 首次评审（2026-12-17）
+
+> 由 `/review-rfc 029` 执行；完整证据见 [`reviews/REVIEW-RFC-029.md`](reviews/REVIEW-RFC-029.md) Round 1。评审对象 HEAD `537275f`。门禁 typecheck / lint / format:check / build exit 0；unit+client **134 files / 1325 tests** + meta **9 files / 50 tests**；unit coverage 111 files / 1099 tests，line 95.53 / branch 88.75；e2e **23 passed**；`HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=29` 1 局。**14 条 AC 全过**；独立复核 20 个 WAV 的 SHA/格式/时长、ffprobe 源时长与 PCM 切片均 20/20 一致，Whisper `small` 自动识别 20/20 为 `ja` 且转写与 manifest 逐字一致；真实 MLX CosyVoice 3 的两个样本各自加载正确 WAV、均 200 `audio/wav` 且输出不同。**M1–M10** 变异探针全部打红，**M11** 诊断探针显示 AC5 的测试仅覆盖 playerSeat=1 的布局（N1，非阻塞）；N2 `prepare_voice_pack.py` 424 行超过 STYLE-6，N3 默认目录以 cwd 为基点的启动边界，N4 测试加强建议。无阻塞 → Status = `Reviewed`；探针恢复、工作树 clean、无 commit。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-17 | v2.259 | RFC-029 Round 1 首次评审（Status → `Reviewed`）：14 AC 全过；真实 WAV/manifest、20/20 日语 Whisper 复验、每局 8 抽 8 无重复/稳定、sidecar 双后端寻址与白名单、旧 12 档回退、安全隔离与 23 条 e2e 均通过；M1–M10 变异打红，M11 暴露 AC5 仅覆盖 playerSeat=1 的非阻塞测试缺口；N2–N4 非阻塞；详见 [`reviews/REVIEW-RFC-029.md`](reviews/REVIEW-RFC-029.md) Round 1 |
 | 2026-12-17 | v2.258 | RFC-029 实现（Status → Implemented，待评审）：`voice-pack/` 20 条实际 WAV+manifest（离线 Whisper 自动转写，实际为日语；新增 C-299，lead 裁决按实际语言）、`voice-pack.ts` 加载校验与每局 8 抽 8、`buildApp` 一次加载/坏包降级、路由与两个 sidecar 的 vpack 寻址、旧 12 档兼容；补 6 个测试文件并回填 TEST-STRATEGY v1.46 全部 existing；门禁 typecheck / lint / format:check、unit+client 134/1325、meta 9/50、e2e voice-tts 1 passed、真实 MLX CosyVoice 3 冒烟两样本；未改 reviews |
 | 2026-12-17 | v2.257 | RFC-027 Round 8 窄复核（Status → `Reviewed`）：C-297 / C-298 均 Closed——`629f736` 把 B 验收全部归 RFC-029 §8（AC1–AC14），RFC-027 §4 AC2 / AC6 回到已实现 A 阶段事实（不再含 `vpack` / 20 抽 8 / 无包降级等 B 验收）；RFC-027 置 `Implemented` 已满足 RFC-029 前置，本轮置 `Reviewed`，前置环解除。门禁 typecheck / lint / format:check / build exit 0，unit+client 130 files / 1273 tests + meta 7 files / 35 tests，e2e 23 passed，selfplay 1 局；仅文档、无代码 diff、无变异探针；详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 8 |
 | 2026-12-17 | v2.256 | RFC-027 Round 7 阻塞收口（C-297 / C-298）：B 的验收只归 RFC-029；RFC-027 回到 A 阶段已实现事实（§1 / §3.1 / §3.2 / §3.4 / §3.6 / AC2 / AC6 / §5 / Implementation Notes），§3.6 仅留 B 接口背景，Status → `Implemented`（待复核）；RFC-029 前置已满足、§4.2 旧引文与 §7 前置说明同步；TEST-STRATEGY v1.45 AC2 行回到 A 阶段并标 `existing`；CR-024 补 B 验收归属与 §3.1 / §3.4 同步清单；仅文档、无代码 diff |
