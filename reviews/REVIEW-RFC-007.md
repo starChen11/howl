@@ -649,3 +649,142 @@ M3~M9 的源码改动全部用 `/tmp` 文件备份恢复；P-R3 / P-R3b / P-R3c 
   6. 补 AC-2 的 1000 局面属性测试（`tests/server/project/property.test.ts`），并把 `TEST-STRATEGY.md:253/262` 的 `existing` 标记改准。
   7. 同步 RFC §8.4 / §8.5、§8.3 的 FILES CHANGED 与 `RFCS.md` 的 C-28 / C-41 尾注；收窄 `ProjectedPhase`。
 - **状态**：`RFCS.md` → **`Reviewed`**；**C-28 / C-41 关闭**（原阻塞 RFC-007 的部分）；**C-44 / C-45 / C-46 关闭**；C-42 / C-43 仍为非阻塞 Open（本轮未改动）。**本评审没有修改任何产品代码，也没有 `git commit`。**
+
+---
+
+## Round 4 -- 2026-12-17（Spec changed 后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-007-r4`，全新上下文；未参与 RFC-007 的实现或此前轮次评审。
+> **评审时 HEAD**：`38c47fe`（`docs(review): RFC-005 reviewed after night-chat contract sync`）；评审前与探针恢复后 `git status --porcelain` 均为空。
+> **复核范围**：按 lead 指令只核对导致 RFC-007 自 Round 3 后被置为 `Spec changed` 的共享契约 / 投影变更——`1f9d752`（CR-016 / RFC-022 的警长、警徽、候选人 / 警下身份，以及首夜死讯不得泄露），以及其后触及 `ProjectedContext` 的 RFC-017 / 019 狼队投票（`wolfVoteOpen` / `wolfCandidates`、`PendingDecision` 新值）、RFC-020 PK、RFC-022 竞选视图 / `sheriffOrderOptions` / `speech`、RFC-024 `lastWords`、`7c76b52` 的 `SpeechContext` 与 27 / 18 / 39 共享契约——是否与 RFC-007 正文、RULES、代码和测试一致。**Round 1–3 已关闭的 C-28 / C-41 / C-44 / C-45 / C-46 不重查。**
+> **结论**：**Changes requested · Overall Risk Level: Medium。不能恢复 `Reviewed`。** 现行代码 / RULES / 新增测试彼此一致，`sheriff` / `wolfVoteOpen` / `lastWords` 等 delta 有会变红的回归锁；但 **RFC-007 的 §2.1 / §2.2 / §5 / §8 与 `TEST-STRATEGY.md` 的 RFC-007 小节仍是 2026-11-18 的旧规格**，没有接住任何一项投影 delta（C-262 / C-263），且 `SpeechContext` 投影字段完全没有回归锁（C-264）。这是文档 / 测试阻塞，不重开已通过的 RFC-017 / 019 / 020 / 022 / 024。
+> 权威顺序：`PRD.md > FEATURES.md > RULES.md > RFC > 计划`。
+
+### R4.1 门禁实跑（真实）
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `38c47fe`，评审前工作树 clean。以下为本轮实跑（非转述）：
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0（dist/server/index.js 328.77 kB）
+
+$ pnpm exec vitest run --project unit \
+    tests/server/project tests/server/inject \
+    tests/server/sheriff-projection.test.ts \
+    tests/server/wolf-vote-visibility.test.ts tests/server/last-words.test.ts
+  → Test Files  9 passed (9) · Tests  62 passed (62)（exit 0）
+
+$ pnpm test
+  → unit+client: Test Files 120 passed (120) · Tests 1176 passed (1176)
+  → meta:        Test Files   7 passed (7)   · Tests  35 passed (35)
+  → exit 0
+
+$ pnpm exec tsx -e "…PHASES/ACTION_TYPES/GAME_EVENT_TYPES…"
+  → 27 18 39
+```
+
+未跑 e2e / selfplay / coverage：本轮只做契约对账与测试锁检查，不改运行时；窄复核沿用既有基线。
+
+### R4.2 对账：现行投影 / 共享契约 vs RFC-007 正文
+
+`git diff --numstat 27f46ef..HEAD -- RFCs/RFC-007-context-projection-and-injection-guard.md` = **`5 1`**：4 行是 `1f9d752` 在 §8 末尾追加的 CR-016 一行，1 行是 RFC-006 改的 `D-2` 行；§2.1 / §2.2 / §5 / §8.3 / §8.4 / §8.5 未回写。`TEST-STRATEGY.md:295-315` 的 RFC-007 小节 `git blame` 仍全部落在 2026-11-18 的提交上。
+
+| # | 现行契约 / 代码（证据） | RFC-007 正文现状（证据） | 判定 |
+|---|---|---|---|
+| 1 | `PendingDecision` 有 **19 个非空值 + null**：`speak / kill / wolf-vote / wolf-runoff / check / witch / vote / shoot / chat / last-words / sheriff-signup / sheriff-speech / sheriff-withdraw / sheriff-vote / sheriff-pk / sheriff-runoff / badge-transfer / sheriff-order / sheriff-final-speech`（`src/shared/project.ts:12-34`）。 | §2.1 `:31` 还是 7 个旧值 + null（`speak / kill / check / witch / vote / shoot / chat`）。 | **直接过期** |
+| 2 | `ProjectedContext` 新增 8 个字段：`wolfVoteOpen?`、`wolfCandidates?`（`:131,133`）、`sheriffSeat?`、`badge?`、`sheriff?`（`:140-143`）、`sheriffOrderOptions?`（`:150`）、`speech?`（`:152`）、`lastWords?`（`:154`）；配套 3 个新 interface：`SheriffElectionView`（`:46-61`）、`SpeechContext`（`:85-101`）、`LastWordsView`（`:104-110`）。`phase` 的类型是 `ProjectedPhase`（`:115`）。 | §2.2 `:44-56` 的接口只有 Round 1 之前的字段：没有上述 8 个字段，也没有 3 个新 interface；`:46` 仍写 `phase: Phase`。 | **直接过期**（缺 8 字段 + 3 类型 + phase 类型） |
+| 3 | 新字段是「按需缺键」：`speech` / `lastWords` / `sheriffOrderOptions` 用条件展开缺省（`src/server/project/index.ts:184-188`），非狼没有 `wolfVoteOpen` / `wolfCandidates`（`:190-199`）。 | §2.2 `:67` 的规范性句子仍是「**每个字段对无权角色一律给出空值而非缺键**，无队友给 `[]`…非猎人 `canShoot` 为 `false`，非女巫的 `knownKillTarget` 为 `null`」。新可选字段直接与之矛盾（RFC-017 Round 2 的 N-R2-9 已提，未处理）。 | **规范冲突** |
+| 4 | `project()` 现在还会产出：`sheriff` 公开视图（候选人 / 警下 / 退水 / 上警表态 / 重投者 / `isCandidate` / `isVoter`）、`sheriffSeat` / `badge`、`sheriffOrderOptions`、`speech`（`order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `sheriffFinalAfter` / `next`）、`lastWords`（`seats` / `spoken` / `current` / `selfSpoken` / `mode`）、`wolfVoteOpen` / `wolfCandidates`，以及新的 `legalTargets` 分支（`src/server/project/index.ts:19-99,161-199`；`src/server/project/targets.ts:46-101`）。 | §2.2 `:44-56` 和 §2.4 / §2.5 / §2.7 完全没有这些产出；§5 的 16 条 AC（`:157-174`）也没有一条提到它们，更没有 RFC-022 AC-1 的「首夜死讯公布前投影不泄露首夜死者」或 RFC-024 AC-12 的「投影 / `lastWords` 不得携带猎人身份标记」。 | **AC 缺项** |
+| 5 | `SpeechContext` 只在 `src/shared/project.ts:85-101` 定义；`grep -rn SpeechContext RFCs README.md FEATURES.md RULES.md changes` → **0 命中**。 | 没有任何 RFC / 计划记录这个新增的共享投影类型。 | **无规格归属** |
+| 6 | §8 Implementation Notes 只有 `1f9d752` 末尾追加的 3 行「CHANGE-REQUEST-016 / RFC-022：投影新增警长、警徽、候选人/警下身份，且不得泄露死讯。」（`:289-291`）；§8.3 文件清单 `:219-222` 仍只有最初的文件，§8.4 的 AC 表 `:226-243` 只有旧 16 条，§8.5 `:247-250` 仍是 46 files / 389 tests。 | 2026-11-18 之后 RFC-017 / 019 / 020 / 022 / 024 的投影 delta 没有任何 Implementation Notes、文件清单或 AC 证据。 | **Implementation Notes 旧** |
+| 7 | 现行新投影测试：`tests/server/sheriff-projection.test.ts`（7 条：竞选期 9 人仍存活、死讯公布后移出；`sheriff` 视图；`sheriff-vote` / `sheriff-runoff` / `badge-transfer` / `sheriff-order` 的 `legalTargets`；`sheriffOrderOptions`）、`tests/server/wolf-vote-visibility.test.ts`（3 条：好人无 `wolfVoteOpen` / `wolfCandidates`、候选不含狼与死者、重投只含并列者）、`tests/server/last-words.test.ts:235-285`（`lastWords` 视图与 9 观察者无身份标记）、`tests/server/sheriff-integration.test.ts:481-523`（竞选期投影与真相不泄露、死讯公布后同时更新）。 | `TEST-STRATEGY.md:295-315` 的 RFC-007 小节只有旧 16 条 + C-28 一行；没有上述任何新测试 / 新行为的一行（`sheriff-projection.test.ts` / `wolf-vote-visibility.test.ts` / `last-words.test.ts` 的投影部分均未出现），也没有 `SpeechContext`。RFC-022 / 024 自己小节的测试行不能替代 RFC-007 的投影契约。 | **TEST-STRATEGY 旧计划** |
+
+**现行 RULES / 代码 / 测试这一侧是对得上的（不是本轮阻塞）**：
+
+- 警长 / 警徽 / 竞选公开视图：`src/engine/phases/sheriff.ts:127-146` 只输出公开字段（`candidates` / `voters` / `withdrawn` / `signups` / `runoff` / `isCandidate` / `isVoter`），注释明确 `sheriffVotes` 不进视图；`tests/server/sheriff-projection.test.ts:109-127` 断言 `voter.sheriff` 各字段，并 `JSON.stringify(voter.sheriff)` 不含 `sheriffVotes`。
+- 首夜死讯不泄露：引擎把死亡延后到 `DAY_ANNOUNCE`（RFC-022 §13.1）；`sheriff-projection.test.ts:21-69` 断言 `aliveSeats` 9 人、`deadSeats` 空、`publicEvents` 无 `DAY_STARTED` / `PLAYER_DIED`，公布后 `aliveSeats` 8 人；`sheriff-integration.test.ts:481-523` 走真实路径（首夜死者上警、当选、死讯后移交）。
+- 狼队投票：`src/server/project/index.ts:190-199` 只对「存活狼」给 `wolfVoteOpen` / `wolfCandidates`，好人两键 `undefined`（`wolf-vote-visibility.test.ts:36-46`）；`legalTargets` 的 `wolf-vote` / `wolf-runoff` 在 `targets.ts:46-54`。
+- 遗言：`src/server/project/index.ts:74-99` 的 `lastWords` 只读 `state.lastWords`（公开派生）；`targets.ts:69-72` 的 `last-words` 无可指向目标；`tests/server/last-words.test.ts:235-285` 按 9 观察者断言 `lastWords` 与 `JSON.stringify(ctx)` 无 `hunterShotPending`。
+- 27 / 18 / 39 共享契约与 RFC-001 Round 6 一致（本轮 `tsx` 实测 `27 18 39`）；本轮没有重开已关闭的可见性 / 夜间折叠 / `AI_THOUGHT` 旧项。
+- `RULES.md` 本轮无新的投影规则 delta；`ARCH-8` `:134` 仍是旧签名 `project(state, observerId)`，是 Round 1 已登记的 C-7（非阻塞、待 `/manage-changes`），本轮不重复计为新阻塞。
+
+### R4.3 反向探针（本轮实跑，全部已恢复）
+
+| 探针 | 注入 | 结果 | 结论 |
+|---|---|---|---|
+| M-R4-1 | `src/server/project/index.ts:27` 的 `if (!phases.has(state.phase)) return undefined;` 改为 `if (state.day > 0 || !phases.has(state.phase)) return undefined;`（`speech` 投影恒缺省，等价于删掉 `SpeechContext` 产出） | `pnpm test` → unit+client **120 files / 1176 tests** + meta **7 / 35 全绿（exit 0）** | **`speech` 投影无回归锁**（C-264） |
+| M-R4-2 | 删掉 `project()` 的 `sheriff: sheriffElectionView(state, observer)` 一行 | `tests/server/sheriff-projection.test.ts` **1 failed / 6 passed** | sheriff 视图有牙 |
+| M-R4-3 | 删掉 `...(lastWordsCtx === undefined ? {} : { lastWords: lastWordsCtx })` | `tests/server/last-words.test.ts` **2 failed / 7 passed** | lastWords 投影有牙 |
+| M-R4-4 | `wolfVoteOpen: state.phase === ...` 改为 `wolfVoteOpen: false` | `tests/server/wolf-vote-visibility.test.ts` **1 failed / 2 passed** | wolfVoteOpen 有牙 |
+| M-R4-5（前一轮对照） | `targets.ts:46-50` 的 `wolf-vote` 分支改为 `return []` | unit+client **11 files / 40 failed / 1136 passed** | wolf-vote 的 `legalTargets` 有牙（间接） |
+
+探针备份在 `/tmp/howl-rfc007-r4/backup/`；恢复后：
+
+```
+3940b045d809bb71b06ee0607753dc7af0cffb82b3493c1e80908c90f658ecdf  src/server/project/index.ts
+db04959b0b85e670693aa5657b4f6a1cd5f4aab728f24e2a8f01b1d2c1cb5efb  src/server/project/targets.ts
+bad4ba368afd7c29811e2094a443f259fecf7c112986599543220e39de86fc88  src/server/project/knowledge.ts
+$ git status --porcelain
+（空）
+```
+
+恢复后再跑 `pnpm test` → 120 files / 1176 tests + meta 7 / 35，exit 0；无 `git commit`。
+
+### R4.4 阻塞项（必须修复才能恢复 `Reviewed`）
+
+#### B-R4-1 / C-262（阻塞）· RFC-007 正文 / AC / Implementation Notes 未同步投影契约
+
+**证据**：R4.2 表第 1–6 行。核心是：
+
+- `RFCs/RFC-007-context-projection-and-injection-guard.md:31` 的 `pending` 联合只有 7 个旧值，而 `src/shared/project.ts:12-34` 已有 19 个非空值（`wolf-vote` / `wolf-runoff` / `last-words` / 9 个 `sheriff-*` / `badge-transfer` 等）。
+- §2.2 `:44-56` 的 `ProjectedContext` 缺 `wolfVoteOpen` / `wolfCandidates` / `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords` 8 个字段，缺 `SheriffElectionView` / `SpeechContext` / `LastWordsView` 3 个 interface，`phase` 还写 `Phase`（实际 `ProjectedPhase`，`:115`）。
+- §2.2 `:67` 的「无权角色一律给空值而非缺键」与新可选字段（非狼缺 `wolfVoteOpen` / `wolfCandidates`，非遗言阶段缺 `lastWords`，非发言阶段缺 `speech`）矛盾；更新契约时应写明哪些字段按需缺省，或按旧约定统一成空值（N-R2-9）。
+- §5 的 16 条 AC（`:157-174`）没有一条覆盖新投影契约，也没有把 RFC-022 AC-1（首夜竞选期不得泄露死亡）与 RFC-024 AC-12（投影不得带猎人身份标记）纳入；§8 只有一个 3 行指针（`:289-291`），§8.3 / §8.4 / §8.5 仍是旧文件清单 / 旧 AC 证据 / 旧数字。
+- `SpeechContext`（`src/shared/project.ts:85-101`）没有出现在任何 RFC / RULES / 计划的规范文本里。
+
+这是 `DOC-1` 与「RFC Adherence」的文档阻塞；不要求重开 RFC-017 / 019 / 020 / 022 / 024 的评审结论。
+
+**修法（必须）**：
+
+1. §2.1 的 `pending` 联合改成现行 `PendingDecision` 的全部 19 个值 + `null`（按 `src/shared/project.ts:12-34`）。
+2. §2.2 按 `src/shared/project.ts` 重写 `ProjectedContext`：补 8 个字段与 `SheriffElectionView` / `SpeechContext` / `LastWordsView` 三个 interface（给出每个字段的语义 / 何时缺省）、`phase` 改 `ProjectedPhase`；同时明确「空值而非缺键」这条约定对新可选字段的适用口径。
+3. §5 增加覆盖新投影契约的 AC（至少：sheriff 公开视图 / `sheriffSeat` / `badge` / `sheriffOrderOptions`；`wolfVoteOpen` / `wolfCandidates` 只对存活狼；`speech` / `lastWords` 视图；竞选期间不泄露首夜死者；`legalTargets` 的 sheriff / wolf-vote / last-words 分支；`SpeechContext` 的 `order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `next`）。可交叉引用 RFC-022 / 024，但不能只留指针。
+4. §8 的 Implementation Notes / 文件清单 / AC 证据表补 RFC-017 / 019 / 020 / 022 / 024 与 `7c76b52` 的 delta（含新增测试文件 `tests/server/sheriff-projection.test.ts`、`tests/server/wolf-vote-visibility.test.ts`、`tests/server/last-words.test.ts`）；旧的 46 / 389、50 / 412 只可标历史，不能当现行证据。
+
+#### B-R4-2 / C-263（阻塞）· `TEST-STRATEGY.md` 的 RFC-007 小节仍是 2026-11-18 的旧计划
+
+`TEST-STRATEGY.md:295-315` 自 2026-11-18 起一行未改（`git blame` 全落在旧提交）：只有旧 16 条 AC 与 C-28 一行。没有 `sheriff-projection.test.ts` 的任何一行（`sheriff` 视图、`sheriffSeat` / `badge`、`sheriffOrderOptions`、`legalTargets` for sheriff-vote / runoff / badge-transfer / sheriff-order、竞选期 death-hide），也没有 `wolf-vote-visibility.test.ts`、`lastWords` 投影、`SpeechContext` / `speech` 投影与新的 `PendingDecision` 任何一行。RFC-022 / RFC-024 各自小节的测试行不能替代本节描述 RFC-007 投影契约。需与 C-262 同一提交重写该节并交叉引用 RFC-017 / 019 / 020 / 022 / 024；同时把 :313-315 中已被遗漏的旧 `existing` 声明（本轮旧项不重查）与新增行分开标注。
+
+#### B-R4-3 / C-264（阻塞）· `SpeechContext` 投影字段没有回归锁
+
+M-R4-1（`speechContextOf` 恒返回 `undefined`，等价于从 `project()` 删除整个 `speech` 字段）下，`pnpm test` 的 unit+client **120 files / 1176 tests** 与 meta **7 / 35** 仍然全绿（exit 0）。现有唯一覆盖是 `tests/server/llm/prompts.test.ts:408-428`：它把 `speech` 手写进 `buildUserMessage` 的假 `ctx`，只证明提示词渲染，不经过 `project()`；全仓没有任何测试读取 `project().speech`（`grep "ctx.speech" tests` 为空）。`SpeechContext` 是 2026-12-04 `7c76b52` 新增到 `src/shared/project.ts:85-101` 的共享投影字段，当前既无 AC 也无可变红的回归锁。
+
+**修法（必须）**：在 `tests/server/project/`（或相关 sheriff / PK 测试）里用真实 `state` / `events` 调 `project()` 断言 `speech` 的 `order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `sheriffFinalAfter` / `next`（至少 `DAY_SPEECH`、`DAY_PK_SPEECH`、`DAY_SHERIFF_SPEECH`、`DAY_SHERIFF_PK`、`DAY_SHERIFF_FINAL_SPEECH` 各一条），并把它记进 RFC-007 的新 AC 与 TEST-STRATEGY。
+
+### R4.5 评审维度（仅本轮窄范围）
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **NEEDS WORK（阻塞）** | 现行代码 / RULES / 新测试自洽，但 RFC-007 正文 §2.1 / §2.2 / §5 / §8 与 `TEST-STRATEGY.md` 的 RFC-007 小节仍是旧规格 → C-262 / C-263；`SpeechContext` 无 AC、无锁 → C-264。 |
+| 2. RULES COMPLIANCE | **PASS（范围内；DOC-1 由 C-262）** | 本轮投影 delta 未引入新的 RULES 冲突；RUL-13 / 18 / 19 的行为由代码与测试覆盖（本轮已抽检 sheriff 公开视图、竞选中不泄露死亡、狼队投票可见性、遗言投影）；`ARCH-8` 的签名偏差是既有 C-7（非阻塞）。 |
+| 3. SECURITY | **PASS（范围内）** | 抽查的新投影面：首夜竞选期 `aliveSeats` 仍 9 / `deadSeats` 空 / 无 `DAY_STARTED` / `PLAYER_DIED`（`sheriff-projection.test.ts:21-69`）；`sheriff` 公开视图不含 `sheriffVotes`（`:109-127`）；非狼无 `wolfVoteOpen` / `wolfCandidates`（`wolf-vote-visibility.test.ts:36-46`）；9 观察者的 `lastWords` 与 `JSON.stringify(ctx)` 无 `hunterShotPending`（`last-words.test.ts:235-285`）。未重开 Round 1–3 的旧可见性结论。 |
+| 4. PERFORMANCE | **N/A** | 本轮只读契约与测试，无新的运行时性能路径；`project()` 的增量是 O(1) 字段派生，未见无界抓取。 |
+| 5. MAINTAINABILITY | **NEEDS WORK（阻塞）** | 正文 / `TEST-STRATEGY` 两套旧规格与代码不一致 → C-262 / C-263；`speech` 投影无锁 → C-264；另有少量注释漂移（N-R4）。 |
+
+**显式跳过**：PRD Product Type 为 **game（主）+ web app（交付形态）**；本轮无 UI / HTTP / LLM / 存储 / 浏览器路径改动，UI、响应式、无障碍、首屏、认证、e2e / selfplay / coverage 检查 N/A（未跑 e2e / selfplay / coverage）。
+
+### R4.6 非阻塞（留档）
+
+- **N-R4-1 · 过期注释**：`src/shared/project.ts:24` 仍写「RFC-022 新增决策点。服务端尚未接入时可以不产出这些值（向后兼容）」、`:136-139` 仍写「服务端投影正在接入（RFC-022 的编排层部分），因此当前保持可选」——sheriff 已接入（`src/server/project/index.ts:181-183,192-199`），建议随 C-262 一并清掉。
+- **N-R4-2 · 悬空章节引用**：`src/server/project/targets.ts:7` 的注释写「RFC-007 §2.2 / §2.9」，RFC-007 没有 §2.9；应为 `§2.2 / §2.3` 或直接删掉。
+- **N-R4-3 · 既有非阻塞保持**：C-7（`ARCH-8` 签名）、C-42 / C-43 / C-57 等 Round 1–3 记录的 Open 非阻塞项本轮不重查、不改变结论；C-28 / C-41 / C-44 / C-45 / C-46 保持已关闭。
+
+### R4.7 最终判断
+
+- **Overall Risk Level: Medium**
+- **Summary**：现行代码 / RULES / 新测试一致，sheriff 公开视图、竞选期不泄露首夜死亡、`wolfVoteOpen` / `wolfCandidates`、`lastWords` 都有会变红的回归锁（M-R4-2 / M-R4-3 / M-R4-4，`legalTargets` 的 wolf-vote 分支有间接锁）；但 RFC-007 正文、AC、§8 与 `TEST-STRATEGY.md` 的 RFC-007 小节还停在 2026-11-18 的 Round 3 旧规格，没接住 27 / 18 / 39 与新增 `ProjectedContext` / `PendingDecision` 契约（C-262 / C-263），并且 `SpeechContext` 投影字段没有 regression lock（M-R4-1 全量仍绿，C-264）。**不能恢复 `Reviewed`。**
+- **Blocking Issues**：C-262（RFC-007 正文 / AC / Implementation Notes 未同步投影契约）、C-263（`TEST-STRATEGY.md` 的 RFC-007 小节旧计划）、C-264（`SpeechContext` 投影无回归锁）。
+- **Improvement Suggestions**：N-R4-1 清 `src/shared/project.ts` 的「尚未接入」过期注释；N-R4-2 修 `targets.ts:7` 的 `§2.9` 悬空引用；随 C-262 一并说明可选字段与「空值而非缺键」约定的口径。
+- **本次评审对仓库的改动**：仅追加本 Round 4 到本文件，更新 `RFCS.md`（RFC-007 Status → `Changes requested`，新增 §8.110 / C-262 / C-263 / C-264 与变更历史 v2.228）；未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-007 正文；四个探针已恢复（SHA-256 一致），工作树仅剩这两个评审文档改动；没有 `git commit`。
