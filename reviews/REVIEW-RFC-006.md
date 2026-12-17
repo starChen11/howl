@@ -1012,3 +1012,131 @@ Round 3 的两个阻塞项本轮都通过：
 **冲突登记**：C-50 与 C-55 / C-56 关闭（C-50 的残项 C-56 / N-R2 已处理）；C-53 保持 Open（非阻塞；`Exists?` 已回填，`Test` 列 / 注记 / FEATURES `claimedRole` 仍待收尾）；C-57 保持 Open（非阻塞；D-2 已标注修订，ARCH-2 规则同步仍待 `/manage-changes`）；C-42 保持 Open（非阻塞，范围因 C-57 扩大）；本轮新登记 **C-58**（RFC-006 Implementation Notes 与代码矛盾，非阻塞）。RFC-006 的 Status 置为 **Reviewed**。
 
 **工作树**：评审开始时 `git status --porcelain` 为空；代码探针恢复后 `git status --porcelain` 仍为空。所有探针改动从 `/tmp/rfc006-r4-backup-1795005423-16183` 恢复（`cp -p`，未用 `git checkout`），`sha256sum -c` 全部 OK；临时探针测试已删除；本次没有 `git commit`。评审产物（本文件、`RFCS.md`、`README.md`）是唯一未提交的文档改动。
+
+## Round 5 -- 2026-12-17（Spec changed 后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-006-r5`，全新上下文；未参与 RFC-006 的实现或此前轮次评审。
+> **评审时 HEAD**：`f747d19`（`docs(review): RFC-007 reviewed after projection contract sync`）；评审前与探针恢复后 `git status --porcelain` 均为空。
+> **复核范围**：按 lead 指令只核对导致 RFC-006 自 Round 4 后被置为 `Spec changed` 的共享契约 / LLM 决策变更——RFC-017 / RUL-13 的狼队投票 `kill → WOLF_VOTE`、RFC-018 / RUL-14 的夜聊与 `ready → WOLF_READY`、RFC-019 / RUL-15 的狼票确认、RFC-020 / RUL-16 的 PK 发言、RFC-022 / RUL-18 的警长与警徽 9 个新决策点（6 个新 action 名）、RFC-024 / RUL-19 的遗言、CR-020 / 021 的提示与降级语义，以及并入后的 **27 / 18 / 39** 共享契约与 **19 个非空 `PendingDecision` + `null`**——是否与 RFC-006 正文、RULES、代码和测试一致。**Round 1–4 已关闭旧项不重查。**
+> **结论**：**Changes requested · Overall Risk Level: Medium。不能恢复 `Reviewed`。** 现行 RULES / 代码 / 新测试这一侧基本对得上（探针有牙），但 **RFC-006 §2.2 / §2.3 / §2.4 / §2.5 与 §5 AC 仍是 2026-11-18 的旧 LLM 决策契约**（C-265）、**`TEST-STRATEGY.md` 的 RFC-006 小节仍是旧计划**（C-266），并且 **`DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 映射无回归锁**（C-267）。这是文档 / 测试阻塞，不重开 RFC-017 / 018 / 019 / 020 / 022 / 024 的评审结论。
+> 权威顺序：`PRD.md > FEATURES.md > RULES.md > RFC > 计划`。
+
+### R5.1 门禁实跑（真实）
+
+```text
+$ pnpm typecheck    → exit 0
+$ pnpm lint         → exit 0
+$ pnpm format:check → All matched files use Prettier code style!（exit 0）
+$ pnpm build        → exit 0（dist/server/index.js 328.77 kB）
+
+$ pnpm test
+  → unit+client: Test Files 122 passed (122) · Tests 1183 passed (1183)
+  → meta:       Test Files   7 passed (7)   · Tests   35 passed (35)
+  → exit 0
+
+$ pnpm exec tsx -e "…PHASES / ACTION_TYPES / GAME_EVENT_TYPES…"
+  → PHASES 27  ACTION_TYPES 18  GAME_EVENT_TYPES 39
+```
+
+评审前 `git status --porcelain` 为空。未跑 e2e / selfplay / coverage：本轮只做契约对账与测试锁检查，不改运行时。
+
+### R5.2 对账：现行 LLM 决策契约 vs RFC-006 正文
+
+`git diff --unified=0 53880bb..HEAD -- RFCs/RFC-006-llm-client-and-structured-decisions.md` 只有一个 hunk：`@@ -285,0 +286,54 @@`——**Round 4 之后的 54 行全部是 §8 末尾追加的笔记（§8.9 / §8.10 / 9.x / CR-016 / CR-020 / CR-021）**；§1–§5 的规范正文（含 §2.2 / §2.3 / §5 AC）一行未改。`TEST-STRATEGY.md:278-291` 的 RFC-006 小节也自 2026-11-18 起一行未改（`git blame` 全落在旧提交）。
+
+| # | 现行代码 / 契约（证据） | RFC-006 正文现状（证据） | 判定 |
+|---|---|---|---|
+| 1 | `DecisionSchema.action` **19 个值**：原 12 个 + `ready` + `signup` / `no-signup` / `withdraw` / `stay` / `order` / `tear`，另有 `direction: clockwise\|counterclockwise`（`src/server/llm/schema.ts:10-34`）。 | §2.2 `:40-43` 仍是 **12 个旧值**的 `z.enum`，没有 `ready` 与 6 个警长动作、没有 `direction`（`:44`）。 | **直接过期** |
+| 2 | `reason` 超长 `slice(0, 200)` 而不是拒绝（`schema.ts:35-39`）；`speech` schema 不限长、`toAction` 截断 300（`schema.ts:40-42`、`to-action.ts:25,189`）。 | §2.2 `:45` 仍写 `reason: z.string().min(1).max(200)`，`:46` 仍写 `speech: z.string().max(300)`（后者是旧 C-58 的残项）。 | 直接过期（旧项 C-58 仍 Open，不重查） |
+| 3 | `DecisionContext` 多了 `orderOptions?`，`legalTargets` 为 `(SeatId \| 'abstain')[]`，`toAction(d, ctx, ts)` 是**三参**（`to-action.ts:15-22,103`）。 | §2.3 `:64-69` 只有 `seat/phase/day/legalTargets: SeatId[]`，`:71` 仍是两参 `toAction(d, ctx)`，没有 `orderOptions` / `abstain` / `ts`。 | **直接过期** |
+| 4 | 映射表现行 19 个 action 的分支：`kill` 在 `NIGHT_WOLVES` / `NIGHT_WOLF_RUNOFF` → `WOLF_VOTE`；`ready` → `WOLF_READY`；`vote` 在 sheriff vote/runoff → `SHERIFF_VOTE`、在 `DAY_BADGE_TRANSFER` → `BADGE_TRANSFER`；`abstain` 在 `DAY_SHERIFF_VOTE` → `SHERIFF_VOTE('abstain')`，在两种 runoff / badge-transfer 被拒；`speak` / `skip` 允许 6 个发言相位（含 `DAY_LAST_WORDS` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`）；`shoot` 可不带 target；`expose` 扩到 9 个相位；新增 `signup/no-signup → SHERIFF_SIGNUP`、`withdraw/stay → SHERIFF_WITHDRAW`、`order → SHERIFF_ORDER`（带 direction）、`tear → BADGE_TRANSFER('tear')`（`to-action.ts:38-101,168-212,215-247`）。 | §2.3 `:76-88` 的映射表仍只有旧 11 行：`kill → WOLF_KILL`（现状只出 `WOLF_VOTE`）、`vote → VOTE`（没有 sheriff / badge 分支）、没有 `ready` 与 6 个警长动作、没有 `direction` / `orderOptions`、没有 `shoot` 无 target / `expose` 新相位。 | **直接过期** |
+| 5 | `PendingDecision` 已是 **19 个非空值 + `null`**（含 `last-words` + 9 个 sheriff / badge 决策点；`src/shared/project.ts:12-34`），`PHASES` 27 / `ACTION_TYPES` 18（19 分支）/ `GAME_EVENT_TYPES` 39。 | §2.2 / §2.3 / §5 通篇只覆盖旧 12 动作，没有列出 `PendingDecision` 的 19 个值 / 新决策点契约；`§8.9` 只有 4 行 RUL-13 注记、`:323-325` 只有一句「新增上警/退水/警下投票/发言顺序/警徽移交决策」。 | **无现行契约** |
+| 6 | `buildSystemPrompt` 的入参是 `{ personaId: string \| null; mode: 'slaughter-side' \| 'slaughter-all' }`（`src/server/llm/prompts/base.ts:16-20`）；`buildUserMessage` 还读 `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords`，并按 `PendingDecision` 输出 18 个提示（`base.ts:256-344,347-467`）。 | §2.4 `:99-102` 仍是 `{ persona: Persona \| null; rules: string }` 的旧签名；没有警长 / 发言顺序 / 遗言 / pending 提示的任何契约。 | **直接过期** |
+| 7 | `CallMeta.phase` 是 `CallMetaPhase = ProjectedPhase \| 'POSTMORTEM'`（`src/server/llm/meta.ts:10,18`）。 | §2.5 `:117` 仍写 `phase: Phase`。 | 直接过期（从 Round 1 起未回写，属同一段文档） |
+| 8 | 现行默认 `maxOutputTokens` 是 **20480**，还支持 `LLM_MAX_OUTPUT_TOKENS`（`config.ts:20-28,59`）。 | §2.1 `:28` 仍写默认 **800**，`:34` 的环境变量清单没有 `LLM_MAX_OUTPUT_TOKENS`；§8 的 9.x 注记也仍写「默认输出预算 4096」。 | 数字过期（同一段正文） |
+| 9 | 现行测试是 `client.test.ts` / `to-action.test.ts` / `prompts.test.ts` / `thought.test.ts` / `complete-text.test.ts` 与 `tests/security/llm-isolation.test.ts`；`tests/server/llm/to-action.test.ts:200-314` 覆盖 sheriff 动作，`prompts.test.ts:320-430,447-505` 覆盖 sheriff 上下文 / 警徽流；`tests/server/last-words.test.ts:301` 覆盖 last-words。 | §5 `:151-166` 的 14 条 AC 一条也没有覆盖新 decision/pending/警长动作/prompt 契约；§8.4 `:229-240` 的 AC 证据表只有旧的 14 行，`§8.5` 仍是「RFC-008 / 后续」等旧记录（C-58）。 | **AC 缺项** |
+
+**现行 RULES / 代码 / 新测试这一侧是对得上的（不是本轮阻塞）**：
+
+- RUL-13：`kill` 在两个狼票相位 → `WOLF_VOTE`，重投 `abstain` 被拒；`WOLF_VOTE` 在引擎里省略 `confirmed` 即 `confirmed !== false`（`src/engine/phases/night.ts:341`），不需要 LLM 显式确认。
+- RUL-14 / RUL-15：`ready` → `WOLF_READY`；`wolf-vote` / `wolf-runoff` 的 `PendingDecision` 提示明确用 `kill`（`tests/server/llm/prompts.test.ts:95-115`）。
+- RUL-16 / RUL-18 / RUL-19：6 个发言相位（`DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_LAST_WORDS` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`）的 `speak/skip`、6 个 sheriff action 都在 `toAction` 中；测试大多有断言。
+- 共享契约 27 / 18 / 39 由 `tests/shared/{domain,actions,events}.test.ts` 锁定，本轮 `tsx` 实测一致。
+- **没有发现新的 RULES 冲突**。`RULES.md` 的 RUL-13 / 14 / 15 / 16 / 17 / 18 / 19 与现行 `toAction` / 提示一致。
+
+### R5.3 反向探针（本轮实跑，全部已恢复）
+
+| 探针 | 改动 | 结果 | 结论 |
+|---|---|---|---|
+| **M-R5-1** | `src/server/llm/to-action.ts:63-70` 的 `speak`/`skip` 允许相位删掉 `DAY_SHERIFF_FINAL_SPEECH`（等价于「该相位 AI 的发言一律被拒」） | 定向 4 files / 73 tests **全绿**；全量 unit+client **122 files / 1183 tests** 也**全绿**（exit 0） | **`DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 无回归锁**（C-267） |
+| **M-R5-2** | 删掉 `PENDING_HINTS['sheriff-vote']` | `prompts.test.ts` **1 failed / 24 passed** | sheriff-vote 提示有牙 |
+| **M-R5-3** | `phaseAllows('order')` 改为恒 `false` | `to-action.test.ts` **1 failed / 20 passed** | order 映射有牙 |
+| **M-R5-4** | 删掉 `PENDING_HINTS['sheriff-final-speech']` | `prompts.test.ts` **25 passed** | 该提示没有独立回归锁（与 C-267 同批补） |
+
+探针前备份 `/tmp/rfc006-r5-backup/`，只改 `to-action.ts` / `prompts/base.ts`。恢复用 `cp -p`，`shasum -a 256 -c` 全部 OK：
+
+```text
+646fd55f09a74fdecb9c84cd600bb255825ed6df03a52eb3360586f00220fff0  src/server/llm/to-action.ts
+b13315c752be77bbe971ff65d41a548f7ac0e0c47fffb488ea28572ae2f0208f  src/server/llm/prompts/base.ts
+```
+
+恢复后 `git status --porcelain` 为空，定向 2 files / 46 tests passed。
+
+### R5.4 阻塞项（必须修复才能恢复 `Reviewed`）
+
+#### B-R5-1 / C-265（阻塞）· RFC-006 正文 / AC 仍是旧 LLM 决策契约
+
+**证据**：R5.2 表第 1–9 行。这是 `DOC-1` / RFC Adherence 的文档阻塞：
+
+- §2.2 `:39-52` 的 `DecisionSchema` 代码块只有 12 个 action；现行 `schema.ts:10-34` 是 19 个（`ready` + 6 个 sheriff action + `direction`）。照正文实现会直接拒绝 `signup` / `order` 等现行 AI 决策。
+- §2.3 `:64-71` 的 `DecisionContext` / `toAction` 签名缺 `orderOptions` / `'abstain'` / `ts`；`:76-88` 的映射表仍是旧 11 行，`kill → WOLF_KILL` 已不是现行路径（现行两个狼票相位都是 `WOLF_VOTE`），也没有 6 个警长 action 与相应的 sheriff / badge / PK / last-words / 发言新相位的分派。
+- §2.4 `:99-102` 的 `buildSystemPrompt` 签名与现行 `personaId` + `mode` 不符，且没有警长 / 发言顺序 / 遗言 / `PENDING_HINTS` 的提示契约；§2.5 `:117` 的 `phase: Phase` 与 `CallMetaPhase` 不符。
+- §5 `:151-166` 的 14 条 AC 没有任何一条覆盖上述 delta（`DecisionSchema` 19 actions、`toAction` 的 sheriff / ready / kill→WOLF_VOTE / PK / last-words、prompt 上下文与 pending 提示）。
+- 只有 §8 末尾的 54 行「笔记」在描述 delta，但它们不是 §2 的规范契约，也没有 AC；`§8.4` / `§8.5` 仍是 Round 1 的数字与「AC-6 — / RFC-008 后续」（旧 C-58）。
+
+**修法（必须）**：
+
+1. §2.2 按 `src/server/llm/schema.ts` 重写 `DecisionSchema`：19 个 action 枚举、`direction`、`reason` 的截断（不是 `.max(200)` 拒绝）、`speech` 不限长而由 `toAction` 截断 300（并清掉旧 `.max(300)` 代码块）。
+2. §2.3 按 `src/server/llm/to-action.ts` 重写 `DecisionContext` / `toAction(d, ctx, ts)` 与映射表：`legalTargets: (SeatId | 'abstain')[]`、`orderOptions?`；`kill` 在两个狼票相位 → `WOLF_VOTE`；`ready` → `WOLF_READY`；`vote` / `abstain` 在 sheriff 票 / 重投 / `DAY_BADGE_TRANSFER` 的分派与拒弃权；`speak`/`skip` 的 6 个相位；`shoot` 无 target；`expose` 的 9 个相位；`signup`/`no-signup`、`withdraw`/`stay`、`order`/`tear` 的 6 个 sheriff action。
+3. §2.4 改 `buildSystemPrompt({ personaId, mode })`，写明新增的 sheriff / `speech` / `lastWords` / `sheriffOrderOptions` / `PendingDecision` 提示段；§2.5 的 `phase` 改 `CallMetaPhase = ProjectedPhase | 'POSTMORTEM'`；§2.1 的默认 `maxOutputTokens` 改 20480 并补 `LLM_MAX_OUTPUT_TOKENS`（9.x 的 4096 也同步或标历史）。
+4. §5 更新 AC-9 / AC-10 或新增 AC（至少覆盖：19 个 `DecisionSchema` action；`kill → WOLF_VOTE`（两个狼票相位）；`ready → WOLF_READY`；6 个 sheriff action 与 `direction`；`vote` / `abstain` 的 sheriff / badge 分派；新发言相位（含 `DAY_SHERIFF_FINAL_SPEECH`）的 `speak` / `skip`；`shoot` 缺 target 不开枪；prompt 的 sheriff / speech / lastWords / pending 提示）。
+5. §8 的 Implementation Notes / 文件清单 / AC 证据表补 RFC-017 / 018 / 019 / 020 / 022 / 024 与 CR-020 / 021 的 delta（新增测试文件与现行数字），旧 55 files / 458 tests 与旧 AC 表仅可留作历史；`Rules` 头补 RUL-13 / 14 / 15 / 16 / 17 / 18 / 19。
+
+#### B-R5-2 / C-266（阻塞）· `TEST-STRATEGY.md` 的 RFC-006 小节仍是 2026-11-18 的旧计划
+
+`TEST-STRATEGY.md:278-291` 全节 `git blame` 都在旧提交：只有 AC 1–14 的 8 行旧计划，且 Test 列仍指向不存在的 `retry.test.ts` / `schema.test.ts` / `meta.test.ts` / `prompt-identity.test.ts`（旧 C-53）；没有任何一行覆盖 RFC-017 / 018 / 019 / 020 / 022 / 024 的决策 delta（sheriff 6 个 action、`ready`、PK / 遗言发言、sheriff 上下文提示）。汇总表 `:120` 仍写「14 条 AC / 8 行」。RFC-022 / 024 各自小节的测试行不能替代 RFC-006 的 LLM 决策契约。
+
+**修法（必须）**：重写 `TEST-STRATEGY.md` 的 RFC-006 小节并交叉引用 RFC-017 / 018 / 019 / 020 / 022 / 024：把旧行按已实现的实际文件回填（`client.test.ts` / `to-action.test.ts` / `prompts.test.ts` / `isolation` / `thought.test.ts` 等），新增 delta 计划行（`DecisionSchema` 19 action、`toAction` 的 sheriff / ready / kill→WOLF_VOTE / vote / abstain / shoot 无 target、prompt 的 sheriff / speech / lastWords / pending 提示、`DAY_SHERIFF_FINAL_SPEECH` 与 `DAY_LAST_WORDS` 的 `speak` / `skip`），同步 `:120` 的 AC / 计划行计数与 `:3` 的版本。
+
+#### B-R5-3 / C-267（阻塞）· `DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 映射无回归锁
+
+M-R5-1：把 `src/server/llm/to-action.ts:63-70` 的 `speak`/`skip` 允许相位删掉 `DAY_SHERIFF_FINAL_SPEECH`（该相位 AI 只能出 `speak` / `skip`，删掉后所有决策都会被拒）后，**定向 4 files / 73 tests 全绿，全量 unit+client 122 files / 1183 tests 也全绿**（exit 0）。`DAY_SHERIFF_FINAL_SPEECH` 是 RFC-022 新增的警长归票相位，AI 的发言契约属于本 RFC 的决策 delta；现有 `tests/server/llm/to-action.test.ts:200-314` 只锁了 sheriff-speech / sheriff-vote 等，没有该相位。M-R5-4 同时显示 `PENDING_HINTS['sheriff-final-speech']` 也没有断言。
+
+**修法（必须）**：在 `tests/server/llm/to-action.test.ts` 补 `DAY_SHERIFF_FINAL_SPEECH` 的 `speak` / `skip` 用例（含合法/非法时机的负例），并在 `tests/server/llm/prompts.test.ts` 对 `sheriff-final-speech` 的 pending 提示做断言。
+
+### R5.5 非阻塞建议
+
+1. **N-R5-1**：`toAction` 的 `order` 分支在 `orderOptions` 存在但 `(startSeat, direction)` 不匹配时，会回退到「同 `startSeat` 的任意方向」并悄悄改掉模型给的方向（`to-action.ts:128-154`）。建议对「方向与起点不匹配」直接 `{ reject }`（或把行为写进 §2.3），并补一条负例。
+2. **N-R5-2**：`PENDING_HINTS` 只有 18 个 key，缺 `PendingDecision` 里的 `'kill'`（`base.ts:256-275` 对比 `project.ts:12-34`）——`pendingForPhase` 现在只产出 `wolf-vote`，所以是遗留 / 不可达值。建议删掉死的 `kill` 取值或在提示表补齐。
+3. **N-R5-3**：`tests/server/llm/prompts.test.ts:150` 的用例名还写「列出 12 个可选动作」，现在其实是 19 个 action（旧 13 行动作行 + 6 个 sheriff 行动作行）。仅命名漂移。
+4. Round 4 仍 Open 的非阻塞 **C-53 / C-57 / C-58** 不在本轮重查范围，保持原状（C-53 的 TEST-STRATEGY 旧文件名在上面的 C-266 中一并处理）。
+
+### R5.6 评审维度（仅本轮窄范围）
+
+PRD Product Type 为 **game（主）+ web app（交付形态）**。本轮只改文档 / 测试锁，未改 UI、浏览器、存储、真实网络；相关 UI / 响应式 / 无障碍 / 首屏 / e2e / selfplay 检查显式 N/A（未跑）。
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **NEEDS WORK（阻塞）** | 代码 / RULES / 新增测试自洽，但 RFC-006 §2.2–§2.5 与 §5 AC 仍是旧 LLM 决策契约（C-265）；`TEST-STRATEGY.md` RFC-006 小节未更新（C-266）；`DAY_SHERIFF_FINAL_SPEECH` 映射无锁（C-267）。 |
+| 2. RULES COMPLIANCE | **PASS（范围内）** | RUL-13 / 14 / 15 / 16 / 18 / 19 与 `toAction` / `pendingForPhase` / 提示一致；未发现新冲突。 |
+| 3. SECURITY | **N/A（本轮）** | 本轮只改文档与测试锁，没有可见性 / HTTP / LLM 运行时安全改动；未重开旧安全项。 |
+| 4. PERFORMANCE | **N/A（本轮）** | 无运行时路径变化。 |
+| 5. MAINTAINABILITY | **NEEDS WORK（阻塞）** | 规范正文与 AC 过期、TEST-STRATEGY 过期、一个新增决策相位无回归锁；另见 N-R5-1 ~ 3。 |
+
+### R5.7 结论与状态
+
+- **Overall Risk Level: Medium**
+- **Summary**：现行 RULES / 代码 / 新测试这一侧基本一致（`kill → WOLF_VOTE`、`ready`、警长 / 警徽 / PK / 遗言的新决策与 27 / 18 / 39 共享契约都能对账，M-R5-2 / M-R5-3 证明部分新测试有牙）；但 RFC-006 的规范正文与 AC 仍是 Round 4 的旧 LLM 决策契约，TEST-STRATEGY 的 RFC-006 小节也仍是旧计划，并且 `DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 映射在改坏后全量仍绿。**不能恢复 `Reviewed`。**
+- **Blocking Issues**：C-265（RFC-006 正文 / AC 未同步）、C-266（TEST-STRATEGY RFC-006 小节未同步）、C-267（`DAY_SHERIFF_FINAL_SPEECH` 的 speak/skip 无回归锁）。
+- **Improvement Suggestions**：N-R5-1 ~ N-R5-3；既有非阻塞 C-53 / C-57 / C-58 保持原状、本轮不重查。
+- **本次评审对仓库的改动**：仅追加本 Round 5 到本文件、更新 `RFCS.md`（RFC-006 Status → `Changes requested`；新增 C-265 / C-266 / C-267；新增 §8.113 与变更历史 v2.231）。未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-006 正文 / `FEATURES.md`；探针已恢复、工作树除本轮评审文档外干净；没有 `git commit`。
