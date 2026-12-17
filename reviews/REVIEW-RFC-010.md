@@ -3553,3 +3553,150 @@ Spec changed 之后只追加了 24 行 §8 笔记，§2.3 / §5 的 AC-7 / AC-9 
 - **C-271（阻塞，Round 12）**：`committedMessages` 缺 `SHERIFF_SPEECH` / `LAST_WORDS` → 刷新 / 重连丢 `done`。
 - **C-272（阻塞，Round 12）**：token 级流式的生产 `onSpeechDelta` / `thinking` 接线无回归锁（M-R12-1 全绿）。
 - **未重查**：C-85 ~ C-89 / C-96 / C-97 / C-98 已关闭；C-90 ~ C-95 保持 Round 11 的非阻塞记录。
+
+## Round 13 -- 2026-12-17
+
+> 窄复核：只核对 Round 12 的 C-268 ~ C-272 在 `a5f667e` 上的修复是否闭合，以及该提交是否引入回归。评审前 HEAD `a5f667e`，工作树 clean。C-85 ~ C-89 / C-96 ~ C-98 已关闭，C-90 ~ C-95 按 Round 11 保留，本轮不重查。
+
+### 1. STEP 0 · 门禁实跑
+
+```
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → exit 0
+$ pnpm build → exit 0
+$ pnpm test → unit+client: 124 files / 1203 tests passed；meta: 7 files / 35 tests passed
+$ pnpm test:e2e → 21 passed
+$ pnpm exec vitest run --project unit --coverage → 104 files / 991 tests passed
+  Statements 95.53% / Branches 88.55% / Functions 98.63% / Lines 96.56%
+```
+
+- 共享契约实测：27 phase / 18 action / 39 event；`WOLF_VOTE_CONFIRM` / `WOLF_VOTE_CONFIRMED` 均存在。
+- 本次 `a5f667e` 共改 23 个文件（+876 / −156），修复测试、文档与源码都在同一个提交中；`git status --porcelain` 为空，未执行 `git commit`。
+
+### 2. Round 12 的五个阻塞
+
+#### C-268 · 关闭
+
+RFC-010 正文与现行契约已对齐：Rules 头补入 `RUL-15` / `RUL-17` / `RUL-22`（`:5`）；§1 / §2.1 写出 `runGame` 生产链路、6 个发言相位与 token 级 `onSpeechDelta`（`:15,29-32`）；§2.2 写出 `isSpeechEvent` 统一的三类发言、`DEGRADED` 可选 payload 与重连语义（`:34-41`）；§2.3 / §5 AC-7 / AC-9 / AC-12 与 §4 的 30 秒总预算、短句 `SPEECH`、`degraded` 提示一致（`:43-56,100-105`）；§8.17 ~ §8.20 已重编号并写入 RUL-15 / 17 / 22、27 / 18 / 39、`DEGRADED` 扩展与编排层合法默认动作（`:329-369`）。`TEST-STRATEGY.md` 的 RFC-010 小节也改为真实存在的测试文件。
+
+故文档同步本身闭合；但 §8.4 的 AC-9 PASS 仍被下面 C-269 的单次降级可见提示缺失推翻，属实现未闭合，不是规范同步不足。
+
+#### C-269 · 仍 Open（部分闭合，阻塞）
+
+已修复的生产行为：
+
+- `orchestrator.ts:875-948` 在 6 个发言相位用 `degradeSentence` 生成 ≤10 字 `SPEECH`（不是 `SPEECH_SKIP`）；`appendDecisionAudit` 追加带 `fallbackText` 的 `DEGRADED` 并把 `degradedSeq` 返回（`:630-719`）。
+- `OutputChannel.degraded` → `SseOutputChannel.degraded` → `StreamBus` 已接通（`src/shared/channels.ts:39-55`、`src/server/channels/sse.ts:43-53`）；`degraded.id === DEGRADED.seq`，`done.id === SPEECH.seq`，实时 `consecutive` 经 `streamReducer` 调 `markUnstable`（`src/client/use-stream.ts:95-123`）。
+- 反向探针 M-R13-3（禁用短句分支）使 `tests/server/orchestrator-streaming.test.ts` **2 failed / 2 passed**；M-R13-4（禁用主路径的 `output.degraded` 调用）**3 failed / 1 passed**；M-R13-8（`markUnstable` 恒 no-op）使 `tests/client/use-stream.test.ts` **2 failed / 11 passed**。这些回归锁有效。
+
+仍未闭合的是 AC-9 的「并显示可见提示」：`App.tsx:358-359` 只在 `stream.phase === 'speaking'` / `'done'` 时显示直播文字，`degraded` 阶段没有对应渲染；`App.tsx:603-607` 只在 `stream.warned` 时显示「模型已连续 3 次未给出可用结果…」，而 `warned` 由 `markUnstable` 只在 `consecutive >= 3` 时置位（`use-stream.ts:120-122`）。`App.tsx:331-359` 把 `SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` 转成 `SpeechLine` 时没有设 `degraded`，因此 `SpeechFeed.tsx:134` 已支持的「（模型降级）」标记从未在实时页出现；`DEGRADED` 也不在 live event panel 的展示类型内。
+
+临时 App 级探针 P-R13-UI（渲染 `App`，推入一条 `{type:'degraded', id:37, seat:2, consecutive:1, fallbackText:'我先过。'}`，视图含对应 `SPEECH:36` 与 `DEGRADED:37`）：短句「我先过。」出现，但 `document.body.textContent` **不含「降级」/「模型降级」**；推进到 `consecutive=3` 后才出现「模型已连续 3 次…」状态条。现有 `tests/server/orchestrator-streaming.test.ts` 只断言总线消息和 reducer 的 `warned`，没有 App / DOM 级断言，故这个缺口不在测试网内。
+
+**处理**：为单次 `degraded` 显示可见标注（例如按 `DEGRADED` / `fallbackText` 在发言行标「模型降级」，或在 `stream.phase === 'degraded'` 渲染 `role=status` 提示），并补 App 级单次降级用例；AC-9 才能判 PASS、C-269 才能关闭。
+
+#### C-270 · 关闭（原 30 秒总预算 / 不重试超时）
+
+`HARD_TIMEOUT_MS = 30_000`，`decisionBudgetMs = min(phaseBudgetMs, hardTimeoutMs)` 已用于主决策、`prefetchVotes`、拒绝后重试与狼聊模型调用（`orchestrator.ts:584-595,901,1034-1037,1578-1583`）；`decide` 的 `timeoutMs` 被解释为含重试的总 deadline，每次尝试拿剩余时间，`TIMEOUT` 已移出 `RETRYABLE`（`src/server/llm/client.ts:41,132-160,271-273`）；`completeText` 同口径。
+
+反向探针 M-R13-5（让 `decisionBudgetMs` 退回 `phaseBudgetMs`）使 30ms 超时用例在 4s 测试限制内超时变红（**1 failed / 3 passed**）；M-R13-6（把 `TIMEOUT` 放回 `RETRYABLE`）使 `tests/server/llm/client.test.ts` **2 failed / 23 passed**。原阻塞的 30 秒上限与 `TIMEOUT` 重试都被测试锁住。
+
+不过到点后仍有迟到流式副作用，见下方新阻塞 C-273；它与 C-270 的数据决策路径分开记录。
+
+#### C-271 · 关闭
+
+`src/shared/events.ts:368-376` 的 `SPEECH_EVENT_TYPES` / `isSpeechEvent` 为 `SPEECH`、`SHERIFF_SPEECH`、`LAST_WORDS` 的唯一名单；`routes/stream.ts:54-67` 的 `committedMessages` 与 `orchestrator.ts:1128-1137` 的实时终稿查找共用它。新增的 `tests/server/stream.test.ts:603-695` 对三类事件逐条断言 `done` 与其文本、`id`、`seat`，并断言 `DEGRADED` 的 `reason` / `phase` / `fallbackText` 回放。M-R13-7 把 `committedMessages` 退回只认 `SPEECH` 后，该测试 **1 failed / 18 passed**。功能闭合；新测试直接调用 `committedMessages`，未走真实 `/stream` + `Last-Event-ID` 的 HTTP 层，属于测试深度建议（非阻塞）。
+
+#### C-272 · 关闭
+
+`tests/server/orchestrator-streaming.test.ts:124-153` 已用 `runGame` + 真实 `SseOutputChannel` 断言 `thinking → delta → delta → done`、全部消息 `id = SPEECH.seq`，并断言 `done.text` 取引擎事件；`tests/server/orchestrator-streaming.test.ts:157-305` 同时覆盖短句降级、30ms 硬超时与连续降级 → `warned`。M-R13-1（断掉 `onSpeechDelta` 接线）为 **1 failed / 3 passed**，M-R13-2（删 `thinking` 发射）为 **1 failed / 3 passed**；M-R13-8 也证明 `markUnstable` 的行为有牙。没有只靠读代码，测试会在接线被删时变红。
+
+### 3. 新阻塞
+
+#### C-273 · 30 秒到点后，进行中的 `onSpeechDelta` 仍会向总线发迟到 delta（新，阻塞）
+
+- `withDeadline` 只是让调用方提前返回，不会取消 `work`（`orchestrator.ts:599-627`）；`OrchestratorDeps.decide` 的入参没有 `AbortSignal`（`:52-59`），而主决策传入的 `onSpeechDelta` 直接调用 `deps.output.emit`（`:907-917`）。到点后闭包没有失效守卫，任何仍在跑的 decider 还能继续发 `delta`。
+- 探针 P-R13-LATE（`reachDaySpeech` → `runGame({ hardTimeoutMs: 30, maxSteps: 2 })`，假 `decide` 捕获 `onSpeechDelta` 后返回永不兑现的 Promise）：`runGame` 返回的事件末尾是 `SPEECH_SKIPPED:35 → SPEECH:36 → DEGRADED:37`（`record.events.length = 37`）；在 `runGame` 返回后调用捕获的回调 `'迟到文字'`，总线仍收到 `{"type":"delta","id":38,"seat":3,"text":"迟到文字"}`。`id=38` 不对应任何事件，违反 API-2 / AC-5；`streamReducer` 在 `lastId=37` 下会接受它（`use-stream.ts:43,67-79`）并进入「speaking」，把迟到的模型文字显示成新发言，违反 RUL-22「迟到结果不得再生效」（`RULES.md:247`）及 RFC-010 §2.3 的同一裁决。
+- 生产中 `createLlmAgent` 会把自己的 `onSpeechDelta` 交给低层 `decide`，它自己的 `AbortController` 只由同席位新调用触发（`src/server/ai/agent.ts:248-277`），未被外层 30 秒 deadline 取消；`toAction` 被拒后的重试还会再发起一整轮 30 秒的调用。因此这不是只存在于假 decider 的问题。
+
+**处理**：为每轮决策加「已结束」守卫（deadline 结算后 `onSpeechDelta` 立即 no-op），并把中止信号传给 decider 以真正停止在途调用；补「超时/完成后迟到回调不得发总线」的回归测试（可复用上述 P-R13-LATE）。修复前不能把 30 秒时限视为对副作用也生效。
+
+### 4. 逐条 AC（只列 Round 12 相关）
+
+| AC | Round 12 | Round 13 | 依据 |
+|---|---|---|---|
+| 2 | PASS（行为）· 无回归锁 | **PASS** | M-R13-1 / 2 变红；新增生产总线断言覆盖 `thinking → delta ×2 → done` |
+| 5 | FAIL（新发言类型） | **FAIL（新 C-273）** | C-271 的三类 `committedMessages` 映射已闭合（M-R13-7 变红）；但超时后仍会发 `id=38` 的 delta，无对应事件 |
+| 7 | FAIL（生产路径） | **PASS** | 生产短句 + `DEGRADED.fallbackText` + `degraded` SSE；M-R13-3 / 4 变红 |
+| 8 | 部分 | **PASS** | `TIMEOUT` 不重试（M-R13-6 变红）；主路径 30ms 硬超时（M-R13-5 变红）；重试在总 deadline 内 |
+| 9 | FAIL（生产路径） | **FAIL（仍 C-269）** | SSE / reducer 已收到 `degraded`，但单次降级在 App 无可读标注（P-R13-UI）；仅第 3 次有「模型不稳定」提示 |
+| 10 | PASS（skip 也推进） | **PASS** | 短句 `SPEECH` 经 `registry.submit` 推进；`seq` 连续 |
+| 11 | PASS（事件）· 文案失真 | **PASS** | 新短句降级带 `fallbackText`，时间线写「替代发言」；无非短句降级时的旧固定文案已改 |
+| 12 | FAIL（提示） | **PASS（当前流）** | 1..4 次 `consecutive` → `warned`，App 状态条显示；P-R13-UI 也在第 3 次看到该条。刷新后仍不重放 `warned`，按 §8.6 的已知限制保留 |
+
+### 5. 五个审查维度
+
+#### 5.1 RFC ADHERENCE —— **NEEDS WORK**
+
+C-268 的规范同步、C-270 的预算 / 不重试、C-271 的三类 `committed`、C-272 的流式锁均成立；但 C-269 的 AC-9 可见提示仍未实现，C-273 的迟到 delta 又违反 AC-5 与 §2.3 / RUL-22。两项仍阻塞 `Reviewed`。
+
+#### 5.2 RULES COMPLIANCE —— **NEEDS WORK**
+
+| 规则 | 结论 |
+|---|---|
+| `API-2` | **FAIL（C-273）**：超时后的迟到 `delta` 会带 `id=38`，记录只到 37，不是对应事件的 `seq` |
+| `UI-5` | **FAIL（C-269）**：单次降级的 `degraded` 只改 reducer 状态，页面没有可见提示；UI-5 要求降级 / 超时有可见提示 |
+| `TEST-1` | **NEEDS WORK**：主要行为已有新锁（M-R13-1~8 均会红），但 AC-9 的单次 UI 提示与 C-273 的迟到回调都没有自动化回归；C-271 的 HTTP 刷新路径也只是 `committedMessages` 单测 |
+| `DATA-1` | **PASS**：正常与降级路径的事件 seq 连续、可折叠 |
+| `ARCH-1` / `ARCH-9` | **PASS**：仍由服务端编排层推进引擎，未把权威状态移到客户端 |
+| `DOC-1` | **PASS**：RFC §1–§7 / §8.17~§8.20 与现行契约一致；§8.4 AC-9 PASS 的声明因 C-269 而失真 |
+
+#### 5.3 SECURITY —— **PASS（窄范围）**
+
+本轮没有新增对外输入面或密钥路径。`committedMessages` 仍先过 `isVisibleTo`（`routes/stream.ts:43-44`）再映射三类发言与 `DEGRADED`；新增的 `reason` / `phase` / `fallbackText` 为公开字段。C-273 是新造的非法流式消息，不是跨玩家信息泄漏。旧有安全面未重查。
+
+#### 5.4 PERFORMANCE —— **N/A**
+
+窄复核未做新的 p95 测量；本轮是正确性与回归锁检查，`pnpm test:e2e` 的延迟主路径本来就超过 2 秒阈值，不能当 NFR-1 的 p95 证据。已知 p95 手工门禁不改。
+
+#### 5.5 MAINTAINABILITY —— **NEEDS WORK**
+
+新增测试与共享 helper 的可见性好，C-268 的编号修正合理。但 `withDeadline` 的注释「迟到结果被忽略」对 `onSpeechDelta` 不成立，说明定界（deadline）只管了 Promise 返回值，没管流式副作用；另外 AC-9 的实现仍停在 reducer 层，没有接回 `App` / `SpeechFeed` 的标记能力。补 App 级测试与回调失效守卫后再收敛。
+
+### 6. 非阻塞建议
+
+- `tests/server/orchestrator-streaming.test.ts` 的 30 秒硬超时只覆盖主决策路径；`prefetchVotes`、拒绝后重试、`driveWolfChat` 虽已改 `decisionBudgetMs` / `hardTimeoutMs`，没有各自的超时回归锁。
+- `decide` 的「整轮总预算在重试间共享」目前只有 `deadlineAt` / `remainingMs` 的代码与总超时外层测试，没有一条「第一次可重试错误耗时接近预算 → 第二次只能拿剩余时间」的计时机测试；把每次尝试改回完整 `timeoutMs` 可能不会让当前单测变红。
+- C-271 的新用例是 `committedMessages` 直接调用（合成事件）而非真实路由 + `Last-Event-ID` 的 HTTP 刷新；核心映射已锁，但建议补一条端到端刷新用例。
+- App 在 `warned` 时的文案固定说「系统用短句补位」；若第 3 次来自非发言相位（合法默认动作）文案会失真，可在后续 UI 变更中区分。
+
+### 7. 探针与恢复
+
+| 探针 | 改动 | 定向结果 |
+|---|---|---|
+| M-R13-1 | `orchestrator.ts` 的 `onSpeechDelta` 接线置为 false | `orchestrator-streaming.test.ts` **1 failed / 3 passed**（`[thinking, done]`） |
+| M-R13-2 | 删 `orchestrator.ts` 的 `deps.output.thinking?.(...)` | 同文件 **1 failed / 3 passed**（`[delta, delta, done]`） |
+| M-R13-3 | 禁用 `speechPhase && failedDecision` 的短句分支 | 同文件 **2 failed / 2 passed** |
+| M-R13-4 | 禁用主路径 `deps.output.degraded` 调用 | 同文件 **3 failed / 1 passed** |
+| M-R13-5 | `decisionBudgetMs` 退回 `phaseBudgetMs` | 同文件超时用例 **1 failed / 3 passed**（4s 测试限制内超时） |
+| M-R13-6 | `RETRYABLE` 加回 `TIMEOUT` | `tests/server/llm/client.test.ts` **2 failed / 23 passed** |
+| M-R13-7 | `committedMessages` 改回只认 `SPEECH` | `tests/server/stream.test.ts` **1 failed / 18 passed** |
+| M-R13-8 | `markUnstable` 恒 no-op | `tests/client/use-stream.test.ts` **2 failed / 11 passed** |
+
+另跑三条不改源码的临时定向探针（文件均已删除）：
+
+- P-R13-UI：App 级单次 `degraded` 无「降级 / 模型降级」可见文字，第 3 次才出现「模型已连续 3 次…」→ C-269。
+- P-R13-LATE 首次：超时后迟到回调向总线发出 `delta id=38`（`record.events.length=37`）→ C-273。
+- P-R13-LATE 详细：事件末尾 `SPEECH_SKIPPED:35 / SPEECH:36 / DEGRADED:37`，迟到消息 `{"type":"delta","id":38,"seat":3,"text":"迟到文字"}` → C-273。
+
+所有变异前断言了目标字符串存在，探针后按 `/tmp/howl-rfc010-r13-backup/` 的原文件恢复；`sha256sum -c baseline.sha256` 五项均为 OK：`orchestrator.ts f145bc43…`、`client.ts ec9d6483…`、`stream-route.ts b257bfda…`、`use-stream.ts 06d8e583…`、`sse.ts 38d9c8dd…`。恢复后 `git status --porcelain` 为空；`pnpm test` 重跑 unit+client **124 / 1203** + meta **7 / 35** 全绿，`pnpm test:e2e` **21 passed**；没有 `git commit`。
+
+### 8. 结论
+
+- **Overall Risk Level: High**
+- **Summary**：`a5f667e` 确实修好了规范同步、生产短句降级与 `degraded` 广播、30 秒上限 / `TIMEOUT` 不重试、新发言类型的 `committed` 映射和生产流式回归锁，C-268 / C-270 / C-271 / C-272 可以关闭。但 AC-9 的「可见提示」只实现到 reducer 状态，单次降级在 App 仍无任何可读标注（C-269 仍 Open）；此外 30 秒 deadline 只停止等待返回值，不使 `onSpeechDelta` 失效，超时后仍会发 `id=38` 的迟到 delta（新 C-273，违反 API-2 / RUL-22）。**不能恢复 `Reviewed`。**
+- **Blocking Issues**：C-269（仍 Open，部分闭合，AC-9 单次降级无 App 可见提示）、C-273（新，30 秒后迟到流式 delta 仍入总线）。
+- **Improvement Suggestions**：见 §6（总预算/重试、prefetch/重试/狼聊的超时锁、真实 HTTP 刷新、warned 文案）。
+- **Suggested status**：**`Changes requested`**。
+- **Open conflicts**：本轮没有新的权威冲突；Round 12 的 C-269 冲突裁决已登记在 `RFCS.md` §8.117，C-269 / C-273 的结果记录在 §8.118。旧已关闭项不重查。
