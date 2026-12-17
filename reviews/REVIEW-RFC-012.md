@@ -3153,3 +3153,141 @@ AC-9 的「两栏 + 菜单席位」改口径本身合理、不是假绿；但新
 - 补 AC-19 的 blocked 5 秒心跳客户端锁（当前删 `setInterval(report, 5_000)` 不会红）。
 - 在 §8.23 记一句「用户 / lead 是否同意 AC-9 改口径」，符合 WORKFLOW 对 Implementation Notes 的要求。
 - 清理 `tests/e2e/game.spec.ts` 头注释的「1024px 侧栏」与 TEST-STRATEGY 的「31 delta」笔误。
+
+---
+
+## Round 9 -- 2026-12-17
+
+> 评审方式：全新上下文 subagent，只读仓库文件；本会话没有写过 RFC-012 的实现代码。
+> 评审时 HEAD `c57e1fd`，工作树 clean。
+> 结论：**Reviewed**（Round 8 的唯一阻塞 C-284 闭合；无新阻塞；已通过旧项未重查）。
+>
+> **本轮范围（按 lead 指令的窄复核）**：只逐条复核 Round 8 的唯一阻塞 C-284 在
+> `c57e1fd` 是否闭合、是否引入回归。Round 1 ~ 8 已关闭 / 已通过项不重查。
+
+### 0. STEP 0 · 实跑门禁
+
+环境：macOS · Node `v22.22.2` · pnpm `10.33.0` · HEAD `c57e1fd` · 评审开始时工作树 clean。
+
+```text
+$ pnpm typecheck                          → TYPECHECK_EXIT=0
+$ pnpm lint                               → LINT_EXIT=0
+$ pnpm format:check                       → All matched files use Prettier code style! / FORMAT_EXIT=0
+$ pnpm build                              → BUILD_EXIT=0
+$ pnpm exec vitest run --project unit --project client --maxWorkers=2
+  Test Files  128 passed (128)
+       Tests  1224 passed (1224)           → EXIT=0（22.19s）
+$ pnpm exec vitest run --project meta
+  Test Files  7 passed (7)
+       Tests  35 passed (35)               → EXIT=0（39.21s）
+$ E2E_PORT=4244 pnpm test:e2e
+   23 passed (4.7m)                        → EXIT=0
+```
+
+> 环境说明：本轮机器 load average 为 10 ~ 14。首次 `pnpm test` 中 meta
+> `tsconfig.test.ts` 一条 180s timeout；另一次 unit+client 全量 3 failed。孤立重跑
+> `tests/server/turn-gate.test.ts` 5 次均 9/9 通过，release-and-entry 6/6 通过，随后
+> unit+client 128 / 1224 与 meta 7 / 35 全绿。以上为既有墙钟敏感用例的负载波动，
+> 与本轮改动无关，重跑后以全绿为准。
+
+### 1. 本轮登记
+
+| # | 判定 | 证据摘要 |
+|---|---|---|
+| **C-284** | **Closed** | AC-9（`RFCs/RFC-012-game-ui-onboarding-and-responsive.md:127`）删去「可键盘访问」，改为「9 个 `.seat__button` 渲染且各有可访问名称（`aria-label`）；席位只读，App 不传 `onSelect`，按钮 `disabled`」；§8.23 / §8.24 / `TEST-STRATEGY.md:426,436` 同步。`App.tsx:937` 传 `<SeatGrid seats={board.seats} />`（无 `onSelect`）→ `SeatGrid.tsx:50` 9/9 `disabled`、`:46` `aria-label`。补 1023×800 单列 e2e（`game.spec.ts:62-74`），M-R9-1 打红；AC-19 5s 心跳锁（`turn-status.test.tsx:122-166`）M-R9-2 打红。 |
+| **回归** | **无** | 改动仅 5 个文件（RFC / TEST-STRATEGY / RFCS / 2 个测试）；生产源码未动；unit+client 1224（原 1223 + 新 1 条）、meta 35、e2e 23（原 22 + 新 1 条）全通过。 |
+
+### 2. C-284 定点复核 — Closed
+
+**措辞已如实**：AC-9（`:127`）不再声称 9 个 `.seat__button`「可键盘访问」；新的描述与生产一致：
+
+- `src/client/App.tsx:937`：`<SeatGrid seats={board.seats} />`，不传 `onSelect`；
+- `src/client/components/SeatGrid.tsx:50`：`disabled={onSelect === undefined}` → App 内 9 / 9 `disabled`（只读）；
+- `SeatGrid.tsx:46`：每个按钮都有 `aria-label`；`components.test.tsx:63-67` 用 `getByLabelText` 锁了可访问名称；
+  `game.spec.ts:58-59` 断言 9 个按钮与 1 号的可访问名。
+
+`§8.23` 的 C-281 行同步为「9 个 `.seat__button` 渲染」并指到 §8.24；`§8.24` 记了本轮
+C-284 的处理；`TEST-STRATEGY.md:426,436` 也改成只读席位 + `aria-label` + `disabled`。
+RFC 内已无作为现行要求的「可键盘访问」（只剩 §8.24 引用旧措辞的历史叙述）；
+`TEST-STRATEGY.md:426` 的「31 delta」笔误与 `game.spec.ts:9` 头注释已清。
+
+**`<1024px` 单列断言有牙**：`game.spec.ts:62-74` 在 1023×800 下等 `.app` 可见、关掉结果
+弹窗后读 `.app__main` 的 `gridTemplateColumns`，断言只有 1 列；`main === null` 返回 `''`
+会得到 0 列而失败，不是假绿。1100×800 两栏断言（`:37-60`）保留。
+
+- **M-R9-1**（把 `.app__main` 的 `@media (min-width: 1024px)` 断点改 1000px）：该用例
+  **1 failed**，`Expected length: 1 / Received length: 2 ["280px","707px"]`（`:73`）。
+
+**AC-19 心跳（非阻塞）已补锁**：`turn-status.test.tsx:122-166` 用假时钟在关键结果弹窗
+blocked 时推进 5 秒，断言 `blocked` 调用数增加；点「知道了」转 ready 后再推进 10 秒，
+断言不再调用。
+
+- **M-R9-2**（`App.tsx:182` 的 `setInterval(report, 5_000)` → `50_000`）：**1 failed / 2 passed**，
+  `expected 1 to be greater than 1`（`:151`）；恢复后 3 passed。
+
+**非阻塞**：AC-9 新写的「按钮 `disabled`」没有测试直接断言（`grep` 不到对席位的
+`toBeDisabled` / `disabled` 断言）。这是对现状的如实描述，不是新需求，且本轮按 review
+路径 ① 只要求删错误措辞，故不阻塞；若将来给 `SeatGrid` 传 `onSelect`，建议在
+`game.spec.ts:58` 附近顺手加 `toBeDisabled()`，防文案再次失真。
+
+### 3. 探针（文件备份恢复）
+
+备份：`/tmp/howl-rfc012-r9-probes/backup/{global.css,App.tsx}`；恢复用文件拷贝
+（**未用 `git checkout` / `git restore`**），未创建永久测试文件。
+
+| 编号 | 变异 | 命令 | 结果 |
+|---|---|---|---|
+| M-R9-1 | `global.css:107` `.app__main` 的 `@media (min-width: 1024px)` → `1000px` | `E2E_PORT=4245 pnpm exec playwright test tests/e2e/game.spec.ts -g "1023px" --project=chromium` | **1 failed**（`:73` received 2 列 `["280px","707px"]`） |
+| M-R9-2 | `App.tsx:182` `setInterval(report, 5_000)` → `50_000` | `pnpm exec vitest run tests/client/turn-status.test.tsx` | **1 failed / 2 passed**（`:151`） |
+
+恢复后：
+
+```text
+$ shasum -a 256 -c /tmp/howl-rfc012-r9-probes/before.sha
+src/client/styles/global.css: OK
+src/client/App.tsx: OK
+$ pnpm exec vitest run tests/client/turn-status.test.tsx → 3 passed
+$ E2E_PORT=4245 pnpm exec playwright test tests/e2e/game.spec.ts -g "1023px" --project=chromium → 1 passed
+$ git status --porcelain=v1 → 空（写入本评审前）
+```
+
+`test-results/` 已删；无 commit。
+
+### 4. 五个维度（本轮窄范围）
+
+#### RFC ADHERENCE — **PASS**
+
+C-284 闭合：AC-9 的措辞与生产一致，1023px 单列有真浏览器断言（探针打红），
+AC-19 心跳锁补上（探针打红）。无新阻塞。
+
+#### RULES COMPLIANCE — **PASS（本轮改动）**
+
+改动是文档 / 测试，无新代码路径；未发现新违反。TEST-1 的锁成立。
+
+#### SECURITY — **PASS（本轮范围）**
+
+无生产代码 / 投影 / 鉴权变化；旧 SEC 结论不重查。
+
+#### PERFORMANCE — **N/A（本轮范围）**
+
+无生产行为变化。
+
+#### MAINTAINABILITY — **PASS**
+
+测试断言直接；文档 / 测试口径一致。非阻塞：席位 `disabled` 无直接断言（见 §2）。
+
+### 5. 结论
+
+**Overall Risk Level: Low.**
+
+**0 条阻塞 → RFC-012 Status = `Reviewed`。** Round 8 的唯一阻塞 C-284 已闭合
+（措辞如实 + 1023px 单列有牙 + AC-19 心跳锁），全量门禁重跑全绿、无回归。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions（非阻塞）**
+
+- 在 `game.spec.ts` 的席位断言处补 9 个按钮 `toBeDisabled()`（或在无 `onSelect` 的
+  `SeatGrid` 组件用例里断言 `disabled`），锁住 AC-9 新写的「只读」描述。
+- 既有的墙钟敏感用例 `tests/server/turn-gate.test.ts:88`（`Date.now()` 边界）在高负载下
+  会偶发 1ms 越界；可考虑放宽阈值或改假时钟（本轮未动）。
