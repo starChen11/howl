@@ -1048,3 +1048,84 @@ coverage/coverage-summary.json（meta/coverage.test.ts 的 --coverage 实跑产�
 3. RFC-002 的 §8.5 实跑数字建议在修 doc 时替换为本次可复现的 120/1164 + 7/35 与 95.98 / 87.97，避免继续保留 209 用例的历史值。
 
 **探针恢复记录**：唯一改动过的源文件 `src/engine/step.ts` 已从 `/tmp/rfc002-r5-step.ts.bak` 原样恢复；恢复前后 SHA-256 相同（`0cb8479e0f94e149ca924b87d4c48a96e28273165335fe1c4429f25a3fbcd409`），`git diff` 为空；未 `git commit`。
+
+## Round 6 -- 2026-12-17（Round 5 阻塞修复后的窄复核）
+
+> **评审会话**：独立 subagent `reviewer-rfc-002-r6`，全新上下文；未参与 RFC-002 的实现或此前轮次评审。
+> **评审时 HEAD**：`7ca8a256c46f500ea2888f63cf7b12bca47c4357`（`fix(rfc-002): close Round 5 narrow review blockers`）；评审前 `git status --porcelain` 为空。
+> **复核范围**：按 lead 指令只逐条复核 Round 5 的 **C-256**（`SAMPLE_ACTIONS` 覆盖 18 个 action、有牙）与 **C-257**（RFC-002 文档 / 计数 / 共享契约同步）是否闭合，以及 `7ca8a25` 是否引入回归。Round 1–3 / Round 5 已通过旧项不重查。
+> **结论**：**`Reviewed`**，C-256 / C-257 均闭合，0 条阻塞。
+> **整体风险**：**Low**。
+
+Product Type 沿用 PRD 的 **game（主）+ web app（交付形态）**。本轮改动只在文档 / 注释 / 测试，没有运行时行为变化；显式跳过 UI、响应式、无障碍、浏览器兼容矩阵与性能检查。
+
+### 0. STEP 0 · 门禁实跑
+
+环境：macOS / Node `v22.22.2` / pnpm `10.33.0`；HEAD `7ca8a25`，工作树 clean。以下为本轮实跑（非转述）：
+
+```text
+$ pnpm typecheck → EXIT 0
+$ pnpm lint → EXIT 0
+$ pnpm format:check → All matched files use Prettier code style! → EXIT 0
+$ pnpm build → EXIT 0
+$ pnpm exec vitest run --project unit tests/engine/step.test.ts tests/engine/transitions.test.ts tests/engine/reject.test.ts
+  → Test Files 3 passed (3) · Tests 44 passed (44) → EXIT 0
+$ pnpm test（首轮）→ unit+client 120 files / 1173 tests passed；meta 6 files passed / 1 failed，33 passed / 2 failed
+$ pnpm exec vitest run --project unit --coverage → 100 files / 962 tests passed；lines 95.98% · branches 87.97%
+$ pnpm exec vitest run --project meta tests/meta/coverage.test.ts → 1 file / 3 tests passed
+$ pnpm exec vitest run --project unit tests/engine/step.test.ts → 27 passed（探针恢复后复核）
+```
+
+**环境超时（如实记录，不是代码回归）**：首轮全量 `pnpm test` 的 unit+client 1173/1173 全绿，随后 meta 的 `tests/meta/coverage.test.ts` 在系统高负载（load avg ≈ 8）下报 `Test timed out in 180000ms`（子进程 `--coverage` 未返回），第二条读 `coverage-summary.json` 的用例随之 ENOENT。单独重跑 `--coverage`（962 tests、95.98 / 87.97）与单跑 meta coverage（3/3）均通过。另一次全量重跑有 2 条**与本次 diff 无关**的 unit 用例因 5s 测试超时失败（`tests/server/death-matrix.test.ts` 的 witch 用例、`tests/server/selfplay.test.ts` 的 C-184），该两文件本轮未改、首轮全量已通过；判为机器负载导致的环境超时。未把它们记作通过；以首轮全量绿灯 + 单跑 coverage 绿灯为门禁证据。e2e / selfplay 未跑：本轮没有运行时行为变化。
+
+### 1. 逐条复核
+
+#### 1.1 C-256（阻塞 → **Closed**）
+
+| 复核点 | 本轮核对结果 |
+|---|---|
+| 18 个 action 全覆盖 | `tests/engine/step.test.ts:29-56` 的 `SAMPLE_ACTIONS_BY_TYPE` 有 18 个键，键 = 值的 `type`；旧 10 个保留，新补 `WOLF_READY` / `WOLF_VOTE` / `WOLF_VOTE_CONFIRM` / `SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER`。`SAMPLE_ACTIONS = Object.values(...)` 走 `it.each`，每个样本都以 `lobbyState()` 断言 `reduce === step().state`。 |
+| 编译期穷举有牙 | `satisfies Record<Action['type'], Action>`（`:54`）。探针：临时删掉 `WOLF_READY` 样本 → `pnpm exec tsc -p tsconfig.json --noEmit` **exit 2**：`TS1360 … Property 'WOLF_READY' is missing`；已恢复（SHA-256 一致）。 |
+| 运行期锁 | `it('样本与 ACTION_TYPES 双向穷举…')` 断言 `Object.keys(SAMPLE_ACTIONS_BY_TYPE).sort() === [...ACTION_TYPES].sort()` 且 `SAMPLE_ACTIONS.length === ACTION_TYPES.length`（18）。`ACTION_TYPES` 实为 18 项（脚本抽取核对）。 |
+| 上一轮逃逸探针已打红 | 在 `reduce` 里只对 `SHERIFF_SIGNUP` 直接 `return state` → `tests/engine/step.test.ts` **1 failed / 26 passed (27)**、exit 1，红的就是 `SHERIFF_SIGNUP` 那条（Round 5 当时是 1164 全绿）。恢复到 `/tmp/rfc002-r6-step.ts.bak`；SHA-256 前后均 `0cb8479e…cd409`，`git diff` 空。 |
+| 用例数与文档 | `step.test.ts` 27 条（18 `it.each` + 1 穷举 + 1 startedState + 7 其他）；总 unit+client 1164 → **1173**（+9 = 8 新样本 + 1 穷举）。`TEST-STRATEGY.md` AC-1 行与 RFC-002 §8.4 AC-1 证据均写 18 种 / 编译期穷举。 |
+
+#### 1.2 C-257（阻塞 → **Closed**）
+
+| 复核点 | 本轮核对结果 |
+|---|---|
+| 现行计数 | 脚本从源码抽取：`PHASES` **27**、`ACTION_TYPES` **18**（`Action` 19 个分支，`WITCH_ACT` 两支）、`GAME_EVENT_TYPES` **39**；`DEFAULT_TRANSITIONS` 27 键、**22** 个非空、5 个空数组（FINISHED / NIGHT_RESOLVE / DAY_SHERIFF_RESULT / DAY_ANNOUNCE / DAY_LYNCH）；`applyEvent` switch 39 个 case。RFC-002 摘要、§6、§8.4、§8.6 的 27 / 18 / 39 / 22 与代码一致。 |
+| §2.8 的 CR-016 / RFC-022 delta | 列出的 10 个警长相位全在 `PHASES`；5 个警长 action 全在 `ACTION_TYPES`；13 个警长事件全在 `GAME_EVENT_TYPES`；`VOTE_REVEALED.countedVotes?: CountedVote[]` / `sheriffSeat?: SeatId | null` 与 `src/shared/events.ts:216-220` 一致；`CountedVote { seat, target, halfVotes }`、半票常量 `NORMAL_HALF_VOTES = 2` / `SHERIFF_HALF_VOTES = 3`；`pendingDeaths` 在 `GameState` 且由 `applyEvent` 折叠（`apply.ts:568-571`）、`DAY_STARTED` 消费（`day.ts:114,128`）；列出的 18 个警长派生字段全部存在于 `GameState`。 |
+| 旧陈述清理 | §6 已改「最初只覆盖 LOBBY / FINISHED，现行 27 phase」；§8.4 AC-1 / AC-9 改 18 action / 27 phase（22 个有允许对）；§8.5 数字改 1173 / 35 与 95.98 / 87.97；§8.6 三行标「已闭合」；新增 §8.7 阻塞修复记录。`src/engine/transitions.ts` 注释 16 → 27 并说明「最初」，`tests/engine/reject.test.ts:10-16` 注释改为「现行表覆盖 27 phase，拒绝 = 不在允许集」；`TEST-STRATEGY.md` AC-1 / AC-9 行同步（18 / 27）。全仓 grep `10 种 action` / `14 个 phase` / `15 个事件` / `12 个阶段` 已无残留（`reviews/` 历史记录除外）。 |
+| 复跑证据 | 定向 3 files / 44 tests passed；`step.test.ts` 27 passed；coverage 962 tests / 95.98% lines / 87.97% branches；单跑 meta coverage 3/3 passed。 |
+
+### 2. 无回归核对
+
+- `git diff 2ce6c86..7ca8a25 --stat` 只触 6 文件：`RFCS.md`、`RFCs/RFC-002…md`、`TEST-STRATEGY.md`、`src/engine/transitions.ts`（仅注释）、`tests/engine/reject.test.ts`（仅注释 / 用例名）、`tests/engine/step.test.ts`（样本 + 一条运行期断言）。**没有 `src/engine` 行为改动，没有 `src/server` / `src/client` 改动。**
+- 门禁 typecheck / lint / format:check / build exit 0；首轮全量 unit+client 120 files / 1173 tests passed；定向 3 / 44；单跑 coverage / meta coverage 通过。
+- 两次探针后已恢复：`git status --porcelain` 空、`git diff` 空；未 `git commit`。
+
+### 3. 评审维度
+
+| 维度 | Verdict（仅本轮范围） | 依据 |
+|---|---|---|
+| RFC ADHERENCE | **PASS** | C-256 / C-257 闭合；RFC-002 正文、AC 证据与实现 / 测试一致（27 / 18 / 39） |
+| RULES COMPLIANCE | PASS（范围内） | `TEST-1` 的 action 样本覆盖补齐且有牙；未触其他规则面，旧结论不重开 |
+| SECURITY | N/A（本轮） | 没有运行时 / 输入面变化 |
+| PERFORMANCE | N/A（本轮） | 没有运行时路径变化 |
+| MAINTAINABILITY | **PASS** | 编译期 `satisfies Record<Action['type'], Action>` + 运行期 `ACTION_TYPES` 等值锁防漂移；旧注释、TEST-STRATEGY、RFC 口径一致 |
+
+### 4. 总体结论
+
+**Overall Risk Level：Low**
+
+**Summary**：`7ca8a25` 把 AC-1 的 action 样本从 10 补齐到 18，并加了 `satisfies Record<Action['type'], Action>` 编译期穷举与 `ACTION_TYPES` 运行期等值锁 —— 上一轮能逃过全套的 `SHERIFF_SIGNUP` `reduce` 探针现在 **1 failed / 26 passed**，删样本键让 tsc **exit 2 / TS1360**。RFC-002 §2.8 写入 CR-016 / RFC-022 delta（10 / 5 / 13、半票 2 / 3、`pendingDeaths`、警长派生状态），§6 / §8.4–§8.7 与 TEST-STRATEGY、旧注释同步现行 27 / 18 / 39，脚本逐项反查一致。无新阻塞，**恢复 `Reviewed`**。
+
+**Blocking Issues**：无。
+
+**Improvement Suggestions**（非阻塞）：
+
+1. 本轮机器高负载下 meta 的 coverage 子进程有 180s timeout 的 flake（与本次改动无关）；可考虑提高该门禁超时或让 meta 串行。
+2. （沿用 Round 5）可把 27 / 18 / 39 清单 = 源码做成可执行对照，防未来漂移。
+
+**探针恢复记录**：探针 1 改 `src/engine/step.ts`（备份 `/tmp/rfc002-r6-step.ts.bak`），探针 2 改 `tests/engine/step.test.ts`（备份 `/tmp/rfc002-r6-step.test.ts.bak`），均以 `cp` 原样恢复。恢复后 SHA-256：`step.ts 0cb8479e0f94e149ca924b87d4c48a96e28273165335fe1c4429f25a3fbcd409`、`step.test.ts c2b0a4abf64d06da02c327399e6b6055e2513d751de8e38308b2bffccfa2a676`，与探针前一致；`git status --porcelain` / `git diff` 空；未 `git commit`。

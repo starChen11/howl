@@ -339,3 +339,5 @@ $ pnpm exec vitest run --project unit --coverage
 **验证（实跑，2026-12-17）**：`pnpm typecheck` → exit 0；`pnpm exec vitest run --project unit tests/engine/step.test.ts tests/engine/transitions.test.ts tests/engine/reject.test.ts` → 3 files / 44 tests passed；`pnpm test` → unit+client 120 files / 1173 tests + meta 7 files / 35 tests passed；`pnpm lint` → exit 0；`pnpm format:check` → exit 0；`pnpm exec vitest run --project unit --coverage` → 95.98% lines / 87.97% branches。反向探针：`reduce` 仅对 `SHERIFF_SIGNUP` 直接返回原 state → `tests/engine/step.test.ts` 1 failed / 26 passed（exit 1）；探针恢复后 `src/engine/step.ts` SHA-256 与探针前一致（`0cb8479e…cd409`）、`git diff` 为空。
 
 **RFC-002 Status** 由 `Changes requested` 改回 **`Implemented`**（`RFCS.md` 状态总表同步）；下一轮复核另起，本提交不标记 `Reviewed`。
+
+**Round 6 复核（2026-12-17）**：C-256、C-257 均闭合，无新阻塞；`7ca8a25` 的修复经 `/review-rfc 002` 复核通过，RFC-002 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-002.md` Round 6。
