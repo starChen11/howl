@@ -843,3 +843,48 @@ $ python3 .dsh/skills/manage-changes/scripts/trace-check.py .
 - **Blocking Issues**：**无**。
 - **Improvement Suggestions（非阻塞）**：仅按 RFC-029 Round 2 的同批建议（`availableIds` 边界测试、Q-029-3 措辞、可选多 playerSeat 矩阵）；旧 C-242 未重开。
 - **状态**：RFC-027 → **Reviewed**。
+
+## Round 10 -- 2026-12-18
+
+**范围**：仅复核 CR-028（`2fa6857..38cb559`，commit `38cb559`）对本 RFC 的窄 delta：§1–§5 改为「云端唯一」、§4 AC1–8 重写、本地 sidecar / 旧 12 档 `voice-<persona>` 路径删除与 `packedVoiceId` 必填的同步、测试与文档。Round 1–9 已闭合内容不重审。评审时 HEAD `38cb559`，初始工作树 clean。
+
+**本轮实跑**：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` exit 0；`pnpm test` unit+client **138 files / 1373 tests passed**、meta **8 files / 43 tests passed**；定向 7 个 voice / isolation 测试文件 **61/61**；定向 Chromium e2e **3 passed（35.1s）**；`trace-check.py` **0 failure(s) / 15 warning(s)**。完整探针表、门禁数字与磁盘证据见 `REVIEW-RFC-030.md` Round 4 §6（同一 CR-028 delta）。
+
+### 1. RFC Adherence — PASS
+
+| AC（CR-028 后） | 「会红」证据 |
+|---|---|
+| 1 云端音频 / `audio/mpeg`、未配置回退浏览器语音 | `tests/server/voice-synth-route.test.ts:89-142` 云端 200 `audio/mpeg`、缓存；`:143-202` 无 key / 非法列表 `voiceTts=false` + 503 + 0 fetch；客户端 `voice-stage.test.tsx`（既有）回退链全量通过。**P1** → 3 failed、**P5** → 8 failed。 |
+| 2 8 席声线互异固定、玩家不播 | `tests/server/voice-pack-selection.test.ts`（10 条池、8 席互异 / 稳定 / 不读身份）；`voice-pack-route.test.ts:168-244` 8 席、`S_TEST_*` 互异、同席复用、玩家座 400。**P7**（忽略 10 条池用回 20 条）→ 12 failed / 5 files。 |
+| 3 人格 + 语境指令可断言 | `tests/server/voice-direction.test.ts`（原 `voice-profiles.test.ts` 改名后 3 tests）全量通过；本 delta 未改 `direction.ts`。 |
+| 4 云端超时 / 500 / 离线 / 配置非法回退文字，不挂队列 | `tests/server/voice-synth-route.test.ts:204-300` 503 `TTS_TIMEOUT` / `TTS_UNAVAILABLE` / `TTS_ERROR` 且不改 state；客户端 `voice-stage.test.tsx` 既有回退全量通过。 |
+| 5 可见性 403/404/400、不信任客户端文本 | `tests/server/voice-visibility.test.ts`、`voice-pack-route.test.ts:215-244`（云端配置有效时 403 / 404 / 400 且 0 fetch）、`voice-tts.test.ts:71-94`（玩家 / 狼聊 / 非发言）。**P6**（空 `packedVoiceId` 不拒）→ 1 failed。 |
+| 6 事件 / LLM / client 无音频数据；本地 TTS 全删 | `tests/security/voice-isolation.test.ts:14-100`：旧本地 env / `synthesizeLocalVoice` / `resolveTtsProvider` / `voiceProfileForPersona` 在 `src` 0 命中、services/voice 只剩 3 个离线文件、旧脚本消失、e2e 不读 `services/voice/references`。**P10** 重建 `server.py` → 1 failed。 |
+| 7 浏览器语音 / Galgame 队列 / 门闸回归 | `pnpm test` 全绿 + 定向 e2e 3 passed（voice / voice-tts / postmortem）；客户端 diff 仅注释（`api.ts` / `VoiceStage.tsx`），`ttsEnabled={view.voiceTts === true}` 未改。 |
+| 8 e2e 用内嵌静音 WAV | `tests/e2e/voice-tts.spec.ts:5-30` 手工生成 50ms 8kHz mono PCM16；e2e 实跑 3 passed，不再读本地模型样本。 |
+
+§3.1 / §3.2 / §3.4 已无本地引擎规范（本地 sidecar / `audio/wav` 仅作为「已删除」说明或带日期历史 Notes 出现）；客户端回退链（§3.5）没有改动。**路由顺序**：CR-028 明确让两条合成路由在缺 key / 非法列表 / 坏包时「前置 503」，因此在配置无效时它早于 seq 可见性校验；配置有效时 403 / 404 / 400 仍有测试锁定（见 AC5）。
+
+### 2. RULES Compliance — PASS
+
+未改 `src/engine/`、事件流、`GameState`、投影、`src/shared`、客户端逻辑；ARCH-1 / ARCH-9 / SEC-1 / SEC-5 / RUL-21 / RUL-24 的约束不变。RUL-24 的「内部参考数据不进事件流 / LLM / client、云端只收台词 / Seed 声线 / instruction、抽样不读隐藏身份」仍由 `voice-pack-isolation.test.ts` 与 `voice-pack-selection.test.ts` 锁定；`trace-check.py` 0 FAIL。
+
+### 3. Security — PASS
+
+删除本地 sidecar 后不再有 `127.0.0.1:8765` / `HOWL_TTS_*`（本地）旧路径；`VOLC_TTS_API_KEY` 只在服务端 env 经 `X-Api-Key` 发出，错误只回固定脱敏码。client / shared / dist 无 TTS 配置或域名（既有扫描全绿）；真实 `VOLC_TTS_VOICE_IDS` 未打印、未进源码 / 测试 / 示例；`.env` 仍 gitignored。
+
+### 4. Performance — PASS
+
+删除本地 provider 与 ~3.6GB 磁盘产物（`services/voice` 32KiB），无新增运行路径；缺配置在缓存 / fetch 前退出（0 fetch）。每局仍是 O(10) 的确定性抽样 + 一次云端请求 / 缓存命中。
+
+### 5. Maintainability — PASS（非阻塞）
+
+`voiceSynthesisRequest` 第 4 参数与 `voiceAssignmentsForGame` 的 `availableIds` 变为必填（typecheck 0），`profiles.ts` / `VOICE_PROFILES` / `voiceProfileForPersona` 删除后无残留引用；`voice-direction.test.ts` 只改名 / 删旧人格声线用例，仍锁 `voiceDirection`。沿用共享的非阻塞 **N-CR028-1**（postmortem `voicePack === null` 分支无测试，P9 改 503→400 仍 61/61 绿）与 **N-CR028-2**（RFC-029 §3.2 一句 CosyVoice 残留），详见 `REVIEW-RFC-030.md` Round 4 §7。客户端的 `VoiceStage` 只改注释、回退链未改，全量 client 测试通过。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：CR-028 对本 RFC 的改动是范围收缩而非新增：本地 sidecar、旧 12 档声线与 `audio/wav` 验收从规范中删除，保留的云端 200 `audio/mpeg`、可见性、语境演绎、队列 / 门闸 / 浏览器回退链均有现有会红的测试，e2e 改用内嵌静音 WAV。门禁、全量测试、定向 e2e、trace-check 与探针通过，`audio/` / `voice-pack/` 字节未变；无阻塞，只有共享的 postmortem 坏包测试缺口与一句文档残留。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：同 `REVIEW-RFC-030.md` Round 4 §7 的 N-CR028-1 / N-CR028-2；旧 Round 的非阻塞建议不重开。
+- **状态**：RFC-027 → **Reviewed**。本轮只追加 Round 10 与状态行，未改源码、未 `git commit`。

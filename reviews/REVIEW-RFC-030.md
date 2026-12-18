@@ -333,3 +333,76 @@ RFC-030 §12（`:393`）明确标「非自动门禁、不输出 key」，只记�
 - **Summary**：CR-027 的 env 声线配置实现符合更新后的 RFC-030：10 项严格解析、失败明确、mapped vpack 不回落单声线、合法时仍 10 抽 8 且同局稳定；路由 / postmortem 同用 env pool，旧本地 20 条路径不变。门禁与全量测试全绿，10 个应红探针全部打红，工作树恢复干净；无阻塞，只有 trim 重复的测试边界与历史文档绝对措辞两条非阻塞建议。
 - **Blocking Issues**：**无**。
 - **状态**：RFC-030 → **Reviewed**。本轮只追加本 Round、改 RFC 状态与 `RFCS.md`，未改源码、未 `git commit`。
+
+## Round 4 -- 2026-12-18
+
+**范围**：仅复核 CR-028（`2fa6857..38cb559`，commit `38cb559`）的窄 delta——云端 Seed TTS 3.0 成为唯一 TTS 引擎，`isVoiceTtsConfigured` 收紧为「key + 合法 10 条 env 映射」，两条合成路由在缺 key / 非法列表 / 坏包时 503 且 0 fetch，`GET /api/games/:id` 的 `voiceTts` 增加声线包条件，`resolveSeedTtsVoiceId` 删除单声线兜底，本地 provider / 环境变量 / 旧 12 档人格声线删除及其测试 / 文档同步。Round 1–3 的官方请求契约、JSONL 流、缓存、env 10 项解析和旧验收不重审；旧 Round 只作为既有回归基线。评审时 HEAD `38cb559`，初始工作树 clean。
+
+**本轮实跑**：
+
+- `pnpm typecheck` → exit 0；`pnpm lint` → exit 0；`pnpm format:check` → exit 0。
+- `pnpm test` → unit+client **138 files / 1373 tests passed**；meta **8 files / 43 tests passed**（较 CR-027 时少 sidecar meta 测试 1 文件 / 7 用例，符合删除预期）。
+- 定向 7 个 voice / isolation 测试文件 → **61/61 passed**（voice-tts / voice-seed-tts / voice-synth-route / voice-pack-route / voice-pack-selection / voice-postmortem-route / voice-isolation）。
+- 定向 Chromium e2e（`postmortem.spec.ts` / `voice.spec.ts` / `voice-tts.spec.ts`）→ **3 passed（35.1s）**。
+- `python3 .dsh/skills/manage-changes/scripts/trace-check.py .` → **0 failure(s) / 15 warning(s)**。
+- `du -sk services/voice` = **32 KiB**，目录只剩 `README.md`、`prepare_voice_pack.py`、`transcribe_voice.py`；`git ls-files audio` = 20、`voice-pack` = 21；`git diff 2fa6857 38cb559 -- audio voice-pack` 为空；`find audio voice-pack -type f | sort` 的清单 SHA-256 = **b963e4c645e95461ba862b7830b8e175434c3920579ea004590fa4bd760829b9**（与 CR-028 记录一致）。`.env` 键名只剩 `DEEPSEEK_API_KEY` / `LLM_*` / `HOWL_TTS_TIMEOUT_MS` / `VOLC_TTS_API_KEY` / `VOLC_TTS_MODEL` / `VOLC_TTS_VOICE_IDS`，`git ls-files .env` 为空，未打印任何值。`git status --porcelain` 为空。
+
+### 1. RFC Adherence — PASS（两处非阻塞，见 §7）
+
+| 受影响 AC | 判定 | 「会红」证据 |
+|---|---|---|
+| 1 云端启用判定 / 503 / voiceTts | **PASS** | `tests/server/voice-tts.test.ts:107-149`（key + 合法 10 条才 true、缺一项 false、`synthesizeVoice` 0 fetch）；`tests/server/voice-synth-route.test.ts:143-202`（无 key / 空 / 2 项 / 重复列表 → `voiceTts=false`、503、0 fetch）；`tests/server/voice-pack-route.test.ts:246-280`（坏包 → `voiceTts=false`、503、0 fetch）。**P1**（`isVoiceTtsConfigured` 忽略 env map）→ 3 failed / 58 passed；**P2**（`voiceTts` 去掉 `voicePack !== null`）→ 1 failed；**P3**（路由去掉 `voicePack === null` 条件）→ 1 failed；**P10**（重建 `services/voice/server.py`）→ 1 failed。 |
+| 7 10 条 env 声线、10 抽 8、未映射不兜底 | **PASS** | `tests/server/voice-seed-tts.test.ts:193-215`（`vpack-11` / 旧 `voice-careful` → `TTS_UNAVAILABLE`、0 fetch）、`:340-366`（缺省 / 9 / 重复 → 0 fetch）、`:368-429`（10 抽 8、`S_TEST_*` 互异）；`tests/server/voice-pack-selection.test.ts`（10 条池）；`tests/server/voice-pack-route.test.ts:135-245`（route 8 席恰为池的 8 个映射、403/404/400 保持）。**P5**（未映射回退 `S_TEST_FALLBACK`）→ 8 failed；**P7**（`voiceAssignmentsForGame` 忽略 `availableIds`）→ 12 failed / 5 files；**P6**（`voiceSynthesisRequest` 空 `packedVoiceId` 不回 400）→ 1 failed。 |
+| 8 本地 TTS 已删除 | **PASS** | `tests/security/voice-isolation.test.ts:38-100`：`services/voice` 的 sidecar / requirements / venv / 模型目录均不存在、`src` 无旧 6 个记号与 `\bVOLC_TTS_VOICE_ID\b`、package 无旧 `voice:*` 脚本、sidecar meta 文件不存在、e2e 不读 `services/voice/references`；`tests/security/voice-pack-isolation.test.ts:87-103` 断言 `services/voice` 恰余 3 个文件。仓库 / 磁盘扫描和 du 见上；e2e 已用内嵌 50ms 静音 WAV，`services/voice` / 旧 `profiles.ts` 全量 diff 中删除。 |
+| 9 文档 / 状态同步 | **PASS（时点快照措辞按惯例不重写）** | PRD v0.17 / FEATURES v1.11 / RULES v1.19 / TEST-STRATEGY v1.51、四份 RFC 的 CR-028 规范小节与本次状态：文档一致；`trace-check.py` 0 FAIL。CR / RFC 中「待复核」「`Reviewed → Spec changed → Implemented`」是评审前时点快照，按既例不改历史正文，以 `RFCS.md` 状态列为唯一事实来源。 |
+
+CR-028 未改 AC2–6 的请求契约本身；它们由既有测试继续覆盖且在本次全量套件中通过，未重审内容。**路由顺序变化说明**：缺 key / 非法列表 / 坏包时，两条合成路由先返回 503，早于 seq 可见性校验；这是 CR-028 明确要求的「前置 503 且 0 fetch」。在云端配置有效时 403 / 404 / 400 仍由 `voice-pack-route.test.ts:215-244` 与 `voice-synth-route.test.ts:204-244` 锁定。
+
+### 2. RULES Compliance — PASS
+
+未改 `src/engine/`、事件流、`GameState`、`src/shared/`、客户端或 `voiceDirection`；ARCH-1 / ARCH-9 / SEC-5 / RUL-21 的既有约束不变。RUL-24 的「声线资料隔离、云端 10 条互异、不依赖隐藏身份」仍有 `voice-pack-selection.test.ts:102-126` 与 `voice-pack-isolation.test.ts` 锁定。`SEC-8` 的 key 边界与 503 脱敏未改；`trace-check.py` 0 FAIL。
+
+### 3. Security — PASS
+
+`VOLC_TTS_API_KEY` 只从服务端 env 读、只放 `X-Api-Key`；缺 key / 非法列表 / 坏包只回固定 `TTS_UNAVAILABLE`，不泄露数量和值；`voiceTts` 只是布尔。静态隔离扫描把 `src/shared`、`src/client`、`src/server/ai` 的 `HOWL_TTS` / `VOLC_TTS` / 域名命中锁为 0；`VOLC_TTS_VOICE_IDS` 的真实值没有出现在源码、测试、示例、dist（本轮未打印）。`.env` 仍 gitignored。无新增输入面、端点或客户端可见声线映射。
+
+### 4. Performance — PASS
+
+删除本地 provider / 本地缓存键后只保留云端 `synthesizeVoice`；缺配置的分支在缓存 / fetch 前退出（0 fetch）。合法路径仍是每请求一次确定性 10 抽 8（O(10)）与一次 `synthesizeVoice`，缓存键仍含解析后的声线，无新增磁盘 / 网络 I/O、轮询或心跳。`services/voice` 磁盘从约 3.6GB 降到 32KiB。
+
+### 5. Maintainability — PASS（两处非阻塞）
+
+删除是成体系的：本地分支、`TtsProvider` / `resolveTtsProvider` / `synthesizeLocalVoice` / `localBaseUrl` / `local` 缓存键 / `profiles.ts` / 旧声线 / 旧 env 与 scripts 同时消失，`availableIds` 与第 4 个 `packedVoiceId` 都变为必填（typecheck 0）。新增删除锁和 fail-safe 锁有牙：P1 / P2 / P3 / P5 / P6 / P7 / P8 / P10 全部打红；P4 / P9 见 §6。非阻塞 N-CR028-1 / N-CR028-2 见 §7。
+
+### 6. 反向探针与恢复
+
+方法：对单文件唯一锚点做精确替换，写后断言 SHA-256 变化，运行上述 7 个定向测试文件，`finally` 写回原始字节并核对 SHA-256；全部完成后 `git status --porcelain` 为空、定向 61/61 复跑通过。无 `git commit`。
+
+| ID | 注入 | 定向结果 |
+|---|---|---|
+| P1 | `isVoiceTtsConfigured` 只查 API key、忽略 env map | **3 failed / 58 passed**（3 files failed） |
+| P2 | `voiceTts` 去掉 `voicePack !== null` | **1 failed / 60 passed** |
+| P3 | `/voice/synthesize` fail-safe 去掉 `voicePack === null` | **1 failed / 60 passed** |
+| P4 | `/voice/synthesize` fail-safe 去掉 `voicePool === null` | 61 passed（诊断：与 `!isVoiceTtsConfigured()` 冗余，非缺口；map 非法时后者必为 false） |
+| P5 | `resolveSeedTtsVoiceId` 未映射返回固定 `S_TEST_FALLBACK` | **8 failed / 53 passed** |
+| P6 | `voiceSynthesisRequest` 空 `packedVoiceId` 不返回 400 | **1 failed / 60 passed** |
+| P7 | `voiceAssignmentsForGame` 忽略 `availableIds` 改回 20 条 | **12 failed / 49 passed**（5 files failed） |
+| P8 | postmortem `voicePool === null` 的 503 改 400 | **1 failed / 60 passed** |
+| P9 | **诊断**：postmortem `voicePack === null` 的 503 改 400 | **61 passed（全绿）→ 该分支无测试（N-CR028-1）** |
+| P10 | 重新建 `services/voice/server.py` | **1 failed / 60 passed**（删除锁有牙） |
+
+### 7. 非阻塞问题与改进建议
+
+- **N-CR028-1（测试缺口，非阻塞）**：RFC-031 AC5 / AC8 与 `TEST-STRATEGY.md:899` 都承诺「声线包不可用 → 503 `TTS_UNAVAILABLE`」，`src/server/voice/postmortem.ts:48-51` 也有对应分支，但 `tests/server/voice-postmortem-route.test.ts` 的 harness 始终用有效包，没有任何用例走到它。**P9** 把该分支 503 改成 400 后 7 files / 61 tests 仍全绿。实现本身正确（无旧人格降级、status 503、0 fetch），建议补「用坏包 / 空目录 `buildApp` → 赛后 POST 503 `TTS_UNAVAILABLE` 且 0 fetch、`voiceTts=false`」用例。因它是现有正确实现的一条窄分支缺回归锁、主 fail-safe 路径（无 key / 非法列表 / 对局坏包）都有会红的测试，不阻塞本轮。
+- **N-CR028-2（文档残留，非阻塞）**：`RFCs/RFC-029-voice-reference-profiles.md:138-139`（规范小节，非历史 Notes）仍写「**当前不送模型**：CosyVoice 的 instruct 模式用 `ref_audio + instruction`…」，是已删本地引擎的理由残留。结论（transcript 不进云端请求）正确且被 `voice-seed-tts.test.ts` 的严格 body 锁定，建议改成云端口径（transcript 仅作 manifest 元数据，Seed TTS 请求不发送）。
+- **诊断项 P4**：路由的 `voicePool === null` 是冗余守卫（`isVoiceTtsConfigured()` 本身要求 map 合法，map 非法时必为 false），去掉后所有用例仍绿；保留冗余守卫无害，不是测试缺口。
+- 其余历史 Notes / 旧 Round 里的「本地 fallback / 20 抽 8」均已由文件头注记和 CR-028 取代说明标识，不再作为现行规范引用。
+- Open conflicts：无新增。
+
+### 8. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：CR-028 把 RFC-030 的 provider 路径收成云端唯一：配置判定、`voiceTts`、两条合成路由的 503 / 0 fetch 与 10 条 env 声线池都有会红的测试；本地 sidecar / 模型 / venv / references / 旧 12 档 / 旧 env 与脚本在代码、磁盘、文档规范小节全部清掉，`audio/`、`voice-pack/` 与离线导入工具按取舍保留且字节未变。门禁、全量测试、定向 e2e、trace-check 与 8 个打红探针通过（另有 P4 冗余守卫 / P9 测试缺口两条诊断）；工作树恢复干净。无阻塞，仅一条 postmortem 坏包分支的测试缺口和一条文档残留。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：补 N-CR028-1 的坏包赛后 503 用例；改 N-CR028-2 的 CosyVoice 残留表述。
+- **状态**：RFC-030 → **Reviewed**。本轮只追加 Round 4、四份 RFC 的 Status 与 `RFCS.md` 状态 / 记录，未改源码、未 `git commit`。

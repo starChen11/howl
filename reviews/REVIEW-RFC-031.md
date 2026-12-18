@@ -176,3 +176,43 @@ $ python3 .dsh/skills/manage-changes/scripts/trace-check.py .
 - **Blocking Issues**：**无**。
 - **Improvement Suggestions（非阻塞）**：按 `REVIEW-RFC-030.md` Round 3 §7 补 trim 后重复的直接用例、收口「真实值不入仓库」的历史措辞；Round 1 的 N1–N6 可按既有计划另行补强。
 - **状态**：RFC-031 → **Reviewed**。本轮只追加 Round 2 与状态行，未改源码、未 `git commit`。
+
+## Round 3 -- 2026-12-18
+
+**范围**：仅复核 CR-028（`2fa6857..38cb559`，commit `38cb559`）对本 RFC 的窄 delta：`postmortemVoiceRequest` 的 `voicePool` 必填、`voicePack === null` 也 503（不再落旧 12 档 / 单声线）、路由统一传 `volcTtsVoicePool(env)`、对应测试与文档同步。Round 1 / Round 2 的端点契约、snapshot 映射、客户端队列 / 回退 / 接线不重审。评审时 HEAD `38cb559`，初始工作树 clean。
+
+**本轮实跑**：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` exit 0；`pnpm test` unit+client **138 files / 1373 tests passed**、meta **8 files / 43 tests passed**；定向 7 个 voice / isolation 测试文件 **61/61**（其中 `voice-postmortem-route.test.ts` 8 tests）；定向 Chromium e2e **3 passed（35.1s，含 postmortem.spec.ts）**；`trace-check.py` **0 failure(s) / 15 warning(s)**。完整探针表与恢复证据见 `REVIEW-RFC-030.md` Round 4 §6（同一 CR-028 delta）。
+
+### 1. RFC Adherence — PASS（一条非阻塞测试缺口，见下）
+
+| 受影响 AC | 「会红」证据 |
+|---|---|
+| 5 同局同席声线（含声线包不可用 → 503） | `tests/server/voice-postmortem-route.test.ts:107-162` 10 条 env 池下 8 个 `S_TEST_*` 互异、与对局 `voiceAssignmentsForGame` 一致；`:356-376` 缺省 / 2 项 / 重复列表 → 503 `TTS_UNAVAILABLE`、0 fetch。`src/server/voice/postmortem.ts:45-51` 的 `voicePool === null` 与 `voicePack === null` 均 503，不再有 `voiceProfileForPersona` 分支。**P8**（pool null 503→400）→ 1 failed；但 **P9**（voicePack null 503→400）→ 61/61 全绿，**该分支无测试（N-CR028-1）**。 |
+| 8 失败 / 0 fetch / 脱敏 | `tests/server/voice-postmortem-route.test.ts:303-355`：无 API key → 503 `TTS_UNAVAILABLE`、0 fetch；上游 500 / 超时 → 503 `TTS_ERROR` / `TTS_TIMEOUT`、key / 上游 body 不进响应 / console / stdout；`:356-376` 非法 env → 0 fetch。缺 `voicePack === null` 的直接用例，同 N-CR028-1。 |
+| 14 文档与状态 / 回归 | `trace-check.py` 0 FAIL；RFC-031 §3.2 / §5 / AC5 / AC8 / Q-031-6 已改为「无旧人格降级、voicePack null 也 503」；旧 14 条 AC 的 Round 1 结论仅在旧口径下成立，本轮不重审其全量。定向 e2e postmortem 仍通过，`VoiceStage` / 客户端调用链未改。 |
+
+说明：`routes/games.ts:448-467` 现在对 `/voice/postmortem` 统一传 `voicePool: volcTtsVoicePool()`，无 key / 非法列表时由 `postmortemVoiceRequest` 或 `synthesizeVoice` 返回 503、0 fetch；`postmortemVoiceRequest` 的 `voicePool` 字段在类型上必填（`postmortem.ts:22`），缺 voicePool 的旧调用会 typecheck 失败。客户端 diff 未触 `postmortem-voice.ts` / `PostmortemPanel.tsx`，既有回退链 / 队列 / 清理测试全量通过。
+
+### 2. RULES Compliance — PASS
+
+未改赛后状态机、snapshot、`GameRecord`、事件流、`VoiceStage`、VoiceGate / TurnGate 或客户端；仅从 snapshot 重建座位视图。SEC-8 的 key / 脱敏不变；RUL-21 / RUL-24 的「只读公开数据、云端只发 text / 声线 / instruction、声音不下发映射」不变。`trace-check.py` 0 FAIL。
+
+### 3. Security — PASS
+
+请求仍严格 `{ seat, text }`，声线 / env 仅服务端决定；非法配置 / 坏包只回固定 503，不含声线列表 / key；无新增客户端可见映射。`tests/server/voice-postmortem-route.test.ts:270-302` 的 seat / 文本 / extra-field 校验，`:303-355` 的 key / 上游 body 隔离全量通过；`VOLC_TTS_VOICE_IDS` 真实值未打印、未入库。
+
+### 4. Performance — PASS
+
+赛后请求仍是 O(座位数) 的确定性抽样 + 一次 `synthesizeVoice`（同 seat / text 命中缓存）；非法配置 / 坏包在 fetch 前返回。删除本地 provider 不增加路径；无新 I/O、轮询、心跳或状态。
+
+### 5. Maintainability — PASS（一条共享非阻塞）
+
+`PostmortemVoiceInput.voicePool` 必填、`null` 明确为 503，与对局路由用同一个 `volcTtsVoicePool(env)`；删除 `voiceProfileForPersona` / 旧 12 档后 `postmortem.ts` 只剩 snapshot → 抽声线 → `voiceDirection(POSTMORTEM)` 一条链，类型与测试均清理干净。共享缺口 **N-CR028-1**（`voicePack === null` 的 503 分支无测试，P9 改状态仍全绿）和 **N-CR028-2**（RFC-029 §3.2 CosyVoice 残留）见 `REVIEW-RFC-030.md` Round 4 §7；不影响本轮判定。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：CR-028 把赛后的 `voicePool` 收紧为必填 env 池、声线包为 null 时也 503，不再有旧 12 档 / 单声线 / 本地降级；合法 env 下仍与对局同局同席 10 抽 8，缺 key / 非法列表 → 503 且 0 fetch 的测试全绿，客户端回退链未改。门禁、全量测试、定向 e2e、trace-check 与探针通过；无阻塞，只有一条 `voicePack === null` 的窄分支缺回归锁和共享的文档残留。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：按 N-CR028-1 补「坏包 / 空 `HOWL_VOICE_PACK_DIR` → 赛后 POST 503 `TTS_UNAVAILABLE`、0 fetch、`voiceTts=false`」用例；按 N-CR028-2 去掉 RFC-029 §3.2 的 CosyVoice 旧理由。
+- **状态**：RFC-031 → **Reviewed**。本轮只追加 Round 3 与状态行，未改源码、未 `git commit`。
