@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 import type { ReplaySnapshot } from '@shared/replay';
 
-import { speakAnnouncement } from '../voice';
+import { usePostmortemVoice, type PostmortemVoiceAudio } from './postmortem-voice';
 import { PostmortemHistory, PostmortemResult, PostmortemVoting } from './PostmortemStages';
 import { PostmortemTurn } from './PostmortemTurn';
 
@@ -18,6 +18,7 @@ export function PostmortemPanel({
   playerSeat,
   ask,
   voiceEnabled = true,
+  voiceAudio,
   embedded = false,
   onEntries,
 }: {
@@ -25,6 +26,7 @@ export function PostmortemPanel({
   playerSeat: number;
   ask: (body: PostmortemRequest) => Promise<PostmortemResponse>;
   voiceEnabled?: boolean;
+  voiceAudio?: PostmortemVoiceAudio;
   embedded?: boolean;
   onEntries?: (entries: PostmortemEntry[]) => void;
 }) {
@@ -57,6 +59,7 @@ export function PostmortemPanel({
   const historyRef = useRef(history);
   historyRef.current = history;
   const reportedHistory = useRef(0);
+  const speakPostmortem = usePostmortemVoice(voiceEnabled, voiceAudio);
 
   useEffect(() => {
     if (onEntries === undefined || history.length <= reportedHistory.current) return;
@@ -283,12 +286,13 @@ export function PostmortemPanel({
     setSpeechDraft('');
   };
 
-  // 赛后拷问也走同一套浏览器语音：AI 问话与被问者回答都播报。
+  // RFC-031：赛后拷问也沿用同局同席的云端克隆声线；失败由 hook 回退浏览器语音。
+  // 触发时机与 seat 归属保持原样：pendingQuestion 用 asker，history 新 answer 用 target。
   useEffect(() => {
     if (!voiceEnabled || pendingQuestion === null) return;
     const text = `${pendingQuestion.seat} 号问 ${pendingQuestion.target} 号：${pendingQuestion.question}`;
-    speakAnnouncement(text, pendingQuestion.seat, window.speechSynthesis?.getVoices() ?? []);
-  }, [pendingQuestion, voiceEnabled]);
+    speakPostmortem(pendingQuestion.seat, text);
+  }, [pendingQuestion, voiceEnabled, speakPostmortem]);
 
   useEffect(() => {
     if (!voiceEnabled) return;
@@ -296,8 +300,8 @@ export function PostmortemPanel({
     const latest = history[history.length - 1];
     spokenHistory.current = history.length;
     if (latest === undefined) return;
-    speakAnnouncement(latest.answer, latest.target, window.speechSynthesis?.getVoices() ?? []);
-  }, [history, voiceEnabled]);
+    speakPostmortem(latest.target, latest.answer);
+  }, [history, voiceEnabled, speakPostmortem]);
 
   const label = (seat: number) => {
     const info = snapshot.seats.find((entry) => entry.seat === seat);

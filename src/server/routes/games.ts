@@ -25,7 +25,11 @@ import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { ReplaySnapshot } from '@shared/replay';
 import { nextActor, pendingForPhase, seatToSpeak } from '../orchestrator';
 import { isWithinLimit } from '../speech';
-import { answerPostmortem, PostmortemRequestSchema } from '../postmortem';
+import {
+  answerPostmortem,
+  PostmortemRequestSchema,
+  PostmortemVoiceRequestSchema,
+} from '../postmortem';
 import { resolveSession } from '../session';
 import { aiModesResponse, defaultAiMode } from '../ai-mode';
 import type { GameRecord, GameRegistry } from '../store/game-registry';
@@ -39,6 +43,7 @@ import {
   synthesizeVoice,
 } from '../voice/tts';
 import { voiceSynthesisRequest } from '../voice/request';
+import { postmortemVoiceRequest } from '../voice/postmortem';
 import { voiceIdForSeatInGame, type VoicePack } from '../voice/voice-pack';
 import { SEED_TTS_MAPPED_VOICE_IDS } from '../voice/volc-tts';
 
@@ -407,6 +412,65 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       const result = await synthesizeVoice(built.request, { cache: ttsCache });
       if (!result.ok) {
         // RFC-027 / RFC-030：TTS 超时与不可用统一回退 503，不泄露内部错误。
+        return reply.code(503).send({ error: result.code, message: result.message });
+      }
+      return reply
+        .header('content-type', result.contentType)
+        .header('cache-control', 'no-store')
+        .send(Buffer.from(result.audio));
+    },
+  );
+
+  // RFC-031：赛后拷问的 AI 问话 / 回答也沿用同局同席的云端克隆声线。
+  // 终局后 events 可能已释放，只从 snapshot 的座位视图算 voiceId；请求体只有
+  // {seat,text}（已公开台词），声线、演绎指令与 provider 全由服务端决定。
+  app.post<{ Params: { id: string } }>(
+    '/api/games/:id/voice/postmortem',
+    async (request, reply) => {
+      const { session } = await resolveSession(registry, request, reply, production);
+      const record = await registry.getGame(request.params.id);
+      if (record === undefined || !session.gameIds.includes(record.gameId)) {
+        return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
+      }
+      if (
+        record.status !== 'finished' ||
+        record.snapshot === undefined ||
+        record.snapshot === null
+      ) {
+        return reply.code(409).send({ error: 'NOT_FINISHED', message: '对局还没有结束' });
+      }
+
+      const parsed = PostmortemVoiceRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send(
+          validationError(
+            '赛后语音请求不合法',
+            parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`),
+          ),
+        );
+      }
+
+      const voiceProvider = resolveTtsProvider();
+      const built = postmortemVoiceRequest({
+        snapshot: record.snapshot as ReplaySnapshot,
+        gameId: record.gameId,
+        recordPlayerSeat: record.playerSeat,
+        seat: parsed.data.seat,
+        text: parsed.data.text,
+        voicePack,
+        provider: voiceProvider,
+      });
+      if (!built.ok) {
+        return reply.code(400).send(validationError(built.message, ['seat']));
+      }
+      if (voiceProvider === null) {
+        return reply.code(503).send({
+          error: 'TTS_UNAVAILABLE',
+          message: '语音引擎未配置，已回退文字',
+        });
+      }
+      const result = await synthesizeVoice(built.request, { cache: ttsCache });
+      if (!result.ok) {
         return reply.code(503).send({ error: result.code, message: result.message });
       }
       return reply

@@ -141,3 +141,10 @@ tests/client/postmortem.test.tsx
 以上改动在 `main` 的本轮修复提交（`fix(rfc-023): close Round 1 postmortem review blockers`）。
 
 **Round 2 复核（2026-12-17）**：B1–B5 全部闭合、无新阻塞；RFC-023 Status → `Reviewed`。证据见 `reviews/REVIEW-RFC-023.md` Round 2。
+
+## 9. CR-026 后续（2026-12-18 · 赛后问答语音）
+
+按 [`CHANGE-REQUEST-026`](../changes/CHANGE-REQUEST-026.md)，赛后拷问的 AI 问话与回答语音改由
+[`RFC-031`](RFC-031-postmortem-cloud-voice.md) 接入同局同席 Seed TTS 3.0 云端克隆声线；失败 /
+自动播放被拒仍回退浏览器语音。**本 RFC 的 9 条 AC 与 `Reviewed` 状态不变**；赛后拷问的
+状态机、文本、投票、感想不改。新增语音验收全部归 RFC-031。

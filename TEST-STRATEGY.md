@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.48 · 来源 `PRD.md` v0.14 / `FEATURES.md` v1.8 / `RULES.md` v1.17 / `RFCS.md` v2.262 · 最后更新 2026-12-18
+> 版本 v1.49 · 来源 `PRD.md` v0.15 / `FEATURES.md` v1.9 / `RULES.md` v1.17 / `RFCS.md` v2.264 · 最后更新 2026-12-18
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -141,9 +141,10 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-027 AI 发言真人声线与人格语境演绎 | 8 | 9 | 1 |
 | RFC-029 内置真人参考音频声线包（RFC-027 里程碑 B） | 14 | 14 | 1 |
 | RFC-030 火山引擎 Seed TTS 3.0 云端语音 provider | 9 | 9 | 0 |
-| **合计** | **396** | **319** | **8** |
+| RFC-031 赛后拷问沿用云端克隆声线 | 14 | 14 | 0 |
+| **合计** | **410** | **333** | **8** |
 
-**覆盖率**：396 / 396 条验收标准都有对应的测试行（按逐节表格重算；v1.48 按 CR-025 §9 更新声线池口径，AC 数不变：仍 396 / 319 / 8）。2026-12-18 起 10 条 Seed TTS 3.0 复刻声线已全部成功并映射至 `vpack-01`…`vpack-10`，云端每局从 10 条中抽 8 条互异（同局稳定、无重复），F65 AC2 的原「20 条映射未完成 / 单声线兜底」缺口已关闭；`vpack-11`…`vpack-20` 只用于本地 20 条声线包。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
+**覆盖率**：410 / 410 条验收标准都有对应的测试行（按逐节表格重算；v1.49 按 CR-026 新增 `## RFC-031` 14 条 AC / 14 行，原有 396 / 319 / 8 口径不变）。2026-12-18 起 10 条 Seed TTS 3.0 复刻声线已全部成功并映射至 `vpack-01`…`vpack-10`，云端每局从 10 条中抽 8 条互异（同局稳定、无重复），F65 AC2 的原「20 条映射未完成 / 单声线兜底」缺口已关闭；`vpack-11`…`vpack-20` 只用于本地 20 条声线包。RFC-028 仍是无验收标准与测试小节的 Planned 占位，未计入本表，开工前另补。
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -877,3 +878,27 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 9 | 文档/状态核对：`python3 .dsh/skills/manage-changes/scripts/trace-check.py .`（0 FAIL）；本轮 `rg` 对照 PRD v0.14 / FEATURES v1.8 / RULES v1.17 / RFC-027 / RFC-029 / RFC-030 / RFCS v2.262 / TEST-STRATEGY v1.48 写同一「云端 10 条复刻声线抽 8 / 本地 20 条包抽 8」口径，无未完成缺口；`reviews/` 无修改 | docs | existing | Should |
 
 **测试数据与替身**：全部用 fake `fetchImpl` 或 `globalThis.fetch` stub 返回 `Response`（`ReadableStream` 分块 JSONL）；`afterEach` 还原 `vi.stubEnv` / `vi.stubGlobal`，绝不读取真实 `VOLC_TTS_API_KEY`、不发网络。用来锁定 `X-Api-Key`、body 与字节拼接的字符串都是测试专用假值（如 `test-key-…`），不得来自 `.env`。前置：RFC-025 / RFC-027 / RFC-029 均已 `Implemented`（CR-025 后待 reviewer）；本轮不启动独立评审、不改 `reviews/`。
+
+
+## RFC-031: 赛后拷问沿用云端克隆声线
+
+> v1.49（按 CR-026 新增；计划先于实现写入）：14 条 AC / 14 行，全部 `existing`；F58 为 Must、F65 为 Should。默认云端走 Seed TTS 3.0 的同一局同席映射；全部用 fake fetch / fake Audio / fake speechSynthesis，不发真网络、不读真实 key。客户端成功时不调 `speechSynthesis`，失败/自动播放被拒回退浏览器语音；队列串行、卸载清理。赛后只读 `record.snapshot`（`record.events` 可已释放），不挂 `VoiceStage`。
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/server/voice-postmortem-route.test.ts`：`POST /api/games/:id/voice/postmortem` 严格只收 `{seat,text}`（带 `voiceId` 额外字段 400）；200 返回 `audio/mpeg` + `cache-control:no-store` + 拼接后的音频字节；响应体不含 voiceId / key | integration | existing | Must |
+| 2 | 同文件：不存在 / 别的会话 404；未结束 409；finished 但无 snapshot 409；成功 / 失败前后 `GameRecord` 深度相等（events / snapshot 不改）；不写状态、不调 `voiceStatus` | integration | existing | Must |
+| 3 | 同文件：seat=玩家座 → 400；seat 0 / 99 / 缺失 → 400；`snapshot.playerSeat` 缺失时用 `record.playerSeat` 判玩家座（仍 400）；合法 AI 席 200 | integration | existing | Must |
+| 4 | 同文件：空白 / 空 text → 400；1001 字符 → 400；1000 字符 → 200；trim 后合格；错误 400 不调 fetch | integration | existing | Must |
+| 5 | 同文件：真实 voice-pack，snapshot 座位视图（`isPlayer = seat === effectivePlayerSeat`）的 `voiceAssignmentsForGame(..., SEED_TTS_MAPPED_VOICE_IDS)` 8 抽 8 与游戏内 state 8 抽 8 完全一致；8 个请求 URL 的 `S_` 互异、全在 10 条映射、不落到 `VOLC_TTS_VOICE_ID` 单声线；同席重复仍同一 S_ | integration | existing | Must |
+| 6 | 同文件：`record.events=[]`（已释放）仍 200；snapshot 无 `playerSeat` 时回退 `record.playerSeat` 且映射仍一致；spy `registry.stateOf` 不被调用；不读事件流 / 不 replay | integration | existing | Must |
+| 7 | 同文件：fake fetch 捕获上游 URL/体/头；instruction 等于 `voiceDirection({personaId, phase:'POSTMORTEM'})`，含「放松自然」与人格 tone 且无 claim；`voice_settings.instructions[0]` 一致；text / `X-Api-Key` 正确；无额外请求字段 | server | existing | Should |
+| 8 | 同文件：同 seat/text 第二次命中 ttsCache 不再 fetch；换 text 再 fetch；provider 未配置 / 上游非 2xx / 超时 → 503 `TTS_UNAVAILABLE` / `TTS_ERROR` / `TTS_TIMEOUT`；响应、console / stdout 不含 `VOLC_TTS_API_KEY` 与上游回显；未配置时不发 fetch | integration + security | existing | Should |
+| 9 | `tests/client/postmortem-voice.test.tsx`：`pendingQuestion` 触发 `voiceAudio(asker, 'N 号问 M 号：…')`；history 新增 answer 触发 `voiceAudio(target, answer)`；`voiceEnabled=false` 两者都不请求不播 | client | existing | Must |
+| 10 | 同文件：`voiceAudio` 返回 Blob → 创建 `Audio`、`play()`、`onended` 推进；成功时 `window.speechSynthesis.speak` 零调用；未出现 object URL 泄漏 | client | existing | Must |
+| 11 | 同文件：未传 `voiceAudio`、returns null、promise reject、`audio.onerror`、`play()` 被 `NotAllowedError` 拒绝，都回退 `speakAnnouncement`（同文本、同 seat）；`voiceEnabled=false` 不播 | client | existing | Must |
+| 12 | 同文件：两条 history answer 串行（第一条未 `ended` 前只有 1 个 `Audio`）；第一条结束才播第二条；卸载（或 `voiceEnabled=false`）pause + revoke object URL、取消 speech、迟到 promise 不再 `new Audio`；不叠音 | client | existing | Must |
+| 13 | `tests/client/api.test.ts`：`voicePostmortemAudio` POST `/api/games/:id/voice/postmortem`，body 仅 `{seat,text}`，成功返回 Blob，非 2xx / 网络异常 null；`tests/client/postmortem-voice.test.tsx`：`ReplayPage` 的 `voicePostmortemAudio` 传到 `PostmortemPanel` 的 `voiceAudio`；`tests/client/postmortem-voice-app.test.tsx`：`App` 两处 `ReplayPage`（已释放局 / FINISHED）均传 `api.voicePostmortemAudio` 回调 | client + integration | existing | Must |
+| 14 | 文档/状态核对：`python3 .dsh/skills/manage-changes/scripts/trace-check.py .`（0 FAIL）；PRD v0.15 / FEATURES v1.9 / RULES v1.17 / RFC-031 / RFCS v2.264 / TEST-STRATEGY v1.49 / CR-026 同一口径；`reviews/` 不改、未启动 reviewer；既有 `postmortem.test.tsx` / `voice-stage.test.tsx` / voice server 测试全绿 | docs | existing | Should |
+
+**测试数据与替身**：`tests/server/voice-postmortem-route.test.ts` 用真实 `buildApp` + 真实 `voice-pack` 的确定性抽样，fake `fetch` 只返回最小 seed-TTS JSONL（`audio` + `final`）；key 用测试假值，不读 `.env`、不发网络；`afterEach` 还原 `vi.stubEnv` / `vi.stubGlobal`。客户端用 fake `Audio` / `URL.createObjectURL` / `speechSynthesis` / `SpeechSynthesisUtterance`；断言成功调用 `voiceAudio` 时 `speak` 0 次，回退时同 text / 同 seat。前置：RFC-023 / 025 / 027 / 029 / 030 均 `Reviewed`；本轮不启动独立评审。

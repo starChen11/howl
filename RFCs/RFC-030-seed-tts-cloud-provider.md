@@ -404,3 +404,10 @@ model_type 5），并决定「总共 10 条云端声线，每局 8 AI 抽 8 不�
   `RFCs/RFC-029-voice-reference-profiles.md`、`RFCs/RFC-030-seed-tts-cloud-provider.md`、
   `RFCS.md`、`changes/CHANGE-REQUEST-025.md`、`.env.example`、`services/voice/README.md`；
   提交在 branch `main`（本次提交）。
+
+## 13. CR-026 后续（2026-12-18 · 赛后拷问复用）
+
+赛后拷问的 AI 问话与回答复用本 RFC 的 Seed TTS 3.0 provider、10 条声线映射、缓存与
+503 脱敏；专用端点、snapshot 声线视图与客户端队列 / 回退由
+[`RFC-031`](RFC-031-postmortem-cloud-voice.md) 定义与验收。**本 RFC 的 9 条 AC 与
+`Reviewed` 状态不变**。

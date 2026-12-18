@@ -252,6 +252,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     (body: PostmortemRequest) => api.postmortem(gameId, body),
     [api, gameId],
   );
+  const voicePostmortemAudio = useCallback(
+    (seat: number, text: string) => api.voicePostmortemAudio(gameId, seat, text),
+    [api, gameId],
+  );
 
   const restart = useCallback(() => {
     // 已释放局的 view 是 null，但快照里仍保有开局时的 aiMode（RFC-014 §2.5）。
@@ -455,6 +459,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             onRestart={restart}
             restarting={restarting}
             voiceEnabled={voiceOn}
+            voicePostmortemAudio={voicePostmortemAudio}
             postmortem={postmortem}
             loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
             {...(replay.playerSeat === undefined ? {} : { playerSeat: replay.playerSeat })}
@@ -486,6 +491,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           snapshot={replay}
           playerSeat={view.view.self.seat}
           voiceEnabled={voiceOn}
+          voicePostmortemAudio={voicePostmortemAudio}
           postmortem={postmortem}
           loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
           restarting={restarting}

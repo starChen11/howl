@@ -134,7 +134,10 @@ describe('RFC-029 AC11 / AC12 · 无静态包路由、无上传/档案端点', (
     }
     // 合成路由仍存在（不是把整条语音路径也屏蔽了）。
     expect(routes).toContain('voice (POST)');
-    expect(routes).toContain('/synthesize (POST)');
+    // 新增 /voice/postmortem 后 printRoutes 会把 voice 分支展开成树（不再以 / 开头
+    // 的单行显示）；这里匹配节点名，避免依赖打印树的缩进/前缀形态（RFC-031）。
+    expect(routes).toMatch(/\bsynthesize \(POST\)/);
+    expect(routes).toMatch(/\bpostmortem \(POST\)/);
   });
 
   it('服务端没有注册 voice-pack 静态目录', () => {

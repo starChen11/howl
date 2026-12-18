@@ -27,3 +27,11 @@ export type PostmortemResponse =
   | { kind: 'answer'; text: string }
   | { kind: 'vote'; target: number }
   | { kind: 'speech'; text: string };
+
+/** RFC-031：赛后拷问的 AI 问话 / 回答语音。台词是已公开的模型输出，只限长不换声线。 */
+export const POSTMORTEM_VOICE_MAX_CHARS = 1000;
+
+export interface PostmortemVoiceRequest {
+  seat: number;
+  text: string;
+}

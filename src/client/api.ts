@@ -10,7 +10,11 @@ import { parseSseData, type StreamMessage } from '@shared/stream';
 import { TruthViewSchema, type TruthView } from '@shared/truth';
 import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { ReplaySnapshot } from '@shared/replay';
-import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
+import type {
+  PostmortemRequest,
+  PostmortemResponse,
+  PostmortemVoiceRequest,
+} from '@shared/postmortem';
 import type { AiMode } from '@shared/api';
 
 /**
@@ -99,6 +103,26 @@ export class ApiClient {
           credentials: 'same-origin',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ seq }),
+        },
+      );
+      if (!response.ok) return null;
+      return await response.blob();
+    } catch {
+      return null;
+    }
+  }
+
+  /** RFC-031：赛后拷问的 AI 问话 / 回答沿用同局声线；失败或旧服务端返回 null，调用方回退浏览器语音。 */
+  async voicePostmortemAudio(gameId: string, seat: number, text: string): Promise<Blob | null> {
+    const body: PostmortemVoiceRequest = { seat, text };
+    try {
+      const response = await this.fetchImpl(
+        `${this.baseUrl}/api/games/${gameId}/voice/postmortem`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
         },
       );
       if (!response.ok) return null;

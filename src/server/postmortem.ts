@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { ReplaySnapshot } from '@shared/replay';
+import { POSTMORTEM_VOICE_MAX_CHARS } from '@shared/postmortem';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 
 import { completeText, type CompleteTextFn } from './llm/complete-text';
@@ -67,6 +68,12 @@ export const PostmortemRequestSchema = z.discriminatedUnion('kind', [
     reason: z.string().max(500),
   }),
 ]);
+
+/** RFC-031：赛后语音只收公开台词与席位；voiceId / instruction 一律不从客户端读。 */
+export const PostmortemVoiceRequestSchema = z.strictObject({
+  seat: z.number().int().min(1).max(9),
+  text: z.string().trim().min(1).max(POSTMORTEM_VOICE_MAX_CHARS),
+});
 
 const ModelQuestionsSchema = z.array(
   z.object({

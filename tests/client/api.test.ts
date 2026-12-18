@@ -78,3 +78,40 @@ describe('RFC-027 · ApiClient.voiceAudio 真实响应接线', () => {
     expect(await failed.voiceAudio('g', 7)).toBeNull();
   });
 });
+
+describe('RFC-031 · ApiClient.voicePostmortemAudio 赛后语音接线', () => {
+  it('POST /voice/postmortem 只发 {seat,text}，成功返回 Blob；非 2xx / 网络异常返回 null', async () => {
+    let requestUrl = '';
+    let requestBody: unknown;
+    let requestInit: RequestInit | undefined;
+    const client = new ApiClient({
+      fetchImpl: (async (url: string, init?: RequestInit) => {
+        requestUrl = String(url);
+        requestInit = init;
+        requestBody = JSON.parse(String(init?.body));
+        return {
+          ok: true,
+          blob: async () => new Blob(['mp3-bytes'], { type: 'audio/mpeg' }),
+        } as unknown as Response;
+      }) as unknown as typeof fetch,
+    });
+    const blob = await client.voicePostmortemAudio('g', 2, '赛后已公开的台词');
+    expect(requestUrl).toContain('/api/games/g/voice/postmortem');
+    expect(requestInit?.method).toBe('POST');
+    expect(requestInit?.credentials).toBe('same-origin');
+    expect(requestBody).toEqual({ seat: 2, text: '赛后已公开的台词' });
+    expect(await blob?.text()).toBe('mp3-bytes');
+
+    const failed = new ApiClient({
+      fetchImpl: (async () => ({ ok: false }) as unknown as Response) as unknown as typeof fetch,
+    });
+    expect(await failed.voicePostmortemAudio('g', 2, '失败时返回 null')).toBeNull();
+
+    const offline = new ApiClient({
+      fetchImpl: (async () => {
+        throw new Error('network down');
+      }) as unknown as typeof fetch,
+    });
+    expect(await offline.voicePostmortemAudio('g', 2, '异常时返回 null')).toBeNull();
+  });
+});

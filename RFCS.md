@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.263 · 来源 `PRD.md` v0.14 / `FEATURES.md` v1.8 / `RULES.md` v1.17 · 最后更新 2026-12-18
+> 版本 v2.264 · 来源 `PRD.md` v0.15 / `FEATURES.md` v1.9 / `RULES.md` v1.17 · 最后更新 2026-12-18
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -69,8 +69,9 @@
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
+| [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Implemented |
 
-**复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 15、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 30 个 RFC。
+**复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 16、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 31 个 RFC。
 
 > 2026-12-17 CR-024：RFC-027 里程碑 B 口径改为项目内置真人参考音频声线包；B 的全部验收归 RFC-029（§8 AC1–AC14）。RFC-027 回到仅含已实现 A 阶段事实的 Reviewed 口径（§4 AC2 / AC6 不含 B；§3.6 只留 B 的接口背景），Status → `Implemented`（待复核）；RFC-029 仍 `Planned` 且 `Depends on: RFC-025, RFC-027`，前置已满足。
 > Round 7 窄复核（§8.133，C-297 / C-298）后按 lead 裁决收口：B 验收只归 RFC-029，RFC-027 从 `Changes requested` → `Implemented`，前置环解除；详见 §8.134。
@@ -79,6 +80,7 @@
 > 2026-12-17 RFC-030 Round 1 首次评审：**RFC-030 → `Reviewed`**（仅 RFC-030 的 9 条 AC，按 CR-025 的缩放口径；**F65 AC2 互异声线仍因 20 条映射未补齐而未验收，不因 RFC-030 Reviewed 而关闭**）。F65 仍未全部完成；详见 §8.139 与 [`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md)。
 > 2026-12-18 CR-025 §9 后续：10 条复刻声线映射补齐（`vpack-01`…`vpack-10` → `S_*`）；云端每局从 10 条已映射声线中抽 8 条互异（同局稳定、无重复），不抽 `vpack-11`…`vpack-20`、不再回退 `VOLC_TTS_VOICE_ID` 单声线；本地 fallback 仍 20 抽 8。RFC-029 / RFC-030 的验收口径改变：`Spec changed` → 本轮 **Implemented**（待 reviewer）；RFC-027 AC 未变，仍 **Implemented**。F65 AC2 原缺口关闭；详见 §8.140 与 CR-025 §9。
 > 2026-12-18 RFC-027 Round 9 / RFC-029 Round 2 / RFC-030 Round 2 窄复核：只复核 `62b53b8..6f35b29` 的 10 条复刻声线映射 + 云端 10 抽 8 delta；无阻塞，三者 Status → `Reviewed`；F65 AC2 原缺口按 CR-025 §9 新口径关闭；详见 §8.141 与三份 `reviews/` Round。
+> 2026-12-18 CR-026：用户报障赛后拷问的声线不是克隆人声；根因是 `PostmortemPanel` 仍直接 `speakAnnouncement` 且复盘页未挂 `VoiceStage`。新增 **RFC-031**（F58 / F65，依赖 023/025/027/029/030 均 Reviewed，Status → `Implemented` 待 reviewer）：`POST /api/games/:id/voice/postmortem` 只收 `{seat,text}`，从 `record.snapshot` 重建同局同席声线映射、`voiceDirection` POSTMORTEM 语气、复用 `synthesizeVoice` / 缓存；客户端保留原两个触发点，云端优先、失败/自动播放被拒回退浏览器语音，串行队列 + 清理。不改 VoiceStage / 轮次门闸 / 游戏状态；详见 §8.142。
 
 ---
 
@@ -108,14 +110,15 @@
 | RFC-020 | 004 | — |
 | RFC-021 | 012, 018, 019, 020 | — |
 | RFC-022 | 002, 003, 004, 006, 007, 012, 014, 020, 021 | — |
-| RFC-023 | 014, 022 | — |
+| RFC-023 | 014, 022 | 031 |
 | RFC-024 | 004, 022 | — |
-| RFC-025 | 011, 012, 018 | 027, 028, 029 |
+| RFC-025 | 011, 012, 018 | 027, 028, 029, 031 |
 | RFC-026 | — | — |
-| RFC-027 | 025 | 029, 030 |
+| RFC-027 | 025 | 029, 030, 031 |
 | RFC-028 | 025 | — |
-| RFC-029 | 025, 027 | 030 |
-| RFC-030 | 025, 027, 029 | — |
+| RFC-029 | 025, 027 | 030, 031 |
+| RFC-030 | 025, 027, 029 | 031 |
+| RFC-031 | 023, 025, 027, 029, 030 | — |
 
 **可并行分支**（顺序实现时无意义，多人协作有用）：
 
@@ -1951,10 +1954,50 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 > 由独立 reviewer 按 lead 指令只复核 `62b53b8..6f35b29` 的 delta（10 条 Seed TTS 3.0 复刻声线映射、`SEED_TTS_MAPPED_VOICE_IDS` 云端池、路由 10 抽 8、本地 20 条不变、文档同步）；Round 1–8 已闭合项不重查。门禁 typecheck / lint / format:check / build exit 0；`pnpm test` unit+client **135 files / 1345 tests** + meta **9 files / 50 tests**；`pnpm test:e2e` **23 passed（4.7m）**；selfplay 1 局 exit 0；trace-check **0 FAIL / 14 WARN**。**无阻塞 → RFC-027 / RFC-029 / RFC-030 全部 `Reviewed`**。映射精确且 10 个 `S_` 互异；云端每局 8 席 `vpack` 与映射后 8 个 `S_` 声线互异、同局固定、跨局可换、不抽 `vpack-11`…`vpack-20` 且不落 `VOLC_TTS_VOICE_ID` 单声线；本地 fallback 仍 20 抽 8、旧 12 档不变。P1–P6 变异打红（路由忽略 10 条池 / 映射撞值 / 全席同声 / 同局不稳 / 跨局不变 / local 误用 10 条池），D1–D2 诊断绿：新 `availableIds` 的过滤·去重·不足池抛错无直接测试（非阻塞）。真实 API 冒烟只作证据（2026-12-18 仅 `vpack-02 → S_HDSEHLzo2` 一条 HTTP 200，非自动门禁）；F65 AC2 原缺口按 CR-025 §9 新口径关闭。非阻塞：RFC-029 Q-029-3 的「20 抽 8」旧措辞待限定到本地 fallback、旧 N1（提交用例仅 playerSeat=1）未重开。详见 [`reviews/REVIEW-RFC-027.md`](reviews/REVIEW-RFC-027.md) Round 9、[`reviews/REVIEW-RFC-029.md`](reviews/REVIEW-RFC-029.md) Round 2、[`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md) Round 2。
 
+### 8.142 CR-026：赛后拷问沿用云端克隆声线（RFC-031，2026-12-18）
+
+> 按 lead 转达的用户报障（赛后复盘听到的不是克隆人声）：**systematic debugging** 确认根因是
+> `PostmortemPanel` 两处 `useEffect` 仍直接 `speakAnnouncement`，`ReplayPage` 没挂
+> `VoiceStage`，`ApiClient.voiceAudio(gameId,seq)` 又只能按可见事件 seq 合成（赛后问答不在
+> 事件流里，终局释放后 `record.events` 可能为空）。用户决定让赛后的 AI 问话（asker）与回答
+> （target）也沿用同局同席的 Seed TTS 3.0 云端克隆声线；新建 `CHANGE-REQUEST-026`（Accepted）
+> 与 **RFC-031**（F58 / F65，依赖 RFC-023 / 025 / 027 / 029 / 030，前置均 `Reviewed`）。
+>
+> **实现**：`POST /api/games/:id/voice/postmortem` 只收严格 `{seat,text}`（trim 后 1–1000 字），
+> session → finished + snapshot → AI seat 校验；`src/server/voice/postmortem.ts` 从
+> `snapshot.seats` + `snapshot.playerSeat ?? record.playerSeat` 构造
+> `voiceAssignmentsForGame` 座位视图（默认云端 `SEED_TTS_MAPPED_VOICE_IDS` 10 抽 8），
+> `voiceDirection({phase:'POSTMORTEM'})` 放松自然 + 人格语气，复用 `synthesizeVoice` /
+> 同一 `ttsCache`；200 `content-type` + `cache-control:no-store`，失败 503 脱敏、不写状态。
+> 客户端新增 `ApiClient.voicePostmortemAudio`、`usePostmortemVoice` 串行队列（卸载/禁用清理），
+> `PostmortemPanel` 原两个触发点不变，cloud Blob 优先、无回调/null/失败/自动播放被拒回退
+> `speakAnnouncement`；`ReplayPage` / `App` 两处分支接回调。`VoiceStage` / VoiceGate / TurnGate
+> / 游戏状态零改动。
+>
+> **测试**：先红后绿——实现前新客户端 2 files **10 failed / 8 passed**、服务端 **7 failed**；
+> 实现后新增 `tests/server/voice-postmortem-route.test.ts`（7）、
+> `tests/client/postmortem-voice.test.tsx`（13）、`tests/client/postmortem-voice-app.test.tsx`（2）、
+> `tests/client/api.test.ts` +1；覆盖 snapshot 8 抽 8 与游戏内一致 / released record /
+> playerSeat 回退 / 错 seat / 非 finished / 超长 / 鉴权 / 503 / key 不泄露 / 缓存 / 不改记录 /
+> 成功不调 speechSynthesis / null 等回退 / 队列与清理。`tests/security/voice-pack-isolation.test.ts`
+> 仅适配 `printRoutes` 树形格式。
+>
+> **文档与状态**：PRD v0.15（FR-42 / FR-49 / 新 D60）、FEATURES v1.9（F58 AC6 / F65 AC1）、
+> TEST-STRATEGY v1.49（新增 `## RFC-031` 14 AC / 14 行，总览 410 / 333 / 8）、RFC-023 / RFC-030
+> 仅补 CR-026 指针（AC 与 Reviewed 不变）、CR-026；`RULES.md` 无需改（SEC-1/5/8、RUL-21/24 已覆盖）。
+> **状态**：RFC-031 → `Implemented`（等 reviewer），未改 `reviews/`、未启动评审。
+>
+> **验证（2026-12-18 本机实跑）**：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` exit 0；
+> `pnpm test` unit+client **138 files / 1368 tests passed**、meta **9 files / 50 tests passed**；
+> 定向 e2e（postmortem + voice + voice-tts，chromium）**3 passed**；
+> `python3 .dsh/skills/manage-changes/scripts/trace-check.py .` → **0 FAIL / 16 WARN**
+> （新增 F58 / F65 split 与 RFC-031 implemented 未 reviewer 的格式 warning）。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-18 | v2.264 | 按 CR-026 新增 RFC-031（F58 / F65，Implemented 等 reviewer）：`POST /api/games/:id/voice/postmortem` 只收 `{seat,text}`，从 `snapshot` 重建同局同席 10 抽 8 映射、POSTMORTEM 语气、复用 `synthesizeVoice` / 缓存 / 503；客户端 `voicePostmortemAudio` + 串行队列 + 浏览器语音回退，App / ReplayPage 接线，VoiceStage / 门闸零改；PRD v0.15（D60）/ FEATURES v1.9 / TEST-STRATEGY v1.49（410 / 333 / 8）；门禁 typecheck / lint / format exit 0、unit+client 138 / 1368、meta 9 / 50、trace-check 0 FAIL / 16 WARN；未启动 reviewer |
 | 2026-12-18 | v2.263 | RFC-027 Round 9 / RFC-029 Round 2 / RFC-030 Round 2 窄复核（Status → `Reviewed`）：只复核 `62b53b8..6f35b29` 的 CR-025 §9 delta（10 条复刻声线映射 + 云端 10 抽 8）；门禁 typecheck / lint / format:check / build exit 0，unit+client 135 / 1345、meta 9 / 50、e2e 23 passed、selfplay 1 局、trace-check 0 FAIL / 14 WARN；P1–P6 打红、D1–D2 诊断绿；F65 AC2 原缺口关闭；详见 §8.141 |
 | 2026-12-18 | v2.262 | CR-025 §9 后续：10 条复刻声线映射填表（`vpack-01`…`vpack-10` → `S_*`），新增 `SEED_TTS_MAPPED_VOICE_IDS` 云端池；云端 10 抽 8 互异（同局稳定）、不再抽 `vpack-11`…`vpack-20` 或回退单声线；本地 fallback 仍 20 抽 8；PRD v0.14（D59）/ FEATURES v1.8 / RULES v1.17 / TEST-STRATEGY v1.48；RFC-029 / RFC-030 `Spec changed` → Implemented（待 reviewer），RFC-027 仍 Implemented；门禁 typecheck/lint/format 0、unit+client 135/1345、meta 9/50、trace-check 0 FAIL / 14 WARN；真实 vpack-02 → `S_HDSEHLzo2` HTTP 200 `audio/mpeg` 24621B 839ms；未改 reviews |
 | 2026-12-17 | v2.261 | RFC-030 Round 1 首次评审（Status → `Reviewed`）：9 AC 按 CR-025 缩放口径通过（默认云端 / 官方契约 / JSONL 拼接 / 超时 503 / 缓存 / key 隔离 / 映射缺口 / 本地 fallback / 文档）；M1–M11 打红，D1/D3/D4/D5 暴露 4 个非阻塞测试缺口 + N5/N6；**F65 AC2 互异声线仍因 20 条映射未补齐而未验收，不因 Reviewed 关闭**；e2e 两次环境超时如实记录；详见 [`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md) Round 1 |

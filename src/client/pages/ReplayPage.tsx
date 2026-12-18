@@ -11,6 +11,7 @@ import { PerspectiveFilter } from '../components/PerspectiveFilter';
 import { ThoughtCard } from '../components/ThoughtCard';
 import { Timeline } from '../components/Timeline';
 import { PostmortemPanel, type PostmortemEntry } from '../components/PostmortemPanel';
+import type { PostmortemVoiceAudio } from '../components/postmortem-voice';
 import { eventTypeLabel } from '../replay-labels';
 
 type Panel = 'seats' | 'perspective' | 'timeline' | 'thoughts' | null;
@@ -26,6 +27,7 @@ export interface ReplayPageProps {
   postmortem?: (body: PostmortemRequest) => Promise<PostmortemResponse>;
   playerSeat?: number;
   voiceEnabled?: boolean;
+  voicePostmortemAudio?: PostmortemVoiceAudio;
 }
 
 function whenLabel(seq: number, timeline: ReplaySnapshot['timeline']): string {
@@ -50,6 +52,7 @@ export function ReplayPage({
   postmortem,
   playerSeat,
   voiceEnabled = false,
+  voicePostmortemAudio,
 }: ReplayPageProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [postmortemStarted, setPostmortemStarted] = useState(false);
@@ -212,6 +215,9 @@ export function ReplayPage({
                   playerSeat={playerSeat}
                   ask={postmortem}
                   voiceEnabled={voiceEnabled}
+                  {...(voicePostmortemAudio === undefined
+                    ? {}
+                    : { voiceAudio: voicePostmortemAudio })}
                   embedded
                   onEntries={(entries) =>
                     setPostmortemEntries((previous) => [...previous, ...entries])

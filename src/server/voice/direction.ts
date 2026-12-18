@@ -24,6 +24,7 @@ const PHASE_DIRECTION: Record<string, string> = {
   DAY_SHERIFF_WITHDRAW: '退水表态：平静说明，不抢戏',
   DAY_BADGE_TRANSFER: '交警徽：郑重、简短，有托付感',
   DAY_SHERIFF_ORDER: '定发言顺序：清楚、有主持感',
+  POSTMORTEM: '赛后拷问：放松自然，像私下聊天，语速平和，不端着',
 };
 
 export interface VoiceDirectionInput {
