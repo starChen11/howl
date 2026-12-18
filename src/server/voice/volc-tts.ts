@@ -8,6 +8,7 @@
  * 只由服务端调用；VOLC_TTS_API_KEY 只放 X-Api-Key，不写日志、不进错误消息。
  */
 import type { TtsRequest, TtsResult } from './tts';
+import type { VoicePackId } from './voice-pack';
 
 export const SEED_TTS_BASE_URL = 'https://voice.cn-beijing.volces.com';
 export const SEED_TTS_DEFAULT_MODEL = 'doubao-seed-tts-3.0';
@@ -18,13 +19,38 @@ export const SEED_TTS_OUTPUT_FORMAT = {
 } as const;
 
 /**
- * TODO(CR-025 / RFC-030): 20 条 vpack-NN → Seed TTS 3.0 声线 ID 的映射**尚未提供**。
- *
- * 本表现在故意为空：所有 `vpack-NN` 都回退 `VOLC_TTS_VOICE_ID`，整局只有一条声线，
- * 因此 F65 AC2「8 个 AI 彼此可区分的声线」**尚未验收**。补映射时逐条填写，并用
- * 「8 席互异」断言锁住；不要用同一个 ID 填满 20 条来冒充完成。
+ * 2026-12-18 CR-025 后续：10 条 Seed TTS 3.0 复刻声线全部成功
+ * （voice_clone HTTP 200、status 2、model_type 5）。这里就是**云端可用声线池**：
+ * 每局 8 个 AI 只从这 10 条里抽 8 条互异，不能抽到未映射的 vpack-11..20 再回退同一
+ * `VOLC_TTS_VOICE_ID`。本地 fallback 仍用 RFC-029 的 20 条内置参考声线包。
  */
-export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
+export const SEED_TTS_MAPPED_VOICE_IDS = [
+  'vpack-01',
+  'vpack-02',
+  'vpack-03',
+  'vpack-04',
+  'vpack-05',
+  'vpack-06',
+  'vpack-07',
+  'vpack-08',
+  'vpack-09',
+  'vpack-10',
+] as const satisfies readonly VoicePackId[];
+
+export type SeedTtsMappedVoiceId = (typeof SEED_TTS_MAPPED_VOICE_IDS)[number];
+
+export const SEED_TTS_VOICE_MAP = {
+  'vpack-01': 'S_ZWdFHLzo2',
+  'vpack-02': 'S_HDSEHLzo2',
+  'vpack-03': 'S_lgwEHLzo2',
+  'vpack-04': 'S_f9eEHLzo2',
+  'vpack-05': 'S_tm1EHLzo2',
+  'vpack-06': 'S_TLRDHLzo2',
+  'vpack-07': 'S_VMBDHLzo2',
+  'vpack-08': 'S_1SmDHLzo2',
+  'vpack-09': 'S_ZO5DHLzo2',
+  'vpack-10': 'S_1MLBHLzo2',
+} as const satisfies Readonly<Record<SeedTtsMappedVoiceId, string>>;
 
 export interface SeedTtsOptions {
   env?: NodeJS.ProcessEnv;
@@ -36,7 +62,7 @@ export function seedTtsModel(env: NodeJS.ProcessEnv = process.env): string {
   return (env.VOLC_TTS_MODEL ?? '').trim() || SEED_TTS_DEFAULT_MODEL;
 }
 
-/** 先查 20 条声线映射（当前为空）；未命中则回退固定的 VOLC_TTS_VOICE_ID。 */
+/** 先查 10 条已复刻声线映射；仅直接传入未映射 voiceId 时回退 VOLC_TTS_VOICE_ID。 */
 export function resolveSeedTtsVoiceId(
   voiceId: string,
   env: NodeJS.ProcessEnv = process.env,

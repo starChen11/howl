@@ -33,9 +33,9 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 - 语音关闭、TTS 超时/失败/离线必须回退；播放不能卡住规则推进（RFC-025 的 VoiceGate / 15 秒心跳 / `off`）。
 - 原始音频、参考样本、转写不进事件流、不进 LLM 上下文（RUL-24）。
 - 本轮不做玩家语音输入的模型替换、不做实时语音房、不做任意人物换声（voice conversion）。
-- 2026-12-17 起默认云端 provider（Seed TTS 3.0）与 20 条 vpack→Seed 声线映射归 RFC-030；
-  本 RFC 只保留本地 MLX developer fallback 的 A 阶段事实，不验收云端路径，也不声称
-  20 条不同声线已完成。
+- 2026-12-17 起默认云端 provider（Seed TTS 3.0）归 RFC-030；2026-12-18 起 10 条复刻声线
+  已映射（`vpack-01`…`vpack-10`），云端每局从这 10 条中抽 8 条互异。本 RFC 只保留本地
+  MLX developer fallback 的 A 阶段事实，不验收云端路径。
 
 ## 3. 设计
 
@@ -78,7 +78,8 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
   里程碑 B 的 `voiceId` 接线与验收见 RFC-029；本节只记 A 阶段已实现的 `voice-<persona>` 入口。
   **CR-025 起**：`synthesizeVoice` 默认走 RFC-030 的 Seed TTS 3.0 云端并返回
   `audio/mpeg`；只有显式本地 fallback 才调 sidecar 返回 `audio/wav`。这里的
-  `voice-<persona>` 入口只适用该本地 fallback；云端用 vpack→Seed 声线回退，见 RFC-030 §7。
+  `voice-<persona>` 入口只适用该本地 fallback；云端用 10 条已复刻声线的映射池（10 抽 8），
+  见 RFC-030 §7。
 - sidecar 离线/超时 → `503`（带明确 code），客户端回退浏览器语音或纯文字；不影响事件流/状态。
 - 不缓存参考音频到事件流；音频只在内存/短期磁盘缓存（按 content hash）。
 
@@ -209,3 +210,11 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
   CR-025 收口回 Implemented（待复核）。
 - 本轮未改本地 sidecar 代码路径；旧测试仅显式指定 provider 以隔离环境。新增云端
   provider 与证据见 RFC-030 §12。不启动独立评审、不改 `reviews/` 结论。
+
+### 2026-12-18 CR-025 §9 后续：声线数量口径同步（不改验收标准）
+
+- 默认云端改用 10 条已复刻 Seed TTS 3.0 声线、每局 10 抽 8；本地 fallback 的 20 条内置包与
+  本 RFC 的 12 档本地路径不变。本 RFC §4 的验收标准（1–8，只针对本地 fallback）未变，
+  Status 保持 `Implemented`（CR-025 后待 reviewer）。
+- 仅同步 §1 / §2 / §3.4 中指向 RFC-030 的声线数量表述；云端验收归 RFC-030 §7 / §9。
+- 本轮不改 `reviews/` 已存在结论，不启动独立评审。

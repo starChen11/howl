@@ -9,6 +9,9 @@
 **收口**: 新增 RFC-030；RFC-027 / RFC-029 改成云端口径并同步验收归属，最终 Status 均为
 `Implemented`（待 reviewer）。**20 条 vpack→Seed 声线映射未完成，F65 AC2 互异声线未验收**
 
+> **2026-12-18 后续**：10 条 Seed TTS 3.0 复刻声线映射已补齐；云端改为每局从 10 条中
+> 抽 8 条互异，本地 fallback 仍 20 抽 8；原缺口关闭，详见 §9。
+
 ## 1. 总结与建议
 
 2026-12-15 的 D55 选择本地开源 CosyVoice 3（后由 MLX 8-bit 运行），理由之一是「本地跑可
@@ -207,3 +210,91 @@ RULES、RFC-027、RFC-029、RFCS、TEST-STRATEGY、`.env.example` / sidecar READ
 - **未完成（显式缺口，不宣称全部 AC 通过）**：20 条 `vpack-NN` → Seed TTS 3.0 声线 ID
   映射未提供，`SEED_TTS_VOICE_MAP` 为空，云端全部回退 `VOLC_TTS_VOICE_ID` 单声线。
   **F65 AC2 的 8 席互异声线尚未验收**；后续补 20 条官方 voice ID、填表并新增互异断言。
+
+## 9. 2026-12-18 后续：10 条 Seed TTS 3.0 复刻声线补齐，云端改 10 抽 8
+
+**状态**: Accepted（用户决定，lead 转达）/ 本轮已实施
+**分类**: Feature Modification + Technical Change；Small；Should（F65 AC2）
+**Decision**: Accepted（替换 §7 Q-025-1 的临时 assumption）
+
+### 9.1 决定与映射
+
+用户 2026-12-18 确认 **10 条 Seed TTS 3.0 `voice_clone` 全部成功**（HTTP 200、status 2、
+model_type 5），并决定：**云端声线总数 10 条，每局 8 个 AI 从这 10 条里抽 8 条互不重复**。
+映射（用户提供，当前 `/tmp/voice-clone-map.json` 与代码一致）：
+
+| vpack | Seed voice ID |
+|---|---|
+| vpack-01 | S_ZWdFHLzo2 |
+| vpack-02 | S_HDSEHLzo2 |
+| vpack-03 | S_lgwEHLzo2 |
+| vpack-04 | S_f9eEHLzo2 |
+| vpack-05 | S_tm1EHLzo2 |
+| vpack-06 | S_TLRDHLzo2 |
+| vpack-07 | S_VMBDHLzo2 |
+| vpack-08 | S_1SmDHLzo2 |
+| vpack-09 | S_ZO5DHLzo2 |
+| vpack-10 | S_1MLBHLzo2 |
+
+**这替代了什么**：原 20 条 `vpack` 映射未补齐时，云端从 20 条里抽 8 再对未映射的
+`vpack-11`…`vpack-20` 回退 `VOLC_TTS_VOICE_ID` 单声线，导致同一局多席声音相同。新口径：
+`SEED_TTS_VOICE_MAP` 填入这 10 条，另有显式的云端可用列表 `SEED_TTS_MAPPED_VOICE_IDS`
+（`vpack-01`…`vpack-10`）；云端路由在 `resolveTtsProvider() === 'volc'` 时把它作为
+`availableIds` 传给 `voiceAssignmentsForGame` / `voiceIdForSeatInGame`，只从这 10 条里抽
+8 条互异。**本地 developer fallback 不传池，仍按原 20 条内置参考声线包抽 8**；
+`vpack-11`…`vpack-20` 在这里仍可被抽到。不新增 `vpack-11`…`vpack-20` 的云端映射、
+不在云端池里抽到它们、也不再以单声线为 8 席兜底。`resolveSeedTtsVoiceId` 的映射优先级
+不变；仅在直接传入未映射 voiceId 时仍走 `VOLC_TTS_VOICE_ID` 兼容兜底（正常云端抽样不会
+走到）。
+
+**冲突检查**：按 PRD > FEATURES > RULES > RFC 执行，不违反现有规则。D57 的「20 条抽 8」
+现在明确只用于本地 fallback，默认云端由新决策 D59 改为 10 条抽 8；D58 原来「20 条映射
+未补齐、单声线兜底」的缺口被 D59 关闭；RUL-24 同步为「云端只从 10 条已复刻并映射声线中
+抽 8；本地 fallback 仍 20 条」，未放宽参考音频/转写隔离与 SEC-8。旧 `reviews/` 结论不改，
+未启动独立评审。
+
+### 9.2 文档与状态同步
+
+| 文件 | 后续修改 |
+|---|---|
+| `PRD.md` | v0.13 → v0.14；FR-49 / FR-50 改为云端 10 条抽 8、本地 20 条抽 8；D57 / D58 补注；新增 **D59**；变更历史补 v0.14 |
+| `FEATURES.md` | v1.7 → v1.8；F65 AC2 改为「从 10 条已复刻并映射的 Seed 声线抽 8 条互异，不抽 11..20」、AC4 标明 20 条内置包是复刻来源与本地 fallback（本地仍 20 抽 8） |
+| `RULES.md` | v1.16 → v1.17；**RUL-24** 同步云端 10 条池抽 8 / 本地 20 条抽 8，删除「20 条映射补齐前单声线兜底、尚未验收」旧句 |
+| `RFCs/RFC-030-seed-tts-cloud-provider.md` | Status `Reviewed` →（scope）`Spec changed` → 本轮 **Implemented**（待 reviewer）；§1 / §2 / §3 / §4 / §7 / §8 / §9 AC7·AC9 / §10 Q-030-1 / §11 同步 10 条映射与 10 抽 8；§12 追加 2026-12-18 记录 |
+| `RFCs/RFC-029-voice-reference-profiles.md` | Status `Implemented` →（scope）`Spec changed` → 本轮 **Implemented**（待 reviewer）；§1 / §4.1–4.3 / §7 / §8 AC5·AC7 / Q-029-6 / §10 同步 10 条池，§11 追加后续记录 |
+| `RFCs/RFC-027-ai-voice-persona-delivery.md` | 仅同步 §1 / §2 / §3.4 指向 RFC-030 的声线数量表述；**AC 未变，Status 仍 Implemented**（CR-025 后待 reviewer），§6 追加说明 |
+| `RFCS.md` | v2.261 → v2.262；RFC-030 Status → Implemented；§2 新状态注记、§8.140、变更历史 v2.262 |
+| `TEST-STRATEGY.md` | v1.47 → v1.48；RFC-029 AC5 / AC7 与 RFC-030 AC2 / AC7 / AC9 的行同步 10 条映射与 10 抽 8；删旧空表缺口断言说明；AC 数不变 396 / 319 / 8 |
+| `.env.example`、`services/voice/README.md` | 说明 10 条已映射声线为云端池，`VOLC_TTS_VOICE_ID` 仅兼容兜底 |
+| `reviews/` | **不改**既有结论；未启动独立评审 |
+
+### 9.3 实现、测试与真实验证
+
+- **代码**：`src/server/voice/volc-tts.ts` 填入 10 条映射 + 新增 `SEED_TTS_MAPPED_VOICE_IDS`；
+  `src/server/voice/voice-pack.ts` 的 `voiceAssignmentsForGame` / `voiceIdForSeatInGame`
+  增加可选 `availableIds` 池参数（默认 20 条、过滤包内 ID、去重、池不足 8 抛错）；
+  `src/server/routes/games.ts` 在云端 provider 时传 10 条池，本地 fallback 不传；同一
+  `voiceProvider` 判断是否 503，行为不变。
+- **测试**：`tests/server/voice-seed-tts.test.ts` 删除「映射表故意为空」旧测试，新增 3 tests：
+  10 条映射精确且 10 个 `S_` 声线互异、多个 `gameId` 下云端 8 席 `vpack` 互异且都在 10
+  条内、映射后 8 个 `S_` 声线互异、同局稳定、跨局可换；本地默认仍 20 条抽 8。
+  `tests/server/voice-pack-route.test.ts` 新增云端 8 席整路由测试：8 个请求的 Seed voice
+  ID 互异都属于映射 10 条、不等于 `VOLC_TTS_VOICE_ID`，且选 20 条池会抽到未映射 vpack 的
+  `gameId` 证明路由确实传了 10 条池。`voice-synth-route.test.ts` / `voice-tts.test.ts`
+  的旧单声线 URL 期望改为 `S_ZWdFHLzo2` / 映射后的 S_ 声线。
+- **验证（2026-12-18 本机实跑）**：`pnpm typecheck` exit 0；`pnpm lint` exit 0；
+  `pnpm format:check` exit 0；`pnpm test` → unit+client **135 files / 1345 tests passed**
+  （改前 135 / 1342，新增 3 tests），meta **9 files / 50 tests passed**；
+  `python3 .dsh/skills/manage-changes/scripts/trace-check.py .` → 0 FAIL（warning 见 RFCS §8.140）。
+- **真实 API 冒烟（2026-12-18，非自动门禁，不输出 key）**：对 **vpack-02 → `S_HDSEHLzo2`**
+  调真实 Seed TTS 3.0，短句（`你好，我是二号，请听我说完。`，instruction `自然陈述，语速中等，吐字清楚。`）
+  → **HTTP 200**、`ok:true`、`contentType:'audio/mpeg'`、**24621 bytes**、前 3 字节
+  `49 44 33`（ID3）、**839ms**；请求 URL 的 voice 为 `S_HDSEHLzo2`，`urlMatchesMapped: true`，
+  结果不含 key、未打印 key。证据见 RFC-030 §12 的 2026-12-18 条。
+- **本轮修改的文件**：`src/server/voice/volc-tts.ts`、`src/server/voice/voice-pack.ts`、
+  `src/server/routes/games.ts`、`tests/server/voice-seed-tts.test.ts`、`tests/server/voice-tts.test.ts`、
+  `tests/server/voice-synth-route.test.ts`、`tests/server/voice-pack-route.test.ts`、`PRD.md`、
+  `FEATURES.md`、`RULES.md`、`TEST-STRATEGY.md`、`RFCs/RFC-027-ai-voice-persona-delivery.md`、
+  `RFCs/RFC-029-voice-reference-profiles.md`、`RFCs/RFC-030-seed-tts-cloud-provider.md`、
+  `RFCS.md`、`changes/CHANGE-REQUEST-025.md`、`.env.example`、`services/voice/README.md`；
+  提交在 branch `main`（本次提交）。

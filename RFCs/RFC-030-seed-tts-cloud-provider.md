@@ -4,7 +4,7 @@
 **Depends on**: RFC-025, RFC-027, RFC-029
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-2, SEC-5, SEC-8, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Reviewed
+**Status**: Implemented
 
 ---
 
@@ -25,10 +25,13 @@ Seed 声线 ID 与演绎指令会发往云端；参考音频、转写与清单�
 provider（或没配云端 key、沿用旧的 `HOWL_TTS_URL` 路径）时才调用，旧的
 `POST /synthesize → audio/wav` 契约与测试保持。
 
-**已知缺口（不假称验收）**：仓库没有 20 条 `vpack-NN` → Seed TTS 3.0 声线 ID 的映射。
-本轮 `vpack` 抽样仍由 RFC-029 决定，但云端 provider 只能回退到 `VOLC_TTS_VOICE_ID`
-这一条固定声线；因此 F65 AC2「8 个 AI 互异声线」**尚未完成**，`SEED_TTS_VOICE_MAP`
-留空并带显眼 TODO。补齐 20 条映射是后续工作，不能把本 RFC 的完成当作 F65 全部通过。
+**2026-12-18 CR-025 §9 后续（10 条复刻声线已补齐）**：用户确认 10 条 Seed TTS 3.0
+`voice_clone` 全部成功（HTTP 200、status 2、model_type 5），并把它们映射到
+`vpack-01`…`vpack-10`（见 §7）。云端声线池就是这 **10 条已映射声线**：每局 8 个 AI
+从这 10 条中不重复抽 8 条，同局固定、下一局可换；`vpack-11`…`vpack-20` 不进入云端池，
+不能抽到未映射的声线再回退同一条 `VOLC_TTS_VOICE_ID`。本地 developer fallback 仍用
+RFC-029 的 20 条内置参考声线包每局抽 8 条。F65 AC2 的原缺口据此关闭（待 reviewer 按
+本 RFC 更新后的口径复核）。
 
 ## 2. 边界与非目标
 
@@ -36,10 +39,13 @@ provider（或没配云端 key、沿用旧的 `HOWL_TTS_URL` 路径）时才调�
   客户端 `{ seq }` 请求契约；不新增游戏事件/动作。
 - 不改播放队列、VoiceGate/TurnGate、15 秒心跳、`off` 与「TTS 失败先回退浏览器语音、
   浏览器语音失败才 off」的现有回退链。
-- 不改 `voiceSynthesisRequest` 的可见性校验、`voiceDirection`、`vpack` 每局抽样或
-  `voice-<persona>` 兼容档案。
-- **不做** 20 条 `vpack` → Seed 声线映射（没有官方声线 ID 输入）；**不做**参考音频
-  上传、云端声音复刻或把 `audio/` / `voice-pack/` 的任何字节发送到云端。
+- 不改 `voiceSynthesisRequest` 的可见性校验、`voiceDirection` 或 `voice-<persona>`
+  兼容档案；`vpack` 每局的确定性抽样算法保留，但 2026-12-18 起云端只传入已映射的
+  10 条声线池（本地 fallback 仍用 20 条池）。
+- **不做** 20 条全量 `vpack` → Seed 声线映射：只映射已复刻成功的 10 条
+  （`vpack-01`…`vpack-10`），`vpack-11`…`vpack-20` 仅用于本地 fallback；**不做**
+  参考音频上传，也不把 `audio/` / `voice-pack/` 的任何字节发送到云端。声音复刻已由
+  用户侧完成，本 RFC 只消费这 10 个 Seed 声线 ID。
 - 不新增 HTTP 端点、不新增依赖、不把 API key 下发给浏览器、不写日志。
 - 本轮只把云端作为**默认 provider** 接通；本地 MLX 不是被删除，而是显式可选的
   developer fallback。缺少 `VOLC_TTS_API_KEY` 时，旧的本地配置仍可工作。
@@ -53,14 +59,15 @@ provider（或没配云端 key、沿用旧的 `HOWL_TTS_URL` 路径）时才调�
 |---|---|---|---|
 | `VOLC_TTS_API_KEY` | 云端必需 | — | 火山引擎 API Key；只放 `X-Api-Key` 请求头，**不**进 URL、body、返回值、日志或错误消息 |
 | `VOLC_TTS_MODEL` | 否 | `doubao-seed-tts-3.0` | 请求体的 `model_id` |
-| `VOLC_TTS_VOICE_ID` | 否* | — | 目前唯一的云端声线；`vpack-NN` 没有映射时的固定兜底。缺它且没有映射 → `TTS_UNAVAILABLE` |
+| `VOLC_TTS_VOICE_ID` | 否 | — | 兼容兜底：仅直接传入未映射 voiceId（或旧降级路径）时使用；正常云端抽样的 10 条声线全有映射，不依赖它。都无 → `TTS_UNAVAILABLE` |
 | `HOWL_TTS_PROVIDER` | 否 | 自动 | `volc` 强制云端（仍需 key）；`local` 强制本地 sidecar（即使同时有 key） |
 | `HOWL_TTS_TIMEOUT_MS` | 否 | `30000` | 云端/本地共用；超时返回 `TTS_TIMEOUT` |
 | `HOWL_TTS_URL` | 否 | `http://127.0.0.1:8765` | 旧本地 sidecar 地址；仅本地 provider 使用 |
 | `HOWL_TTS_ENABLED` | 否 | — | `0/false/off` 关闭所有 TTS（含云端）；`1/true/on` 在无云端 key 时启用旧本地默认地址 |
 
-\* 当前 `.env` 已给出 `VOLC_TTS_VOICE_ID=S_ZWdFHLzo2`；这个 ID 只是单声线兜底，不代表
-20 条官方声线已可用。
+2026-12-18 起 `vpack-01`…`vpack-10` 都有复刻声线映射（§7）；
+`VOLC_TTS_VOICE_ID` 不再是正常云端 8 席的声线来源。旧 `.env` 的
+`S_ZWdFHLzo2` 只是 `vpack-01` 的复刻声线 ID，不是整局单声线。
 
 选择顺序（`resolveTtsProvider(env)`，显式 `HOWL_TTS_PROVIDER` 优先）：
 
@@ -87,9 +94,9 @@ Content-Type: application/json
 X-Api-Key: <VOLC_TTS_API_KEY>
 ```
 
-- `{voice_id}` 是**解析后的 Seed 声线 ID**（来自 `VOLC_TTS_VOICE_MAP` 的映射，或本轮
-  的 `VOLC_TTS_VOICE_ID` 兜底），经 `encodeURIComponent` 作为单段路径；不是
-  `vpack-01`，也不是任何用户输入。
+- `{voice_id}` 是**解析后的 Seed 声线 ID**（来自 `VOLC_TTS_VOICE_MAP` 的 10 条复刻声线
+  映射；只有直接传入未映射 voiceId 才走 `VOLC_TTS_VOICE_ID` 兼容兜底），经
+  `encodeURIComponent` 作为单段路径；不是 `vpack-01`，也不是任何用户输入。
 - `header` 字段名按官方文档为 `X-Api-Key`（不是 `Authorization: Bearer`）；
   `Content-Type: application/json`。可选 `X-Request-Id` 本轮不传。
 - 请求体字段**严格**如下（不额外传 `language_code`、`session_id` 等）：
@@ -157,32 +164,47 @@ X-Api-Key: <VOLC_TTS_API_KEY>
 - RUL-21/RUL-24 不变：音频不进事件流/LLM/客户端；参考音频、转写、清单与 WAV
   不上传云端，云端只收台词文本、Seed 声线 ID 与 `voiceDirection` 指令。
 
-## 7. 声线选择与已知缺口（未完成 F65 AC2）
+## 7. 声线选择：10 条复刻声线，云端 10 抽 8（CR-025 §9，2026-12-18）
 
-路由仍按 RFC-029 用 `voiceIdForSeatInGame(voicePack, state, seat)` 得到本局该 AI 的
-`vpack-NN`，作为 `voiceSynthesisRequest` 的 `voiceId` / 传给 `synthesizeVoice` 的
-`request.voiceId`。**没有改**每局 8 个 ID 互异、同局固定、下一局可换的抽样。
+2026-12-18 用户确认 10 条 Seed TTS 3.0 `voice_clone` 全部成功（HTTP 200、status 2、
+model_type 5），并决定「总共 10 条云端声线，每局 8 AI 抽 8 不重复」。
+`SEED_TTS_VOICE_MAP` 不再是空表 / TODO，并新增显式的云端已映射声线池
+`SEED_TTS_MAPPED_VOICE_IDS`：
 
-云端 provider 收到 `request.voiceId` 后再经一个映射层：
+| vpack | Seed voice ID |
+|---|---|
+| vpack-01 | S_ZWdFHLzo2 |
+| vpack-02 | S_HDSEHLzo2 |
+| vpack-03 | S_lgwEHLzo2 |
+| vpack-04 | S_f9eEHLzo2 |
+| vpack-05 | S_tm1EHLzo2 |
+| vpack-06 | S_TLRDHLzo2 |
+| vpack-07 | S_VMBDHLzo2 |
+| vpack-08 | S_1SmDHLzo2 |
+| vpack-09 | S_ZO5DHLzo2 |
+| vpack-10 | S_1MLBHLzo2 |
 
-```ts
-// src/server/voice/volc-tts.ts
-export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
-// TODO(CR-025 / RFC-030): 20 条 vpack-NN → Seed TTS 3.0 声线 ID 映射尚未提供。
-// 表为空时全部回退 VOLC_TTS_VOICE_ID → 整局只有一条声线，F65 AC2 尚未验收。
-```
+10 个 Seed 声线 ID 全部以 `S_` 开头且互异；`SEED_TTS_MAPPED_VOICE_IDS` 就是这 10 个
+`vpack-01`…`vpack-10`，与 `Object.keys(SEED_TTS_VOICE_MAP)` 一致。来源为用户给出的
+`voice_clone` 映射（`/tmp/voice-clone-map.json`）。
 
+- 路由仍按 RFC-029 用 `voiceIdForSeatInGame(voicePack, state, seat, availableIds)` 得到
+  本局该 AI 的 `vpack-NN`，作为 `voiceSynthesisRequest` 的 `voiceId` / 传给
+  `synthesizeVoice` 的 `request.voiceId`。`availableIds` 是新增的可选池参数：不传时
+  （本地 fallback）用包内 20 条；`resolveTtsProvider() === 'volc'` 时传
+  `SEED_TTS_MAPPED_VOICE_IDS`（10 条）。因此**云端每局只从这 10 条里抽 8 条互异**
+  （同局固定、下一局可换），不会抽到 `vpack-11`…`vpack-20`，也不会用同一
+  `VOLC_TTS_VOICE_ID` 给 8 席兜底。本地 sidecar 路径不传池，仍按 20 条抽 8。
 - `resolveSeedTtsVoiceId(voiceId, env, mapping = SEED_TTS_VOICE_MAP)`：先查映射表，
-  命中就返回；否则返回去空白的 `VOLC_TTS_VOICE_ID`；都没有返回 `undefined` 并由
-  provider 给出 `TTS_UNAVAILABLE`（不是静默改用 `vpack-NN` 直接做 URL）。
-- 映射表是静态 `Readonly<Record<string, string>>`，不放 env JSON、不从客户端/
-  事件文本读取、不依赖角色/人格（保持 RFC-029 的「不泄身份」）；将来逐条填入 20 个
-  Seed 官方 voice ID 时，需要补「8 席互异」的断言。
-- **本轮不验收**：20 条不同声线、F65 AC2 的「8 个 AI 彼此可区分的声线」。本轮验收
-  仅到「能按 vpack 选择并把未映射的 vpack 固定回退到 `VOLC_TTS_VOICE_ID`，且文档、
-  Notes、TEST-STRATEGY 明确该缺口，不写「全部 AC 通过」」。
-- 本地 sidecar 路径仍按 `vpack-NN` 读取各自参考 WAV（RFC-029 的事实不变），但它
-  已不是默认引擎。
+  命中就返回；仅直接传入未映射 voiceId 时回退去空白的 `VOLC_TTS_VOICE_ID`；都没有
+  返回 `undefined` 并由 provider 给出 `TTS_UNAVAILABLE`（不是静默改用 `vpack-NN`
+  直接做 URL）。正常云端抽样的 10 条都在映射表内，不依赖这个兜底。
+- 映射表是静态只读表，不放 env JSON、不从客户端/事件文本读取、不依赖角色/人格
+  （保持 RFC-029 的「不泄身份」）。测试锁定映射表精确等于上表、值互异、列表与表一致；
+  多个 `gameId` 下 8 个 `vpack` 互异且都在 10 条内，映射后的 8 个 `S_` 声线也互异；
+  同局重复调用 / 克隆重放稳定、跨局可换。
+- 本轮验收：**F65 AC2 的「8 个 AI 彼此可区分的声线」原缺口关闭**（实现与测试已补齐，
+  待 reviewer 按更新后的口径复核）。本地 fallback 的 20 条包和旧 12 档兼容不变。
 
 ## 8. 测试计划
 
@@ -192,8 +214,8 @@ export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
 
 - **provider 选择**：`tests/server/voice-tts.test.ts`：云端 key 优先于旧
   `HOWL_TTS_URL`；`HOWL_TTS_PROVIDER=local` 强制本地；无 key + 旧 URL 仍是本地；
-  `HOWL_TTS_ENABLED=0` 同时关云端；缺 `VOLC_TTS_VOICE_ID` + 空映射 →
-  `TTS_UNAVAILABLE` 且不发 fetch。
+  `HOWL_TTS_ENABLED=0` 同时关云端；没有 key，或未映射 voiceId 且无
+  `VOLC_TTS_VOICE_ID` 兜底 → `TTS_UNAVAILABLE` 且不发 fetch。
 - **请求与 JSONL**：`tests/server/voice-seed-tts.test.ts`：断言 URL 用解析后的
   voice_id、`X-Api-Key` 来自 env、body 严格含 5 个字段及固定 `output_format`；
   fake `ReadableStream` 把一行 JSON 拆在多个 chunk（含多字节字符）、一次 chunk
@@ -211,8 +233,15 @@ export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
   `VOLC_TTS_*` / volces 域名；结果消息与 `JSON.stringify(result)` 不含 key；
   `console.*` 未被调用；`dist/client` 扫描（`tests/meta/build.test.ts`）增加
   `VOLC_TTS_API_KEY` / `voice.cn-beijing.volces.com` 标记（若本轮跑 meta）。
-- **映射缺口**：`resolveSeedTtsVoiceId` 的映射优先与 `VOLC_TTS_VOICE_ID` 兜底；
-  `SEED_TTS_VOICE_MAP` 当前为空（显式 TODO 的测试）；不把单声线写成 F65 AC2 通过。
+- **10 条复刻声线映射与 10 抽 8**：`tests/server/voice-seed-tts.test.ts`：
+  `SEED_TTS_VOICE_MAP` 精确等于 10 条 `S_` 映射、`SEED_TTS_MAPPED_VOICE_IDS` 与表
+  一致且值互异；`resolveSeedTtsVoiceId` 的映射优先与未映射时 `VOLC_TTS_VOICE_ID`
+  兜底；未映射且无兜底 → `TTS_UNAVAILABLE` 且不发 fetch；多个 `gameId` 下
+  `voiceAssignmentsForGame(pack, state, SEED_TTS_MAPPED_VOICE_IDS)` 的 8 席 `vpack`
+  互异且都在 10 条内，映射后的 8 个 `S_` 声线互异、同局稳定，本地不传池仍 20 条抽 8。
+  `tests/server/voice-synth-route.test.ts` / `voice-pack-route.test.ts` 捕云端 8 席
+  请求 URL，断言是 8 个互异映射 `S_` 声线、不落到 `VOLC_TTS_VOICE_ID` 单声线，且
+  路由确实用了 10 条池而非 20 条池。
 
 ## 9. 验收标准
 
@@ -237,23 +266,27 @@ export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
 6. **安全**：`VOLC_TTS_API_KEY` 不进 URL、body、缓存键、`TtsResult` message、日志或
    错误响应；`src/shared`、`src/client` 与 `dist/client` 无 `VOLC_TTS_*` /
    volces URL；非 2xx 不回传响应体；`SEC-8` 成立。
-7. **声线选择**：`voiceSynthesisRequest` 仍产出有效包下的 `vpack-NN`；provider 先
-   查 `SEED_TTS_VOICE_MAP`（可注入参数测试），未映射时回退 `VOLC_TTS_VOICE_ID`；
-   表为空而 `VOLC_TTS_VOICE_ID` 也缺 → `TTS_UNAVAILABLE`。**当前映射表为空、
-   所有 vpack 同一云端声线，F65 AC2 未验收；不得声称 20 条声线已完成。**
+7. **声线选择（10 条已映射声线，10 抽 8）**：`SEED_TTS_VOICE_MAP` 恰为 10 条互异
+   `S_` 复刻声线，`SEED_TTS_MAPPED_VOICE_IDS` 与表一致；`voiceSynthesisRequest`
+   仍产出有效包下的 `vpack-NN`；云端每局只从这 10 条中抽 8 条互异，同局稳定；
+   不抽 `vpack-11`…`vpack-20`，不以 `VOLC_TTS_VOICE_ID` 单声线兜底代替；本地 fallback
+   仍从 20 条抽 8。`resolveSeedTtsVoiceId` 映射优先；仅直接传入未映射 voiceId 时
+   回退 `VOLC_TTS_VOICE_ID`，两者都缺 → `TTS_UNAVAILABLE`。映射后的 8 个 `S_` 声线
+   互异且均属于这 10 条；F65 AC2 的原缺口关闭。
 8. **本地 fallback 不回归**：显式本地或没有云端 key 时，旧
    `POST {HOWL_TTS_URL}/synthesize` 的 `{text, voiceId, instruction}` body、
    `audio/wav` 返回、旧缓存行为、旧 TTS 路由/回退/可见性测试与 12 档案测试全部通过；
    默认云端配置下不会调用本地 sidecar。
-9. **文档与状态同步**：PRD FR-49/FR-50 / D58、FEATURES F65、RULES SEC-8 / RUL-24、
-   RFC-027、RFC-029、`RFCS.md` 与 `TEST-STRATEGY.md` 均改为云端口径并写明
-   20 声线映射未完成；`reviews/` 不改，未启动独立评审。
+9. **文档与状态同步**：PRD FR-49/FR-50 / D58 / D59、FEATURES F65、RULES SEC-8 /
+   RUL-24、RFC-027、RFC-029、`RFCS.md` 与 `TEST-STRATEGY.md` 均改为 10 条复刻声线 /
+   云端 10 抽 8 / 本地 20 抽 8 的口径，关闭原 20 条映射缺口；`reviews/` 不改，
+   未启动独立评审。
 
 ## 10. 假设与开放问题
 
 | ID | 假设/问题 | 本轮采用 |
 |---|---|---|
-| Q-030-1 | 20 条 `vpack-NN` 到 Seed TTS 3.0 官方声线 ID 的映射从哪来？ | **(assumption)** 用户已明确本轮后补；当前映射表故意为空，全部回退 `VOLC_TTS_VOICE_ID` 单声线。**未完成 F65 AC2**；后续需逐条提供 20 个官方 voice ID 并补互异验收 |
+| Q-030-1 | 20 条 `vpack-NN` 到 Seed TTS 3.0 官方声线 ID 的映射从哪来？ | **已解决（2026-12-18）**：10 条复刻声线全部成功并映射 `vpack-01`…`vpack-10` → `S_*`；用户决定云端总共 10 条、每局 8 AI 抽 8 不重复，`SEED_TTS_MAPPED_VOICE_IDS` 限定云端池；本地 fallback 仍 20 条不变，见 §7 与 CR-025 §9 |
 | Q-030-2 | 本地 MLX fallback 怎么显式选？ | **(assumption)** `HOWL_TTS_PROVIDER=local` 强制本地；未配 key 且沿用 `HOWL_TTS_URL`/`HOWL_TTS_ENABLED=1` 也仍走本地。默认有 key 就云端（旧 `HOWL_TTS_URL` 不能把默认抢回本地） |
 | Q-030-3 | `instruction` 怎么传给云端？ | **(assumption)** 按官方 `voice_settings.instructions: [request.instruction]` 传（`voiceDirection` 只读该发言者自己的结构化 claim/phase；不读取他人内心），空 instruction 也传 `[""]`；不新增字段 |
 | Q-030-4 | 是否把文本切成多请求/用 WebSocket 双向流？ | **不做**：按用户给定已验证的官方单向 HTTP 流式接口，一次完整文本提交，读 JSONL 音频分片；不新增 WebSocket/客户端流式 |
@@ -261,9 +294,9 @@ export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
 
 ## 11. 依据
 
-- `changes/CHANGE-REQUEST-025.md`（2026-12-17 已接受）；`PRD.md` FR-44 / FR-49 /
-  FR-50 / D55 / D57 / D58（v0.13）；`FEATURES.md` F60 AC5 / F65（v1.7）；
-  `RULES.md` SEC-8 / RUL-21 / RUL-24（v1.16）。
+- `changes/CHANGE-REQUEST-025.md`（2026-12-17 已接受；2026-12-18 §9 后续）；
+  `PRD.md` FR-44 / FR-49 / FR-50 / D55 / D57 / D58 / D59（v0.14）；`FEATURES.md`
+  F60 AC5 / F65（v1.8）；`RULES.md` SEC-8 / RUL-21 / RUL-24（v1.17）。
 - 官方文档：[单向流式语音合成（HTTP）](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-http-streaming?lang=zh)
   （请求头 `X-Api-Key`、body 字段、JSONL `ready`/`audio`/`final`/`error`）。
 - RFC-025 §4.1 播放与回退链；RFC-027 §3.1 / §3.4 的 sidecar 与合成入口（仅保留为
@@ -302,7 +335,8 @@ export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
   RFC-029、RFCS v2.260、`changes/CHANGE-REQUEST-025.md`、`.env.example` 与
   `services/voice/README.md`。未改 `reviews/`，未启动独立评审。
 
-**未完成缺口（不得报全过）**：20 条 `vpack-NN` → Seed TTS 3.0 声线 ID 映射仍未获提供；
+**历史记录：2026-12-17 当时未完成缺口（2026-12-18 CR-025 §9 已关闭，见下）**：20 条
+`vpack-NN` → Seed TTS 3.0 声线 ID 映射当时未获提供；
 `SEED_TTS_VOICE_MAP` 为空，全部 `vpack` 回退 `VOLC_TTS_VOICE_ID` 同一单声线。F65 AC2
 「8 个 AI 彼此可区分的声线」**尚未验收**；本轮 AC7 只验证「可注入映射优先 + 未映射
 单声线兜底 + 缺口显式」，不是 20 条不同声线。后续需补 20 条映射、更新表并新增 8 席
@@ -326,3 +360,47 @@ export const SEED_TTS_VOICE_MAP: Readonly<Record<string, string>> = {};
 - `python3 .dsh/skills/manage-changes/scripts/trace-check.py .` → **0 failure(s)**、
   15 warning(s)（既有 F3…F60 拆分告警 + 新增 F65 三分 + RFC-030 Implemented 未评审；
   未启动评审）。未跑 e2e / selfplay（本次无客户端/引擎改动）。
+
+### 2026-12-18 CR-025 §9 后续：10 条复刻声线映射补齐，云端改 10 抽 8（Status → Implemented，待 reviewer）
+
+- **用户决定**：10 条 Seed TTS 3.0 复刻声线全部成功（`voice_clone` HTTP 200、status 2、
+  model_type 5）；「总共 10 条云端声线，每局 8 AI 抽 8 不重复」。
+  `SEED_TTS_VOICE_MAP` 填入 `vpack-01`…`vpack-10` → 10 个 `S_` 声线（表见 §7），并新增
+  `SEED_TTS_MAPPED_VOICE_IDS` 作为云端声线池。
+- **代码**：`src/server/voice/volc-tts.ts` 填入 10 条映射与
+  `SEED_TTS_MAPPED_VOICE_IDS`（静态只读，值互异）；`src/server/voice/voice-pack.ts` 的
+  `voiceAssignmentsForGame` / `voiceIdForSeatInGame` 增加可选 `availableIds` 池参数
+  （不传默认 20 条）；`src/server/routes/games.ts` 在 `resolveTtsProvider() === 'volc'`
+  时传 `SEED_TTS_MAPPED_VOICE_IDS`，本地 fallback 不传仍用 20 条；用同一
+  `voiceProvider` 取代 `isVoiceTtsConfigured()`，行为不变。
+- **测试**：`tests/server/voice-seed-tts.test.ts` 删除「映射表为空」旧断言，新增 3 tests：
+  精确 10 条映射 + 10 个 `S_` 互异、云端 60 个 `gameId` 的 8 席 `vpack` 互异且都在 10 条
+  内、映射后 8 个 `S_` 声线互异、同局重放/克隆稳定、跨局可换；本地默认仍 20 条包抽 8。
+  `tests/server/voice-pack-route.test.ts` 新增云端 8 席整路由测试：8 个请求的 Seed
+  voice ID 互异且都属于映射 10 条、不等于 `VOLC_TTS_VOICE_ID`，并选一个 20 条池会抽到
+  未映射 `vpack` 的 `gameId`，证明路由确实传了 10 条池。`voice-synth-route.test.ts` /
+  `voice-tts.test.ts` 的旧单声线 URL 期望改为映射后的 `S_` 声线。
+- **文档与状态**：PRD v0.14（FR-49 / FR-50、D57 / D58、新增 D59）、FEATURES v1.8（F65
+  AC2 / AC4）、RULES v1.17（RUL-24）、TEST-STRATEGY v1.48（AC 数不变 396 / 319 / 8）、
+  RFC-027（仅指针）、RFC-029、RFC-030、RFCS v2.262、CR-025 §9、`.env.example`、
+  `services/voice/README.md`。RFC-030 / RFC-029 的验收标准改变：先记 `Spec changed`，
+  本轮实现后 Status → **Implemented**（待 reviewer）；RFC-027 的 AC 未变、保持
+  Implemented。未改 `reviews/` 任何既有结论，未启动独立评审。
+- **验证（2026-12-18 本机实跑）**：`pnpm typecheck` exit 0；`pnpm lint` exit 0；
+  `pnpm format:check` exit 0；`pnpm test` → unit+client **135 files / 1345 tests passed**，
+  meta **9 files / 50 tests passed**；`python3 .dsh/skills/manage-changes/scripts/trace-check.py .`
+  → **0 failure(s) / 14 warning(s)**（既有跨 RFC 拆分与 F45 Could 延后 warning）。
+- **真实 API 冒烟（2026-12-18，非自动门禁、不输出 key）**：
+  `synthesizeSeedTts({ text: '你好，我是二号，请听我说完。', voiceId: 'vpack-02', instruction: '自然陈述，语速中等，吐字清楚。' })`
+  → 上游 **HTTP 200**（请求 URL 的 voice = `S_HDSEHLzo2`，与映射一致）、`ok:true`、
+  `contentType:'audio/mpeg'`、**24621 bytes**、前 3 字节 `49 44 33`（ID3）、**839ms**；
+  结果不含 key，未把 key 写入输出。该次走了真实云端 provider（非 `VOLC_TTS_VOICE_ID`
+  单声线兜底）。
+- **本轮修改的文件**：`src/server/voice/volc-tts.ts`、`src/server/voice/voice-pack.ts`、
+  `src/server/routes/games.ts`、`tests/server/voice-seed-tts.test.ts`、
+  `tests/server/voice-tts.test.ts`、`tests/server/voice-synth-route.test.ts`、
+  `tests/server/voice-pack-route.test.ts`、`PRD.md`、`FEATURES.md`、`RULES.md`、
+  `TEST-STRATEGY.md`、`RFCs/RFC-027-ai-voice-persona-delivery.md`、
+  `RFCs/RFC-029-voice-reference-profiles.md`、`RFCs/RFC-030-seed-tts-cloud-provider.md`、
+  `RFCS.md`、`changes/CHANGE-REQUEST-025.md`、`.env.example`、`services/voice/README.md`；
+  提交在 branch `main`（本次提交）。

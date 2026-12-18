@@ -13,6 +13,11 @@ import { StreamBus } from '@server/stream/bus';
 import { voiceDirection } from '@server/voice/direction';
 import { voiceSynthesisRequest } from '@server/voice/request';
 import {
+  SEED_TTS_MAPPED_VOICE_IDS,
+  SEED_TTS_VOICE_MAP,
+  resolveSeedTtsVoiceId,
+} from '@server/voice/volc-tts';
+import {
   VOICE_PACK_IDS,
   loadVoicePack,
   voiceAssignmentsForGame,
@@ -367,5 +372,79 @@ describe('RFC-029 AC13 · sidecar 缺包文件/500 沿用 503 回退链', () => 
     const recordAfter = await registry.getGame(gameId);
     expect(recordAfter?.events).toEqual(recordBefore?.events);
     expect(JSON.stringify(state)).toBe(stateBefore);
+  });
+});
+
+describe('RFC-030 · 云端 10 条已映射复刻声线的声线池', () => {
+  it('默认云端下 8 个 AI 的请求声线是 8 条互异 S_ 声线，全部来自 10 条映射，不落到单声线兜底', async () => {
+    const mappedVoiceIds = new Set<string>(SEED_TTS_MAPPED_VOICE_IDS);
+    const mappedSeedIds = new Set<string>(Object.values(SEED_TTS_VOICE_MAP));
+    let chosenGameId = '';
+    for (let index = 0; index < 100 && chosenGameId === ''; index += 1) {
+      const candidate = voiceGameState(`game-cloud-route-${index}`);
+      if (
+        voiceAssignmentsForGame(pack, candidate).some((item) => !mappedVoiceIds.has(item.voiceId))
+      )
+        chosenGameId = candidate.gameId;
+    }
+    expect(chosenGameId).not.toBe('');
+
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    const state = useVoiceState(gameId);
+    state.gameId = chosenGameId;
+    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_FALLBACK_SINGLE');
+    vi.stubEnv('HOWL_TTS_PROVIDER', 'volc');
+
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        urls.push(String(input));
+        const lines = [
+          JSON.stringify({ event: 'audio', audio: Buffer.from([1, 2, 3]).toString('base64') }),
+          JSON.stringify({ event: 'final', is_final: true }),
+        ].join('\n');
+        return new Response(`${lines}\n`, { headers: { 'content-type': 'text/plain' } });
+      }),
+    );
+
+    const seqs: number[] = [];
+    for (let seat = 2; seat <= 9; seat += 1) {
+      seqs.push(await appendSpeech(registry, gameId, seat, `座位 ${seat} 的云端映射发言`));
+    }
+    for (const seq of seqs) {
+      const response = await synthesize(app, gameId, cookie, seq);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-type']).toContain('audio/mpeg');
+    }
+
+    expect(urls).toHaveLength(8);
+    const seedIds = urls.map((url) => {
+      const matched = /\/text-to-speech\/([^/]+)\/streaming$/.exec(url)?.[1];
+      return decodeURIComponent(matched ?? '');
+    });
+    expect(new Set(seedIds).size).toBe(8);
+    for (const seedId of seedIds) {
+      expect(seedId).toMatch(/^S_/);
+      expect(mappedSeedIds.has(seedId)).toBe(true);
+    }
+    expect(seedIds).not.toContain('S_FALLBACK_SINGLE');
+
+    const expectedSeedIds = voiceAssignmentsForGame(pack, state, SEED_TTS_MAPPED_VOICE_IDS).map(
+      (item) => {
+        const seedId = resolveSeedTtsVoiceId(item.voiceId, {
+          VOLC_TTS_VOICE_ID: 'S_FALLBACK_SINGLE',
+        });
+        if (seedId === undefined) throw new Error(`voice ${item.voiceId} 没有映射`);
+        return seedId;
+      },
+    );
+    expect(new Set(seedIds)).toEqual(new Set(expectedSeedIds));
+    // 这个 gameId 的 20 条池抽样会抽到未映射的 vpack；实际请求却只用 10 条池，证明路由已收窄。
+    expect(
+      voiceAssignmentsForGame(pack, state).some((item) => !mappedVoiceIds.has(item.voiceId)),
+    ).toBe(true);
   });
 });

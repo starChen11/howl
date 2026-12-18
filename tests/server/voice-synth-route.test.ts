@@ -8,7 +8,14 @@ import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
 import type { EventEnvelope } from '@shared/events';
+import {
+  SEED_TTS_MAPPED_VOICE_IDS,
+  SEED_TTS_VOICE_MAP,
+  resolveSeedTtsVoiceId,
+} from '@server/voice/volc-tts';
+import { voiceIdForSeatInGame, loadVoicePack } from '@server/voice/voice-pack';
 import { FIXTURE_ROLES, stateWithRoles } from '../fixtures/states';
+import { VOICE_PACK_DIR } from '../helpers/voice-pack';
 
 async function harness() {
   const store = new InMemoryMetaStore();
@@ -43,7 +50,12 @@ function useSpeechState() {
   );
   // buildApp 会自己 new 一个 GameRegistry；改原型才能覆盖路由实际使用的实例。
   vi.spyOn(GameRegistry.prototype, 'stateOf').mockReturnValue(state);
+  return state;
 }
+
+const loadedVoicePack = loadVoicePack(VOICE_PACK_DIR);
+if (!loadedVoicePack.ok) throw new Error(`real voice pack invalid: ${loadedVoicePack.reason}`);
+const realVoicePack = loadedVoicePack.pack;
 
 /** 在已有事件流后追加一条 2 号 AI 发言，返回它的 seq。 */
 async function appendSpeech(registry: GameRegistry, gameId: string, text: string): Promise<number> {
@@ -167,7 +179,7 @@ describe('RFC-030 · cloud Seed TTS route', () => {
   it('云端配置下默认走 Seed TTS 3.0：200 audio/mpeg，缓存命中，不请求本地 sidecar', async () => {
     const { app, registry } = await harness();
     const { gameId, cookie } = await createGame(app);
-    useSpeechState();
+    const state = useSpeechState();
     vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
     vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
     vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
@@ -207,8 +219,14 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     expect((await post()).statusCode).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(1);
+    const voiceId = voiceIdForSeatInGame(realVoicePack, state, 2, SEED_TTS_MAPPED_VOICE_IDS);
+    expect(voiceId).toBeDefined();
+    const mappedSeedVoiceId = resolveSeedTtsVoiceId(voiceId ?? '', {
+      VOLC_TTS_VOICE_ID: 'S_TEST_VOICE',
+    });
+    expect(mappedSeedVoiceId).toBe(SEED_TTS_VOICE_MAP[voiceId as keyof typeof SEED_TTS_VOICE_MAP]);
     expect(calls[0]?.url).toBe(
-      'https://voice.cn-beijing.volces.com/api/v3/text-to-speech/S_TEST_VOICE/streaming',
+      `https://voice.cn-beijing.volces.com/api/v3/text-to-speech/${mappedSeedVoiceId}/streaming`,
     );
     expect(calls[0]?.body).toMatchObject({
       text: '云端路由测试',

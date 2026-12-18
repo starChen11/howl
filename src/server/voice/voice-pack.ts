@@ -365,16 +365,27 @@ export interface VoiceAssignment {
 /**
  * 每局为 `isPlayer === false` 的 8 个 AI 座位（按 seat 升序）抽 8 条不重复的声线。
  * 结果只由 `gameId`、包内固定顺序与座位序决定；纯函数、不写状态。
+ *
+ * `availableIds` 把选择池限制为给定的已映射声线（云端默认 10 条）；不传时用包内
+ * 全部 20 条（RFC-029 本地 fallback 行为）。
  */
 export function voiceAssignmentsForGame(
   pack: Pick<VoicePack, 'entries'>,
   state: VoicePackGameView,
+  availableIds?: readonly VoicePackId[],
 ): VoiceAssignment[] {
   const aiSeats = state.seats
     .filter((seat) => seat.isPlayer === false)
     .map((seat) => seat.seat)
     .sort((a, b) => a - b);
-  const ids = pack.entries.map((entry) => entry.id);
+  const packIds = new Set(pack.entries.map((entry) => entry.id));
+  const seen = new Set<VoicePackId>();
+  const ids = (availableIds ?? pack.entries.map((entry) => entry.id)).filter((id) => {
+    if (!packIds.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  if (ids.length < Math.min(aiSeats.length, 8)) throw new Error('voice assignment 越界');
   const order = deterministicVoiceOrder(state.gameId, ids);
   return aiSeats.slice(0, 8).map((seat, index) => {
     const voiceId = order[index];
@@ -387,8 +398,10 @@ export function voiceIdForSeatInGame(
   pack: Pick<VoicePack, 'entries'>,
   state: VoicePackGameView,
   seat: SeatId | number,
+  availableIds?: readonly VoicePackId[],
 ): VoicePackId | undefined {
-  return voiceAssignmentsForGame(pack, state).find((item) => item.seat === seat)?.voiceId;
+  return voiceAssignmentsForGame(pack, state, availableIds).find((item) => item.seat === seat)
+    ?.voiceId;
 }
 
 /** 供类型检查：GameState 结构上满足抽样所需的最小视图。 */

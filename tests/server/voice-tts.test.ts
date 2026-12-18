@@ -223,7 +223,7 @@ describe('RFC-030 · provider selection', () => {
     );
     expect(result).toMatchObject({ ok: true, contentType: 'audio/mpeg' });
     expect(urls).toEqual([
-      'https://voice.cn-beijing.volces.com/api/v3/text-to-speech/S_TEST_VOICE/streaming',
+      'https://voice.cn-beijing.volces.com/api/v3/text-to-speech/S_ZWdFHLzo2/streaming',
     ]);
   });
 });

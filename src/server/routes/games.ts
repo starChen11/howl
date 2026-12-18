@@ -32,9 +32,15 @@ import type { GameRecord, GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
-import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
+import {
+  createVoiceTtsCache,
+  isVoiceTtsConfigured,
+  resolveTtsProvider,
+  synthesizeVoice,
+} from '../voice/tts';
 import { voiceSynthesisRequest } from '../voice/request';
 import { voiceIdForSeatInGame, type VoicePack } from '../voice/voice-pack';
+import { SEED_TTS_MAPPED_VOICE_IDS } from '../voice/volc-tts';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
 export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
@@ -365,14 +371,17 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
       }
       const state = registry.stateOf(record);
-      // RFC-029：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
-      // 声线 id 只用于服务端合成（云端映射缺失时回退 VOLC_TTS_VOICE_ID），不进响应体/响应头。
+      // RFC-029 / RFC-030：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
+      // 云端只从 10 条已映射复刻声线里抽 8（不抽 vpack-11..20）；本地 fallback 仍用 20 条。
+      // 声线 id 只用于服务端合成，不进响应体/响应头。
+      const voiceProvider = resolveTtsProvider();
+      const selectableVoiceIds = voiceProvider === 'volc' ? SEED_TTS_MAPPED_VOICE_IDS : undefined;
       let packedVoiceId: string | undefined;
       if (voicePack !== null) {
         const speech = record.events.find((candidate) => candidate.seq === seq);
         const speaker = (speech?.payload as { seat?: unknown } | undefined)?.seat;
         if (typeof speaker === 'number') {
-          packedVoiceId = voiceIdForSeatInGame(voicePack, state, speaker);
+          packedVoiceId = voiceIdForSeatInGame(voicePack, state, speaker, selectableVoiceIds);
         }
       }
       const built = voiceSynthesisRequest(record, state, seq, packedVoiceId);
@@ -389,7 +398,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
           message: '该发言没有音色档案',
         });
       }
-      if (!isVoiceTtsConfigured()) {
+      if (voiceProvider === null) {
         return reply.code(503).send({
           error: 'TTS_UNAVAILABLE',
           message: '语音引擎未配置，已回退文字',
