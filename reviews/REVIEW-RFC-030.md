@@ -269,3 +269,67 @@ RFC-030 §12（`:393`）明确标「非自动门禁、不输出 key」，只记�
 - **Blocking Issues**：**无**。
 - **Improvement Suggestions（非阻塞）**：为 `availableIds` 的过滤/去重/池不足抛错补直接单测（D1 / D2）；有空时对另外 9 个已映射 Seed 声线各做一次真实 API 冒烟并只记作证据；同步 RFC-029 Q-029-3 的「20 抽 8」措辞；旧 N1（playerSeat 仅 1）可随下次测试加强一并补 1..9。
 - **状态**：RFC-030 → **Reviewed**。
+
+## Round 3 -- 2026-12-18
+
+**范围**：仅复核 CR-027（`1ae00e6^..1ae00e6`）的窄 delta——10 条 Seed 声线从源码 `SEED_TTS_VOICE_MAP` 迁到 `VOLC_TTS_VOICE_IDS`，以及与失败语义、路由接线、测试、`.env.example`、文档同步有关的改动。Round 1–2 的流式解析、官方请求契约、缓存、本地 fallback 与旧验收不重审；旧 Round 的结论只适用于当时规格，**不作为本轮 env 配置验收的证据**。评审时 HEAD `1ae00e6`，初始工作树 clean。
+
+**本轮实跑门禁**：`pnpm typecheck`、`pnpm lint`、`pnpm format:check` 均 exit 0；`pnpm test` → unit+client **138 files / 1378 tests passed**、meta **9 files / 50 tests passed**（含 build / lint / format / commands）；定向 `voice-seed-tts`、`voice-tts`、`voice-synth-route`、`voice-postmortem-route`、`voice-pack-route` **5 files / 55 tests passed**；定向 Chromium e2e（postmortem / voice / voice-tts）**3 passed（41.7s）**；`trace-check.py` **0 failure / 15 warning**（均为既有拆分 / defer 告警）。
+
+### 1. RFC Adherence — PASS
+
+- `src/server/voice/volc-tts.ts:54-79` 的 `volcTtsVoiceConfig` / `volcTtsVoiceMap` / `volcTtsVoicePool` 按 `vpack-01`…`vpack-10` 顺序解析去掉两端空白的 10 项；缺省 / 纯空白 → `missing`、9 或 11 项 → `count`、空项 → `empty`、重复 → `duplicate`，四种失败均返回 `null`，没有默认表。`volc-tts.ts:96-105` 只对未映射 voiceId 才用 `VOLC_TTS_VOICE_ID`；逻辑池内的 `vpack-01`…`vpack-10` 在 map 非法时返回 `undefined`，不落单声线。
+- 失败链不是只靠文案：`tts.ts:76-80` 让 `isVoiceTtsConfigured` 在 volc 且 map 非法时为 false；`tts.ts:150-152` 与 `volc-tts.ts:233-239` 在取缓存 / 发 fetch 之前返回 `TTS_UNAVAILABLE`；`routes/games.ts:383-407` 的 `/voice/synthesize` 在 volc pool 为空时直接 503，`routes/games.ts:462-480` 的 `/voice/postmortem` 把 `voicePool` 的 null 转成 503 `TTS_UNAVAILABLE`。两种失败都没有 fetch、没有以 `VOLC_TTS_VOICE_ID` 填八席。
+- 合法 env 的接线保持同一条路：`routes/games.ts:383-391` 只把 `volcTtsVoicePool()` 交给 `voiceIdForSeatInGame`，`postmortem.ts:62-67` 同样把 env 解析池交给 `voiceIdForSeatInGame`，随后仍由 `resolveSeedTtsVoiceId` 映射到同顺序的 env 值。合法时云端仍是 10 抽 8，本地不传池仍是 20 抽 8，未引入新的抽样身份输入。
+- 测试锁有牙：`voice-seed-tts.test.ts:287-331,333-365` 覆盖顺序 / trim / 六种解析失败，`:367-395` 覆盖配置非法时 `isVoiceTtsConfigured=false`、`synthesizeVoice` 失败且 0 fetch，`:397-447` 覆盖云端 8 席互异 / 稳定 / 跨局可换与本地 20 抽 8；`voice-tts.test.ts:202-237`、`voice-synth-route.test.ts:265-297`、`voice-postmortem-route.test.ts:360-380` 锁了配置路由与 `voiceTts=false`。测试只用 10 个互异 `S_TEST_*` fixture 显式注入 env。
+- `.env.example:6-88` 与代码默认值逐项对过：LLM model `deepseek-flash` / timeout 30000 / retries 1 / max output 20480，狼聊 100000 / 狼票 20000 / 其余含警长九项及 last-words 120000，TTS timeout 30000，PORT 3000，`HOWL_WOLF_READY_MS=5000` / `HOWL_WOLF_VOTE_DELAY_MS=0`，`HOWL_DIAGNOSTICS` 注释也与 `llm/config.ts:20-28`、`phase-timers.ts:31-51`、`tts.ts:50,158`、`index.ts:17`、`game-loop.ts:31-32,85`、`diagnostics.ts:19-21` 一致。`:52-60` 只给 `S_YOUR_VOICE_*` 占位并明说不要提交 `.env`，没有鼓励把真实值入库。
+- 动态扫描（按旧源码的 10 个值比对，不打印值）：`src/`、`tests/`、`.env.example`、构建后的 `dist/` **0 命中**；本机 gitignored `.env` 存在 10 个互异值且顺序与旧表一致，`git ls-files .env` 为空。默认运行路径不再含真实 `S_` 字面量。历史文档中保留的旧值及措辞问题见非阻塞 N-R3-2。
+
+### 2. RULES Compliance — PASS
+
+改动只在服务端 voice / route 与测试：没有改 `src/engine/`、事件流、`GameState`、投影、`src/shared/` 或客户端，ARCH-1 / ARCH-9 / SEC-5 不变；RUL-21 的音频不写状态、RUL-24 的「云端 10 条互异、本地 20 条、抽样不读隐藏身份」均保持。`SEC-8` 的 key 边界与脱敏路径未改；`trace-check.py` 0 FAIL。文档侧的 PRD D61、FEATURES F65 AC2、RULES RUL-24、TEST-STRATEGY v1.50、三份 RFC 新补记与 CR-027 的 env 10 抽 8 / 配置非法回退口径一致；实施提交的旧状态 `Spec changed` 只描述评审前时点。
+
+### 3. Security — PASS
+
+`VOLC_TTS_API_KEY` 仍只从服务端 env 读、只走 `X-Api-Key`；新增错误只回固定 `TTS_UNAVAILABLE`，不携带声线列表、数量、重复值或 key；解析函数不日志、不 fetch。真实值只在本机 `.env` 且不入库；`src/shared` / `src/client` / `dist/client` 没有 `VOLC_TTS_*` 标记（既有安全测试仍绿）。本机 `.env` 的现有 10 项未被测试或路由回显。
+
+### 4. Performance — PASS
+
+每个请求仅多次做固定 10 项的 split / trim / Set 检查，O(10)，无新增网络或磁盘 I/O；缓存 key 仍含 provider / model / 解析后 Seed 声线 / voiceId / instruction / text，map 非法时在缓存查询前退出，不能命中旧单声线缓存。合法 env 的 10 抽 8 不增加状态或额外 fetch。
+
+### 5. Maintainability — PASS（非阻塞测试 / 文档建议）
+
+解析 / 映射 / 池分 helper，失败 reason 和调用方 null 语义清楚，测试夹具集中，路由与 postmortem 的接线可读。核心 10 项互异、顺序、trim、缺省 / 9 / 11 / 空项 / 重复、无单声线兜底均有测试并以探针确认会红；仍有两个非阻塞小缺口（见下），不动摇本轮结论。
+
+### 6. 反向探针与恢复
+
+方法：对唯一锚点做单文件替换，写后确认 SHA-256 变化，运行上述 5 个定向测试文件，`finally` 写回原始字节并核对 SHA-256；全部恢复后 `git status --porcelain` 为空，定向 **55/55** 复跑通过，无 `git commit`。
+
+| ID | 注入 | 定向结果 |
+|---|---|---|
+| P1 | 删掉数量校验 | **4 failed / 51 passed** |
+| P2 | 删掉空项校验 | **1 failed / 54 passed** |
+| P3 | 删掉重复校验 | **5 failed / 50 passed** |
+| P4 | 反转 env 顺序映射 | **9 failed / 46 passed** |
+| P5 | 允许逻辑池 vpack 在 map 非法时回落单声线 | **6 failed / 49 passed** |
+| P6 | `isVoiceTtsConfigured` 忽略 env map | **4 failed / 51 passed** |
+| P7 | `/voice/synthesize` 忽略 env 10 条池 | **2 failed / 53 passed** |
+| P8 | `/voice/postmortem` 不传 env pool | **4 failed / 51 passed** |
+| P9 | postmortem 映射丢弃传入的 env pool | **4 failed / 51 passed** |
+| P10 | map 非法时把所有 vpack 映成同一个 `VOLC_TTS_VOICE_ID` | **9 failed / 26 passed**（3 files / 35 tests） |
+
+诊断 **D1（不阻塞）**：把重复检查改成按未 trim 的原始项比较后，55/55 仍绿——当前只有「完全相同的重复值」用例，缺少「同一值只差两端空白」的重复锁；实现本身在 `parts = raw.split(',').map(trim)` 之后检查，行为正确。另有只读探针：非法 env + 未映射 `voice-careful` 经 `synthesizeVoice` 仍返回 `TTS_UNAVAILABLE`、`calls=0`（虽然解析 helper 单独调用仍可返回 `VOLC_TTS_VOICE_ID`），证明 route 之外的最后一道防线也有效。
+
+### 7. 非阻塞问题与改进建议
+
+- **N-R3-1（测试边界）**：补一条 `VOLC_TTS_VOICE_IDS` 含「去空白后重复」的用例，锁住 `duplicate` 判定在 trim 之后；D1 显示当前测试集未锁此边界。
+- **N-R3-2（文档措辞）**：`.env.example:1` 与新 PRD D61 的「真实声线 ID 都不进仓库」是绝对表述，但入库的 `PRD.md` D59 旧决策、RFC-030 旧 Implementation Notes 与旧 Round 评审仍含历史 10 个值（本轮新增/运行路径没有新增字面量，源码/测试/示例/dist 扫描均为 0）。建议后续 docs / CR 收口把措辞限定为「本次源码与示例不落真实值；历史决策记录保留不改」，不要把「历史文件」误称已清除。
+- **非阻塞时点措辞**：RFC / TEST-STRATEGY / CR 里「待 reviewer」「`Spec changed`」是评审前快照，本轮不改历史正文；以 `RFCS.md` 状态列为唯一事实来源。
+- **Open conflicts**：无新增冲突。
+
+### 8. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：CR-027 的 env 声线配置实现符合更新后的 RFC-030：10 项严格解析、失败明确、mapped vpack 不回落单声线、合法时仍 10 抽 8 且同局稳定；路由 / postmortem 同用 env pool，旧本地 20 条路径不变。门禁与全量测试全绿，10 个应红探针全部打红，工作树恢复干净；无阻塞，只有 trim 重复的测试边界与历史文档绝对措辞两条非阻塞建议。
+- **Blocking Issues**：**无**。
+- **状态**：RFC-030 → **Reviewed**。本轮只追加本 Round、改 RFC 状态与 `RFCS.md`，未改源码、未 `git commit`。

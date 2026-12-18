@@ -259,3 +259,40 @@ RFC-029 §11（与 RFC-030 §12、CR-025 §9.3）把 2026-12-18 的 `vpack-02 �
 - **Blocking Issues**：**无**。
 - **Improvement Suggestions（非阻塞）**：补 `availableIds` 过滤/去重/池不足抛错的直接测试；把 Q-029-3 的 20 抽 8 措辞限定到本地 fallback；旧 N1 可补多 playerSeat 矩阵；可选再对另外 9 个 Seed 声线做真实 API 证据性冒烟。
 - **状态**：RFC-029 → **Reviewed**。
+
+## Round 3 -- 2026-12-18
+
+**范围**：仅复核 CR-027（`1ae00e6^..1ae00e6`）中与 RFC-029 相关的窄 delta：默认云端声线来源从源码静态表迁到 `.env` 的 `VOLC_TTS_VOICE_IDS`、同池确定性抽样仍成立、20 条本地包与旧 12 档不变、`.env.example` 与文档 / 测试同步。Round 1–2 的 WAV / manifest / 导入器 / sidecar 寻址不重审。评审时 HEAD `1ae00e6`，初始工作树 clean。
+
+**本轮实跑**：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` exit 0；`pnpm test` unit+client **138 / 1378**、meta **9 / 50** 全绿；定向 5 个 voice 测试文件 **55/55**；定向 Chromium e2e **3 passed（41.7s）**；`trace-check.py` **0 FAIL / 15 WARN**。完整探针表与恢复证据见 `REVIEW-RFC-030.md` Round 3 §6（同一 CR-027 delta）。
+
+### 1. RFC Adherence — PASS
+
+- RFC-029 §1 / §4.1 / §4.3 / §7 / §8 AC5 / Q-029-6 的 env 口径已与实际代码一致：合法 env 时 `volcTtsVoicePool(env)` 仍返回同一 10 条逻辑池，由 `voiceIdForSeatInGame` 按 gameId 的确定性洗牌抽 8；非法 env 时 pool 为 null，不进入 `order` 抽样，路由失败而不是用单声线补 8。`voice-seed-tts.test.ts:397-429` 证明合法 env 下 8 个 vpack 互异、8 个 `S_TEST_*` 互异、同局重复 / JSON 克隆稳定、跨局可换；`:431-447` 仍锁本地 20 条池。
+- 本地 fallback 未被 env 配置变化影响：`volcTtsVoicePool(env)` 只在 volc provider 分支使用；local selector 或旧无 key local 路径仍不传池。`voice-pack-route.test.ts` 的 local 用例与 `voice-seed-tts.test.ts` 的 20 抽 8 用例全绿；旧 12 档测试未改且全绿。
+- 真实 `S_` 字面量扫描：`src/` / `tests/` / `.env.example` / `dist/` 0 命中；本机 `.env` 有 10 个互异值、顺序与旧表一致且未入库（不打印值）。`.env.example` 只放 `S_YOUR_VOICE_*` 占位并明确「按 vpack 顺序、恰好 10 个、不要提交 .env」。
+- 文档版本引用与状态：PRD v0.16、FEATURES v1.10、RULES v1.18、TEST-STRATEGY v1.50、RFC-029 / 030 / 031 新补记和 CR-027 都写同一「env 10 抽 8 / 本地 20 抽 8 / 非法 503」口径；旧 Round 1–2 验收未在本轮被误引为 env 行为证据。
+
+### 2. RULES Compliance — PASS
+
+未改引擎 / 状态 / 事件 / 客户端 / 共享契约；ARCH-1、ARCH-9、SEC-5、RUL-21、RUL-24 的既有约束不变。抽样仍只读 `gameId` 与座位顺序；声线值只在服务端，不下发客户端。`trace-check.py` 0 FAIL。
+
+### 3. Security — PASS
+
+新增 env 只服务端读取，真实值只在本机 gitignored `.env`，`.env.example` 无真实 ID；非法配置响应只有固定错误，不泄露数量 / 值 / key；无新增客户端字段或日志。既有 key / 参考音频隔离测试全绿。早期历史文档仍有旧值的问题见 N-R3-2（非阻塞，且不是运行路径）。
+
+### 4. Performance — PASS
+
+每次抽样至多对 10 条池做 O(10) 确定性洗牌；env 解析也是固定 10 项，无新增 I/O、请求或状态。缓存键仍含解析后的 Seed 声线，非法时在缓存 / fetch 前退出。
+
+### 5. Maintainability — PASS（非阻塞）
+
+同一逻辑池、resolver、路由分支和测试夹具集中清楚；新增测试对缺省 / 9 / 11 / 空项 / 重复、顺序 / trim / 8 席互异均有直接锁，10 个定向探针全部打红（含 P4 反转顺序、P5 单声线回落、P7 synth 池、P8/P9 postmortem 池）。非阻塞：N-R3-1（重复值仅测完全相同，未锁 trim 后重复）与 N-R3-2（PRD D61 / `.env.example:1` 的「真实声线 ID 都不进仓库」绝对表述与历史文档保留旧值不符）同 `REVIEW-RFC-030.md` Round 3 §7；不影响本轮验收。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：CR-027 只是把 RFC-029 云端 10 条的来源改为 env，逻辑池与确定性 8 抽仍是原路径；合法 env 的 8 席互异 / 同局稳定 / 跨局可换仍有测试，本地 20 条与旧 12 档回归全绿。门禁、全量测试、定向 e2e 与 10 个应红探针均通过，源码 / 测试 / 示例 / dist 无真实 `S_` 字面量；无阻塞，仅有非阻塞测试边界与文档措辞建议。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：补 trim 后重复值的直接用例；后续 docs 收口把「真实值不入仓库」限定为本次运行路径 / 示例不落值并说明历史记录保留。
+- **状态**：RFC-029 → **Reviewed**。本轮只追加 Round 3 与状态行，未改源码、未 `git commit`。

@@ -4,7 +4,7 @@
 **Depends on**: RFC-023, RFC-025, RFC-027, RFC-029, RFC-030
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, SEC-8, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Spec changed
+**Status**: Reviewed
 
 ---
 

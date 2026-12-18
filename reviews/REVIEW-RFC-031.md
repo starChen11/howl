@@ -139,3 +139,40 @@ $ python3 .dsh/skills/manage-changes/scripts/trace-check.py .
 - **Blocking Issues**：**无**。
 - **Improvement Suggestions（非阻塞）**：补 N1 浏览器语音取消与 onend 推进队列用例、N2 浏览器语音队列推进、N3 非 2xx 假响应带 blob、N4 缺 seat 字段与失败路径记录相等 + voiceStatus spy、N5 正常 ended 后 revoke 断言；N6 后续考虑限流；可用 `TEST-STRATEGY.md` 行 14 的旧陈述随手更新。
 - **状态**：**RFC-031 → `Reviewed`**。`FEATURES.md` 没有 Status 列，不改；本评审只新增 `reviews/REVIEW-RFC-031.md`、把 RFC-031 文件与 `RFCS.md` 状态行改为 `Reviewed`，并登记 `RFCS.md` §8.143 与变更历史行（v2.265）。未改 `src/`，未 `git commit`。
+
+## Round 2 -- 2026-12-18
+
+**范围**：仅复核 CR-027（`1ae00e6^..1ae00e6`）对赛后云端声线链路的窄 delta：`postmortemVoiceRequest` 改收 `voicePool`、路由在 volc 时传 `volcTtsVoicePool(env)`、pool 为 null 返回 503 / 不发 fetch、与对局同局同席的映射仍一致。Round 1 的根因修复、客户端队列 / 回退 / 接线与旧 14 条 AC 不重审；旧 Round 1 的结论是旧静态映射规格下的验收，**不作为本轮 env 配置行为的验收证据**。评审时 HEAD `1ae00e6`，初始工作树 clean。
+
+**本轮实跑**：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` exit 0；`pnpm test` unit+client **138 / 1378**、meta **9 / 50** 全绿；定向 `voice-postmortem-route` 等 5 个测试文件 **55/55**（postmortem 该文件 8 tests）；定向 Chromium e2e 的 `postmortem.spec.ts` 通过（3 个相关 e2e 合计 **3 passed，41.7s**）；`trace-check.py` **0 FAIL / 15 WARN**。完整探针与恢复证据见 `REVIEW-RFC-030.md` Round 3 §6。
+
+### 1. RFC Adherence — PASS
+
+- `src/server/voice/postmortem.ts:12-24` 的 `PostmortemVoiceInput` 现在接收可选 `voicePool?: readonly VoicePackId[] | null`；`:46-48` 在 `voicePack === null` 的旧降级分支之前就把 `null` 返成 503；`:62-67` 把 env pool 作为 `voiceIdForSeatInGame` 的 `availableIds`，与对局 `/voice/synthesize` 的 `routes/games.ts:383-391` 使用同一逻辑池与同一确定性抽样。`:51-53` 的无包降级仍是旧 `voiceProfileForPersona` / `VOLC_TTS_VOICE_ID` 语义，仅在 env map 合法时可达。
+- `routes/games.ts:462-480` 仅在 `resolveTtsProvider() === 'volc'` 时传 `voicePool: volcTtsVoicePool()`；pool 为 null 时 `built.status === 503` 分支回 503 `TTS_UNAVAILABLE` 且不调用 `synthesizeVoice`（因此 0 fetch）。`voicePack === null` 且 env 非法也先被 503 拦住，不会悄悄退回单声线。
+- 合法 env 的测试覆盖：`voice-postmortem-route.test.ts:34-164` 锁 200 `audio/mpeg`、POSTMORTEM instruction、缓存、同局同席 8 抽 8 与 `TEST_SEED_VOICE_MAP` 精确一致；`:166-234` 的 release / 缺 playerSeat 回退后映射仍一致；`:360-380` 锁缺省 / 2 项 / 重复 → 503、0 fetch、不落 `FALLBACK_SINGLE`。`tests/helpers/voice-postmortem-route.ts:112-118` 的 `enableCloud()` 显式注入 10 条 `S_TEST_*` 列表。
+- `.env.example` 是唯一写真实 ID 位置说明的入库示例：仅 `S_YOUR_VOICE_*` 占位与「按 vpack-01…10 顺序、恰好 10 个互异非空、不要提交 .env」；扫描 `src` / `tests` / `.env.example` / `dist` 均 0 个真实旧值。历史文档保留旧值及绝对措辞见 N-R3-2。
+
+### 2. RULES Compliance — PASS
+
+未改 `VoiceStage` / VoiceGate / TurnGate / 游戏状态 / 事件流 / 客户端；赛后路由仍只读 `record.snapshot`，不调 `stateOf`，不写 `GameRecord`。SEC-8 的 key 隔离与脱敏不变；RUL-21 的可见性 / 不写状态与 RUL-24 的云端 10 条互异、本地 20 条、不依赖隐藏身份不变。`trace-check.py` 0 FAIL。
+
+### 3. Security — PASS
+
+请求仍严格 `{seat,text}`，声线 / provider / env 仅由服务端决定；非法 env 只回固定 503，响应不含声线列表 / key；`VOLC_TTS_API_KEY` 未进响应 / console / stdout（全量既有安全测试通过）。`git ls-files .env` 为空， `.env.example` 无真实 ID。未新增客户端可见映射或网络面。
+
+### 4. Performance — PASS
+
+每个赛后请求仍是 O(座位数) 的确定性抽样与一次 `synthesizeVoice`；没有新 I/O、轮询或心跳。非法 env 在缓存 / fetch 之前返回，不能命中旧缓存；同 seat / text 仍命中同一个 `ttsCache`（Round 1 已验，本轮相关用例仍绿）。
+
+### 5. Maintainability — PASS（非阻塞）
+
+`voicePool` 语义单一、null 与 undefined 区分清楚（null = 配置非法 503；undefined = 本地 20 条默认池），路由与纯函数分层未变。新增 / 修改的测试回退到 10 个互异 `S_TEST_*` fixture，无真实值；核心探针 P3 / P5 / P8 / P9 / P10 全部打红，证明重复校验、单声线回落与 postmortem 的 env 池接线有回归锁。沿用 Round 1 的非阻塞 N1–N6 不重开；本轮新增非阻塞测试边界 **N-R3-1**（trim 后重复未单测）与文档表述 **N-R3-2**，详见 `REVIEW-RFC-030.md` Round 3 §7。
+
+### 6. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：CR-027 后赛后路由在 volc 下把 `volcTtsVoicePool(env)` 传给与对局同一个 `voiceIdForSeatInGame`；合法 env 下与对局同局同席 8 抽 8 完全一致，非法 env 下在 fetch 前返回 503，不发单声线兜底。门禁、全量测试、定向 e2e 与探针通过；无阻塞，仅有共享的非阻塞测试边界与历史文档措辞建议。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：按 `REVIEW-RFC-030.md` Round 3 §7 补 trim 后重复的直接用例、收口「真实值不入仓库」的历史措辞；Round 1 的 N1–N6 可按既有计划另行补强。
+- **状态**：RFC-031 → **Reviewed**。本轮只追加 Round 2 与状态行，未改源码、未 `git commit`。
