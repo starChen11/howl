@@ -144,3 +144,128 @@ $ python3 .dsh/skills/manage-changes/scripts/trace-check.py .
 - **Blocking Issues**：**无**。
 - **Improvement Suggestions**：补 N1 路径编码、N2 无尾换行残行、N3 64 条缓存上限、N4 缓存键无 key（及 console 全 spy）、N5 读体超时用例；失败分支 `reader.cancel()`（N6）；空闲时复跑 e2e/全量 test。
 - **状态**：**RFC-030 → `Reviewed`（仅 RFC-030 的 9 条 AC；F65 AC2 互异声线仍未验收，不因 Reviewed 关闭）**。按 skill 要求：`FEATURES.md` 没有 Status 列，不改；本评审只新增 `reviews/REVIEW-RFC-030.md`、把 RFC-030 文件状态与 `RFCS.md` 状态改为 Reviewed，并登记 §8.139 与本轮变更历史行。
+
+## Round 2 -- 2026-12-18
+
+- **评审对象**：HEAD `6f35b29`（父 `62b53b8`），CR-025 §9 后续：`SEED_TTS_VOICE_MAP` 填入 10 条 Seed TTS 3.0 复刻声线，云端改 10 抽 8
+- **复核范围**：只复核 `62b53b8..6f35b29` 的 delta（10 条映射、`SEED_TTS_MAPPED_VOICE_IDS`、`availableIds` 可选池、云端路由接线、测试与文档同步）；Round 1 已通过的 AC1 / AC3 / AC4 / AC5 / AC6 与旧非阻塞 N1–N6 不重查
+- **评审方式**：全新上下文；只凭仓库文件并实跑；全量门禁 + 变异探针（唯一锚点断言、逐字节 SHA-256 恢复）；未改实现、未 commit
+- **最终结论**：**Reviewed**（无阻塞；F65 AC2 的原映射缺口在 CR-025 §9 新口径下关闭）
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，HEAD `6f35b29`。评审开始与全部探针恢复后 `git status --porcelain` 为空；此后只写 `reviews/` 与索引/状态文档。
+
+```text
+$ pnpm typecheck        → exit 0（无诊断）
+$ pnpm lint             → exit 0
+$ pnpm format:check     → All matched files use Prettier code style!（exit 0）
+$ pnpm build            → client + server built（exit 0）
+$ pnpm test
+ Test Files  135 passed (135)
+      Tests  1345 passed (1345)
+ Test Files  9 passed (9)
+      Tests  50 passed (50)
+（exit 0）
+$ pnpm test:e2e         → 23 passed (4.7m)
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=30
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 186.0 条事件、0.1 秒（exit 0）
+$ python3 .dsh/skills/manage-changes/scripts/trace-check.py .
+  68 requirements, 65 features, 90 rules, 30 RFCs
+  0 failure(s), 14 warning(s)
+```
+
+- 探针全部恢复后再次 `pnpm test`：135 files / 1345 tests + 9 files / 50 tests 全绿；恢复后的 `src/server/routes/games.ts` / `voice-pack.ts` / `volc-tts.ts` SHA-256 分别为 `56a3524e…` / `a31c213e…` / `fd292bc2…`，`git status --porcelain` 为空。随后重跑 e2e 23 passed（4.7m）。
+- 首轮基线 135 / 1342；本轮 delta 净增 3 tests 到 135 / 1345，与 `RFC-030` §12 与 `RFCS.md` v2.262 的记录一致。`trace-check` 14 warning 均为既有跨 RFC 拆分 / F45 延后告警，0 fail。
+- 未重跑真实 API；本轮只读 `.env` 是否存在（被 gitignore）、未读/未输出其 key。文档里的真实 API 冒烟按下面 §4.5 只作证据。
+
+### 2. Product Type 与范围
+
+`PRD.md` 的 Product Type 仍为 **game（主）+ web app（交付形态）**。delta 只改服务端声线映射/选择、路由接线与测试、文档；不改客户端、引擎、状态机、HTTP 请求体或 UI，玩法与响应式/无障碍专项为 **N/A**。本轮按 service/voice 路径检查：映射正确性、10 抽 8 的确定性/边界、本地 fallback 回归、key/隔离与文档一致性。
+
+### 3. 逐条 AC 复核（仅 delta 触及的 AC）
+
+| AC | 结论 | 会红的证据 |
+|---|---|---|
+| 2 官方契约（URL 的 voice 改为映射后的 `S_`） | **PASS** | `tests/server/voice-seed-tts.test.ts:89` 改为期望 `SEED_TTS_VOICE_MAP['vpack-01']`；`voice-tts.test.ts:226` 期望 `S_ZWdFHLzo2`；`voice-synth-route.test.ts:224-227` 期望本席位映射值。**P2**（vpack-02 映射成与 vpack-01 相同的 `S_`）→ **2 failed / 13 passed**，URL 断言与映射互异一起锁。 |
+| 7 声线选择：10 条已映射声线，10 抽 8 | **PASS** | 精确映射/列表/互异：`voice-seed-tts.test.ts:292`；60 个 gameId 的 8 席互异、映射后 8 个 `S_` 互异、同局稳定、跨局可换：`:321`；本地 20 条：`:359`；真实云端路由 8 席：`voice-pack-route.test.ts:379`。**P1–P5** 都打红（见 §5）。 |
+| 8 本地 fallback 不回归 | **PASS** | 全量 135/1345 含旧 local sidecar / `audio/wav` / 12 档案 / 可见性与回退测试；旧 12 档案 `voice-profiles.test.ts` 全绿；**P6**（把 10 条池误用于 local）→ `voice-pack-route.test.ts` **3 failed / 6 passed**。 |
+| 9 文档与状态同步 | **PASS** | 版本与数字逐项核对见 §4.4；`trace-check` 0 FAIL / 14 WARN；旧「未完成」残留均为带日期的历史记录并标已关闭。 |
+
+AC1 / AC3 / AC4 / AC5 / AC6 的 provider 选择、JSONL 协议、错误/超时、缓存路径未改，沿用 Round 1 已通过结论；delta 仍通过 `voice-isolation` / `build` 的共享/客户端标记扫描。`FEATURES.md` 没有 Status 列，不改。
+
+### 4. 四个判断
+
+#### 4.1 新映射 + 10 抽 8 是否解决 F65 AC2 — **是（按 CR-025 §9 的新口径）**
+
+- 权威链一致：`PRD.md` v0.14 的 FR-49 / FR-50 / D59（10 条已复刻声线、每局 10 抽 8、不抽 11..20、本地 fallback 20 抽 8）→ `FEATURES.md:111` F65 AC2 / AC4 → `RULES.md:250` RUL-24 → RFC-030 §9 AC7 → RFC-029 §8 AC5/AC7 补注。此前「20 条映射未完成、`VOLC_TTS_VOICE_ID` 单声线兜底」的 F65 AC2 缺口，按用户 2026-12-18 决定改为 10 条池后关闭；不是宣称已经做了 20 条全映射。
+- `src/server/voice/volc-tts.ts:27-53`：`SEED_TTS_MAPPED_VOICE_IDS` 恰为 `vpack-01`…`vpack-10`；`SEED_TTS_VOICE_MAP` 恰为 10 条互异 `S_` 复刻声线。值与 `/tmp/voice-clone-map.json` 的 10 项逐字一致（本轮只读比对）。
+- `src/server/voice/voice-pack.ts:372-395`：`voiceAssignmentsForGame(pack, state, availableIds?)` 先过滤出包内 ID 并去重，池不足 `min(aiSeats, 8)` 抛错；`deterministicVoiceOrder` 仍是 gameId + 池顺序的确定性洗牌，8 位 `isPlayer === false` 的 AI 取前 8 条。
+- `src/server/routes/games.ts:377-384`：仅 `resolveTtsProvider() === 'volc'` 时传 10 条池给 `voiceIdForSeatInGame`；本地 fallback 不传（`availableIds === undefined` → 20 条包）；`voiceProvider === null` 才 503，与旧 `isVoiceTtsConfigured()` 等价。
+- 因此当前 F65 AC2 的每一条可观察要求都有实现：每局 8 个 AI 从 10 条已映射声线中不重复抽 8、映射后 8 个 `S_` 声线互异、同局固定、下一局可换、不抽 `vpack-11`…`vpack-20`、不以 `VOLC_TTS_VOICE_ID` 单声线兜底；本地 fallback 20 抽 8 与旧 12 档兼容保留。
+
+#### 4.2 测试锁 — **有牙（并列出边界缺口）**
+
+| 要求 | 现有测试 / 动态证据 | 反向探针结果 |
+|---|---|---|
+| 10 条映射精确且 10 个 `S_` 互异、列表与表一致 | `voice-seed-tts.test.ts:292` 精确 `toEqual` + 集合大小 10 + `^S_`；`SEED_TTS_MAPPED_VOICE_IDS` 与 `Object.keys` 相等 | **P2** 映射撞值 → 2 failed；**P3** 全席同声 → 5 failed |
+| 云端 8 席 `vpack` 互异且都在 10 条内，映射后 8 个 `S_` 互异 | `voice-seed-tts.test.ts:321`（60 gameId）；`voice-pack-route.test.ts:379`（真实 8 席 URL） | **P1** 路由忽略池 → 2 failed；**P3** → 5 failed（3 files） |
+| 同局固定（重复调用/克隆重建） | `voice-seed-tts.test.ts:344` 等值断言 | **P5** 混入 `Math.random()` → 5 failed（2 files） |
+| 下一局可换（不要求必换） | `voice-seed-tts.test.ts:355` `patterns.size > 1`；RFC-029 Q-029-5 保留「不保证必换」 | **P4** 洗牌恒用固定 gameId → 1 failed |
+| 无未映射回退 / 路由确实用 10 条池而非 20 条 | `voice-pack-route.test.ts:379` 逐条 URL 断言 `^S_`、属于映射值、非 `S_FALLBACK_SINGLE`，并挑了一个 20 条池会抽到未映射项的 gameId 作对照 | **P1** `selectableVoiceIds = undefined`（= 20 条池）→ 2 failed / 26 passed |
+| 本地 fallback 仍 20 条抽 8 | `voice-seed-tts.test.ts:359`；既有 local 路由 / 12 档测试 | **P6** 把 10 条池也用于 local → `voice-pack-route.test.ts` 3 failed / 6 passed |
+| 随机 / 安全边界 | 既有 AC6 源码扫描与身份/seed/persona 对调测试全绿；本轮动态探针：4500 个 playerSeat=1..9 × 500 布局全部 8 条互异且池内映射、玩家不分配；2000 gameId 的 10-pool 均为全排列、2000 个互异签名（相邻 0 相同）；`dist/client` / `src/client` / `src/shared` 无 `S_*` 映射或 `SEED_TTS_MAPPED_VOICE_IDS` 标记 | 既有测试加本轮动态探针覆盖；见下段 |
+
+新增 `availableIds` 的防御分支（过滤非包内 ID、去重、池不足抛错）有实现但**无直接测试锁**：**D1** 删掉过滤+去重、**D2** 删掉池不足抛错后，3 个目标测试文件仍 28/28 全绿。这是非阻塞测试缺口（本轮动态探针确认当前实现会去重、过滤、对不足池抛 `voice assignment 越界`）；不改变 Reviewed 判断。
+
+#### 4.3 旧声线 / 本地 fallback 是否仍过 — **是**
+
+全量 `pnpm test` 135 / 1345 + 9 / 50 通过，e2e 23 passed，selfplay 1 局 exit 0；`voice-profiles.test.ts` 的 12 项/映射/`voiceDirection` 未变，`voice-pack-route.test.ts` 旧显式 local 用例全绿。**P6** 证明这些 local 用例确实锁住了「local 用 20 条池」：把云端 10 条池无条件下发会打红 3 条。旧 `voice-<persona>` 启动降级与无包上下文路径未改，仍由既有测试覆盖。
+
+#### 4.4 文档数字 / 状态是否一致 — **一致（1 处旧措辞，非阻塞）**
+
+| 核对项 | HEAD 证据 | 判定 |
+|---|---|---|
+| 版本头 | PRD v0.14、FEATURES v1.8、RULES v1.17、TEST-STRATEGY v1.48、RFCS v2.262；RFC-030 头部 `**Status**: Implemented`（本轮改 Reviewed） | ✅ |
+| 映射表 | RFC-030 §7（`:167` 起）、PRD D59（`:378`）、CR-025 §9.1（`:226`）、`src/server/voice/volc-tts.ts:42`、`/tmp/voice-clone-map.json` 10 条逐字一致，值全为互异 `S_` | ✅ |
+| 口径 | PRD FR-49/50、FEATURES F65 AC2/AC4、RUL-24、RFC-027/029/030 都写「云端 10 抽 8 / 本地 20 抽 8 / 不抽 11..20」；当前无仍生效的「映射未补齐 / 单声线兜底」表述 | ✅ |
+| 计数 | TEST-STRATEGY 顶部 29 行求和实测 = 396 / 319 / 8（AC / 行 / 待补），与摘要一致；本轮只改 RFC-029 AC5/7 与 RFC-030 AC2/7/9 的行，数量不变 | ✅ |
+| 测试 / 检查数 | `pnpm test` 实测 135 files / 1345 + 9 / 50；`trace-check` 实测 0 FAIL / 14 WARN；均与 RFC-030 §12 和 RFCS v2.262 一致 | ✅ |
+| 文档同步清单 | RFC-030 §12 列出的 `.env.example`、`services/voice/README.md`、`changes/CHANGE-REQUEST-025.md` 均已改；`reviews/` 实现提交未改（本轮评审才追加） | ✅ |
+
+非阻塞：RFC-029 `:416` 的 Q-029-3 仍写「有效包时全部替换为每局 20 抽 8」，未加「本地 fallback」限定；已有 Q-029-6 与 §1 的 2026-12-18 更新可消除歧义，建议同步，不影响本轮判定。`TEST-STRATEGY.md:863/879` 与 RFC-029 / RFC-030 历史补记里的「待 reviewer 按新口径复核」是上一时点的自述，RFCS.md 状态列已是唯一事实来源，建议下次文档同步顺手清掉（非阻塞）。
+
+#### 4.5 真实 API 冒烟是否只作为证据 — **是**
+
+RFC-030 §12（`:393`）明确标「非自动门禁、不输出 key」，只记录了 2026-12-18 一次 `vpack-02 → S_HDSEHLzo2` 的真实上游 HTTP 200 / `audio/mpeg` / 24621 bytes / 839ms；它没有替代任何测试结论（AC2 / AC7 仍由 fake fetch 的静态断言与变异探针证明），也未被写成 10 条声线全部做过真实请求。本轮没有读 `.env` key、未重跑真实 API，因此「10 条 `voice_clone` 全部成功」只有用户提供、文档记录与 `/tmp/voice-clone-map.json` 作为佐证；建议有余力时再对另外 9 个映射 ID 各做一条冒烟（非阻塞、非 AC 门槛）。
+
+### 5. 变异探针与恢复
+
+方法：临时 Python 脚本对目标文件做**唯一锚点计数 == 1** 的替换（替换前断言、写后 SHA-256 变化、`finally` 写回原字节并比对 SHA-256）；每步跑 `pnpm exec vitest run --project unit <目标文件> --maxWorkers=2`。全部探针已恢复、`git status --porcelain` 为空，无 commit。
+
+| ID | 注入 | 定向结果 |
+|---|---|---|
+| P1 | `games.ts:378` 的 `selectableVoiceIds` 恒 `undefined`（云端退回 20 条池） | **2 failed / 26 passed（3 files）**：云端整路由 + synth route 都红 |
+| P2 | `volc-tts.ts:44` 把 `vpack-02` 映射改成与 `vpack-01` 相同 | **2 failed / 13 passed**：精确映射/互异断言红 |
+| P3 | `voice-pack.ts:391` `const voiceId = order[0]`（全席同声） | **5 failed / 26 passed（3 files）** |
+| P4 | `voice-pack.ts:389` 洗牌 gameId 固定为 `fixed-game` | **1 failed / 14 passed**：跨局可换断言红 |
+| P5 | `voice-pack.ts:389` gameId 混入 `Math.random()` | **5 failed / 17 passed（2 files）**：同局稳定与纯函数断言红 |
+| P6 | `games.ts:378` 无条件用 10 条池（local 也缩小） | **3 failed / 6 passed**：`voice-pack-route.test.ts` 本地用例红 |
+| D1 | `voice-pack.ts:381-387` 删 `availableIds` 的包内过滤与去重 | **28/28 全绿**（无直接测试锁，非阻塞） |
+| D2 | `voice-pack.ts:388` 删池不足抛错 | **28/28 全绿**（无直接测试锁，非阻塞） |
+
+### 6. 评审维度
+
+- **RFC Adherence — PASS**：delta 的 AC2 / AC7 / AC8 / AC9 全过；F65 AC2 原缺口按 CR-025 §9 新口径关闭；未超出范围（没有新增依赖、端点、事件或客户端输入面）。
+- **RULES Compliance — PASS**：RUL-24 / RUL-21 / SEC-8 / SEC-5 / ARCH-1 / ARCH-9 不变；`src/engine` / `src/shared` / `src/client` 无 diff；`trace-check` 0 FAIL。
+- **Security — PASS**：映射只在服务端 `volc-tts.ts`；`src/shared`、`src/client`、`dist/client` 无 S_ 映射 / `SEED_TTS_MAPPED_VOICE_IDS` 标记（本轮 grep 0 命中）；key 仍只走 `X-Api-Key`，无新日志或错误面。
+- **Performance — PASS**：抽样每次只是 10–20 条数组的确定性洗牌（O(池大小)）；无新增 I/O、缓存键仍含 voiceId/instruction/text；不引入每请求读盘。
+- **Maintainability — PASS（非阻塞建议）**：映射、池、路由三层清晰且有精确测试；新增 `availableIds` 的过滤/去重/不足池分支无直接测试（D1/D2）；旧非阻塞 N1（提交的座位布局用例只用 playerSeat=1）仍存在（本轮动态探针已覆盖 1..9），不重开。
+
+### 7. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：门禁全绿（typecheck / lint / format:check / build exit 0；135 / 1345 + 9 / 50；e2e 23 passed；selfplay 1 局；trace-check 0 FAIL / 14 WARN）。`6f35b29` 把 10 条复刻 Seed 声线填表并新增云端 10 条池，路由仅在 `volc` 时把池传入同一个确定性抽样函数；8 席互异、同局固定、跨局可换、不落未映射兜底、本地仍 20 抽 8 都有会打红的测试（P1–P6）；Round 1 的 F65 AC2 缺口按 CR-025 §9 新口径关闭。真实 API 冒烟只作为证据，不替代门禁。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：为 `availableIds` 的过滤/去重/池不足抛错补直接单测（D1 / D2）；有空时对另外 9 个已映射 Seed 声线各做一次真实 API 冒烟并只记作证据；同步 RFC-029 Q-029-3 的「20 抽 8」措辞；旧 N1（playerSeat 仅 1）可随下次测试加强一并补 1..9。
+- **状态**：RFC-030 → **Reviewed**。

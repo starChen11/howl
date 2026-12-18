@@ -780,3 +780,66 @@ $ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=1
 **Blocking Issues**：无。
 
 **Improvement Suggestions（非阻塞）**：更新 RFC-029 §7 与 `TEST-STRATEGY.md` 的 RFC-029 前置说明中「待复核」措辞（Status 列已更新）；沿用旧非阻塞 C-242，本轮未重开。
+
+## Round 9 -- 2026-12-18
+
+- **评审对象**：HEAD `6f35b29`（父 `62b53b8`），CR-025 §9 后续：10 条 Seed TTS 3.0 复刻声线映射，云端改 10 抽 8
+- **复核范围**：按 lead 指令只复核 `62b53b8..6f35b29` 的 delta。RFC-027 的 delta 只有指向 RFC-030 的声线数量措辞（§1 / §2 / §3.4）与本文件 Implementation Notes；§4 的 8 条 AC **未变**，仍只对显式本地 fallback 验收；Round 1–8 已闭合项与旧代码事实不重查
+- **评审方式**：全新上下文；只凭仓库文件并实跑；全量门禁 + 共用 delta 的变异探针（SHA-256 恢复）；未改实现、未 commit
+- **最终结论**：**Reviewed**（无阻塞；草稿时 Status 为 `Implemented`，本轮恢复为 `Reviewed`）
+
+### 1. 实跑门禁（STEP 0）
+
+环境：macOS，HEAD `6f35b29`。评审开始与全部探针恢复后 `git status --porcelain` 为空；此后只写 `reviews/` 与索引/状态文档。
+
+```text
+$ pnpm typecheck        → exit 0（无诊断）
+$ pnpm lint             → exit 0
+$ pnpm format:check     → All matched files use Prettier code style!（exit 0）
+$ pnpm build            → client + server built（exit 0）
+$ pnpm test
+ Test Files  135 passed (135)
+      Tests  1345 passed (1345)
+ Test Files  9 passed (9)
+      Tests  50 passed (50)
+（exit 0）
+$ pnpm test:e2e         → 23 passed (4.7m)
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=1 --seed=30
+跑完 1 局：成 1 / 败 0；狼人胜率 100.0%；平均 186.0 条事件、0.1 秒（exit 0）
+$ python3 .dsh/skills/manage-changes/scripts/trace-check.py .
+  68 requirements, 65 features, 90 rules, 30 RFCs
+  0 failure(s), 14 warning(s)
+```
+
+- 全部探针恢复后再次 `pnpm test` 仍 135 / 1345 + 9 / 50 全绿；三个改动源文件 SHA-256 恢复为 `56a3524e…` / `a31c213e…` / `fd292bc2…`，`git status --porcelain` 为空；随后重跑 e2e 23 passed（4.7m）。本轮无实现或测试文件改动，无 commit。
+
+### 2. Product Type 与范围
+
+`PRD.md` 的 Product Type 仍为 **game（主）+ web app（交付形态）**。本轮对 RFC-027 只有文档指针同步与对共享 voice 路径的回归验证（无 §4 AC 变化）；玩法/响应式等 UI 专项 **N/A**，Performance **N/A**（RFC-027 本地 fallback 路径的运行时算法未变，池上限 10–20 只是同一 O(n) 排序）。
+
+### 3. 逐条 AC / delta 核对
+
+| 核对项 | 结论 | 证据 |
+|---|---|---|
+| §4 AC 1–8 是否被改动 | **未改，沿用 Round 8 已通过** | `git diff 62b53b8..6f35b29 -- RFCs/RFC-027-ai-voice-persona-delivery.md` 只有 3 个 hunk（§1 / §2 / §3.4 + Implementation Notes），§4 无 hunk；AC 文本仍带「只对显式本地 fallback 验收」前提，默认云端归 RFC-030 |
+| §1 / §2 / §3.4 指针是否与 RFC-030 一致 | **PASS** | 三处都只说「10 条已复刻声线（`vpack-01`…`vpack-10`）映射、云端每局 10 抽 8、本地 fallback 20 条 / 12 档兼容」；与 PRD v0.14 D59、FEATURES v1.8 F65、RULES v1.17 RUL-24、RFC-030 §7/AC7、RFC-029 §8 AC5 同口径 |
+| 本地 fallback / 旧 12 档是否仍过 | **PASS** | 全量 `pnpm test` 135 / 1345 + 9 / 50（含 `voice-profiles.test.ts` 12 项与映射、显式 local 的 `voice-pack-route.test.ts` 8 席互异 WAV 用例）；e2e 23 passed。共用探针 **P6**（`games.ts:378` 无条件把云端 10 条池用于所有 provider）→ `voice-pack-route.test.ts` **3 failed / 6 passed**，证明本地 fallback 的 20 条行为仍被锁。 |
+| 文档数字 / 版本是否一致 | **PASS** | RFC-027 引用的 10 条映射与 RFC-030 §7 表 / 源码 / `/tmp/voice-clone-map.json` 一致；它的来源版本口径与 PRD v0.14 / FEATURES v1.8 / RULES v1.17 / TEST-STRATEGY v1.48 / RFCS v2.262 对齐；TEST-STRATEGY 29 行求和 396 / 319 / 8；实测 135 / 1345 + 9 / 50、trace-check 0 FAIL / 14 WARN 与文档一致 |
+
+### 4. 变异的共享证据与维度
+
+本轮与 RFC-029 / RFC-030 共用同一 delta 的探针（完整注入见 `reviews/REVIEW-RFC-030.md` Round 2 §5）：**P1–P6 均打红**（路由忽略 10 条池 2 failed、映射撞值 2 failed、全席同声 5 failed、同局不稳 5 failed、跨局不变 1 failed、local 误用 10 条池 3 failed），**D1 / D2** 显示新 `availableIds` 的过滤/去重/不足池抛错无直接测试（非阻塞）。探针恢复后 SHA-256 与 `git status` 均干净。
+
+- **RFC Adherence — PASS**：只同步指针，未改 RFC-027 的 8 条本地 fallback AC；没有把云端验收重新塞回 RFC-027；F65 AC2 / 云端 10 抽 8 的验收落在 RFC-030（本轮 RFC-030 Round 2 通过）。
+- **RULES Compliance — PASS**：RUL-24 / RUL-21 / SEC-5 / SEC-8 与既有 A 阶段约束不变；无 `src/engine` / `src/shared` / `src/client` diff；trace-check 0 FAIL。
+- **Security — PASS**：无新增输入面或泄漏路径；本轮 delta 的 `S_*` 映射标记只在服务端（`src/shared`/`src/client`/`dist/client` grep 0 命中）；既有隔离扫描全绿。
+- **Performance — N/A**：RFC-027 本轮无运行时算法变化；共享的池选择是同规模确定性洗牌。
+- **Maintainability — PASS**：指针同步范围明确（3 个 hunk），未触碰已闭合的 A 阶段细节。非阻塞：旧 C-242（PRD D55 的旧 8 档措辞）仍按旧记录未重开；RFC-029 Q-029-3 旧「20 抽 8」措辞在 RFC-029 Round 2 记为非阻塞。
+
+### 5. Overall Risk Level, Summary, Blocking Issues
+
+- **Overall Risk Level**：**Low**
+- **Summary**：门禁全绿（typecheck / lint / format:check / build exit 0；135 / 1345 + 9 / 50；e2e 23 passed；selfplay 1 局；trace-check 0 FAIL / 14 WARN）。`6f35b29` 对 RFC-027 只同步声线数量指针（§1 / §2 / §3.4 与 Notes）；§4 AC1–8 逐字未变且仍限定本地 fallback，旧 12 档/本地 20 条行为经全量测试、e2e 与 P6 证明仍被锁，文档版本/数字一致；无新冲突、无阻塞。
+- **Blocking Issues**：**无**。
+- **Improvement Suggestions（非阻塞）**：仅按 RFC-029 Round 2 的同批建议（`availableIds` 边界测试、Q-029-3 措辞、可选多 playerSeat 矩阵）；旧 C-242 未重开。
+- **状态**：RFC-027 → **Reviewed**。
