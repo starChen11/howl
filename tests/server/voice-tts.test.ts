@@ -13,6 +13,8 @@ import { voiceProfileForPersona } from '@server/voice/profiles';
 import type { EventEnvelope } from '@shared/events';
 import type { GameState } from '@shared/domain';
 
+import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
+
 function stateWithVoice(): GameState {
   const state = stateWithRoles(FIXTURE_ROLES, 'slaughter-side');
   state.phase = 'DAY_SPEECH';
@@ -197,7 +199,41 @@ describe('RFC-030 · provider selection', () => {
       'volc',
     );
     expect(resolveTtsProvider({ HOWL_TTS_PROVIDER: 'volc' })).toBeNull();
-    expect(isVoiceTtsConfigured({ VOLC_TTS_API_KEY: 'test-key' })).toBe(true);
+    expect(isVoiceTtsConfigured({ VOLC_TTS_API_KEY: 'test-key' })).toBe(false);
+    expect(
+      isVoiceTtsConfigured({
+        VOLC_TTS_API_KEY: 'test-key',
+        VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS,
+      }),
+    ).toBe(true);
+  });
+
+  it('云端 key 在但声线列表缺省/格式错/重复 → 不可用，不发 fetch，也不用单声线兜底', async () => {
+    let called = 0;
+    const fetchImpl = (async () => {
+      called += 1;
+      return new Response();
+    }) as typeof fetch;
+    const duplicate = [
+      ...TEST_VOLC_TTS_VOICE_IDS.split(',').slice(0, 9),
+      TEST_VOLC_TTS_VOICE_IDS.split(',')[0],
+    ].join(',');
+    for (const voiceIds of [undefined, 'S_TEST_1,S_TEST_2', duplicate]) {
+      const env = {
+        VOLC_TTS_API_KEY: 'test-key',
+        VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
+        ...(voiceIds === undefined ? {} : { VOLC_TTS_VOICE_IDS: voiceIds }),
+      };
+      expect(resolveTtsProvider(env)).toBe('volc');
+      expect(isVoiceTtsConfigured(env)).toBe(false);
+      expect(
+        await synthesizeVoice(
+          { text: '你好', voiceId: 'vpack-01', instruction: '自然' },
+          { env, fetchImpl },
+        ),
+      ).toMatchObject({ ok: false, code: 'TTS_UNAVAILABLE' });
+    }
+    expect(called).toBe(0);
   });
 
   it('同时有云端 key 与旧 HOWL_TTS_URL 时默认走云端，不请求本地 sidecar', async () => {
@@ -215,7 +251,8 @@ describe('RFC-030 · provider selection', () => {
       {
         env: {
           VOLC_TTS_API_KEY: 'test-key',
-          VOLC_TTS_VOICE_ID: 'S_TEST_VOICE',
+          VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS,
+          VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
           HOWL_TTS_URL: 'http://127.0.0.1:8765',
         },
         fetchImpl,
@@ -223,7 +260,7 @@ describe('RFC-030 · provider selection', () => {
     );
     expect(result).toMatchObject({ ok: true, contentType: 'audio/mpeg' });
     expect(urls).toEqual([
-      'https://voice.cn-beijing.volces.com/api/v3/text-to-speech/S_ZWdFHLzo2/streaming',
+      `https://voice.cn-beijing.volces.com/api/v3/text-to-speech/${TEST_SEED_VOICE_MAP['vpack-01']}/streaming`,
     ]);
   });
 });

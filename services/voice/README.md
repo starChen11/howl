@@ -7,9 +7,12 @@ RFC-027 的本地 CosyVoice 3 sidecar。**2026-12-17 CR-025 起它不再是默�
 
 ## 云端默认（Seed TTS 3.0，RFC-030 / CR-025）
 
-Node 服务端读 `VOLC_TTS_API_KEY`、`VOLC_TTS_MODEL`（默认 `doubao-seed-tts-3.0`）与
-`VOLC_TTS_VOICE_ID`（仅直接传入未映射 voiceId 时的兼容兜底；正常云端用 10 条已复刻并
-映射的声线，每局从 10 条中抽 8 条互异，不依赖它兜底）。默认向
+Node 服务端读 `VOLC_TTS_API_KEY`、`VOLC_TTS_MODEL`（默认 `doubao-seed-tts-3.0`）、
+`VOLC_TTS_VOICE_IDS`（按 `vpack-01`…`vpack-10` 顺序、逗号分隔、必须恰好 10 个互异
+非空 Seed 声线 ID；真实值只放 `.env`，不入库）与 `VOLC_TTS_VOICE_ID`（仅直接传入未映射
+voiceId 时的兼容兜底；正常云端 8 席用 env 列表的 10 条声线，每局从 10 条中抽 8 条互异，
+不依赖它兜底）。`VOLC_TTS_VOICE_IDS` 缺省 / 数量不对 / 空项 / 重复时云端 TTS 不可用
+（`voiceTts=false`、路由 503）并回退浏览器语音，绝不以单声线给 8 席兜底。默认向
 `https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming`
 发 `{ text, model_id, voice_settings:{instructions:[instruction]}, output_format:{format:'mp3',
 sample_rate:24000, bit_rate:64000}, enable_subtitle:false }`，逐行解析 JSONL `audio`

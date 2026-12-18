@@ -8,14 +8,11 @@ import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
 import type { EventEnvelope } from '@shared/events';
-import {
-  SEED_TTS_MAPPED_VOICE_IDS,
-  SEED_TTS_VOICE_MAP,
-  resolveSeedTtsVoiceId,
-} from '@server/voice/volc-tts';
+import { SEED_TTS_MAPPED_VOICE_IDS, resolveSeedTtsVoiceId } from '@server/voice/volc-tts';
 import { voiceIdForSeatInGame, loadVoicePack } from '@server/voice/voice-pack';
 import { FIXTURE_ROLES, stateWithRoles } from '../fixtures/states';
 import { VOICE_PACK_DIR } from '../helpers/voice-pack';
+import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
 
 async function harness() {
   const store = new InMemoryMetaStore();
@@ -181,6 +178,7 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     const { gameId, cookie } = await createGame(app);
     const state = useSpeechState();
     vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
     vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
     vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
     vi.stubEnv('HOWL_TTS_ENABLED', '1');
@@ -222,9 +220,11 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     const voiceId = voiceIdForSeatInGame(realVoicePack, state, 2, SEED_TTS_MAPPED_VOICE_IDS);
     expect(voiceId).toBeDefined();
     const mappedSeedVoiceId = resolveSeedTtsVoiceId(voiceId ?? '', {
-      VOLC_TTS_VOICE_ID: 'S_TEST_VOICE',
+      VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS,
     });
-    expect(mappedSeedVoiceId).toBe(SEED_TTS_VOICE_MAP[voiceId as keyof typeof SEED_TTS_VOICE_MAP]);
+    expect(mappedSeedVoiceId).toBe(
+      TEST_SEED_VOICE_MAP[voiceId as keyof typeof TEST_SEED_VOICE_MAP],
+    );
     expect(calls[0]?.url).toBe(
       `https://voice.cn-beijing.volces.com/api/v3/text-to-speech/${mappedSeedVoiceId}/streaming`,
     );
@@ -240,6 +240,7 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     const { gameId, cookie } = await createGame(app);
     useSpeechState();
     vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
     vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
     vi.stubGlobal(
       'fetch',
@@ -259,5 +260,39 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ error: 'TTS_TIMEOUT' });
     expect(response.body).not.toContain('route-test-key');
+  });
+
+  it('CR-027 · VOLC_TTS_VOICE_IDS 缺省/格式错/重复 → 503 TTS_UNAVAILABLE、不发 fetch、voiceTts=false', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    const ids = TEST_VOLC_TTS_VOICE_IDS.split(',');
+    const invalidValues = ['', 'S_TEST_ONLY,S_TEST_ONLY2', [...ids.slice(0, 9), ids[0]].join(',')];
+    const fetchMock = vi.fn(async () => new Response());
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_FALLBACK');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', invalidValues[0] ?? '');
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/games/${gameId}`,
+      headers: { cookie },
+    });
+    expect(detail.json()).toMatchObject({ voiceTts: false });
+
+    const seq = await appendSpeech(registry, gameId, '云端声线配置异常测试');
+    for (const value of invalidValues) {
+      vi.stubEnv('VOLC_TTS_VOICE_IDS', value);
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/games/${gameId}/voice/synthesize`,
+        headers: { cookie },
+        payload: { seq },
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ error: 'TTS_UNAVAILABLE' });
+      expect(response.body).not.toContain('S_TEST_FALLBACK');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

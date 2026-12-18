@@ -3,12 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { POSTMORTEM_VOICE_MAX_CHARS } from '@shared/postmortem';
 import { GameRegistry, type GameRecord } from '@server/store/game-registry';
 import { voiceDirection } from '@server/voice/direction';
-import {
-  SEED_TTS_MAPPED_VOICE_IDS,
-  SEED_TTS_VOICE_MAP,
-  type SeedTtsMappedVoiceId,
-} from '@server/voice/volc-tts';
+import { SEED_TTS_MAPPED_VOICE_IDS, type SeedTtsMappedVoiceId } from '@server/voice/volc-tts';
 import { voiceAssignmentsForGame } from '@server/voice/voice-pack';
+import { TEST_SEED_VOICE_MAP } from '../helpers/voice-seed-env';
 
 import {
   AUDIO_BYTES,
@@ -79,7 +76,9 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     );
     const expectedSeat2 = expectedAssignments.find((item) => item.seat === 2)?.voiceId;
     if (expectedSeat2 === undefined) throw new Error('座位 2 没有声线');
-    expect(seedIdFromUrl(call.url)).toBe(SEED_TTS_VOICE_MAP[expectedSeat2 as SeedTtsMappedVoiceId]);
+    expect(seedIdFromUrl(call.url)).toBe(
+      TEST_SEED_VOICE_MAP[expectedSeat2 as SeedTtsMappedVoiceId],
+    );
     expect(seedIdFromUrl(call.url)).not.toBe(FALLBACK_SINGLE);
     expect(expectedAssignments.map((item) => item.seat)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
     expect(new Set(expectedAssignments.map((item) => item.voiceId)).size).toBe(8);
@@ -125,7 +124,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     expect(calls).toHaveLength(8);
     const seedIds = calls.map((call) => seedIdFromUrl(call.url));
     expect(new Set(seedIds).size).toBe(8);
-    const mapped = new Set<string>(Object.values(SEED_TTS_VOICE_MAP));
+    const mapped = new Set<string>(Object.values(TEST_SEED_VOICE_MAP));
     for (const seedId of seedIds) {
       expect(seedId).toMatch(/^S_/);
       expect(mapped.has(seedId)).toBe(true);
@@ -148,7 +147,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
       const call = calls[index];
       if (call === undefined) throw new Error('缺少请求');
       expect(seedIdFromUrl(call.url)).toBe(
-        SEED_TTS_VOICE_MAP[assignment.voiceId as SeedTtsMappedVoiceId],
+        TEST_SEED_VOICE_MAP[assignment.voiceId as SeedTtsMappedVoiceId],
       );
     }
 
@@ -160,7 +159,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     const seat5 = fromState.find((item) => item.seat === 5);
     if (seat5 === undefined) throw new Error('座位 5 没有声线');
     expect(seedIdFromUrl(repeated.url)).toBe(
-      SEED_TTS_VOICE_MAP[seat5.voiceId as SeedTtsMappedVoiceId],
+      TEST_SEED_VOICE_MAP[seat5.voiceId as SeedTtsMappedVoiceId],
     );
   });
 
@@ -186,7 +185,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     const seat3 = fromSnapshot.find((item) => item.seat === 3);
     if (seat3 === undefined) throw new Error('座位 3 没有声线');
     expect(seedIdFromUrl(calls[0]?.url ?? '')).toBe(
-      SEED_TTS_VOICE_MAP[seat3.voiceId as SeedTtsMappedVoiceId],
+      TEST_SEED_VOICE_MAP[seat3.voiceId as SeedTtsMappedVoiceId],
     );
     expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
       fromSnapshot,
@@ -223,7 +222,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     const seat2 = fromSnapshot.find((item) => item.seat === 2);
     if (seat2 === undefined) throw new Error('座位 2 没有声线');
     expect(seedIdFromUrl(calls[0]?.url ?? '')).toBe(
-      SEED_TTS_VOICE_MAP[seat2.voiceId as SeedTtsMappedVoiceId],
+      TEST_SEED_VOICE_MAP[seat2.voiceId as SeedTtsMappedVoiceId],
     );
     expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
       fromSnapshot,
@@ -356,5 +355,27 @@ describe('RFC-031 · 拒绝面、鉴权与失败', () => {
     expect(timeout.statusCode).toBe(503);
     expect(timeout.json<{ error: string }>().error).toBe('TTS_TIMEOUT');
     expect(timeout.body).not.toContain(TEST_KEY);
+  });
+
+  it('CR-027 · 云端声线列表缺省/格式错/重复 → 503 TTS_UNAVAILABLE、不发 fetch、不落单声线', async () => {
+    const { app, store } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    await finishGame(store, gameId);
+    enableCloud();
+    const ids = Object.values(TEST_SEED_VOICE_MAP);
+    const invalidValues = ['', 'S_TEST_ONLY,S_TEST_ONLY2', [...ids.slice(0, 9), ids[0]].join(',')];
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    for (const value of invalidValues) {
+      vi.stubEnv('VOLC_TTS_VOICE_IDS', value);
+      const response = await postVoice(app, gameId, cookie, {
+        seat: 2,
+        text: '云端声线配置异常',
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json<{ error: string }>().error).toBe('TTS_UNAVAILABLE');
+      expect(response.body).not.toContain(FALLBACK_SINGLE);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

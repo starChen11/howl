@@ -10,6 +10,7 @@ import {
   resolveSeedTtsVoiceId,
   seedTtsModel,
   synthesizeSeedTts,
+  volcTtsVoiceMap,
 } from './volc-tts';
 
 export interface TtsRequest {
@@ -73,7 +74,9 @@ export function resolveTtsProvider(env: NodeJS.ProcessEnv = process.env): TtsPro
 }
 
 export function isVoiceTtsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return resolveTtsProvider(env) !== null;
+  const provider = resolveTtsProvider(env);
+  if (provider === 'volc') return volcTtsVoiceMap(env) !== null;
+  return provider !== null;
 }
 
 function voiceCacheKey(provider: TtsProvider, request: TtsRequest, env: NodeJS.ProcessEnv): string {
@@ -143,6 +146,9 @@ export async function synthesizeVoice(
   const provider = resolveTtsProvider(env);
   if (provider === null) {
     return { ok: false, code: 'TTS_UNAVAILABLE', message: '未配置语音引擎' };
+  }
+  if (provider === 'volc' && volcTtsVoiceMap(env) === null) {
+    return { ok: false, code: 'TTS_UNAVAILABLE', message: '云端声线配置缺失或格式错误' };
   }
   const cacheKey = voiceCacheKey(provider, request, env);
   const cached = options.cache?.get(cacheKey);

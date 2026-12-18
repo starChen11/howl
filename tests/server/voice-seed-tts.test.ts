@@ -4,19 +4,27 @@ import {
   SEED_TTS_BASE_URL,
   SEED_TTS_DEFAULT_MODEL,
   SEED_TTS_MAPPED_VOICE_IDS,
-  SEED_TTS_VOICE_MAP,
   resolveSeedTtsVoiceId,
   seedTtsRequestBody,
   synthesizeSeedTts,
+  volcTtsVoiceConfig,
+  volcTtsVoiceMap,
+  volcTtsVoicePool,
 } from '@server/voice/volc-tts';
-import { createVoiceTtsCache, synthesizeVoice } from '@server/voice/tts';
+import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '@server/voice/tts';
 import { VOICE_PACK_IDS, loadVoicePack, voiceAssignmentsForGame } from '@server/voice/voice-pack';
 
 import { VOICE_PACK_DIR, voiceGameState } from '../helpers/voice-pack';
+import {
+  TEST_SEED_VOICE_IDS,
+  TEST_SEED_VOICE_MAP,
+  TEST_VOLC_TTS_VOICE_IDS,
+} from '../helpers/voice-seed-env';
 
 const CLOUD_ENV = {
   VOLC_TTS_API_KEY: 'test-key-not-real',
-  VOLC_TTS_VOICE_ID: 'S_TEST_VOICE',
+  VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS,
+  VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
 } as const;
 
 const REQUEST = { text: '你好，二号。', voiceId: 'vpack-01', instruction: '自然陈述' };
@@ -86,7 +94,7 @@ describe('RFC-030 · Seed TTS 3.0 request contract', () => {
     const result = await synthesizeVoice(REQUEST, { env: CLOUD_ENV, fetchImpl });
 
     expect(calledUrl).toBe(
-      `${SEED_TTS_BASE_URL}/api/v3/text-to-speech/${SEED_TTS_VOICE_MAP['vpack-01']}/streaming`,
+      `${SEED_TTS_BASE_URL}/api/v3/text-to-speech/${TEST_SEED_VOICE_MAP['vpack-01']}/streaming`,
     );
     const headers = new Headers(calledInit?.headers);
     expect(headers.get('x-api-key')).toBe(CLOUD_ENV.VOLC_TTS_API_KEY);
@@ -117,11 +125,9 @@ describe('RFC-030 · Seed TTS 3.0 request contract', () => {
     expect(seedTtsRequestBody({ ...REQUEST, instruction: '' }, {})).toMatchObject({
       voice_settings: { instructions: [''] },
     });
-    const encoded = resolveSeedTtsVoiceId(
-      'vpack-01',
-      { VOLC_TTS_VOICE_ID: 'voice/with space' },
-      { 'vpack-01': 'voice/with space' },
-    );
+    const encoded = resolveSeedTtsVoiceId('vpack-01', {
+      VOLC_TTS_VOICE_IDS: ['voice/with space', ...TEST_SEED_VOICE_IDS.slice(1)].join(','),
+    });
     expect(encoded).toBe('voice/with space');
   });
 });
@@ -201,7 +207,7 @@ describe('RFC-030 · JSONL 流错误与超时', () => {
       await synthesizeVoice(
         { ...REQUEST, voiceId: 'vpack-11' },
         {
-          env: { VOLC_TTS_API_KEY: 'test-key', VOLC_TTS_VOICE_ID: '' },
+          env: { ...CLOUD_ENV, VOLC_TTS_VOICE_ID: '' },
           fetchImpl,
         },
       ),
@@ -269,61 +275,133 @@ describe('RFC-030 · 缓存与隔离', () => {
   });
 });
 
-describe('RFC-030 · 10 条复刻声线映射与云端 10 抽 8 声线池', () => {
-  const EXPECTED_SEED_VOICE_MAP = {
-    'vpack-01': 'S_ZWdFHLzo2',
-    'vpack-02': 'S_HDSEHLzo2',
-    'vpack-03': 'S_lgwEHLzo2',
-    'vpack-04': 'S_f9eEHLzo2',
-    'vpack-05': 'S_tm1EHLzo2',
-    'vpack-06': 'S_TLRDHLzo2',
-    'vpack-07': 'S_VMBDHLzo2',
-    'vpack-08': 'S_1SmDHLzo2',
-    'vpack-09': 'S_ZO5DHLzo2',
-    'vpack-10': 'S_1MLBHLzo2',
-  } as const;
+describe('RFC-030 · env 配置的 10 条 Seed 声线映射与云端 10 抽 8 声线池', () => {
+  const VALID_VOICE_ENV = { VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS } as const;
 
   function seedIdOf(voiceId: string): string {
-    const id = resolveSeedTtsVoiceId(voiceId, { VOLC_TTS_VOICE_ID: 'S_FALLBACK' });
+    const id = resolveSeedTtsVoiceId(voiceId, VALID_VOICE_ENV);
     if (id === undefined) throw new Error(`voice ${voiceId} 没有 Seed 声线`);
     return id;
   }
 
-  it('SEED_TTS_VOICE_MAP 已填入 10 条互异 S_ 复刻声线，映射列表与表一致', () => {
-    expect(SEED_TTS_VOICE_MAP).toEqual(EXPECTED_SEED_VOICE_MAP);
-    expect([...SEED_TTS_MAPPED_VOICE_IDS]).toEqual(Object.keys(EXPECTED_SEED_VOICE_MAP));
-    expect(SEED_TTS_MAPPED_VOICE_IDS).toHaveLength(10);
+  it('VOLC_TTS_VOICE_IDS 按 vpack-01..10 顺序解析为 10 条互异 S_TEST_ 值（去两端空白）', () => {
+    expect(SEED_TTS_MAPPED_VOICE_IDS).toEqual([
+      'vpack-01',
+      'vpack-02',
+      'vpack-03',
+      'vpack-04',
+      'vpack-05',
+      'vpack-06',
+      'vpack-07',
+      'vpack-08',
+      'vpack-09',
+      'vpack-10',
+    ]);
+    expect(
+      volcTtsVoiceConfig({ VOLC_TTS_VOICE_IDS: ` ${TEST_SEED_VOICE_IDS.join(' , ')} ` }),
+    ).toEqual({ ok: true, map: TEST_SEED_VOICE_MAP });
+    expect(volcTtsVoiceMap(VALID_VOICE_ENV)).toEqual(TEST_SEED_VOICE_MAP);
+    expect(volcTtsVoicePool(VALID_VOICE_ENV)).toBe(SEED_TTS_MAPPED_VOICE_IDS);
 
-    const seeds = Object.values(EXPECTED_SEED_VOICE_MAP);
+    const seeds = Object.values(TEST_SEED_VOICE_MAP);
+    expect(seeds).toHaveLength(10);
     expect(new Set(seeds).size).toBe(10);
-    for (const seed of seeds) expect(seed).toMatch(/^S_/);
-    for (const [voiceId, seed] of Object.entries(EXPECTED_SEED_VOICE_MAP)) {
+    for (const seed of seeds) expect(seed).toMatch(/^S_TEST_/);
+    for (const [voiceId, seed] of Object.entries(TEST_SEED_VOICE_MAP)) {
       expect(seedIdOf(voiceId)).toBe(seed);
     }
 
-    // 未映射的 vpack-11..20 即使显式传入也走兼容兜底，但不在云端可用声线池里。
+    // 未映射的 vpack-11..20 / 旧 voice-<persona> 只在显式传入时才走兼容单声线兜底。
     for (let index = 11; index <= 20; index += 1) {
       const voiceId = `vpack-${String(index).padStart(2, '0')}`;
       expect(SEED_TTS_MAPPED_VOICE_IDS as readonly string[]).not.toContain(voiceId);
-      expect(resolveSeedTtsVoiceId(voiceId, { VOLC_TTS_VOICE_ID: 'S_FALLBACK' })).toBe(
-        'S_FALLBACK',
-      );
+      expect(
+        resolveSeedTtsVoiceId(voiceId, {
+          ...VALID_VOICE_ENV,
+          VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
+        }),
+      ).toBe('S_TEST_FALLBACK');
     }
     expect(
-      resolveSeedTtsVoiceId(
-        'vpack-01',
-        { VOLC_TTS_VOICE_ID: 'fallback' },
-        { 'vpack-01': 'mapped' },
-      ),
-    ).toBe('mapped');
+      resolveSeedTtsVoiceId('voice-careful', {
+        ...VALID_VOICE_ENV,
+        VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
+      }),
+    ).toBe('S_TEST_FALLBACK');
   });
 
-  it('云端每局只从 10 条已映射声线抽 8：S_ 声线互异、无重复、同局稳定、跨局可换', () => {
+  it.each([
+    ['缺省', {}, 'missing'],
+    ['只有空白', { VOLC_TTS_VOICE_IDS: '   ' }, 'missing'],
+    ['只有 9 条', { VOLC_TTS_VOICE_IDS: TEST_SEED_VOICE_IDS.slice(0, 9).join(',') }, 'count'],
+    [
+      '11 条',
+      { VOLC_TTS_VOICE_IDS: [...TEST_SEED_VOICE_IDS, 'S_TEST_VOICE_11'].join(',') },
+      'count',
+    ],
+    [
+      '含空项',
+      {
+        VOLC_TTS_VOICE_IDS: [...TEST_SEED_VOICE_IDS.slice(0, 8), '', TEST_SEED_VOICE_IDS[9]].join(
+          ',',
+        ),
+      },
+      'empty',
+    ],
+    [
+      '重复值',
+      {
+        VOLC_TTS_VOICE_IDS: [...TEST_SEED_VOICE_IDS.slice(0, 9), TEST_SEED_VOICE_IDS[0]].join(','),
+      },
+      'duplicate',
+    ],
+  ] as const)('%s → 配置错误（%s），不静默兜底', (_name, env, reason) => {
+    expect(volcTtsVoiceConfig(env)).toEqual({ ok: false, reason });
+    expect(volcTtsVoiceMap(env)).toBeNull();
+    expect(volcTtsVoicePool(env)).toBeNull();
+    expect(
+      resolveSeedTtsVoiceId('vpack-01', { ...env, VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK' }),
+    ).toBeUndefined();
+  });
+
+  it('配置缺省/格式错/重复时云端 fail-safe：不可用、不发 fetch、绝不拿 VOLC_TTS_VOICE_ID 给 8 席', async () => {
+    let called = 0;
+    const fetchImpl = (async () => {
+      called += 1;
+      return jsonlResponse(successfulLines([1]));
+    }) as typeof fetch;
+    const invalidEnvs = [
+      { VOLC_TTS_API_KEY: 'test-key', VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK' },
+      {
+        VOLC_TTS_API_KEY: 'test-key',
+        VOLC_TTS_VOICE_IDS: 'S_TEST_SHORT',
+        VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
+      },
+      {
+        VOLC_TTS_API_KEY: 'test-key',
+        VOLC_TTS_VOICE_IDS: [...TEST_SEED_VOICE_IDS.slice(0, 9), TEST_SEED_VOICE_IDS[0]].join(','),
+        VOLC_TTS_VOICE_ID: 'S_TEST_FALLBACK',
+      },
+    ];
+    for (const env of invalidEnvs) {
+      expect(isVoiceTtsConfigured(env)).toBe(false);
+      expect(await synthesizeVoice(REQUEST, { env, fetchImpl })).toMatchObject({
+        ok: false,
+        code: 'TTS_UNAVAILABLE',
+      });
+    }
+    expect(called).toBe(0);
+    expect(isVoiceTtsConfigured(CLOUD_ENV)).toBe(true);
+  });
+
+  it('云端每局只从 10 条已配置声线抽 8：S_TEST_ 声线互异、无重复、同局稳定、跨局可换', () => {
     const patterns = new Set<string>();
-    const mappedSeeds = new Set<string>(Object.values(SEED_TTS_VOICE_MAP));
+    const mappedSeeds = new Set<string>(Object.values(TEST_SEED_VOICE_MAP));
+    const pool = volcTtsVoicePool(VALID_VOICE_ENV);
+    if (pool === null) throw new Error('env 声线池未配置');
     for (let index = 0; index < 60; index += 1) {
       const state = voiceGameState(`game-cloud-mapped-${index}`);
-      const assignments = voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS);
+      const assignments = voiceAssignmentsForGame(realPack, state, pool);
       expect(assignments).toHaveLength(8);
 
       const voiceIds = assignments.map((item) => item.voiceId);
@@ -336,21 +414,15 @@ describe('RFC-030 · 10 条复刻声线映射与云端 10 抽 8 声线池', () =
       const seedIds = voiceIds.map(seedIdOf);
       expect(new Set(seedIds).size).toBe(8);
       for (const seedId of seedIds) {
-        expect(seedId).toMatch(/^S_/);
+        expect(seedId).toMatch(/^S_TEST_/);
         expect(mappedSeeds.has(seedId)).toBe(true);
-        expect(seedId).not.toBe('S_FALLBACK');
+        expect(seedId).not.toBe('S_TEST_FALLBACK');
       }
 
-      expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
+      expect(voiceAssignmentsForGame(realPack, state, pool)).toEqual(assignments);
+      expect(voiceAssignmentsForGame(realPack, JSON.parse(JSON.stringify(state)), pool)).toEqual(
         assignments,
       );
-      expect(
-        voiceAssignmentsForGame(
-          realPack,
-          JSON.parse(JSON.stringify(state)),
-          SEED_TTS_MAPPED_VOICE_IDS,
-        ),
-      ).toEqual(assignments);
       patterns.add(assignments.map((item) => `${item.seat}:${item.voiceId}`).join(','));
     }
     expect(patterns.size).toBeGreaterThan(1);

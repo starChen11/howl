@@ -20,7 +20,9 @@ export const SEED_TTS_OUTPUT_FORMAT = {
 
 /**
  * 2026-12-18 CR-025 后续：10 条 Seed TTS 3.0 复刻声线全部成功
- * （voice_clone HTTP 200、status 2、model_type 5）。这里就是**云端可用声线池**：
+ * （voice_clone HTTP 200、status 2、model_type 5）。这里只是**云端声线池的逻辑顺序**；
+ * 对应的 10 个 `S_...` 值由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按这个顺序提供（CR-027）：
+ * 逗号分隔、必须恰好 10 个互异非空值，运行时由 `volcTtsVoiceMap(env)` 解析。
  * 每局 8 个 AI 只从这 10 条里抽 8 条互异，不能抽到未映射的 vpack-11..20 再回退同一
  * `VOLC_TTS_VOICE_ID`。本地 fallback 仍用 RFC-029 的 20 条内置参考声线包。
  */
@@ -39,18 +41,42 @@ export const SEED_TTS_MAPPED_VOICE_IDS = [
 
 export type SeedTtsMappedVoiceId = (typeof SEED_TTS_MAPPED_VOICE_IDS)[number];
 
-export const SEED_TTS_VOICE_MAP = {
-  'vpack-01': 'S_ZWdFHLzo2',
-  'vpack-02': 'S_HDSEHLzo2',
-  'vpack-03': 'S_lgwEHLzo2',
-  'vpack-04': 'S_f9eEHLzo2',
-  'vpack-05': 'S_tm1EHLzo2',
-  'vpack-06': 'S_TLRDHLzo2',
-  'vpack-07': 'S_VMBDHLzo2',
-  'vpack-08': 'S_1SmDHLzo2',
-  'vpack-09': 'S_ZO5DHLzo2',
-  'vpack-10': 'S_1MLBHLzo2',
-} as const satisfies Readonly<Record<SeedTtsMappedVoiceId, string>>;
+export type SeedTtsVoiceMap = Readonly<Record<SeedTtsMappedVoiceId, string>>;
+
+export type VolcTtsVoiceConfig =
+  | { ok: true; map: SeedTtsVoiceMap }
+  | { ok: false; reason: 'missing' | 'count' | 'empty' | 'duplicate' };
+
+/**
+ * 解析 `VOLC_TTS_VOICE_IDS`：逗号分隔、按 vpack-01…vpack-10 顺序、必须恰好 10 个互异非空值。
+ * 每种失败都返回明确 reason；缺省 / 数量不对 / 空项 / 重复都算配置错误，不补默认值。
+ */
+export function volcTtsVoiceConfig(env: NodeJS.ProcessEnv = process.env): VolcTtsVoiceConfig {
+  const raw = env.VOLC_TTS_VOICE_IDS;
+  if (raw === undefined || raw.trim() === '') return { ok: false, reason: 'missing' };
+  const parts = raw.split(',').map((part) => part.trim());
+  if (parts.length !== SEED_TTS_MAPPED_VOICE_IDS.length) return { ok: false, reason: 'count' };
+  if (parts.some((part) => part === '')) return { ok: false, reason: 'empty' };
+  if (new Set(parts).size !== parts.length) return { ok: false, reason: 'duplicate' };
+  const map = {} as Record<SeedTtsMappedVoiceId, string>;
+  SEED_TTS_MAPPED_VOICE_IDS.forEach((voiceId, index) => {
+    map[voiceId] = parts[index] as string;
+  });
+  return { ok: true, map };
+}
+
+/** env 里的 10 条映射；缺省 / 数量不对 / 空项 / 重复一律 null（调用方必须 fail-safe）。 */
+export function volcTtsVoiceMap(env: NodeJS.ProcessEnv = process.env): SeedTtsVoiceMap | null {
+  const parsed = volcTtsVoiceConfig(env);
+  return parsed.ok ? parsed.map : null;
+}
+
+/** 只有 env 映射合法时才返回 vpack-01…vpack-10 逻辑池；否则 null。 */
+export function volcTtsVoicePool(
+  env: NodeJS.ProcessEnv = process.env,
+): typeof SEED_TTS_MAPPED_VOICE_IDS | null {
+  return volcTtsVoiceMap(env) === null ? null : SEED_TTS_MAPPED_VOICE_IDS;
+}
 
 export interface SeedTtsOptions {
   env?: NodeJS.ProcessEnv;
@@ -62,14 +88,18 @@ export function seedTtsModel(env: NodeJS.ProcessEnv = process.env): string {
   return (env.VOLC_TTS_MODEL ?? '').trim() || SEED_TTS_DEFAULT_MODEL;
 }
 
-/** 先查 10 条已复刻声线映射；仅直接传入未映射 voiceId 时回退 VOLC_TTS_VOICE_ID。 */
+/**
+ * 先用 env 解析出的 vpack→Seed 映射；仅直接用未映射 voiceId（voice-<persona>、
+ * vpack-11…20）时才回退 `VOLC_TTS_VOICE_ID`。env 映射缺失/非法时，逻辑池
+ * vpack-01…10 返回 undefined，绝不落回同一单声线给 8 席。
+ */
 export function resolveSeedTtsVoiceId(
   voiceId: string,
   env: NodeJS.ProcessEnv = process.env,
-  mapping: Readonly<Record<string, string>> = SEED_TTS_VOICE_MAP,
 ): string | undefined {
-  const mapped = mapping[voiceId]?.trim();
+  const mapped = volcTtsVoiceMap(env)?.[voiceId as SeedTtsMappedVoiceId]?.trim();
   if (mapped !== undefined && mapped !== '') return mapped;
+  if ((SEED_TTS_MAPPED_VOICE_IDS as readonly string[]).includes(voiceId)) return undefined;
   const fallback = (env.VOLC_TTS_VOICE_ID ?? '').trim();
   return fallback === '' ? undefined : fallback;
 }
@@ -199,6 +229,9 @@ export async function synthesizeSeedTts(
   const apiKey = (env.VOLC_TTS_API_KEY ?? '').trim();
   if (apiKey === '') {
     return { ok: false, code: 'TTS_UNAVAILABLE', message: '未配置火山引擎 TTS API Key' };
+  }
+  if (volcTtsVoiceMap(env) === null) {
+    return { ok: false, code: 'TTS_UNAVAILABLE', message: '云端声线配置缺失或格式错误' };
   }
   const voiceId = resolveSeedTtsVoiceId(request.voiceId, env);
   if (voiceId === undefined) {

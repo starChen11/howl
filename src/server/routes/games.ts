@@ -45,7 +45,7 @@ import {
 import { voiceSynthesisRequest } from '../voice/request';
 import { postmortemVoiceRequest } from '../voice/postmortem';
 import { voiceIdForSeatInGame, type VoicePack } from '../voice/voice-pack';
-import { SEED_TTS_MAPPED_VOICE_IDS } from '../voice/volc-tts';
+import { volcTtsVoicePool } from '../voice/volc-tts';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
 export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
@@ -377,12 +377,14 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       }
       const state = registry.stateOf(record);
       // RFC-029 / RFC-030：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
-      // 云端只从 10 条已映射复刻声线里抽 8（不抽 vpack-11..20）；本地 fallback 仍用 20 条。
+      // 云端只从 env 解析出的 10 条声线里抽 8（不抽 vpack-11..20）；本地 fallback 仍用 20 条。
       // 声线 id 只用于服务端合成，不进响应体/响应头。
       const voiceProvider = resolveTtsProvider();
-      const selectableVoiceIds = voiceProvider === 'volc' ? SEED_TTS_MAPPED_VOICE_IDS : undefined;
+      const cloudVoicePool = voiceProvider === 'volc' ? volcTtsVoicePool() : null;
+      const cloudVoiceUnavailable = voiceProvider === 'volc' && cloudVoicePool === null;
+      const selectableVoiceIds = cloudVoicePool ?? undefined;
       let packedVoiceId: string | undefined;
-      if (voicePack !== null) {
+      if (voicePack !== null && !cloudVoiceUnavailable) {
         const speech = record.events.find((candidate) => candidate.seq === seq);
         const speaker = (speech?.payload as { seat?: unknown } | undefined)?.seat;
         if (typeof speaker === 'number') {
@@ -394,6 +396,13 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         return reply.code(built.status).send({
           error: 'VOICE_NOT_AVAILABLE',
           message: built.message,
+        });
+      }
+      if (cloudVoiceUnavailable) {
+        // CR-027：云端声线列表缺失 / 数量不对 / 空项 / 重复时，不为 8 席落回同一单声线。
+        return reply.code(503).send({
+          error: 'TTS_UNAVAILABLE',
+          message: '云端声线配置缺失或格式错误，已回退文字',
         });
       }
       if (voicePack !== null && packedVoiceId === undefined) {
@@ -458,9 +467,15 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         seat: parsed.data.seat,
         text: parsed.data.text,
         voicePack,
-        provider: voiceProvider,
+        ...(voiceProvider === 'volc' ? { voicePool: volcTtsVoicePool() } : {}),
       });
       if (!built.ok) {
+        if (built.status === 503) {
+          return reply.code(503).send({
+            error: 'TTS_UNAVAILABLE',
+            message: '云端声线配置缺失或格式错误，已回退文字',
+          });
+        }
         return reply.code(400).send(validationError(built.message, ['seat']));
       }
       if (voiceProvider === null) {

@@ -12,11 +12,7 @@ import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
 import { voiceDirection } from '@server/voice/direction';
 import { voiceSynthesisRequest } from '@server/voice/request';
-import {
-  SEED_TTS_MAPPED_VOICE_IDS,
-  SEED_TTS_VOICE_MAP,
-  resolveSeedTtsVoiceId,
-} from '@server/voice/volc-tts';
+import { SEED_TTS_MAPPED_VOICE_IDS, resolveSeedTtsVoiceId } from '@server/voice/volc-tts';
 import {
   VOICE_PACK_IDS,
   loadVoicePack,
@@ -26,6 +22,7 @@ import {
 import type { EventEnvelope } from '@shared/events';
 
 import { VOICE_PACK_DIR, copyVoicePack, readManifest, voiceGameState } from '../helpers/voice-pack';
+import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
 
 function realPack(): VoicePack {
   const loaded = loadVoicePack(VOICE_PACK_DIR);
@@ -378,7 +375,7 @@ describe('RFC-029 AC13 · sidecar 缺包文件/500 沿用 503 回退链', () => 
 describe('RFC-030 · 云端 10 条已映射复刻声线的声线池', () => {
   it('默认云端下 8 个 AI 的请求声线是 8 条互异 S_ 声线，全部来自 10 条映射，不落到单声线兜底', async () => {
     const mappedVoiceIds = new Set<string>(SEED_TTS_MAPPED_VOICE_IDS);
-    const mappedSeedIds = new Set<string>(Object.values(SEED_TTS_VOICE_MAP));
+    const mappedSeedIds = new Set<string>(Object.values(TEST_SEED_VOICE_MAP));
     let chosenGameId = '';
     for (let index = 0; index < 100 && chosenGameId === ''; index += 1) {
       const candidate = voiceGameState(`game-cloud-route-${index}`);
@@ -394,6 +391,7 @@ describe('RFC-030 · 云端 10 条已映射复刻声线的声线池', () => {
     const state = useVoiceState(gameId);
     state.gameId = chosenGameId;
     vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
     vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_FALLBACK_SINGLE');
     vi.stubEnv('HOWL_TTS_PROVIDER', 'volc');
 
@@ -427,7 +425,7 @@ describe('RFC-030 · 云端 10 条已映射复刻声线的声线池', () => {
     });
     expect(new Set(seedIds).size).toBe(8);
     for (const seedId of seedIds) {
-      expect(seedId).toMatch(/^S_/);
+      expect(seedId).toMatch(/^S_TEST_/);
       expect(mappedSeedIds.has(seedId)).toBe(true);
     }
     expect(seedIds).not.toContain('S_FALLBACK_SINGLE');
@@ -435,7 +433,7 @@ describe('RFC-030 · 云端 10 条已映射复刻声线的声线池', () => {
     const expectedSeedIds = voiceAssignmentsForGame(pack, state, SEED_TTS_MAPPED_VOICE_IDS).map(
       (item) => {
         const seedId = resolveSeedTtsVoiceId(item.voiceId, {
-          VOLC_TTS_VOICE_ID: 'S_FALLBACK_SINGLE',
+          VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS,
         });
         if (seedId === undefined) throw new Error(`voice ${item.voiceId} 没有映射`);
         return seedId;

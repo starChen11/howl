@@ -13,6 +13,7 @@ import { buildReplaySnapshot } from '@server/replay/snapshot';
 import { loadVoicePack, type VoicePack } from '@server/voice/voice-pack';
 
 import { PERSONA_BY_SEAT, VOICE_PACK_DIR, voiceGameState } from './voice-pack';
+import { TEST_VOLC_TTS_VOICE_IDS } from './voice-seed-env';
 
 /**
  * RFC-031 · 赛后拷问的云端克隆声线端点。
@@ -112,6 +113,7 @@ export function enableCloud(): void {
   vi.stubEnv('HOWL_TTS_PROVIDER', 'volc');
   vi.stubEnv('HOWL_TTS_ENABLED', '1');
   vi.stubEnv('VOLC_TTS_API_KEY', TEST_KEY);
+  vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
   vi.stubEnv('VOLC_TTS_VOICE_ID', FALLBACK_SINGLE);
 }
 

@@ -4,7 +4,7 @@
 **Depends on**: RFC-023, RFC-025, RFC-027, RFC-029, RFC-030
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, SEC-8, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Reviewed
+**Status**: Spec changed
 
 ---
 
@@ -86,14 +86,19 @@ export interface PostmortemVoiceRequest {
 playerSeat = snapshot.playerSeat ?? record.playerSeat
 seatView   = { gameId: record.gameId,
                seats: snapshot.seats.map(s => ({ seat: s.seat, isPlayer: s.seat === playerSeat })) }
-voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
-                                  provider === 'volc' ? SEED_TTS_MAPPED_VOICE_IDS : undefined)
+voicePool  = provider === 'volc' ? volcTtsVoicePool(env) : undefined
+voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefined)
 ```
 
 - 有效 `voicePack` 时与对局 `/voice/synthesize` 使用**同一个**
   `voiceAssignmentsForGame` / `voiceIdForSeatInGame` 和同一个座位视图；默认云端只
-  从 `SEED_TTS_MAPPED_VOICE_IDS` 的 10 条中抽 8，8 个 AI 席位互异，不选
+  从 env `VOLC_TTS_VOICE_IDS` 解析出的 `volcTtsVoicePool(env)`（合法时即
+  `SEED_TTS_MAPPED_VOICE_IDS` 的 10 条逻辑池）中抽 8，8 个 AI 席位互异，不选
   `vpack-11`…`vpack-20`、不落到 `VOLC_TTS_VOICE_ID` 单声线。
+- env 声线列表缺省 / 数量不对 / 空项 / 重复时 `volcTtsVoicePool(env)` 为 `null`，
+  `postmortemVoiceRequest` 返回 503（路由回 `TTS_UNAVAILABLE`、不发 fetch、不改用
+  单声线）；`provider` 只是路由选择的；`voicePack === null` 的旧降级路径仍只在 env
+  映射合法时使用 `VOLC_TTS_VOICE_ID` 兜底。
 - `snapshot` 缺 `playerSeat` 的旧快照用 `record.playerSeat`；玩家座位不得合成
   （400）。快照中的 `snapshot.seats` 仍含 `seat` / `personaId`，足够构造视图；
   不因 `record.events=[]` 失败。
@@ -167,7 +172,7 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
   纯读 snapshot。
 - 不改赛后拷问的状态机、轮转、投票、感想、历史与玩家回答输入。
 - 不改对局 `VoiceStage`、`voiceStatus` 心跳、回合计时门闸、`/api/games/:id/voice`。
-- 不新增环境变量、依赖或客户端可见的声线 ID / 声线映射；不新增客户端上传。
+- 不新增依赖或客户端可见的声线 ID / 声线映射；不新增客户端上传。CR-027 新增的服务端 `VOLC_TTS_VOICE_IDS` 归 RFC-030 §3（本 RFC 的赛后路径只复用 env 解析出的 `voicePool`）。
 - 不改 `/api/games/:id/voice/synthesize` 的按 seq 可见性契约与 `voiceSynthesisRequest`。
 - 不为赛后问答新增 VoiceGate（赛后无计时）；不新增自动播放被拒的阻塞弹窗。
 
@@ -185,10 +190,11 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
    越界、缺失的 seat 都 400，不能由客户端选玩家席位或别的局。
 4. **文本限制**：`text` trim 后必须 1–1000 个 Unicode 字符
    （`POSTMORTEM_VOICE_MAX_CHARS`）；空 / 纯空白 / 超长 400；边界 1000 可成功。
-5. **同局同席声线一致**：默认云端从
-   `voiceAssignmentsForGame(pack, { gameId, seats: snapshot.seats.map(s => ({seat, isPlayer: s.seat === playerSeat})) }, SEED_TTS_MAPPED_VOICE_IDS)`
-   取声线；同局同席的 vpack→`S_` 映射与对局内该席一致，8 个 AI 是 8 条互异 `S_`
-   且全在 10 条映射内，不落到 `VOLC_TTS_VOICE_ID` 单声线。
+5. **同局同席声线一致**：默认云端用 env 解析出的 `volcTtsVoicePool(env)`（合法时即
+   `SEED_TTS_MAPPED_VOICE_IDS`）作为 `availableIds`，与对局内同一
+   `voiceAssignmentsForGame(pack, seatView, voicePool)` / `voiceIdForSeatInGame` 取声线；
+   同局同席的 vpack→`S_` 映射与对局内该席一致，8 个 AI 是 8 条互异 `S_` 且全在 env
+   配置的 10 条内，不落到 `VOLC_TTS_VOICE_ID` 单声线。
 6. **已释放 / 旧快照**：`record.events=[]` 时仍能 200；snapshot 无 `playerSeat` 时用
    `record.playerSeat`；路由不从 `registry.stateOf` / replay 取状态。
 7. **instruction**：用 `voiceDirection({ personaId, phase: 'POSTMORTEM' })`，新增
@@ -196,9 +202,9 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
    思考；传给上游的请求仍是 `synthesizeVoice` 的 `{ text, voiceId, instruction }`，
    云端 body 的 text / instructions 与之一致。
 8. **缓存与失败**：复用同一 `ttsCache` 与 `synthesizeVoice`；同 seat / text 命中
-   缓存不重复 fetch；provider 未配置或 TTS 失败 / 超时 → 503 的
-   `TTS_UNAVAILABLE` / `TTS_ERROR` / `TTS_TIMEOUT`，响应与 console / stdout 不含
-   key 或上游回显。
+   缓存不重复 fetch；provider 未配置、云端声线配置缺省 / 格式错 / 重复或 TTS 失败 /
+   超时 → 503 的 `TTS_UNAVAILABLE` / `TTS_ERROR` / `TTS_TIMEOUT`，配置非法时不发
+   fetch；响应与 console / stdout 不含 key 或上游回显。
 9. **客户端两个触发点**：`PostmortemPanel` 在 `pendingQuestion`（文本含问句、
    seat=asker）与 `history` 新增 answer（文本=answer、seat=target）调用传入的
    `voiceAudio(seat, text)`；`voiceEnabled=false` 时不请求也不播浏览器语音。
@@ -214,19 +220,20 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
     Blob（非 2xx / 网络异常 null）；`App` 在终局与已释放局两个 `ReplayPage` 分支都传
     `voicePostmortemAudio`，`ReplayPage` 以 `voiceAudio` 传给 `PostmortemPanel`。
     不改 `VoiceStage`、VoiceGate / TurnGate、计时或游戏状态。
-14. **文档与状态**：CR-026（Accepted）记录报障与决定；`TEST-STRATEGY.md` 的
-    `## RFC-031` 计划先于实现，全部行回填 `existing`；`RFCS.md` 列 RFC-031 为
-    `Implemented`（等 reviewer）、依赖其全部前置 Reviewed；未启动 reviewer，既有
-    赛后 / 语音测试不回归。
+14. **文档与状态**：CR-026（Accepted）记录报障与决定；CR-027（Accepted）记录声线
+    映射改由 `.env` 的 `VOLC_TTS_VOICE_IDS` 提供并改 RFC-029 / 030 / 031 为
+    `Spec changed`（待复核）；`TEST-STRATEGY.md` 的 `## RFC-031` 计划先于实现，全部行
+    回填 `existing`；`reviews/` 既有结论不改，未启动 reviewer，既有赛后 / 语音测试不回归。
 
 ## 7. 测试计划（详见 TEST-STRATEGY.md `## RFC-031`）
 
 - **服务端（`tests/server/voice-postmortem-route.test.ts`）**：真实 `buildApp` +
-  真实 `voice-pack`，fake `fetch` 才产生云端 JSONL 响应（不发真网络，不读真实
-  key）。测端点契约、鉴权 / 终局 / seat / 长度、8 席 `S_` 与
-  `voiceAssignmentsForGame` 精确一致；snapshot 缺失 `playerSeat` 的回退与 released
-  records；instruction 与 POSTMORTEM tone；缓存；503 / key / 上游 body 不泄露；调用
-  前后 record 深度相等。
+  真实 `voice-pack`，env 注入 10 个互异 `S_TEST_*` fixture，fake `fetch` 才产生云端
+  JSONL 响应（不发真网络，不读真实 key）。测端点契约、鉴权 / 终局 / seat / 长度、
+  8 席 `S_TEST_*` 与 `voiceAssignmentsForGame(..., volcTtsVoicePool(env))` 精确一致；
+  snapshot 缺失 `playerSeat` 的回退与 released records；instruction 与 POSTMORTEM
+  tone；缓存；`VOLC_TTS_VOICE_IDS` 缺省 / 格式错 / 重复 → 503 `TTS_UNAVAILABLE` 且
+  不发 fetch；503 / key / 上游 body 不泄露；调用前后 record 深度相等。
 - **客户端（`tests/client/postmortem-voice.test.tsx`、`tests/client/postmortem-voice-app.test.tsx` + `tests/client/api.test.ts`）**：
   jsdom + fake `Audio` / `URL.createObjectURL` / `speechSynthesis` / `SpeechSynthesisUtterance`。
   测两个触发点的 seat / text、成功不调 speechSynthesis、null / 无回调 /
@@ -246,13 +253,14 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
 | Q-031-3 | 无效 seat / 玩家 seat 的状态码？ | **(assumption)** 400 `VALIDATION_FAILED`（与既有 postmortem 请求校验一致）；404/409 留给归属与终局门槛 |
 | Q-031-4 | 自动播放被 Chrome 拒绝怎么办？ | 按 lead 指示直接回退 `speakAnnouncement`（不含 VoiceStage 的点击恢复 UI；赛后无门闸、不阻塞） |
 | Q-031-5 | 要不要为赛后挂 VoiceStage / voiceStatus？ | 不挂；复用不了事件 seq 契约，且会牵动门闸/计时。新端点 + 新 hook 独立，`VoiceStage` 零改动 |
-| Q-031-6 | `voicePack` 为 null（启动降级）时怎么办？ | 与对局降级一致用 `voiceProfileForPersona(...).id`（cloud provider 再用既有 `VOLC_TTS_VOICE_ID` 兜底规则）；正常有效包路径绝不使用单声线 |
+| Q-031-6 | `voicePack` 为 null（启动降级）时怎么办？ | 与对局降级一致用 `voiceProfileForPersona(...).id`；cloud provider 在 env 声线列表合法时对未映射 persona voice 才用 `VOLC_TTS_VOICE_ID` 兜底规则。正常有效包路径绝不使用单声线；env 声线列表非法时照 RFC-030 §7 返回 503 |
 | Q-031-7 | 任务提到的「quota」是什么？ | 仓库目前没有配额 / 限额模块或字段（`rg quota` 无结果）。本端点与既有 `/voice/synthesize` 一致返回 `content-type` 与 `cache-control: no-store`，不编造配额字段；若后续要配额会计另行立 RFC |
 
 ## 9. 依据
 
-- `changes/CHANGE-REQUEST-026.md`（2026-12-18 Accepted）、`PRD.md` FR-42 / FR-49 /
-  D60（v0.15）、`FEATURES.md` F58 / F65（v1.9）。
+- `changes/CHANGE-REQUEST-026.md`（2026-12-18 Accepted）、
+  `changes/CHANGE-REQUEST-027.md`（2026-12-18 Accepted）、`PRD.md` FR-42 / FR-49 /
+  D60 / D61（v0.16）、`FEATURES.md` F58 / F65（v1.10）。
 - RFC-023（赛后拷问契约）、RFC-025（播放/回退/VoiceGate）、RFC-027（人格演绎）、
   RFC-029（声线包抽样）、RFC-030（Seed TTS provider + 10 条映射）。
 - 现有实现：`src/client/components/PostmortemPanel.tsx` 的两处
@@ -344,3 +352,19 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat,
   玩家 seat 与缺失 seat 都按 400。
 - **状态**：RFC-031 → `Implemented`（等 reviewer）。前置 RFC-023 / 025 / 027 / 029 / 030
   均 `Reviewed`；未改它们的 AC，未启动评审。
+
+### 2026-12-18 CR-027：声线映射改由 `.env` 提供（Status → Spec changed，待复核）
+
+- `VOLC_TTS_VOICE_IDS`（按 `vpack-01`…`vpack-10` 顺序，逗号分隔，必须恰好 10 个互异
+  非空值）由 `volcTtsVoiceMap(env)` / `volcTtsVoicePool(env)` 解析；`S_` 值不再写死在
+  源码。`postmortemVoiceRequest` 的 `provider` 参数由可选 `voicePool`（env 解析结果）
+  取代；`PostmortemVoiceResult` 的失败带 `status`（400 / 503）。
+- `routes/games.ts` 的赛后路由在 volc 且 pool 为 null 时返回 503 `TTS_UNAVAILABLE`
+  （不发 fetch）；`/voice/synthesize` 同样 fail-safe，`voiceTts` 随
+  `isVoiceTtsConfigured` 为 false。缺少 / 9 条 / 11 条 / 空项 / 重复 均由
+  `tests/server/voice-seed-tts.test.ts` 覆盖；路由 503 由
+  `tests/server/voice-postmortem-route.test.ts` 与 `voice-synth-route.test.ts` 覆盖。
+- 测试全部显式 env 注入 10 个互异 `S_TEST_*` fixture（新
+  `tests/helpers/voice-seed-env.ts`），并 `enableCloud()` 补 `VOLC_TTS_VOICE_IDS`。
+  未改 `reviews/` 既有结论，未启动独立评审；RFC-031 → `Spec changed`（待复核）。
+- 验证数字见 `RFCS.md` §8.144 与 CR-027 §8。

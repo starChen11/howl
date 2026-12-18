@@ -4,7 +4,7 @@
 **Depends on**: RFC-025, RFC-027
 **Rules**: ARCH-1, ARCH-9, SEC-5, DATA-3, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Reviewed
+**Status**: Spec changed
 
 ---
 
@@ -13,8 +13,9 @@
 > **2026-12-17 CR-025 起（云端口径）/ 2026-12-18 §9 后续**：默认合成引擎改为
 > RFC-030 的火山引擎 Seed TTS 3.0 云端（`audio/mpeg`）；本地 CosyVoice 3 sidecar
 > 变成显式 `HOWL_TTS_PROVIDER=local` 的 developer fallback。本 RFC 的 20 条内置包、
-> manifest、加载校验与旧 12 档兼容仍有效；默认云端每局从 10 条已复刻并映射的声线
-> （`vpack-01`…`vpack-10` → 10 个 `S_` 声线 ID）中抽 8 条互异、同局稳定；
+> manifest、加载校验与旧 12 档兼容仍有效；默认云端每局从 `.env` 的
+> `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序提供的 10 条 Seed 声线 ID
+> 中抽 8 条互异、同局稳定；
 > `vpack-11`…`vpack-20` 不进入云端池；本地 fallback 仍从 20 条包中抽 8 条。
 > 参考音频、转写、清单与 WAV 仍只在本地使用、不上传云端。详见 RFC-030 §7 与
 > `changes/CHANGE-REQUEST-025.md` §9。
@@ -34,9 +35,10 @@ RFC-029 上传草案尚未实现、未评审，由本文件整体取代（不再
   走 RFC-030 的火山引擎 Seed TTS 3.0 云端 → `audio/mpeg`；本地 CosyVoice 3
   sidecar `/synthesize → audio/wav` 只在显式 `HOWL_TTS_PROVIDER=local` fallback 下使用。
   `voiceId` 仍来自包的 `vpack-NN`；sidecar 请求仍是 `{ text, voiceId, instruction }`。
-  `voiceDirection` 与客户端队列不变。云端 10 条复刻声线已补齐映射
-  （`vpack-01`…`vpack-10` → `S_*`）；不再从 20 条 vpack 抽样后让未映射项回退单一的
-  `VOLC_TTS_VOICE_ID`。
+  `voiceDirection` 与客户端队列不变。云端 10 条复刻声线由 `.env` 的
+  `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序配置（CR-027）；不再从 20 条 vpack
+  抽样后让未映射项回退单一的 `VOLC_TTS_VOICE_ID`。配置缺省/格式错时云端 TTS 不可用
+  并回退浏览器语音（RFC-030 §7）。
 - 原有 12 个 `voice-<persona>` 档案作为 A 阶段兼容层保留；有效包存在时，本地 fallback
   对局从 20 条里抽 8 条，默认云端从已映射的 10 条池抽 8 条，都不与 12 条混用。
 - 没有玩家上传 UI、上传/列表/绑定/删除端点或授权声明；参考音频、转写与路径不进事件流、
@@ -188,7 +190,7 @@ WAV 写入包中；不允许变速 / 变调 / 循环拼接。`vpack-01` … `vpa
 aiSeats = state.seats 中 isPlayer === false 的 8 个 seat，按 seat 升序
 digest  = sha256("howl-voice-pack-v1:" + state.gameId)
 pool    = 本地 fallback：包内 20 条 ["vpack-01", ..., "vpack-20"]
-          默认云端：SEED_TTS_MAPPED_VOICE_IDS = ["vpack-01", ..., "vpack-10"]（10 条已映射复刻声线）
+          默认云端：volcTtsVoicePool(env) = ["vpack-01", ..., "vpack-10"]（10 条逻辑池；S_ 值来自 env VOLC_TTS_VOICE_IDS）
 order   = deterministicShuffle(pool, digest)                            // 传入池的确定全排列
 assignment = aiSeats[i] -> order[i]  (i = 0..7)
 ```
@@ -196,9 +198,10 @@ assignment = aiSeats[i] -> order[i]  (i = 0..7)
 `deterministicShuffle` 用 digest 派生的本地伪随机数执行等价于 Fisher–Yates 的洗牌，结果是传入池
 的全排列；取前 8 条分给升序 AI 座位。**2026-12-18 CR-025 §9 起**，
 `voiceAssignmentsForGame(pack, state, availableIds?)` 只从 `availableIds`（先过滤出包内 ID）
-指定的池抽样：本地 fallback 不传（20 条），云端路由传 `SEED_TTS_MAPPED_VOICE_IDS`
-（`vpack-01`…`vpack-10` 的 10 条已映射声线）。因此云端 8 个 `vpack` 都在 10 条内，映射后
-8 个 `S_` 声线互异；`vpack-11`…`vpack-20` 不会进入云端池。选同一 `gameId` 的代表性取值、
+指定的池抽样：本地 fallback 不传（20 条），云端路由传 `volcTtsVoicePool(env)`
+（env 合法时即 `SEED_TTS_MAPPED_VOICE_IDS` 的 `vpack-01`…`vpack-10` 10 条逻辑池；映射值来自
+`VOLC_TTS_VOICE_IDS`）。因此云端 8 个 `vpack` 都在 10 条内，映射后 8 个 `S_` 声线互异；
+`vpack-11`…`vpack-20` 不会进入云端池。选同一 `gameId` 的代表性取值、
 重放重建、多次请求都得到同一映射；`gameId` 每个新对局是新的 `randomUUID`，所以下一局独立
 重抽——**可换但不保证一定不同**（允许两个连续对局抽到同一组，不应人为「必换」）。同一
 `gameId` 即使调用方复用同一个 `seed` 也不影响：抽样键是 `gameId`，不是 `seed`。
@@ -240,12 +243,12 @@ VoiceStage → POST /api/games/:id/voice/synthesize { seq }                  （
   → resolveSession、seq/可见性/speaker/玩家自己拒播                          （不变）
   → voiceSynthesisRequest(record, state, seq, voicePack?)                 （新增包参数）
        包有效：voiceId = voiceIdForSeatInGame(pack, state, speakerSeat, availableIds?)
-               本地 20 条池 / 云端 10 条已映射池 → vpack-NN
+               本地 20 条池 / 云端 env 10 条逻辑池 → vpack-NN
        否则：  voiceId = voiceProfileForPersona(seat.personaId).id        （voice-…）
        text 与 instruction 仍由原事件 + 规则计算                           （不变）
   → synthesizeVoice({ text, voiceId, instruction })                      （形状不变）
-  → 默认：RFC-030 Seed TTS 3.0 云端（10 条复刻声线映射；仅直接传未映射
-         voiceId 才回退 VOLC_TTS_VOICE_ID）→ audio/mpeg
+  → 默认：RFC-030 Seed TTS 3.0 云端（10 条由 env VOLC_TTS_VOICE_IDS 提供的映射；
+         仅直接传未映射 voiceId 才回退 VOLC_TTS_VOICE_ID）→ audio/mpeg
     显式 local fallback：sidecar POST /synthesize → audio/wav
   → VoiceStage/VoiceGate/回退                                            （不变）
 ```
@@ -259,7 +262,8 @@ VoiceStage → POST /api/games/:id/voice/synthesize { seq }                  （
   `WOLF_CHAT_POSTED`）中一致，跨阶段/存活状态不变。
 - `tts.ts` 的缓存键已包含 `voiceId + instruction + text`，天然按抽样隔离；RFC-030 起
   云端缓存键再加 provider/model/解析后的 Seed 声线。包在 app 启动时一次性加载，运行期
-  只读，所以同局不会中途换声；云端 10 条池均有映射，不再有整局回退同一单声线的情况。
+  只读，所以同局不会中途换声；云端 10 条池均由 env 配置映射，不再有整局回退同一单声线的情况；
+  配置缺省/非法时云端 TTS 不可用并回退浏览器语音（RFC-030 §7）。
 - 原有可见性 403、未知 seq 404、玩家自己 400、非语音事件 400 等不变。
 
 ## 5. sidecar 参考文件寻址
@@ -322,7 +326,8 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
 - **自动**：用仓库真实的 manifest/WAV 断言 20 条、时长 5–30 秒、`vpack-20` 的 3560 + 1440 = 5000
   毫秒、转写非空且来自截取片段；用多个 `gameId` 做属性测试，本地 20 条池的 8 个 `vpack`
   互异、同局稳定、跨局可不同、同一 `gameId` 下改身份/人格不改变抽样；默认云端把
-  `SEED_TTS_MAPPED_VOICE_IDS`（10 条）传入同一抽样函数，断言 8 个 `vpack` 互异且都在 10 条
+  `volcTtsVoicePool(env)`（合法时即 `SEED_TTS_MAPPED_VOICE_IDS`，10 条；测试用 10 个
+  `S_TEST_*` fixture 显式 env 注入）传入同一抽样函数，断言 8 个 `vpack` 互异且都在 10 条
   内、映射后的 8 个 `S_` 声线互异；在 app 路由用注入 fake fetch 捕 sidecar / 云端请求，
   断言 `voiceId` 接线、8 席不重复、`instruction` 与 A 阶段一致；
   fake model 捕获 sidecar 实际加载的参考字节并比对其 `wavSha256`。静态扫描 + `app.inject` 证明
@@ -340,7 +345,8 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
 > **CR-025 起适用前提**：AC7 / AC10 / AC13 的 sidecar 与 `audio/wav` 断言只在显式
 > `HOWL_TTS_PROVIDER=local`（或无云端 key 的旧本地配置）时验收；默认云端路径归 RFC-030。
 > AC5 的 8 条互异：本地 fallback 指 20 条池内 8 个 `vpack-NN`；默认云端由 RFC-030 §7 的
-> 10 条已复刻声线池抽 8，映射后 8 个 `S_` 声线互异（2026-12-18 已补齐，不再有单声线缺口）。
+> env `VOLC_TTS_VOICE_IDS` 提供的 10 条已复刻声线池抽 8，映射后 8 个 `S_` 声线互异
+> （2026-12-18 已补齐，不再有单声线缺口；CR-027 起 `S_` 值由 `.env` 提供）。
 
 1. **源文件与生成物**：`audio/` 的 20 个源 mp3 由 git 跟踪；`voice-pack/manifest.json` 与
    `voice-pack/wav/vpack-01.wav` … `vpack-20.wav` 生成并入库（不经 `services/voice/references/`）。
@@ -362,8 +368,9 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
    `voice-<persona>` 路径工作。包在进程内只读一次，运行期不换。
 5. **每局 8 条声线不重复、同局固定、下一局可换**：任意 9 人局对 AI 座位
    （`isPlayer === false` 的 8 席升序）给出恰好 8 个、互不相同：本地 fallback 为 20 条池的
-   `vpack-NN`；默认云端为 10 条已映射池（`vpack-01`…`vpack-10`）的 8 个 `vpack`，映射后 8 个
-   `S_` 声线互异且都属于这 10 条（见 RFC-030 §7），不抽 `vpack-11`…`vpack-20`。同一 `gameId`
+   `vpack-NN`；默认云端为 env `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序提供的
+   10 条池的 8 个 `vpack`，映射后 8 个 `S_` 声线互异且都属于 env 这 10 条（见 RFC-030 §7），
+   不抽 `vpack-11`…`vpack-20`；配置缺失/非法时不走单声线兜底。同一 `gameId`
    重复调用、重放重建后一致；不同 `gameId` 独立重抽，可出现不同的 8 条（不要求一定不同）。
    同 `gameId` 下交换身份分配/人格映射，结果不变。
 6. **不写 GameState，不泄身份**：不新增 `GameState` 字段、action、event 或 `project()` 字段；
@@ -416,7 +423,7 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
 | Q-029-3 | 已有 12 个 `voice-<persona>` 声线怎么处置？ | **(assumption)** 有效包时全部替换为每局 20 抽 8；旧 12 档案与映射保留作为旧调用/启动加载失败的兼容降级，同一局不混用。 |
 | Q-029-4 | 参考转写是否进入 CosyVoice 条件？ | **(assumption)** 不进入：只作 manifest 元数据与非空校验；保持 RFC-027 的 instruct 模式与 `voiceDirection`，`/synthesize` 不加 transcript 字段。 |
 | Q-029-5 | 「下一局可换」要保证与上一局不同吗？ | **(assumption)** 不保证。每个新 `gameId` 独立重抽；相邻两局可能碰巧相同。 |
-| Q-029-6 | 云端 Seed TTS 3.0 如何沿用 20 条 vpack？ | **已解决（2026-12-18）**：10 条 `voice_clone` 全部成功并映射 `vpack-01`…`vpack-10` → `S_*`；默认云端每局只从这 10 条中抽 8 条互异（不抽 `vpack-11`…`vpack-20`），本地 fallback 仍从 20 条中抽 8；见 RFC-030 §7 / CR-025 §9 |
+| Q-029-6 | 云端 Seed TTS 3.0 如何沿用 20 条 vpack？ | **已解决（2026-12-18）**：10 条 `voice_clone` 全部成功并映射 `vpack-01`…`vpack-10` → `S_*`；默认云端每局只从这 10 条中抽 8 条互异（不抽 `vpack-11`…`vpack-20`），本地 fallback 仍从 20 条中抽 8；见 RFC-030 §7 / CR-025 §9。**CR-027 补**：10 个 `S_` 值改由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按顺序提供 |
 
 ## 10. 依据与相关接口
 
@@ -538,3 +545,15 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
   passed**、meta **9 files / 50 tests passed**；真实 API 冒烟（`vpack-02` → `S_HDSEHLzo2`）
   HTTP 200、`audio/mpeg` 24621 bytes、839ms、不输出 key；详见 RFC-030 §12 的 2026-12-18 条。
   未改 `reviews/` 既有结论，未启动独立评审。
+
+### 2026-12-18 CR-027：云端声线映射来源改为 `.env`（Status → Spec changed，待复核）
+
+- 用户批准把 10 条 Seed TTS 3.0 声线 ID 从源码迁到 `.env` 的 `VOLC_TTS_VOICE_IDS`
+  （逗号分隔、按 `vpack-01`…`vpack-10` 顺序、必须恰好 10 个互异非空值）。本 RFC 的
+  公共包加载/校验/抽样本体不变；云端池仍为 10 条已复刻声线、云端 10 抽 8、本地 20 抽 8。
+- 云端路由改用 `volcTtsVoicePool(env)`（合法时即 `SEED_TTS_MAPPED_VOICE_IDS` 逻辑池）；
+  缺省/数量不对/空项/重复时 `isVoiceTtsConfigured=false`、路由 503 `TTS_UNAVAILABLE`、
+  不发 fetch，客户端回退浏览器语音，不以 `VOLC_TTS_VOICE_ID` 给 8 席兜底。详见
+  RFC-030 §7/§14 与 CR-027。
+- 测试改用 10 个互异 `S_TEST_*` fixture 并显式注入 env；受影响 RFC-029 / RFC-030 /
+  RFC-031 状态按流程记 `Spec changed`（待复核）；`reviews/` 未改，未启动独立评审。
