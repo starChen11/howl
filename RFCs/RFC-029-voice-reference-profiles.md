@@ -4,21 +4,18 @@
 **Depends on**: RFC-025, RFC-027
 **Rules**: ARCH-1, ARCH-9, SEC-5, DATA-3, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Reviewed
+**Status**: Implemented
 
 ---
 
 ## 1. 摘要
 
-> **2026-12-17 CR-025 起（云端口径）/ 2026-12-18 §9 后续**：默认合成引擎改为
-> RFC-030 的火山引擎 Seed TTS 3.0 云端（`audio/mpeg`）；本地 CosyVoice 3 sidecar
-> 变成显式 `HOWL_TTS_PROVIDER=local` 的 developer fallback。本 RFC 的 20 条内置包、
-> manifest、加载校验与旧 12 档兼容仍有效；默认云端每局从 `.env` 的
-> `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序提供的 10 条 Seed 声线 ID
-> 中抽 8 条互异、同局稳定；
-> `vpack-11`…`vpack-20` 不进入云端池；本地 fallback 仍从 20 条包中抽 8 条。
-> 参考音频、转写、清单与 WAV 仍只在本地使用、不上传云端。详见 RFC-030 §7 与
-> `changes/CHANGE-REQUEST-025.md` §9。
+> **2026-12-18 CR-028（当前口径）**：本地 CosyVoice 3 sidecar 与本地 fallback 已删除，
+> 云端 Seed TTS 3.0 是唯一 TTS 引擎。`voice-pack/` 仍入库、由 Node 加载校验；云端每局
+> 从 `.env` 的 `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序配置的 10 条 Seed
+> 声线中抽 8 条互异。`vpack-11`…`vpack-20` 只保留为声线包来源数据，不参与运行时抽样。
+> 声线包不可用 → `voiceTts=false` + 合成 503 + 浏览器回退；旧 12 档人格声线不再保留。
+> 参考音频、转写、清单与 WAV 不上传云端。
 
 2026-12-17 用户改变范围（`changes/CHANGE-REQUEST-024.md`）：RFC-027 里程碑 B 不做
 「玩家上传有授权的参考音频」，改为项目**内置真人参考音频声线包**。先前提交的
@@ -26,47 +23,42 @@ RFC-029 上传草案尚未实现、未评审，由本文件整体取代（不再
 
 - 仓库 `audio/` 的 20 条女生录音是唯一声线来源。离线导入把每条裁成 5–30 秒、统一转成
   16 kHz 单声道 PCM16 WAV，并用本地 ASR 对**截取片段**自动转写；生成物入库。
-- 运行时本地 fallback 每局为 8 个 AI 座位从 20 条内置档案里抽 8 条互不重复的声线：
-  同局固定、下一局可换。默认云端只用其中前 10 条复刻出的 10 条 Seed TTS 3.0 声线
-  （`vpack-01`…`vpack-10`），每局从 10 条中抽 8 条互不重复（同局固定、下一局可换，
-  见 RFC-030 §7）。分配是 `gameId` 的确定性纯函数，只在服务端计算；不写 `GameState`、
-  不发事件、不下发映射、不读身份。
-- 合成入口仍是 RFC-027 的 `POST /api/games/:id/voice/synthesize { seq }`。**CR-025 起默认**
-  走 RFC-030 的火山引擎 Seed TTS 3.0 云端 → `audio/mpeg`；本地 CosyVoice 3
-  sidecar `/synthesize → audio/wav` 只在显式 `HOWL_TTS_PROVIDER=local` fallback 下使用。
-  `voiceId` 仍来自包的 `vpack-NN`；sidecar 请求仍是 `{ text, voiceId, instruction }`。
-  `voiceDirection` 与客户端队列不变。云端 10 条复刻声线由 `.env` 的
-  `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序配置（CR-027）；不再从 20 条 vpack
-  抽样后让未映射项回退单一的 `VOLC_TTS_VOICE_ID`。配置缺省/格式错时云端 TTS 不可用
-  并回退浏览器语音（RFC-030 §7）。
-- 原有 12 个 `voice-<persona>` 档案作为 A 阶段兼容层保留；有效包存在时，本地 fallback
-  对局从 20 条里抽 8 条，默认云端从已映射的 10 条池抽 8 条，都不与 12 条混用。
+- 运行时每局为 8 个 AI 座位从 10 条云端已映射声线（`vpack-01`…`vpack-10`，由
+  `VOLC_TTS_VOICE_IDS` 顺序提供）里抽 8 条互不重复的声线：同局固定、下一局可换。分配是
+  `gameId` 的确定性纯函数，只在服务端计算；不写 `GameState`、不发事件、不下发映射、
+  不读身份。`vpack-11`…`vpack-20` 与源录音保留为声线包数据，不进入运行时池。
+- 合成入口仍是 RFC-027 的 `POST /api/games/:id/voice/synthesize { seq }`。**CR-025 起默认
+  且 CR-028 起唯一**走 RFC-030 的火山引擎 Seed TTS 3.0 云端 → `audio/mpeg`。`voiceId`
+  来自包的 `vpack-NN`，`voiceDirection` 与客户端队列不变；云端 10 条复刻声线由 `.env`
+  的 `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序配置（CR-027）。配置缺省/格式错、
+  无 API key 或声线包不可用时 `voiceTts=false`、路由 503 并回退浏览器语音。CR-028 已删除
+  旧 12 个 `voice-<persona>` 档案、本地 sidecar 与 20 抽 8 的本地 fallback。
 - 没有玩家上传 UI、上传/列表/绑定/删除端点或授权声明；参考音频、转写与路径不进事件流、
   LLM prompt、客户端构建或任何静态路由。
 
-来源：`PRD.md` FR-50（v0.14）、`FEATURES.md` F65 AC4（v1.8）、`changes/CHANGE-REQUEST-024.md`、
+来源：`PRD.md` FR-50（v0.17）、`FEATURES.md` F65 AC4（v1.11）、`changes/CHANGE-REQUEST-024.md`、
 `changes/CHANGE-REQUEST-025.md`（含 2026-12-18 §9 后续）、
-`RFCs/RFC-027-ai-voice-persona-delivery.md` §3.1 sidecar 契约、§3.2 A 阶段声线档案、§3.4 合成入口
-与 §3.6 的 B 接口背景。里程碑 B 的验收全部以本 RFC §8 为准；RFC-027 不再列 B 的验收。
+`changes/CHANGE-REQUEST-027.md`、`changes/CHANGE-REQUEST-028.md`、
+`RFCs/RFC-027-ai-voice-persona-delivery.md` §3.4 合成入口与 §3.6 的 B 接口背景。
+里程碑 B 的验收全部以本 RFC §8 为准；RFC-027 不再列 B 的验收。
 
 ## 2. 边界与非目标
 
 - 不改 `src/engine/`，不新增 action / event / `GameState` 字段，不改事件流、重放、复盘、存档或
   LLM 上下文。玩家自己的发言不播，语音可见性规则不变（RUL-21）。
-- 不改 RFC-027 的 A 阶段事实：12 个人格声线档案与 `voiceProfileForPersona` 的映射保留；
-  `voiceDirection`（人格 + phase + 该发言者自己的 claim）、`VoiceGate` / `TurnGate`、
+- 不改 `voiceDirection`（人格 + phase + 该发言者自己的 claim）、`VoiceGate` / `TurnGate`、
   `VoiceStage` 队列、合成路由、客户端 `{ seq }` 请求和「503 → 浏览器语音 → 浏览器语音也失败
-  才 off」的回退链不变。
+  才 off」的回退链。
 - **不做玩家上传**：没有上传入口、文件选择、`consent` 勾选、档案列表、绑定/解绑/删除 API，
   也没有按会话归属的声线资料；不实现旧草案的 `vref-<uuid>`、`/api/voice-profiles*` 或
   `data/voice-profiles`。内置包是项目自带资源，不设用户的授权声明或审核流程。
-- 参考音频、转写、清单与 WAV 只在服务端与 sidecar 的本地磁盘上使用：不上传云端、不注册静态 URL、
-  不进客户端构建、不进 LLM prompt、不写日志。默认云端 Seed TTS 3.0 只接收台词文本、
+- 参考音频、转写、清单与 WAV 只在服务端与离线工具的本地磁盘上使用：不上传云端、不注册静态 URL、
+  不进客户端构建、不进 LLM prompt、不写日志。云端 Seed TTS 3.0 只接收台词文本、
   Seed 声线 ID 与演绎指令（D58 已明确接受文本出机）。
 - 不做 voice conversion、模型微调或多人声纹分离；不把 ASR / ffmpeg 放进运行时，不新增
   Node/npm 依赖。离线导入只在制作仓库资源时执行。
-- 原 A 阶段的 12 条参考文件做法（`services/voice/references/`，gitignored 的本机样本）保持原样；
-  新包用独立目录，二者不能互相覆盖。
+- **CR-028 已删除**：本 RFC 原先的 12 条 `voice-<persona>` 参考文件做法
+  （`services/voice/references/`）、本地 CosyVoice sidecar 与 20 抽 8 的本地 fallback 均不再存在。
 
 ## 3. 内置声线包数据与离线导入
 
@@ -177,9 +169,10 @@ WAV 写入包中；不允许变速 / 变调 / 循环拼接。`vpack-01` … `vpa
 **加载并校验一次**：恰好 20 条、id 唯一且合法、`durationMs` 与 WAV 时长一致且在 5–30 秒、
 `transcript` 非空、`wavFile` 合规、`wavSha256` 与文件一致。任何一条不合法就判整个包不可用，
 不挑选部分条目；之后进程内只读（不热重载，保证同局不换声）。加载失败只记不含转写/绝对路径的
-错误日志，按 §4.2 的 A 阶段旧路径降级，服务照常启动。
+错误日志，服务照常启动；该 app 实例 `voiceTts=false`、合成路由 503，客户端回退浏览器语音
+（**CR-028 起不再降级到旧 12 档人格声线**，也没有本地引擎可用）。
 
-## 4. 运行时：每局抽 8 条、同局固定、不写状态
+## 4. 运行时：每局 10 抽 8、同局固定、不写状态
 
 ### 4.1 抽样算法（只服务端派生）
 
@@ -189,22 +182,22 @@ WAV 写入包中；不允许变速 / 变调 / 循环拼接。`vpack-01` … `vpa
 ```text
 aiSeats = state.seats 中 isPlayer === false 的 8 个 seat，按 seat 升序
 digest  = sha256("howl-voice-pack-v1:" + state.gameId)
-pool    = 本地 fallback：包内 20 条 ["vpack-01", ..., "vpack-20"]
-          默认云端：volcTtsVoicePool(env) = ["vpack-01", ..., "vpack-10"]（10 条逻辑池；S_ 值来自 env VOLC_TTS_VOICE_IDS）
+pool    = volcTtsVoicePool(env) = ["vpack-01", ..., "vpack-10"]
+          （10 条逻辑池；S_ 值来自 env VOLC_TTS_VOICE_IDS，合法时即 SEED_TTS_MAPPED_VOICE_IDS）
 order   = deterministicShuffle(pool, digest)                            // 传入池的确定全排列
 assignment = aiSeats[i] -> order[i]  (i = 0..7)
 ```
 
 `deterministicShuffle` 用 digest 派生的本地伪随机数执行等价于 Fisher–Yates 的洗牌，结果是传入池
-的全排列；取前 8 条分给升序 AI 座位。**2026-12-18 CR-025 §9 起**，
-`voiceAssignmentsForGame(pack, state, availableIds?)` 只从 `availableIds`（先过滤出包内 ID）
-指定的池抽样：本地 fallback 不传（20 条），云端路由传 `volcTtsVoicePool(env)`
-（env 合法时即 `SEED_TTS_MAPPED_VOICE_IDS` 的 `vpack-01`…`vpack-10` 10 条逻辑池；映射值来自
-`VOLC_TTS_VOICE_IDS`）。因此云端 8 个 `vpack` 都在 10 条内，映射后 8 个 `S_` 声线互异；
-`vpack-11`…`vpack-20` 不会进入云端池。选同一 `gameId` 的代表性取值、
-重放重建、多次请求都得到同一映射；`gameId` 每个新对局是新的 `randomUUID`，所以下一局独立
-重抽——**可换但不保证一定不同**（允许两个连续对局抽到同一组，不应人为「必换」）。同一
-`gameId` 即使调用方复用同一个 `seed` 也不影响：抽样键是 `gameId`，不是 `seed`。
+的全排列；取前 8 条分给升序 AI 座位。**2026-12-18 CR-028 起**
+`voiceAssignmentsForGame(pack, state, availableIds)` 的 `availableIds` 必填：调用方恒传
+`volcTtsVoicePool(env)`（合法时即 `SEED_TTS_MAPPED_VOICE_IDS` 的 `vpack-01`…`vpack-10`
+10 条逻辑池；映射值来自 `VOLC_TTS_VOICE_IDS`）。因此每局 8 个 `vpack` 都在 10 条内，映射后
+8 个 `S_` 声线互异；`vpack-11`…`vpack-20` 不会进入云端池，**不存在 20 条默认池**。
+选同一 `gameId` 的代表性取值、重放重建、多次请求都得到同一映射；`gameId` 每个新对局是新的
+`randomUUID`，所以下一局独立重抽——**可换但不保证一定不同**（允许两个连续对局抽到同一组，
+不应人为「必换」）。同一 `gameId` 即使调用方复用同一个 `seed` 也不影响：抽样键是 `gameId`，
+不是 `seed`。
 
 **不泄身份**：函数只读取 `state.gameId`、`state.seats[].seat` 与 `isPlayer`。不读
 `seat.role`（真实身份/阵营）、`personaId`、存活、阶段、`AI_THOUGHT`、任何夜间信息或音频内容。
@@ -218,87 +211,67 @@ HTTP 响应、响应头、投影、快照或共享 API 类型返回；玩家只�
 不需要经过投影白名单，也不会因状态序列化/重放而多一个可泄漏面。抽样函数对相同输入必须是
 纯函数；不得把结果缓存进模块级可变全局。
 
-### 4.2 与 12 个旧内置声线共存 / 替换
+### 4.2 每局 10 抽 8；旧 12 档人格声线与本地 fallback 已删除
 
-RFC-027 里程碑 A 的 12 个档案（`src/server/voice/profiles.ts` 的 `VOICE_PROFILES`、
-`voiceProfileForPersona`）**保留不改**：12 项的数量、id（`voice-<persona>`）、人格映射与
-`voiceDirection` 输出都不变；原有单测仍通过。
+- **有效包 + 合法 env（正常路径）**：所有 AI 席位的 `voiceId` 来自
+  `voiceIdForSeatInGame(pack, state, seat, volcTtsVoicePool(env))`；每局 8 条
+  `vpack-01`…`vpack-10` 互异，映射后 8 个 `S_` 声线互异（同局固定、下一局可换），
+  同一人格下一局可抽到另一条。**CR-028 起 `availableIds` 为必填**，任何调用都不能用 20 条
+  默认池；`vpack-11`…`vpack-20` 永不进入运行时抽样。
+- **无包 / 坏包（启动降级）**：`buildApp` 仍成功启动并记录一条不含转写/绝对路径的错误日志；
+  该 app 实例 `voiceTts=false`，两条合成路由 503 `TTS_UNAVAILABLE` 且不发 fetch，客户端
+  回退浏览器语音。**不再降级到旧 12 档 `voice-<persona>` 声线**（CR-028 已删除
+  `src/server/voice/profiles.ts` 与 `VOICE_PROFILES`）。
+- **旧 12 档人格声线**：CR-028 已把旧人格声线档案、`voiceProfileForPersona` 及
+  `voice-<persona>` 兜底全部删除；`voiceDirection` 的人格语气计算不受影响。
+- 包有效时所有 AI 声线都来自 `vpack-*`，不在同一局混用 `voice-*`。RFC-027 只记保留的
+  语境演绎与播放/回退链事实，不声明跨局固定档案。
 
-- **有效包已加载（正常路径）**：所有 AI 席位的 `voiceId` 不再按人格固定；本地 fallback 来自
-  `vpack-01`…`vpack-20` 的每局 8 条抽样，默认云端来自 `vpack-01`…`vpack-10` 的 10 条已映射
-  声线池每局 8 条抽样（映射后 8 个 `S_` 声线互异），同一人格下一局可抽到另一条。不允许
-  一局里一部分 AI 用 `vpack-*`、一部分用 `voice-*`。
-- **无包上下文**（直接调用 `voiceSynthesisRequest` 的旧单测、未接包的老代码）仍返回
-  `voice-<persona>`，与 A 阶段逐字段一致。
-- **启动时包不可用**（缺文件、清单非法）作为降级：该 app 实例整体沿用 A 阶段 12 档
-  `voice-<persona>` 映射（行为与 RFC-027 相同），并记录一条错误日志。进程内不中途切换。
-- 包有效时旧 12 条不会混入选择；本地 fallback 的「每局从 20 条抽 8 条、下一局可换」是
-  里程碑 B 的独立口径；默认云端为「从 10 条已复刻声线抽 8 条、下一局可换」（RFC-030 §7）。
-  RFC-027 只记已实现的 A 阶段事实，不再声明跨局固定档案。
-
-### 4.3 合成链路（客户端与 API 不变；CR-025 后默认云端）
+### 4.3 合成链路（客户端与 API 不变；云端唯一）
 
 ```text
 VoiceStage → POST /api/games/:id/voice/synthesize { seq }                  （不变）
   → resolveSession、seq/可见性/speaker/玩家自己拒播                          （不变）
-  → voiceSynthesisRequest(record, state, seq, voicePack?)                 （新增包参数）
-       包有效：voiceId = voiceIdForSeatInGame(pack, state, speakerSeat, availableIds?)
-               本地 20 条池 / 云端 env 10 条逻辑池 → vpack-NN
-       否则：  voiceId = voiceProfileForPersona(seat.personaId).id        （voice-…）
-       text 与 instruction 仍由原事件 + 规则计算                           （不变）
-  → synthesizeVoice({ text, voiceId, instruction })                      （形状不变）
-  → 默认：RFC-030 Seed TTS 3.0 云端（10 条由 env VOLC_TTS_VOICE_IDS 提供的映射；
-         仅直接传未映射 voiceId 才回退 VOLC_TTS_VOICE_ID）→ audio/mpeg
-    显式 local fallback：sidecar POST /synthesize → audio/wav
-  → VoiceStage/VoiceGate/回退                                            （不变）
+  → 路由先要求：voicePack !== null、volcTtsVoicePool(env) !== null、
+     isVoiceTtsConfigured(env) === true
+       否则 503 TTS_UNAVAILABLE 且不发 fetch（CR-028 fail-safe）
+  → voiceSynthesisRequest(record, state, seq,
+        voiceIdForSeatInGame(pack, state, speakerSeat, voicePool))          （packedVoiceId 必填）
+       text 与 instruction 仍由原事件 + 规则计算                              （不变）
+  → synthesizeVoice({ text, voiceId, instruction })                        （形状不变）
+  → Seed TTS 3.0 云端（env 的 vpack→S_ 10 条映射；未映射 → undefined → TTS_UNAVAILABLE）
+  → audio/mpeg
+  → VoiceStage / VoiceGate / 浏览器语音回退                                  （不变）
 ```
 
-- `voiceSynthesisRequest` 第四个可选参数只提供「本局该席位的 `voiceId`」；不传时输出与现在
-  逐字段相同。解析只在服务端进行；客户端请求仍只有 `{ seq }`，响应仍是音频字节（默认
-  `audio/mpeg`，显式本地 fallback `audio/wav`），不加 `voiceId` 响应头或新字段。
+- `voiceSynthesisRequest` 的第 4 个参数是必填的、由服务端抽样得到的 `packedVoiceId`；不传/空串
+  返回 400「该发言没有音色档案」，**不再回到 `voice-<persona>`**。解析只在服务端进行；客户端
+  请求仍只有 `{ seq }`，响应仍是音频字节（`audio/mpeg`），不加 `voiceId` 响应头或新字段。
   `voiceDirection(personaId, phase, 该发言者自己的 claim)` 不读声线包；包不改人格、语气、
   回合/计时。
 - 同一席位的声线在所有相关语音事件（`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` /
   `WOLF_CHAT_POSTED`）中一致，跨阶段/存活状态不变。
-- `tts.ts` 的缓存键已包含 `voiceId + instruction + text`，天然按抽样隔离；RFC-030 起
-  云端缓存键再加 provider/model/解析后的 Seed 声线。包在 app 启动时一次性加载，运行期
-  只读，所以同局不会中途换声；云端 10 条池均由 env 配置映射，不再有整局回退同一单声线的情况；
-  配置缺省/非法时云端 TTS 不可用并回退浏览器语音（RFC-030 §7）。
+- `tts.ts` 的缓存键包含 provider/model/解析后的 Seed 声线/voiceId/instruction/text；
+  RFC-030 起只保留云端缓存键。包在 app 启动时一次性加载，运行期只读，所以同局不会中途换声；
+  云端 10 条池均由 env 配置映射，**不存在整局回退同一单声线**的情况；配置缺省/非法时云端
+  TTS 不可用并回退浏览器语音（RFC-030 §7）。
 - 原有可见性 403、未知 seq 404、玩家自己 400、非语音事件 400 等不变。
+- 赛后端点（RFC-031）的 `postmortemVoiceRequest` 使用同一个 `voicePool`，包为 null 或 pool
+  为 null 都返回 503（不发 fetch）；不再有旧人格降级。
 
-## 5. sidecar 参考文件寻址
+## 5. 本地 sidecar 参考文件寻址（已按 CR-028 删除）
 
-> CR-025 起本节只适用于显式本地 developer fallback；默认云端 Seed TTS 3.0 不会向本地
-> sidecar 发送任何请求，也不上传参考音频/转写/清单。
-
-`POST /synthesize` 请求体保持 `{ text, voiceId, instruction }`，**不新增字段**，Node 不向
-sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` 前缀解析到只读本地文件：
-
-| `voiceId` | 参考 WAV | 说明 |
-|---|---|---|
-| `vpack-01` … `vpack-20` | `$HOWL_VOICE_PACK_DIR/wav/<voiceId>.wav` | 新内置包；16 kHz mono PCM16 |
-| `voice-<persona>` | `$HOWL_TTS_REFERENCE_DIR/<voiceId>.wav`（及旧 `.txt`） | A 阶段 12 条，行为不变 |
-
-- `HOWL_VOICE_PACK_DIR` 默认 `<repo>/voice-pack`；`HOWL_TTS_REFERENCE_DIR` 仍默认
-  `services/voice/references`。Node 与两个后端（`services/voice/server.py`、
-  `services/voice/mlx_server.py`）必须指向同一个 `HOWL_VOICE_PACK_DIR`；只服务端/进程环境
-  读取，不进 client。
-- `vpack` 白名单用 `^vpack-(0[1-9]|1[0-9]|20)$`；`/`、`\`、`..`、绝对路径、其他前缀一律
-  400。白名单内但文件缺失 → 404。不得用客户端字符串拼路径或把路径写到响应里。sidecar 不
-  读 manifest 的转写；`vpack` 不要求旧式 `.txt`（只有旧 `voice-*` 路径保持原来的 `.wav` +
-  `.txt` 校验）。
-- 两个 sidecar 后端都走同一寻址规则，`_refs` 内存缓存按 `voiceId` 复用加载结果即可；包是
-  不可变内置资源，**不新增删除/上传/清缓存端点**，也不新增 `/references` 路由。
-- `ref_audio` 交给模型的路径必须是上表对应文件，不允许按 `voiceId` 临时改成别的参考或
-  旧 12 条。`voiceDirection` 仍通过 `instruction` 传入，模型的 instruct 模式不变；不把
-  transcript 传进去。
-- `HOWL_VOICE_PACK_DIR` 配错或该文件在运行中丢失：sidecar 返回 404，Node 映射为现有的
-  `TTS_ERROR` → 503，客户端走既有「浏览器语音 →（浏览器失败才）off」链；不切换成旧 12 条
-  声线，也不阻塞对局。
+CR-028 起 `services/voice/server.py`、`mlx_server.py`、`reference_lookup.py`、
+`services/voice/references/`、虚拟环境/模型与 sidecar 相关测试全部删除；
+`HOWL_VOICE_PACK_DIR` 仍由 Node 的声线包加载器读取，但不再有 sidecar 寻址规则、不再有
+`HOWL_TTS_REFERENCE_DIR` 或 `voice-<persona>` 参考文件、也没有 `/synthesize` 本地端点。
+`voice-pack/` 仍只经 Node 加载校验（§3.4 / §4.1），不上传云端、不注册静态路由；没有
+`/references` / 上传 / 删除端点。真实 WAV 字节只作为离线数据与来源资产保留，不参与任何
+运行时 TTS。声线包不可用时的 503 → 浏览器语音回退见 §4.3 / §8。
 
 ## 6. 安全与隔离
 
-- **服务端专属**：manifest / 转写 / WAV 只由 `src/server/voice/` 和 sidecar 本地读取；
+- **服务端专属**：manifest / 转写 / WAV 只由 `src/server/voice/` 与离线导入工具本地读取；
   `src/shared/` 与客户端不新增任何声线包类型，不新增 API。不得注册 `/voice-pack` 静态路由；
   任何 `GET /voice-pack/...`、清单或 WAV 的 HTTP 路径都是 404；合成响应也不带声线标识头。
 - **不进事件 / LLM / 构建**：`src/server/ai/`、prompt 构建、`project()`、truth、复盘快照
@@ -306,53 +279,51 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
   不含这些字符串；事件流/存档不含任何声线选包内容。错误消息与日志不记录转写文本、完整
   manifest 或绝对路径。`src/shared` 继续不含 `voiceId` / `voiceProfile` / `HOWL_TTS`。
 - **只抽样公开稳定数据**：见 §4.1；不读 `role` / `AI_THOUGHT`；映射不下发。
-- **云端边界（CR-025）**：默认云端只接收台词文本、Seed 声线 ID 与 `voiceDirection`
+- **云端边界（CR-025 / CR-028）**：云端只接收台词文本、Seed 声线 ID 与 `voiceDirection`
   指令；参考音频、转写、清单、WAV 与 `vpack-NN` 不上传。`VOLC_TTS_API_KEY` 仅服务端
   环境变量，不进 client/日志/错误（SEC-8）。
 - **无用户输入面**：没有上传、文件名、路径、`consent`、档案 id 之类的客户端输入；`voiceId`
-  只由服务端从固定声线池（本地 20 条；云端 10 条已映射）选。`voice-pack` 是仓库受控文件，
+  只由服务端从固定声线池（云端 10 条已映射）选。`voice-pack` 是仓库受控文件，
   加载前校验结构与 sha256。
 - **来源**：20 条内置录音作为项目资源入库（用户 2026-12-17 决定）。本 RFC 不设置运行时
   「授权勾选/公众人物声明」或用户档案删除流程；参考音频与转写的隔离和本地使用约束仍适用
-  （RUL-24 已由 CR-024 改为内置包口径）。
+  （RUL-24 已由 CR-024 改为内置包口径，CR-028 删除本地引擎）。
 
 ## 7. 测试与验证
 
 `TEST-STRATEGY.md` 的 `## RFC-029` 小节给出 AC 1–14 的逐条计划与拟新增测试文件。
-**CR-025 起**：下面 §8 的合成相关 AC（AC7 / AC10 / AC13）只在显式本地 fallback 路径验收；
-默认云端 Seed TTS 3.0 的请求、JSONL、`audio/mpeg`、超时 503 与 **10 条已映射复刻声线
-的 10 抽 8** 见 RFC-030 与 `TEST-STRATEGY.md` 的 `## RFC-030`。要点：
+**CR-028 起**：合成相关 AC 只按云端 Seed TTS 3.0 验收；本地 sidecar、20 抽 8 与真实
+CosyVoice 冒烟已删除。要点：
 
-- **自动**：用仓库真实的 manifest/WAV 断言 20 条、时长 5–30 秒、`vpack-20` 的 3560 + 1440 = 5000
-  毫秒、转写非空且来自截取片段；用多个 `gameId` 做属性测试，本地 20 条池的 8 个 `vpack`
-  互异、同局稳定、跨局可不同、同一 `gameId` 下改身份/人格不改变抽样；默认云端把
+- **自动**：用仓库真实 manifest/WAV 断言 20 条、时长 5–30 秒、`vpack-20` 的 3560 + 1440 = 5000
+  毫秒、转写非空且来自截取片段；用多个 `gameId` 做属性测试：传入
   `volcTtsVoicePool(env)`（合法时即 `SEED_TTS_MAPPED_VOICE_IDS`，10 条；测试用 10 个
-  `S_TEST_*` fixture 显式 env 注入）传入同一抽样函数，断言 8 个 `vpack` 互异且都在 10 条
-  内、映射后的 8 个 `S_` 声线互异；在 app 路由用注入 fake fetch 捕 sidecar / 云端请求，
-  断言 `voiceId` 接线、8 席不重复、`instruction` 与 A 阶段一致；
-  fake model 捕获 sidecar 实际加载的参考字节并比对其 `wavSha256`。静态扫描 + `app.inject` 证明
-  没有新上传端点/静态路由，转录不出现于 client build、LLM 路径与日志。
-- **人工（1 行）**：用真实 CosyVoice 3 sidecar（MLX 或 PyTorch）对两个不同的 `vpack` 样本
-  合成同一句，确认 sidecar 日志/加载的是各自 WAV、音频确实不同，并记入 Implementation Notes；
-  听感相似度是主观观察，不设自动阈值；模型 1.3 GB 不进自动套件。
+  `S_TEST_*` fixture 显式 env 注入）的 `voiceAssignmentsForGame(realPack, state, pool)`
+  8 个 `vpack` 互异且都在 10 条内、映射后的 8 个 `S_` 声线互异、同局稳定、跨局可不同、
+  同一 `gameId` 下改身份/人格不改变抽样；app 路由用注入 fake fetch 捕云端请求，断言
+  `voiceId`→声线映射、8 席不重复、`instruction` 与 `voiceDirection` 一致；
+  `synthesizeVoice` 的 fake JSONL 断言 `audio/mpeg` 与错误 503。静态扫描 + `app.inject`
+  证明没有新上传端点/静态路由，转录不出现在 client build、LLM 路径与日志；坏包时
+  `voiceTts=false`、合成 503、0 fetch；`audio/`、`voice-pack/` 数据不动。
+- **删除锁**：`tests/security/voice-isolation.test.ts` 断言 `services/voice` 只余 README 与
+  两个离线性导入工具、没有旧本地环境变量/`synthesizeLocalVoice`/`resolveTtsProvider`，
+  `package.json` 无本地 voice 脚本，e2e 不读 `services/voice/references`。
 - 不加载真实 ASR 模型跑普通单测：导入器的 ASR 通过可注入命令测试，manifest 的既有结果用
-  文件校验。测试不联网、用 fake sidecar，不要求跑整局真实模型。
+  文件校验。测试不联网、用 fake 云端响应，不要求跑整局真实模型。
 - 前置状态（实现开始前）：RFC-027 已回到仅含 A 阶段已实现事实的 `Reviewed`（见 `RFCS.md` §2）；
   按硬规则 2 它满足 RFC-029 的开工前置，无前置环。
 
 ## 8. 验收标准
 
-> **CR-025 起适用前提**：AC7 / AC10 / AC13 的 sidecar 与 `audio/wav` 断言只在显式
-> `HOWL_TTS_PROVIDER=local`（或无云端 key 的旧本地配置）时验收；默认云端路径归 RFC-030。
-> AC5 的 8 条互异：本地 fallback 指 20 条池内 8 个 `vpack-NN`；默认云端由 RFC-030 §7 的
-> env `VOLC_TTS_VOICE_IDS` 提供的 10 条已复刻声线池抽 8，映射后 8 个 `S_` 声线互异
-> （2026-12-18 已补齐，不再有单声线缺口；CR-027 起 `S_` 值由 `.env` 提供）。
+> **CR-028 起**：全部 AC 按「云端唯一 TTS 引擎」验收；涉及本地 sidecar / `audio/wav` /
+> 20 抽 8 的旧条目已删除或改为云端断言。**CR-027 起** `S_` 值由 `.env` 的
+> `VOLC_TTS_VOICE_IDS` 提供、每局 10 抽 8；配置缺省/非法 → `voiceTts=false` + 503。
 
 1. **源文件与生成物**：`audio/` 的 20 个源 mp3 由 git 跟踪；`voice-pack/manifest.json` 与
-   `voice-pack/wav/vpack-01.wav` … `vpack-20.wav` 生成并入库（不经 `services/voice/references/`）。
-   manifest 恰好 20 项、id 唯一且为 `vpack-01`…`vpack-20`，逐项有 `sourceFile`、
-   `sourceDurationMs`、`clipStartMs`、`clipEndMs`、`padEndMs`、`durationMs`、`transcript`、
-   `wavFile`、`wavSha256`，并与 §3.1 的 20 个源文件一一对应。
+   `voice-pack/wav/vpack-01.wav` … `vpack-20.wav` 生成并入库。manifest 恰好 20 项、id 唯一
+   且为 `vpack-01`…`vpack-20`，逐项有 `sourceFile`、`sourceDurationMs`、`clipStartMs`、
+   `clipEndMs`、`padEndMs`、`durationMs`、`transcript`、`wavFile`、`wavSha256`，并与 §3.1 的
+   20 个源文件一一对应。**`audio/` 与 `voice-pack/` 在 CR-028 清理后仍完整保留。**
 2. **时长、截取与补静音**：20 个最终 WAV 都是 16 kHz / 单声道 / 16-bit PCM，`durationMs`
    在 5000–30000（含），且等于 `(clipEndMs − clipStartMs) + padEndMs`、
    `0 ≤ clipStartMs < clipEndMs ≤ sourceDurationMs`；源 >30s 的 10 条被截为 ≤30000ms
@@ -361,58 +332,58 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
 3. **自动转写**：导入在**截取自源文件后的最终 WAV** 上本地运行 ASR（mp3/wav/m4a 均可作为
    输入，按内容识别），不联网也不需要人工填写；20 条 `transcript` trim 后都非空且 1–500
    字，语义只为该片段；ASR 空/失败会让导入非零退出且不产生可用的半成品 manifest。运行时
-   不调用 ASR，Node 发往 sidecar 的 `/synthesize` 请求没有 transcript 字段。
-4. **清单校验与启动降级**：加载器校验恰好 20 条、id、时长、转写非空、WAV 存在及
-   `wavSha256`；任一项不合法就判整包不可用且不挑选条目。启动时有效包让所有 AI 走包；
-   包缺失/非法时服务仍能启动，仅记一条不含转写/绝对路径的错误日志并按 A 阶段的 12 档
-   `voice-<persona>` 路径工作。包在进程内只读一次，运行期不换。
+   不调用 ASR。
+4. **清单校验与启动 fail-safe**：加载器校验恰好 20 条、id、时长、转写非空、WAV 存在及
+   `wavSha256`；任一项不合法就判整包不可用且不挑选条目。启动时有效包让所有 AI 走 10 条
+   云端池；包缺失/非法时服务仍能启动，仅记一条不含转写/绝对路径的错误日志，该实例
+   `voiceTts=false`，合成路由 503 `TTS_UNAVAILABLE` 且不发 fetch，客户端回退浏览器语音
+   （**不再走旧 12 档 `voice-<persona>`**）。包在进程内只读一次，运行期不换。
 5. **每局 8 条声线不重复、同局固定、下一局可换**：任意 9 人局对 AI 座位
-   （`isPlayer === false` 的 8 席升序）给出恰好 8 个、互不相同：本地 fallback 为 20 条池的
-   `vpack-NN`；默认云端为 env `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序提供的
-   10 条池的 8 个 `vpack`，映射后 8 个 `S_` 声线互异且都属于 env 这 10 条（见 RFC-030 §7），
-   不抽 `vpack-11`…`vpack-20`；配置缺失/非法时不走单声线兜底。同一 `gameId`
-   重复调用、重放重建后一致；不同 `gameId` 独立重抽，可出现不同的 8 条（不要求一定不同）。
-   同 `gameId` 下交换身份分配/人格映射，结果不变。
+   （`isPlayer === false` 的 8 席升序）给出恰好 8 个互不相同的 `vpack-NN`；云端池由 env
+   `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序提供的 10 条声线组成，映射后 8 个
+   `S_` 声线互异且都属于 env 这 10 条，不抽 `vpack-11`…`vpack-20`；`availableIds` 必填，
+   没有 20 条默认池；配置缺失/非法时不走单声线兜底。同一 `gameId` 重复调用、重放重建后
+   一致；不同 `gameId` 独立重抽，可出现不同的 8 条（不要求一定不同）。同 `gameId` 下交换
+   身份分配/人格映射，结果不变。
 6. **不写 GameState，不泄身份**：不新增 `GameState` 字段、action、event 或 `project()` 字段；
    `GameState`、投影、快照、事件流、复盘与 LLM 上下文中都没有 `vpack-*`、声线映射、转写
    或包路径。`src/shared/` 与客户端不出现 `voicePack` / `HOWL_VOICE_PACK_DIR` / `vpack-`；
    抽样不读 `role` / `AI_THOUGHT` 或任何隐藏信息。
-7. **合成请求接线（显式本地 fallback）**：`POST /api/games/:id/voice/synthesize` 的请求仍只有
-   `{ seq }`；显式 `HOWL_TTS_PROVIDER=local` 时响应 200 `audio/wav`，有效包下 Node 发给
-   sidecar 的 `/synthesize` 体仍为 `{ text, voiceId, instruction }`，`voiceId` 等于该 AI
-   席位本局的抽取值（`vpack-*`），`text` 是事件原文，`instruction` 与 A 阶段的
-   `voiceDirection` 逐字相同。同一席位多句/多阶段不变，同局 8 个 AI 的 `voiceId` 互不
-   相同；403/404/400 等可见性错误保持。**默认云端**：响应 200 `audio/mpeg`，请求契约、
-   10 条已映射声线抽 8（8 席互异、不抽 `vpack-11`…`vpack-20`）见 RFC-030 §7 / AC7。
-8. **与 12 个旧声线共存**：`VOICE_PROFILES` 仍有且仅有 12 项，`voiceProfileForPersona` 与
-   `voiceDirection` 输出不变，旧测试全绿。无包上下文的旧调用仍得到 `voice-<persona>`；
-   有效包时一律 `vpack-*`、同一局不混用 `voice-<persona>`；启动降级时整实例统一走旧路径。
-   旧的 `voice-<persona>` 参考文件与寻址行为不受影响。
-9. **sidecar 寻址**：`voiceId` 为合法 `vpack-NN` 时只读
-   `HOWL_VOICE_PACK_DIR/wav/<voiceId>.wav`（Node 与两个 sidecar 后端共用此目录，默认
-   `<repo>/voice-pack`）；非法 id（含分隔符、`..`、其他前缀）→ 400，白名单内文件缺失 →
-   404；`voice-<persona>` 仍读 `HOWL_TTS_REFERENCE_DIR/<voiceId>.wav` 及旧 `.txt`。`/synthesize`
-   不接受 transcript/path，不新增 `/references` 端点；缓存按 `voiceId` 复用，无删除端点。
-10. **音色来自样本**：sidecar 为 `vpack-NN` 实际交给模型的 `ref_audio` 是
-    `voice-pack/wav/<voiceId>.wav`，其字节哈希等于 manifest 的 `wavSha256`（自动测试用注入
-    fake model 捕获）；真实 CosyVoice 3 冒烟用两个不同 `vpack` 样本对同一句合成，确实各用自己
-    的参考（记 Implementation Notes），不把旧 12 条或默认参考当作包声线。
+7. **合成请求接线（云端）**：`POST /api/games/:id/voice/synthesize` 的请求仍只有 `{ seq }`；
+   云端配置下响应 200 `audio/mpeg`，请求 URL 的 voice 是该席位本局抽到的 `vpack-NN` 映射的
+   Seed 声线（来自 env `VOLC_TTS_VOICE_IDS`），body 的 text 是事件原文、instruction 与
+   `voiceDirection` 逐字相同；同一席位多句/多阶段不变，同局 8 个 AI 的映射后声线互不相同；
+   403/404/400 等可见性错误保持。无 API key / 声线列表缺省 / 格式错 / 重复 / 声线包不可用
+   → 503 `TTS_UNAVAILABLE` 且 0 fetch，`GET /api/games/:id` 的 `voiceTts=false`。
+8. **旧 12 档与 20 条本地 fallback 已删除（CR-028）**：
+   `src/server/voice/profiles.ts` / `VOICE_PROFILES` / `voiceProfileForPersona` 与
+   `voice-<persona>` 路径不存在；`voiceSynthesisRequest` 第 4 参数缺失/空串 → 400，不兜底；
+   不存在 20 条默认池；`voice-pack` 只用于云端 10 条池。`audio/`、`voice-pack/` 完整保留。
+9. **本地 TTS 依赖已清理（CR-028）**：`services/voice` 下无 `server.py` / `mlx_server.py` /
+   `requirements*.txt` / `download_model.py` / `prepare_references.py` / `reference_lookup.py` /
+   `references/` / `.venv*` / `CosyVoice/` / `models/`；`package.json` 无
+   `voice:sidecar` / `voice:sidecar:pytorch` / `voice:references`；`src` 无旧本地 provider
+   环境变量、无 `audio/wav` 本地路径；e2e 用内嵌静音 WAV 夹具。`prepare_voice_pack.py` /
+   `transcribe_voice.py` 只是离线导入工具、不进运行时、不引入 NPM/Python 运行时依赖。
+10. **音色来源数据**：`voice-pack/wav/vpack-01.wav`…`vpack-20.wav` 仍是 20 条内置参考；
+    每个 `vpack-01`…`vpack-10` 映射到 `VOLC_TTS_VOICE_IDS` 中的一个 Seed 声线；`vpack-11`…
+    `vpack-20` 只作包数据，不参与运行时抽样。参考音频不上传；云端只发台词文本、解析后的
+    Seed 声线 ID 与演绎指令。
 11. **隔离与不暴露**：`src/server/ai/`、prompt 构建、日志/错误响应不出现转写、WAV 路径或
     `HOWL_VOICE_PACK_DIR`；`dist/client` 不含 `vpack-` / `voice-pack` / `HOWL_VOICE_PACK_DIR` /
     转写；`src/shared` 不含这些；不注册 `voice-pack` 静态或清单路由，`GET /voice-pack/...`
-    等直接请求 404；合成响应不带 `voiceId` 头。默认云端只发解析后的 Seed 声线 ID、
-    文本与演绎指令，不把 `vpack-NN`、参考音频或转写发上云；显式本地 fallback 时声线
-    标识只发给本机 sidecar。
+    等直接请求 404；合成响应不带 `voiceId` 头。云端只发解析后的 Seed 声线 ID、文本与演绎
+    指令，不把 `vpack-NN`、参考音频或转写发上云。
 12. **没有上传 / 授权 / 删除流程**：没有 `/api/voice-profiles*` 或新增的上传、列表、绑定、
     删除端点，也没有客户端声线管理 UI、文件选择、`consent` 字段或按会话归属的参考音频存储；
     不写入 `data/voice-profiles`，旧草案的 `vref-<uuid>` 路径不上线。
-13. **失败回退不变**：显式本地 fallback 时 sidecar 找不到 `vpack` 文件、超时、离线、500 或
-    首包失败，仍按 RFC-027 的 503 → 浏览器语音 → 浏览器语音也失败才 `off` 的链回退；
-    默认云端超时/错误同样 503，细节见 RFC-030。不改事件流、计时门闸、GameState 或队列。
-    启动时包不可用的整体降级见 AC4，不抛 500、不阻塞对局。
-14. **旧链路回归**：既有 `voice-profiles`、`voice-tts`、`voice-synth-route`、`voice-stage`、
-    `voice-gate` 与 e2e `voice-tts.spec.ts` 等回归全绿（仅按新口径更新必要的 voiceId 期望）；
-    TTS 启用时仍不用 `speechSynthesis`，玩家自己的发言不合成，A 阶段剩余事实保持不变。
+13. **失败回退不变**：云端超时/错误/不可用返回 503，细节见 RFC-030；`VoiceStage` 既有
+    「浏览器语音 → 浏览器语音也失败才 off」链不变。包不可用 / 配置非法也不抛 500、不阻塞
+    对局；不写事件流、GameState 或计时。旧 sidecar 404/500 的测试已随 sidecar 删除。
+14. **旧链路回归**：既有 `voice-direction`（演绎指令）、`voice-tts`、`voice-synth-route`、
+    `voice-stage`、`voice-gate` 与 e2e `voice-tts.spec.ts` 等回归全绿；e2e 的 fake 音频改为
+    内嵌静音 WAV，不读本地模型样本。TTS 启用时仍不用 `speechSynthesis`，玩家自己的发言不
+    合成。`reviews/` 既有结论不改；RFC-029 的 CR-028 变更复核待独立 reviewer。
 
 ## 9. Open Questions（assumption）
 
@@ -420,27 +391,29 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
 |---|---|---|
 | Q-029-1 | `vpack-20` 的源只有 3.56s，低于 5–30 秒范围 | **(assumption，lead 2026-12-17 已确认)** 保留整段 0–3560ms，尾部补 1440ms 静音到 5000ms；`transcript` 只对应原话；不裁掉该条、不循环、不变速。 |
 | Q-029-2 | 10 条 >30s 的源各截哪一段？ | **(assumption)** 导入器按静音边界自动选一段完整的 5–30s 连续语音并写 `clipStartMs` / `clipEndMs`，不固定统一坐标；选不来自动窗口就失败并由导入者手工指定坐标。最终以 manifest 的固定坐标为准。 |
-| Q-029-3 | 已有 12 个 `voice-<persona>` 声线怎么处置？ | **(assumption)** 有效包时全部替换为每局 20 抽 8；旧 12 档案与映射保留作为旧调用/启动加载失败的兼容降级，同一局不混用。 |
-| Q-029-4 | 参考转写是否进入 CosyVoice 条件？ | **(assumption)** 不进入：只作 manifest 元数据与非空校验；保持 RFC-027 的 instruct 模式与 `voiceDirection`，`/synthesize` 不加 transcript 字段。 |
+| Q-029-3 | 已有 12 个 `voice-<persona>` 声线怎么处置？ | **已解决（CR-028，2026-12-18）**：用户确认删除本地 TTS；旧 12 档声线档案、`voiceProfileForPersona` 与对应参考文件全部删除，不再有兼容降级。 |
+| Q-029-4 | 参考转写是否进入 TTS 条件？ | **不进入**：只作 manifest 元数据与非空校验；保持 RFC-027 的 `voiceDirection` 指令，云端请求不加 transcript 字段（RFC-030 §4）。 |
 | Q-029-5 | 「下一局可换」要保证与上一局不同吗？ | **(assumption)** 不保证。每个新 `gameId` 独立重抽；相邻两局可能碰巧相同。 |
-| Q-029-6 | 云端 Seed TTS 3.0 如何沿用 20 条 vpack？ | **已解决（2026-12-18）**：10 条 `voice_clone` 全部成功并映射 `vpack-01`…`vpack-10` → `S_*`；默认云端每局只从这 10 条中抽 8 条互异（不抽 `vpack-11`…`vpack-20`），本地 fallback 仍从 20 条中抽 8；见 RFC-030 §7 / CR-025 §9。**CR-027 补**：10 个 `S_` 值改由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按顺序提供 |
+| Q-029-6 | 云端 Seed TTS 3.0 如何沿用 20 条 vpack？ | **已解决（2026-12-18）**：10 条 `voice_clone` 全部成功并映射 `vpack-01`…`vpack-10` → `S_*`；云端每局只从这 10 条中抽 8 条互异（不抽 `vpack-11`…`vpack-20`）；CR-028 起本地 20 抽 8 fallback 已删除。**CR-027 补**：10 个 `S_` 值改由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按顺序提供 |
 
 ## 10. 依据与相关接口
 
-- `PRD.md` FR-50（v0.14）；`FEATURES.md` F65 AC4（v1.8）；`RULES.md` RUL-21、RUL-24（v1.17）、
-  SEC-5、SEC-8、ARCH-1、ARCH-9、DATA-3；`changes/CHANGE-REQUEST-024.md`、
-  `changes/CHANGE-REQUEST-025.md`；RFC-030。
-- `RFCs/RFC-027-ai-voice-persona-delivery.md` §3.1 sidecar 契约、§3.2 A 阶段声线档案、§3.4 合成入口、
-  §3.6 B 接口背景、§5；RFC-027 只记已实现的 A 阶段事实与 B 的接口背景，B 的验收全部以本 RFC §8 为准。
-- 当前接口：`src/server/voice/profiles.ts`（`VOICE_PROFILES`、`voiceProfileForPersona`）、
+- `PRD.md` FR-50（v0.17）；`FEATURES.md` F65 AC4（v1.11）；`RULES.md` RUL-21、RUL-24
+  （v1.19）、SEC-5、SEC-8、ARCH-1、ARCH-9、DATA-3；`changes/CHANGE-REQUEST-024.md`、
+  `changes/CHANGE-REQUEST-025.md`、`changes/CHANGE-REQUEST-027.md`、
+  `changes/CHANGE-REQUEST-028.md`；RFC-030。
+- `RFCs/RFC-027-ai-voice-persona-delivery.md` §3.4 合成入口、§3.6 B 接口背景、§5；
+  RFC-027 只记保留的演绎指令与播放/回退链事实，B 的验收全部以本 RFC §8 为准。
+- 当前接口：`src/server/voice/direction.ts`（`voiceDirection`）、
   `src/server/voice/request.ts`（`voiceSynthesisRequest`）、`src/server/voice/tts.ts`
-  （`TtsRequest`、`synthesizeVoice`、缓存）、`src/server/voice/direction.ts`（`voiceDirection`）、
-  `services/voice/server.py` 与 `services/voice/mlx_server.py` 的 `_reference` / `/synthesize`、
+  （`TtsRequest`、`synthesizeVoice`、缓存）、`src/server/voice/voice-pack.ts`（加载/抽样）、
   `src/server/routes/games.ts` 的 `POST /api/games/:id/voice/synthesize`。
 - 测试计划见 `TEST-STRATEGY.md` 的 `## RFC-029` 小节。旧上传流程的 RFC-029 版本仅存于
   git 历史（2026-12-17 `1741abf`），不得据其实现。
 
 ## 11. Implementation Notes
+
+> 以下为按日期保留的历史实现记录；其中涉及本地 TTS、本地 sidecar、20 抽 8 fallback 或旧单声线兜底的描述均已被 **CR-028（2026-12-18）** 取代。现行规格以本文件顶部规范小节与 CR-028 Implementation Notes 为准。
 
 ### 2026-12-17 实现（Status → Implemented，待独立评审）
 
@@ -557,3 +530,10 @@ sidecar 传文件路径、转写或任何表单数据。sidecar 按 `voiceId` �
   RFC-030 §7/§14 与 CR-027。
 - 测试改用 10 个互异 `S_TEST_*` fixture 并显式注入 env；受影响 RFC-029 / RFC-030 /
   RFC-031 状态按流程记 `Spec changed`（待复核）；`reviews/` 未改，未启动独立评审。
+
+
+### 2026-12-18 CR-028：云端唯一、本地 TTS 与 20 抽 8 删除（Status → Implemented，待复核）
+
+- 用户确认删除本地 TTS（`changes/CHANGE-REQUEST-028.md`）。`services/voice` 的 sidecar 代码、requirements、模型、venv、references 与 `tests/meta/voice-pack-sidecar.test.ts` / probe 删除；`src/server/voice/profiles.ts`、旧 12 档 `voice-<persona>` 与 `VOLC_TTS_VOICE_ID` 单声线兜底删除；`audio/`、`voice-pack/`（20 条）与离线 `prepare_voice_pack.py` / `transcribe_voice.py` 保留。
+- `voiceAssignmentsForGame` / `voiceIdForSeatInGame` 的 `availableIds` 改为必填，路由只传 `volcTtsVoicePool(env)` 的 10 条；`voiceSynthesisRequest` 第 4 参数必填（空串 → 400）；`postmortemVoiceRequest` 在 `voicePack === null` 或 `voicePool === null` 时返回 503；`buildApp` 坏包时仍启动但 `voiceTts=false`、合成 503、0 fetch（不再降级到旧人格声线）。
+- §1 / §2 / §3.4 / §4.1–§4.3 / §5（标记删除）/ §6 / §7 / §8 AC1–14 / §9 / §10 已按 CR-028 同步；`vpack-11`…`vpack-20` 只做数据、不进入运行时抽样。e2e `voice-tts` 不再读 `services/voice/references`。`reviews/` 未改，未启动独立评审。验证见 CR-028 §8 与 RFCS §8.146。

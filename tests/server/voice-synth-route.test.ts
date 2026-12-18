@@ -71,127 +71,32 @@ async function appendSpeech(registry: GameRegistry, gameId: string, text: string
   return seq;
 }
 
+function cloudAudioResponse(bytes: readonly number[] = [1, 2, 3]): Response {
+  const lines = [
+    JSON.stringify({ event: 'audio', audio: Buffer.from(bytes).toString('base64') }),
+    JSON.stringify({ event: 'final', is_final: true }),
+  ].join('\n');
+  return new Response(`${lines}\n`, { headers: { 'content-type': 'text/plain' } });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
-describe('RFC-027 · voice synthesize route', () => {
-  it('GET voiceTts 反映配置，POST 返回 WAV 并命中结果缓存', async () => {
-    const { app, registry } = await harness();
-    const { gameId, cookie } = await createGame(app);
-    useSpeechState();
-    vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
-    vi.stubEnv('HOWL_TTS_ENABLED', '1');
-    vi.stubEnv('HOWL_TTS_PROVIDER', 'local');
-    const fetchMock = vi.fn(async () => {
-      return new Response(new Uint8Array([1, 2, 3]), {
-        headers: { 'content-type': 'audio/wav' },
-      });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const detail = await app.inject({
-      method: 'GET',
-      url: `/api/games/${gameId}`,
-      headers: { cookie },
-    });
-    expect(detail.json()).toMatchObject({ voiceTts: true });
-    const seq = await appendSpeech(registry, gameId, '路由合成测试');
-
-    const post = () =>
-      app.inject({
-        method: 'POST',
-        url: `/api/games/${gameId}/voice/synthesize`,
-        headers: { cookie },
-        payload: { seq },
-      });
-    const first = await post();
-    expect(first.statusCode).toBe(200);
-    expect(first.headers['content-type']).toContain('audio/wav');
-    expect(first.body.length).toBeGreaterThan(0);
-    expect((await post()).statusCode).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('sidecar 超时/离线统一 503，缺 seq / 未知 seq 为 400 / 404', async () => {
-    const { app, registry } = await harness();
-    const { gameId, cookie } = await createGame(app);
-    useSpeechState();
-    vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
-    vi.stubEnv('HOWL_TTS_PROVIDER', 'local');
-    const timeoutSeq = await appendSpeech(registry, gameId, '超时测试');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        const error = new Error('timed out');
-        error.name = 'TimeoutError';
-        throw error;
-      }),
-    );
-    const timeout = await app.inject({
-      method: 'POST',
-      url: `/api/games/${gameId}/voice/synthesize`,
-      headers: { cookie },
-      payload: { seq: timeoutSeq },
-    });
-    expect(timeout.statusCode).toBe(503);
-    expect(timeout.json()).toMatchObject({ error: 'TTS_TIMEOUT' });
-
-    const offlineSeq = await appendSpeech(registry, gameId, '离线测试');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new TypeError('fetch failed');
-      }),
-    );
-    const offline = await app.inject({
-      method: 'POST',
-      url: `/api/games/${gameId}/voice/synthesize`,
-      headers: { cookie },
-      payload: { seq: offlineSeq },
-    });
-    expect(offline.statusCode).toBe(503);
-    expect(offline.json()).toMatchObject({ error: 'TTS_UNAVAILABLE' });
-
-    const noSeq = await app.inject({
-      method: 'POST',
-      url: `/api/games/${gameId}/voice/synthesize`,
-      headers: { cookie },
-      payload: {},
-    });
-    expect(noSeq.statusCode).toBe(400);
-    const missing = await app.inject({
-      method: 'POST',
-      url: `/api/games/${gameId}/voice/synthesize`,
-      headers: { cookie },
-      payload: { seq: 999 },
-    });
-    expect(missing.statusCode).toBe(404);
-  });
-});
-
 describe('RFC-030 · cloud Seed TTS route', () => {
-  it('云端配置下默认走 Seed TTS 3.0：200 audio/mpeg，缓存命中，不请求本地 sidecar', async () => {
+  it('云端配置下默认走 Seed TTS 3.0：附 voiceTts=true、200 audio/mpeg，缓存命中', async () => {
     const { app, registry } = await harness();
     const { gameId, cookie } = await createGame(app);
     const state = useSpeechState();
     vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
     vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
-    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
-    vi.stubEnv('HOWL_TTS_URL', 'http://127.0.0.1:8765');
-    vi.stubEnv('HOWL_TTS_ENABLED', '1');
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       calls.push({ url: String(input), body });
-      const lines = [
-        JSON.stringify({ event: 'ready', session_id: 's' }),
-        JSON.stringify({ event: 'audio', audio: Buffer.from([1, 2, 3]).toString('base64') }),
-        JSON.stringify({ event: 'final', is_final: true }),
-      ].join('\n');
-      return new Response(`${lines}\n`, { headers: { 'content-type': 'text/plain' } });
+      return cloudAudioResponse();
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -235,22 +140,22 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     });
   });
 
-  it('云端超时统一 503 TTS_TIMEOUT，不泄露 key', async () => {
+  it('CR-028 · 无 API key 时 voiceTts=false、合成 503 TTS_UNAVAILABLE 且不发 fetch', async () => {
     const { app, registry } = await harness();
     const { gameId, cookie } = await createGame(app);
     useSpeechState();
-    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_API_KEY', '');
     vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
-    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_VOICE');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        const error = new Error('timed out');
-        error.name = 'TimeoutError';
-        throw error;
-      }),
-    );
-    const seq = await appendSpeech(registry, gameId, '云端超时测试');
+    const fetchMock = vi.fn(async () => new Response());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/api/games/${gameId}`,
+      headers: { cookie },
+    });
+    expect(detail.json()).toMatchObject({ voiceTts: false });
+    const seq = await appendSpeech(registry, gameId, '没有云端 key');
     const response = await app.inject({
       method: 'POST',
       url: `/api/games/${gameId}/voice/synthesize`,
@@ -258,11 +163,11 @@ describe('RFC-030 · cloud Seed TTS route', () => {
       payload: { seq },
     });
     expect(response.statusCode).toBe(503);
-    expect(response.json()).toMatchObject({ error: 'TTS_TIMEOUT' });
-    expect(response.body).not.toContain('route-test-key');
+    expect(response.json()).toMatchObject({ error: 'TTS_UNAVAILABLE' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('CR-027 · VOLC_TTS_VOICE_IDS 缺省/格式错/重复 → 503 TTS_UNAVAILABLE、不发 fetch、voiceTts=false', async () => {
+  it('CR-027/028 · VOLC_TTS_VOICE_IDS 缺省/格式错/重复 → 503 TTS_UNAVAILABLE、不发 fetch、voiceTts=false', async () => {
     const { app, registry } = await harness();
     const { gameId, cookie } = await createGame(app);
     useSpeechState();
@@ -271,7 +176,6 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     const fetchMock = vi.fn(async () => new Response());
     vi.stubGlobal('fetch', fetchMock);
     vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
-    vi.stubEnv('VOLC_TTS_VOICE_ID', 'S_TEST_FALLBACK');
     vi.stubEnv('VOLC_TTS_VOICE_IDS', invalidValues[0] ?? '');
     const detail = await app.inject({
       method: 'GET',
@@ -291,8 +195,74 @@ describe('RFC-030 · cloud Seed TTS route', () => {
       });
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({ error: 'TTS_UNAVAILABLE' });
-      expect(response.body).not.toContain('S_TEST_FALLBACK');
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('RFC-030 · 云端超时/离线与既有校验', () => {
+  it('云端超时统一 503 TTS_TIMEOUT，不泄露 key；缺 seq / 未知 seq 为 400 / 404', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const error = new Error('timed out');
+        error.name = 'TimeoutError';
+        throw error;
+      }),
+    );
+    const seq = await appendSpeech(registry, gameId, '云端超时测试');
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'TTS_TIMEOUT' });
+    expect(response.body).not.toContain('route-test-key');
+
+    const noSeq = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: {},
+    });
+    expect(noSeq.statusCode).toBe(400);
+    const missing = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq: 999 },
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('云端网络错误 → 503 TTS_UNAVAILABLE；不发 key 到响应', async () => {
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useSpeechState();
+    vi.stubEnv('VOLC_TTS_API_KEY', 'route-test-key');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('fetch failed');
+      }),
+    );
+    const seq = await appendSpeech(registry, gameId, '云端离线测试');
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/games/${gameId}/voice/synthesize`,
+      headers: { cookie },
+      payload: { seq },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'TTS_UNAVAILABLE' });
+    expect(response.body).not.toContain('route-test-key');
   });
 });

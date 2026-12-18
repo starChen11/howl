@@ -1,11 +1,12 @@
 /**
- * 火山引擎 Seed TTS 3.0 云端 provider（RFC-030 / CR-025）。
+ * 火山引擎 Seed TTS 3.0 云端 provider（RFC-030 / CR-025 / CR-028）。
  *
  * 官方接口：单向流式语音合成（HTTP）
  *   POST https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming
  * 响应是 JSONL：ready / audio(base64) / final（可选 alignment / error）。
  *
- * 只由服务端调用；VOLC_TTS_API_KEY 只放 X-Api-Key，不写日志、不进错误消息。
+ * CR-028 起云端是唯一 TTS 引擎，本地 CosyVoice sidecar 已整体删除。只由服务端
+ * 调用；VOLC_TTS_API_KEY 只放 X-Api-Key，不写日志、不进错误消息。
  */
 import type { TtsRequest, TtsResult } from './tts';
 import type { VoicePackId } from './voice-pack';
@@ -24,7 +25,7 @@ export const SEED_TTS_OUTPUT_FORMAT = {
  * 对应的 10 个 `S_...` 值由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按这个顺序提供（CR-027）：
  * 逗号分隔、必须恰好 10 个互异非空值，运行时由 `volcTtsVoiceMap(env)` 解析。
  * 每局 8 个 AI 只从这 10 条里抽 8 条互异，不能抽到未映射的 vpack-11..20 再回退同一
- * `VOLC_TTS_VOICE_ID`。本地 fallback 仍用 RFC-029 的 20 条内置参考声线包。
+ * 单声线；CR-028 起也不再有任何单声线兜底或本地 fallback。
  */
 export const SEED_TTS_MAPPED_VOICE_IDS = [
   'vpack-01',
@@ -89,19 +90,16 @@ export function seedTtsModel(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
- * 先用 env 解析出的 vpack→Seed 映射；仅直接用未映射 voiceId（voice-<persona>、
- * vpack-11…20）时才回退 `VOLC_TTS_VOICE_ID`。env 映射缺失/非法时，逻辑池
- * vpack-01…10 返回 undefined，绝不落回同一单声线给 8 席。
+ * 用 env 解析出的 vpack→Seed 映射。只有逻辑池 `vpack-01`…`vpack-10` 且 env 映射
+ * 合法时才有结果；未映射 voiceId（`vpack-11`…`vpack-20` 或其他任何 id）一律
+ * `undefined`，绝不落回同一单声线（CR-028 已删除旧的单声线兜底配置）。
  */
 export function resolveSeedTtsVoiceId(
   voiceId: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
   const mapped = volcTtsVoiceMap(env)?.[voiceId as SeedTtsMappedVoiceId]?.trim();
-  if (mapped !== undefined && mapped !== '') return mapped;
-  if ((SEED_TTS_MAPPED_VOICE_IDS as readonly string[]).includes(voiceId)) return undefined;
-  const fallback = (env.VOLC_TTS_VOICE_ID ?? '').trim();
-  return fallback === '' ? undefined : fallback;
+  return mapped === undefined || mapped === '' ? undefined : mapped;
 }
 
 export function seedTtsRequestBody(

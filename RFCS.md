@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.267 · 来源 `PRD.md` v0.16 / `FEATURES.md` v1.10 / `RULES.md` v1.18 · 最后更新 2026-12-18
+> 版本 v2.268 · 来源 `PRD.md` v0.17 / `FEATURES.md` v1.11 / `RULES.md` v1.19 · 最后更新 2026-12-18
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -65,11 +65,11 @@
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
-| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-025 后本地为非默认 fallback） | F65 | Large | Reviewed |
+| [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Implemented |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
-| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
-| [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
-| [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
+| [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Implemented |
+| [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Implemented |
+| [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Implemented |
 
 **复杂度分布**：High 6（002 / 006 / 007 / 009 / 010 / 014）、Medium 16、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 31 个 RFC。
 
@@ -84,6 +84,7 @@
 > 2026-12-18 RFC-031 Round 1 首次评审：**RFC-031 → `Reviewed`**。14 条 AC 全过；根因修复、snapshot 同局同席 10 抽 8 映射、POSTMORTEM 语气、缓存 / 503 脱敏、客户端队列 / 回退 / 接线与文档均有会打红的测试（17 个应红探针全部打红）；非阻塞测试缺口 N1–N5 与成本建议 N6，无阻塞。详见 §8.143 与 [`reviews/REVIEW-RFC-031.md`](reviews/REVIEW-RFC-031.md)。
 > 2026-12-18 CR-027：10 条 Seed TTS 3.0 声线 ID 从源码硬编码迁到 `.env` 的 `VOLC_TTS_VOICE_IDS`（按 `vpack-01`…`vpack-10` 顺序、逗号分隔、必须 10 个互异非空值）；`volcTtsVoiceMap(env)` / `volcTtsVoicePool(env)` 运行时解析，`SEED_TTS_MAPPED_VOICE_IDS` 仅留逻辑池；缺省 / 数量不对 / 空项 / 重复时 `voiceTts=false`、合成与赛后路由 503 `TTS_UNAVAILABLE` 且不发 fetch，不再用 `VOLC_TTS_VOICE_ID` 给 8 席兜底。测试改用 10 个互异 `S_TEST_*` fixture + 显式 env 注入。RFC-029 / RFC-030 / RFC-031 的规格与 AC 同步后 `Reviewed` → **`Spec changed`（待复核）**；PRD v0.16（D61）、FEATURES v1.10、RULES v1.18、TEST-STRATEGY v1.50 同步；未改 `reviews/`，未启动独立评审；详见 §8.144 与 [`changes/CHANGE-REQUEST-027.md`](changes/CHANGE-REQUEST-027.md)。
 > 2026-12-18 CR-027 窄复核（RFC-029 Round 3 / RFC-030 Round 3 / RFC-031 Round 2）：只复核 `1ae00e6^..1ae00e6` 的 env 声线迁移 delta；无阻塞，**RFC-029 / RFC-030 / RFC-031 全部 `Reviewed`**。源码 / 测试 / `.env.example` / dist 0 个真实旧值；10 项解析、顺序、缺省 / 9 / 11 / 空项 / 重复、非法 env 0 fetch 与路由 / postmortem 同池映射均有会打红的测试（10 个探针全红）；详见 §8.145 与三份 `reviews/` Round。
+> 2026-12-18 CR-028：用户确认项目已不依赖本地语音模型，按 CR-028 删除本地 CosyVoice sidecar、虚拟环境/模型/参考音频、旧 12 档人格声线与全部本地 TTS 路径；云端 Seed TTS 3.0 是唯一 TTS 引擎，无 API key / `VOLC_TTS_VOICE_IDS` 非法 / 声线包不可用 → `voiceTts=false`、合成 503、客户端回退浏览器语音。RFC-027 / RFC-029 / RFC-030 / RFC-031 的规格与 AC 同步后 `Reviewed` → `Implemented`（待复核）；PRD v0.17（D62）、FEATURES v1.11、RULES v1.19、TEST-STRATEGY v1.51 同步；未改 `reviews/`，未启动独立评审；详见 §8.146 与 [`changes/CHANGE-REQUEST-028.md`](changes/CHANGE-REQUEST-028.md)。
 
 ---
 
@@ -2017,10 +2018,19 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 >
 > **无阻塞 → RFC-029 / RFC-030 / RFC-031 全部 `Reviewed`**。`volcTtsVoiceConfig` / `volcTtsVoiceMap` / `volcTtsVoicePool` 严格解析逗号顺序 10 项（缺省 / 9 / 11 / 空项 / 重复分别失败），非法 map 时 `isVoiceTtsConfigured=false`、`synthesizeVoice` / 两条云端路由 503 且 0 fetch，逻辑池 `vpack-01`…`vpack-10` 不回落 `VOLC_TTS_VOICE_ID`；合法 env 下云端 10 抽 8、postmortem 与对局同池同席、本地 20 条仍不变。源码 / 测试 / `.env.example` / `dist` 扫描旧映射 **0 命中**，`.env` 10 个值顺序正确且未入库（未打印值），`.env.example` 默认值与代码一致并用占位符。10 个应红探针全部打红（数量 / 空项 / 重复 / 顺序 / 单声线回落 / isConfigured / 两条路由池 / postmortem pool），探针恢复 SHA-256 一致、工作树 clean；D1 诊断出「trim 后重复」无直接测试（非阻塞）。非阻塞文档措辞：PRD D61 / `.env.example` 的「真实声线 ID 都不进仓库」与历史 PRD / RFC / reviews 保留旧值不符，建议收口措辞。详见 [`reviews/REVIEW-RFC-029.md`](reviews/REVIEW-RFC-029.md) Round 3、[`reviews/REVIEW-RFC-030.md`](reviews/REVIEW-RFC-030.md) Round 3、[`reviews/REVIEW-RFC-031.md`](reviews/REVIEW-RFC-031.md) Round 2。
 
+### 8.146 CR-028：删除本地 TTS，云端唯一（2026-12-18）
+
+> 用户确认「项目如已不依赖本地语音模型就删除相关代码和本地模型，太占磁盘」并由 lead 转达（[`changes/CHANGE-REQUEST-028.md`](changes/CHANGE-REQUEST-028.md)）：删除 `services/voice/server.py`、`mlx_server.py`、`requirements*.txt`、`download_model.py`、`prepare_references.py`、`reference_lookup.py`、`references/` 及 ignored 的 `.venv` / `.venv-mlx` / `CosyVoice` / `models` / `__pycache__`（清理前 `du -sk services/voice` = 3,753,920 KiB，清理后约 32 KiB）；`package.json` 删除 `voice:sidecar` / `voice:sidecar:pytorch` / `voice:references`；`src/server/voice/profiles.ts`、旧 `voice-<persona>` 兜底与 `VOLC_TTS_VOICE_ID` 单声线兜底删除。保留 `audio/`、`voice-pack/`（20 条）与离线 `prepare_voice_pack.py` / `transcribe_voice.py`；e2e `voice-tts` 改用内嵌静音 WAV 夹具；sidecar meta 测试与探针删除。
+>
+> **云端-only fail-safe**：`isVoiceTtsConfigured(env)` = `VOLC_TTS_API_KEY` 非空且 `VOLC_TTS_VOICE_IDS` 恰好 10 条互异非空；`GET /api/games/:id` 的 `voiceTts` 还要求 `voicePack !== null`；无 key / 列表非法 / 声线包不可用 → `voiceTts=false`、两条合成路由 503 `TTS_UNAVAILABLE` 且 0 fetch，客户端回退浏览器语音。`resolveTtsProvider` / `synthesizeLocalVoice` / 本地 `audio/wav` 分支删除；`voiceAssignmentsForGame` / `voiceIdForSeatInGame` 的 `availableIds` 必填且只传 10 条池；`voiceSynthesisRequest` 第 4 参数必填；`postmortemVoiceRequest` 的 voicePack null → 503。`HOWL_TTS_TIMEOUT_MS` 保留用于云端超时。
+>
+> **状态**：PRD v0.17（D62；FR-44/49/50、D55–D61）、FEATURES v1.11（F65/F60）、RULES v1.19（RUL-24）、TEST-STRATEGY v1.51（4 节重写；AC 410 / 计划行 332 / 人工 6）、RFC-027 / 029 / 030 / 031 与 RFCS 同步后 `Reviewed` → `Implemented`（待复核）；未改 `reviews/` 结论，未启动独立评审。验证数字见 `changes/CHANGE-REQUEST-028.md` §8。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-18 | v2.268 | CR-028 删除本地 TTS：sidecar/模型/venv/参考音频、旧 12 档人格声线、`VOLC_TTS_VOICE_ID` 单声线与本地环境变量/脚本清空，`services/voice` 约 3.6GB → 32KiB；`voiceTts` 要求 key + 10 条声线 + 声线包，否则 503 浏览器回退；PRD v0.17（D62）/ FEATURES v1.11 / RULES v1.19 / TEST-STRATEGY v1.51；RFC-027 / 029 / 030 / 031 → Implemented（待复核）；详见 §8.146 |
 | 2026-12-18 | v2.267 | CR-027 窄复核（RFC-029 Round 3 / RFC-030 Round 3 / RFC-031 Round 2，Status → `Reviewed`）：只复核 `1ae00e6^..1ae00e6`；门禁 typecheck / lint / format exit 0，unit+client 138 / 1378、meta 9 / 50、定向 5 files 55、e2e 3 passed（41.7s）、trace-check 0 FAIL / 15 WARN；10 个变异探针全红（校验 / 顺序 / 单声线回落 / isConfigured / 两路由与 postmortem 池）；源码 / 测试 / 示例 / dist 无真实旧值；非阻塞 N-R3-1（trim 后重复未测）、N-R3-2（历史值「不入仓库」措辞）；详见 §8.145 |
 | 2026-12-18 | v2.266 | CR-027：10 条 Seed 声线 ID 迁到 `.env` 的 `VOLC_TTS_VOICE_IDS`（按 `vpack-01`…`vpack-10` 顺序、必须 10 个互异非空值），删除 `SEED_TTS_VOICE_MAP` 硬编码；`volcTtsVoiceMap(env)` / `volcTtsVoicePool(env)` 解析，缺省/格式错/重复时 `voiceTts=false` + 路由 503 不发 fetch，客户端回退浏览器语音，不以单声线给 8 席兜底；测试用 10 个 `S_TEST_*` fixture + 显式 env 注入；`.env.example` 重写分区；PRD v0.16（D61）/ FEATURES v1.10 / RULES v1.18 / TEST-STRATEGY v1.50；RFC-029 / 030 / 031 `Spec changed`（待复核）；未改 `reviews/`，未启动独立评审 |
 | 2026-12-18 | v2.265 | RFC-031 Round 1 首次评审（Status → `Reviewed`）：14 条 AC 全过；根因修复（PostmortemPanel 两触发点走 usePostmortemVoice，cloud Blob 成功不碰 speechSynthesis，失败 / 自动播放被拒回退）、snapshot 同局同席 10 抽 8 映射（已释放局 200、不调 stateOf）、POSTMORTEM 语气、同 ttsCache、严格 {seat,text} / seat / 长度 / 503 脱敏、客户端队列 / 清理 / 接线与文档一致；门禁 typecheck / lint / format:check / build exit 0，unit+client 138 / 1368、meta 9 / 50、e2e 23 passed；17 个应红探针全部打红、5 个诊断绿；非阻塞 N1–N5 测试缺口 + N6 成本建议；无阻塞；详见 §8.143 |

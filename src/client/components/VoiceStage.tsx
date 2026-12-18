@@ -51,7 +51,7 @@ export function VoiceStage({
   phaseHint?: string;
   /** 默认播完自动去下一条；设置里可以关掉。 */
   autoAdvance?: boolean;
-  /** 服务端已配置本地 TTS；旧服务端/测试默认走浏览器 speechSynthesis。 */
+  /** 服务端已启用云端 TTS；旧服务端/未配置时走浏览器 speechSynthesis。 */
   ttsEnabled?: boolean;
   onActiveChange: (active: boolean) => void;
   onCurrentChange: (current: Announcement | null) => void;

@@ -19,7 +19,9 @@ describe('RFC-025 · 语音可见性', () => {
     });
     expect(isVisibleTo(wolfChat, 1, state)).toBe(true);
     expect(isVisibleTo(wolfChat, 4, state)).toBe(false);
-    expect(voiceSynthesisRequest({ playerSeat: 4, events: [wolfChat] }, state, 1)).toMatchObject({
+    expect(
+      voiceSynthesisRequest({ playerSeat: 4, events: [wolfChat] }, state, 1, 'vpack-01'),
+    ).toMatchObject({
       ok: false,
       status: 403,
     });

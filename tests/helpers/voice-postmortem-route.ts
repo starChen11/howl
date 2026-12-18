@@ -27,7 +27,6 @@ if (!loadedPack.ok) throw new Error(`real voice pack invalid: ${loadedPack.reaso
 export const realPack: VoicePack = loadedPack.pack;
 
 export const TEST_KEY = 'postmortem-test-key-NOT-A-REAL-KEY';
-export const FALLBACK_SINGLE = 'S_FALLBACK_SINGLE';
 export const AUDIO_BYTES = [7, 8, 9] as const;
 
 export async function harness() {
@@ -110,11 +109,8 @@ export interface CapturedCall {
 }
 
 export function enableCloud(): void {
-  vi.stubEnv('HOWL_TTS_PROVIDER', 'volc');
-  vi.stubEnv('HOWL_TTS_ENABLED', '1');
   vi.stubEnv('VOLC_TTS_API_KEY', TEST_KEY);
   vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
-  vi.stubEnv('VOLC_TTS_VOICE_ID', FALLBACK_SINGLE);
 }
 
 export function cloudResponse(bytes: readonly number[] = AUDIO_BYTES): Response {

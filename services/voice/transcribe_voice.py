@@ -4,7 +4,7 @@
 用法：``python transcribe_voice.py <wav> [--model small]``
 
 读取一个 16 kHz 单声道 WAV，打印转写到 stdout。默认用 ``openai-whisper``
-（已列在 services/voice/requirements.txt）与 ``small`` 模型，语言由 Whisper 自动识别
+（离线导入工具的可选依赖；按 README 自行安装）与 ``small`` 模型，语言由 Whisper 自动识别
 （这 20 条内置源录音实际是日语；RFC 原文的“语言中文”与源数据不符，见 RFC-029
 Implementation Notes 的偏差记录）。模型权重下载到用户缓存（``~/.cache/whisper``），
 不入库。本脚本只在离线导入时运行，不是服务端运行时依赖。
@@ -36,8 +36,8 @@ def main() -> int:
         import whisper
     except ImportError:
         print(
-            "openai-whisper 未安装：用 services/voice/.venv/bin/python 运行，"
-            "或安装 requirements.txt 里的 openai-whisper",
+            "openai-whisper 未安装：请先安装 openai-whisper（见 services/voice/README.md），"
+            "或通过 --asr-command 注入其他离线转写命令",
             file=sys.stderr,
         )
         return 1

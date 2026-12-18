@@ -42,14 +42,15 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const production = options.production ?? false;
   const bus = options.bus ?? new StreamBus();
   const channels = options.channels ?? new ChannelRegistry(bus);
-  // RFC-029：buildApp 时只加载校验一次内置声线包；失败就整实例降级到 12 档人格声线。
+  // RFC-029 / CR-028：buildApp 时只加载校验一次内置声线包；失败就整实例禁用云端 TTS
+  //（voiceTts=false、合成 503），客户端回退浏览器语音。
   const loadedVoicePack = loadVoicePackFromEnv();
   let voicePack: VoicePack | null = null;
   if (loadedVoicePack.ok) {
     voicePack = loadedVoicePack.pack;
   } else {
     // 只记不含转写 / 绝对路径的原因；不给对局启动添阻塞。
-    console.error(`内置声线包不可用，已降级到人格声线档案：${loadedVoicePack.reason}`);
+    console.error(`内置声线包不可用，语音将回退浏览器：${loadedVoicePack.reason}`);
   }
   registerGameRoutes(app, {
     registry,

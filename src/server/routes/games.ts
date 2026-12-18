@@ -36,12 +36,7 @@ import type { GameRecord, GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
-import {
-  createVoiceTtsCache,
-  isVoiceTtsConfigured,
-  resolveTtsProvider,
-  synthesizeVoice,
-} from '../voice/tts';
+import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
 import { voiceSynthesisRequest } from '../voice/request';
 import { postmortemVoiceRequest } from '../voice/postmortem';
 import { voiceIdForSeatInGame, type VoicePack } from '../voice/voice-pack';
@@ -222,7 +217,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         view,
         ai: { mode: record.aiMode, model: record.modelName ?? null },
         timer,
-        voiceTts: isVoiceTtsConfigured(),
+        voiceTts: voicePack !== null && isVoiceTtsConfigured(),
       });
     },
   );
@@ -360,9 +355,9 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     return reply.send({ ok: true });
   });
 
-  // RFC-027 / RFC-030：服务端按 seq 校验可见性后，默认向火山引擎 Seed TTS 3.0 云端要音频；
-  // 显式本地 fallback 才走 CosyVoice sidecar。客户端只能传 seq，不能自己带文本；
-  // 声线由服务端选择，玩家自己的发言不合成。
+  // RFC-027 / RFC-030 / CR-028：服务端按 seq 校验可见性后，向火山引擎 Seed TTS 3.0
+  // 云端要音频；云端是唯一 TTS 引擎。客户端只能传 seq，不能自己带文本；声线由服务端
+  // 选择，玩家自己的发言不合成。
   app.post<{ Params: { id: string }; Body: { seq?: unknown } }>(
     '/api/games/:id/voice/synthesize',
     async (request, reply) => {
@@ -376,46 +371,36 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
       }
       const state = registry.stateOf(record);
-      // RFC-029 / RFC-030：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
-      // 云端只从 env 解析出的 10 条声线里抽 8（不抽 vpack-11..20）；本地 fallback 仍用 20 条。
-      // 声线 id 只用于服务端合成，不进响应体/响应头。
-      const voiceProvider = resolveTtsProvider();
-      const cloudVoicePool = voiceProvider === 'volc' ? volcTtsVoicePool() : null;
-      const cloudVoiceUnavailable = voiceProvider === 'volc' && cloudVoicePool === null;
-      const selectableVoiceIds = cloudVoicePool ?? undefined;
-      let packedVoiceId: string | undefined;
-      if (voicePack !== null && !cloudVoiceUnavailable) {
-        const speech = record.events.find((candidate) => candidate.seq === seq);
-        const speaker = (speech?.payload as { seat?: unknown } | undefined)?.seat;
-        if (typeof speaker === 'number') {
-          packedVoiceId = voiceIdForSeatInGame(voicePack, state, speaker, selectableVoiceIds);
-        }
+      const voicePool = volcTtsVoicePool();
+      // CR-028：无 API key、无 10 条合法声线列表、或声线包不可用 → 503 且不发 fetch，
+      // 客户端回退浏览器语音；不再有本地引擎或单声线兜底。
+      if (voicePack === null || voicePool === null || !isVoiceTtsConfigured()) {
+        return reply.code(503).send({
+          error: 'TTS_UNAVAILABLE',
+          message: '云端语音引擎未配置或声线数据不可用，已回退文字',
+        });
       }
-      const built = voiceSynthesisRequest(record, state, seq, packedVoiceId);
+      // RFC-029 / RFC-030：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
+      // 只从 env 解析出的 10 条声线里抽 8（不抽 vpack-11..20）。声线 id 只用于服务端合成，
+      // 不进响应体/响应头。先校验当前请求可见性，再报告音色缺失。
+      const speech = record.events.find((candidate) => candidate.seq === seq);
+      const speaker = (speech?.payload as { seat?: unknown } | undefined)?.seat;
+      const packedVoiceId =
+        typeof speaker === 'number'
+          ? voiceIdForSeatInGame(voicePack, state, speaker, voicePool)
+          : undefined;
+      const built = voiceSynthesisRequest(record, state, seq, packedVoiceId ?? '');
       if (!built.ok) {
         return reply.code(built.status).send({
           error: 'VOICE_NOT_AVAILABLE',
           message: built.message,
         });
       }
-      if (cloudVoiceUnavailable) {
-        // CR-027：云端声线列表缺失 / 数量不对 / 空项 / 重复时，不为 8 席落回同一单声线。
-        return reply.code(503).send({
-          error: 'TTS_UNAVAILABLE',
-          message: '云端声线配置缺失或格式错误，已回退文字',
-        });
-      }
-      if (voicePack !== null && packedVoiceId === undefined) {
-        // 有效包时同一局不允许一部分 AI 用 vpack、一部分回退 voice-<persona>。
+      if (packedVoiceId === undefined) {
+        // 有效包时同一局不允许一部分 AI 用 vpack、一部分没有音色。
         return reply.code(400).send({
           error: 'VOICE_NOT_AVAILABLE',
           message: '该发言没有音色档案',
-        });
-      }
-      if (voiceProvider === null) {
-        return reply.code(503).send({
-          error: 'TTS_UNAVAILABLE',
-          message: '语音引擎未配置，已回退文字',
         });
       }
       const result = await synthesizeVoice(built.request, { cache: ttsCache });
@@ -459,7 +444,6 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         );
       }
 
-      const voiceProvider = resolveTtsProvider();
       const built = postmortemVoiceRequest({
         snapshot: record.snapshot as ReplaySnapshot,
         gameId: record.gameId,
@@ -467,22 +451,16 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         seat: parsed.data.seat,
         text: parsed.data.text,
         voicePack,
-        ...(voiceProvider === 'volc' ? { voicePool: volcTtsVoicePool() } : {}),
+        voicePool: volcTtsVoicePool(),
       });
       if (!built.ok) {
         if (built.status === 503) {
           return reply.code(503).send({
             error: 'TTS_UNAVAILABLE',
-            message: '云端声线配置缺失或格式错误，已回退文字',
+            message: built.message,
           });
         }
         return reply.code(400).send(validationError(built.message, ['seat']));
-      }
-      if (voiceProvider === null) {
-        return reply.code(503).send({
-          error: 'TTS_UNAVAILABLE',
-          message: '语音引擎未配置，已回退文字',
-        });
       }
       const result = await synthesizeVoice(built.request, { cache: ttsCache });
       if (!result.ok) {

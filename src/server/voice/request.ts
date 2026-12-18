@@ -3,7 +3,6 @@ import type { Claim, EventEnvelope } from '@shared/events';
 import { isVisibleTo } from '@shared/visibility';
 
 import { voiceDirection } from './direction';
-import { voiceProfileForPersona } from './profiles';
 
 const SPEECH_EVENT_TYPES = new Set(['SPEECH', 'SHERIFF_SPEECH', 'LAST_WORDS', 'WOLF_CHAT_POSTED']);
 
@@ -44,7 +43,7 @@ export function voiceSynthesisRequest(
   record: VoiceEventRecord,
   state: GameState,
   seq: number,
-  packedVoiceId?: string,
+  packedVoiceId: string,
 ): VoiceRequestResult {
   const event = record.events.find((candidate) => candidate.seq === seq);
   if (event === undefined) return { ok: false, status: 404, message: '发言事件不存在' };
@@ -67,9 +66,11 @@ export function voiceSynthesisRequest(
   if (seat?.personaId === undefined || seat.personaId === null) {
     return { ok: false, status: 400, message: '该发言没有音色档案' };
   }
-  // RFC-029：有效声线包在服务端算出本局该席位的 vpack-NN 后作为第 4 个参数传入；
-  // 不传（无包上下文 / 启动降级）时退回 A 阶段的 voice-<persona>，逐字段不变。
-  const voiceId = packedVoiceId ?? voiceProfileForPersona(seat.personaId).id;
+  if (packedVoiceId.trim() === '') {
+    return { ok: false, status: 400, message: '该发言没有音色档案' };
+  }
+  // RFC-029 / CR-028：有效声线包 + env 的 10 条映射是唯一选择来源；没有旧人格声线降级。
+  const voiceId = packedVoiceId;
   const phase = currentPhaseForSeq(record, seq);
   const claim = claimNear(record, seq, speakerSeat);
   const instruction = voiceDirection({

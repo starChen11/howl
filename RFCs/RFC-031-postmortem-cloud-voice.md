@@ -4,7 +4,7 @@
 **Depends on**: RFC-023, RFC-025, RFC-027, RFC-029, RFC-030
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, SEC-8, RUL-21, RUL-24
 **Complexity**: Medium
-**Status**: Reviewed
+**Status**: Implemented
 
 ---
 
@@ -86,24 +86,23 @@ export interface PostmortemVoiceRequest {
 playerSeat = snapshot.playerSeat ?? record.playerSeat
 seatView   = { gameId: record.gameId,
                seats: snapshot.seats.map(s => ({ seat: s.seat, isPlayer: s.seat === playerSeat })) }
-voicePool  = provider === 'volc' ? volcTtsVoicePool(env) : undefined
-voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefined)
+voicePool  = volcTtsVoicePool(env)
+voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool)
 ```
 
 - 有效 `voicePack` 时与对局 `/voice/synthesize` 使用**同一个**
   `voiceAssignmentsForGame` / `voiceIdForSeatInGame` 和同一个座位视图；默认云端只
   从 env `VOLC_TTS_VOICE_IDS` 解析出的 `volcTtsVoicePool(env)`（合法时即
   `SEED_TTS_MAPPED_VOICE_IDS` 的 10 条逻辑池）中抽 8，8 个 AI 席位互异，不选
-  `vpack-11`…`vpack-20`、不落到 `VOLC_TTS_VOICE_ID` 单声线。
+  `vpack-11`…`vpack-20`、无单声线兜底。
 - env 声线列表缺省 / 数量不对 / 空项 / 重复时 `volcTtsVoicePool(env)` 为 `null`，
   `postmortemVoiceRequest` 返回 503（路由回 `TTS_UNAVAILABLE`、不发 fetch、不改用
-  单声线）；`provider` 只是路由选择的；`voicePack === null` 的旧降级路径仍只在 env
-  映射合法时使用 `VOLC_TTS_VOICE_ID` 兜底。
+  单声线）。**CR-028 起 `voicePack === null` 同样返回 503**，不存在旧人格降级。
 - `snapshot` 缺 `playerSeat` 的旧快照用 `record.playerSeat`；玩家座位不得合成
   （400）。快照中的 `snapshot.seats` 仍含 `seat` / `personaId`，足够构造视图；
   不因 `record.events=[]` 失败。
-- `voicePack === null`（启动降级）时与既有对局降级一致：`voiceId =
-  voiceProfileForPersona(seat.personaId).id`（`voice-<persona>`）；不是正常云端路径。
+- `voicePack === null`（启动降级）时返回 503 `TTS_UNAVAILABLE`；CR-028 已删除旧 12 档
+  `voice-<persona>` 与 `voiceProfileForPersona`，不降到本地或单声线。
 - `voiceId` 只交给 `synthesizeVoice`；**不**出现在 HTTP 响应、body 错误或日志。
 
 ### 3.3 instruction 与合成
@@ -194,7 +193,7 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefi
    `SEED_TTS_MAPPED_VOICE_IDS`）作为 `availableIds`，与对局内同一
    `voiceAssignmentsForGame(pack, seatView, voicePool)` / `voiceIdForSeatInGame` 取声线；
    同局同席的 vpack→`S_` 映射与对局内该席一致，8 个 AI 是 8 条互异 `S_` 且全在 env
-   配置的 10 条内，不落到 `VOLC_TTS_VOICE_ID` 单声线。
+   配置的 10 条内，无单声线兜底；声线包不可用同样 503，不落到旧人格路径。
 6. **已释放 / 旧快照**：`record.events=[]` 时仍能 200；snapshot 无 `playerSeat` 时用
    `record.playerSeat`；路由不从 `registry.stateOf` / replay 取状态。
 7. **instruction**：用 `voiceDirection({ personaId, phase: 'POSTMORTEM' })`，新增
@@ -202,9 +201,9 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefi
    思考；传给上游的请求仍是 `synthesizeVoice` 的 `{ text, voiceId, instruction }`，
    云端 body 的 text / instructions 与之一致。
 8. **缓存与失败**：复用同一 `ttsCache` 与 `synthesizeVoice`；同 seat / text 命中
-   缓存不重复 fetch；provider 未配置、云端声线配置缺省 / 格式错 / 重复或 TTS 失败 /
-   超时 → 503 的 `TTS_UNAVAILABLE` / `TTS_ERROR` / `TTS_TIMEOUT`，配置非法时不发
-   fetch；响应与 console / stdout 不含 key 或上游回显。
+   缓存不重复 fetch；无 API key、云端声线配置缺省 / 格式错 / 重复 / 声线包不可用或
+   TTS 失败 / 超时 → 503 的 `TTS_UNAVAILABLE` / `TTS_ERROR` / `TTS_TIMEOUT`，配置非法时
+   不发 fetch；响应与 console / stdout 不含 key 或上游回显。
 9. **客户端两个触发点**：`PostmortemPanel` 在 `pendingQuestion`（文本含问句、
    seat=asker）与 `history` 新增 answer（文本=answer、seat=target）调用传入的
    `voiceAudio(seat, text)`；`voiceEnabled=false` 时不请求也不播浏览器语音。
@@ -253,7 +252,7 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefi
 | Q-031-3 | 无效 seat / 玩家 seat 的状态码？ | **(assumption)** 400 `VALIDATION_FAILED`（与既有 postmortem 请求校验一致）；404/409 留给归属与终局门槛 |
 | Q-031-4 | 自动播放被 Chrome 拒绝怎么办？ | 按 lead 指示直接回退 `speakAnnouncement`（不含 VoiceStage 的点击恢复 UI；赛后无门闸、不阻塞） |
 | Q-031-5 | 要不要为赛后挂 VoiceStage / voiceStatus？ | 不挂；复用不了事件 seq 契约，且会牵动门闸/计时。新端点 + 新 hook 独立，`VoiceStage` 零改动 |
-| Q-031-6 | `voicePack` 为 null（启动降级）时怎么办？ | 与对局降级一致用 `voiceProfileForPersona(...).id`；cloud provider 在 env 声线列表合法时对未映射 persona voice 才用 `VOLC_TTS_VOICE_ID` 兜底规则。正常有效包路径绝不使用单声线；env 声线列表非法时照 RFC-030 §7 返回 503 |
+| Q-031-6 | `voicePack` 为 null（启动降级）时怎么办？ | **已解决（CR-028，2026-12-18）**：返回 503 `TTS_UNAVAILABLE`、不发 fetch，客户端回退浏览器语音；旧 12 档 `voice-<persona>` 与单声线兜底已删除，不再降级到人格声线 |
 | Q-031-7 | 任务提到的「quota」是什么？ | 仓库目前没有配额 / 限额模块或字段（`rg quota` 无结果）。本端点与既有 `/voice/synthesize` 一致返回 `content-type` 与 `cache-control: no-store`，不编造配额字段；若后续要配额会计另行立 RFC |
 
 ## 9. 依据
@@ -269,6 +268,8 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefi
   `tts.ts`；`src/server/replay/snapshot.ts` 的 snapshot 座位字段。
 
 ## 10. Implementation Notes
+
+> 以下为按日期保留的历史实现记录；其中涉及本地 TTS、本地 sidecar、`VOLC_TTS_VOICE_ID` 单声线兜底或旧人格降级的描述均已被 **CR-028（2026-12-18）** 取代。现行规格以本文件顶部规范小节与 CR-028 Implementation Notes 为准。
 
 ### 2026-12-18 实现（CR-026；Status → Implemented，待 reviewer）
 
@@ -368,3 +369,10 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool ?? undefi
   `tests/helpers/voice-seed-env.ts`），并 `enableCloud()` 补 `VOLC_TTS_VOICE_IDS`。
   未改 `reviews/` 既有结论，未启动独立评审；RFC-031 → `Spec changed`（待复核）。
 - 验证数字见 `RFCS.md` §8.144 与 CR-027 §8。
+
+
+### 2026-12-18 CR-028：删除本地 TTS，赛后路径云端唯一（Status → Implemented，待复核）
+
+- `src/server/voice/postmortem.ts`：`voicePool` 必填；`voicePool === null` 或 `voicePack === null` 都返回 503（不再用 `voiceProfileForPersona` / `voice-<persona>` / 单声线兜底）；`voiceIdForSeatInGame` 的 `availableIds` 必填。
+- `src/server/routes/games.ts`：移除 provider 分支；`/voice/postmortem` 在缺 API key / 声线配置非法 / 声线包不可用 → 503 `TTS_UNAVAILABLE` 且不发 fetch，`GET /api/games/:id` 的 `voiceTts` 还需 `voicePack !== null`。
+- 测试 `tests/server/voice-postmortem-route.test.ts` / `tests/helpers/voice-postmortem-route.ts` 去掉本地环境变量与 `VOLC_TTS_VOICE_ID` 兜底断言，只留云端 10 抽 8 与 fail-safe；`reviews/` 未改，未启动独立评审。验证见 CR-028 §8 与 RFCS §8.146。

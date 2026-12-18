@@ -1,9 +1,30 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 
 import { startFromHome } from './helpers';
 
-const WAV = readFileSync('services/voice/references/voice-careful.wav');
+/** 50ms 静音 WAV 夹具（8 kHz / mono / PCM16）：不依赖任何本地模型或声线样本。 */
+function silentWav(): Buffer {
+  const sampleRate = 8000;
+  const frames = 400;
+  const dataBytes = frames * 2;
+  const buffer = Buffer.alloc(44 + dataBytes);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + dataBytes, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataBytes, 40);
+  return buffer;
+}
+
+const WAV = silentWav();
 
 /**
  * RFC-027 AC8：用拦截出来的 fake TTS 走「发言 → 合成 → <audio> 播放 → 下一条」。

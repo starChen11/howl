@@ -4,27 +4,29 @@
 **Depends on**: RFC-025
 **Rules**: ARCH-1, ARCH-9, SEC-1, SEC-5, RUL-21, RUL-24
 **Complexity**: Large
-**Status**: Reviewed
+**Status**: Implemented
 
 ---
 
 ## 1. 摘要
 
-把 AI 发言从浏览器 `speechSynthesis` 升级为本地开源 **CosyVoice 3（Fun-CosyVoice3-0.5B）** 合成：
-每个 AI 有稳定的真人级音色，语气随人格与当前语境变化；保留现有播放队列、语音门闸和文字回退。
-第一版只做内置声线 + 人格/语境演绎（里程碑 A，已实现）。
-后续里程碑 B（内置真人参考音频声线包）的范围、设计与全部验收归 RFC-029；本文件只记已实现的
-A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
+把 AI 发言从浏览器 `speechSynthesis` 升级为服务端 TTS：每个 AI 有整局稳定、彼此可区分的
+声线，语气随人格与当前语境变化；保留现有播放队列、语音门闸和文字回退。第一版只做内置
+声线 + 人格/语境演绎（里程碑 A，已实现）。后续里程碑 B（内置真人参考音频声线包）的范围、
+设计与全部验收归 RFC-029；本文件只记已实现且仍有效的事实，并在 §3.6 保留 B 的接口背景。
 
-**2026-12-17 CR-025 起**：默认 AI 语音改为火山引擎 Seed TTS 3.0 云端（新 RFC-030）；
-本 RFC 的本地 CosyVoice 3 sidecar 保留为**非默认 developer fallback**（显式
-`HOWL_TTS_PROVIDER=local` 或没有云端 key 的旧本地配置）。用户 2026-12-17 推翻了 D55
-「本地跑可避免台词与声音出本机」的选择（新决策 D58）：云端路径会把台词文本、声线 ID
-与演绎指令发往云端。下文 §4 的验收标准均以本地 fallback 路径为前提；**默认云端路径的
-验收归 RFC-030**。
+**2026-12-17 CR-025 / 2026-12-18 CR-028**：默认且唯一的 TTS 引擎是火山引擎 Seed TTS 3.0
+云端（RFC-030）；本地 CosyVoice 3 sidecar、模型/虚拟环境、旧 12 档人格声线、单声线兜底
+与本地 TTS 环境变量/脚本已按 CR-028 全部删除。用户 2026-12-17 推翻了 D55「本地跑可避免
+台词与声音出本机」的选择（新决策 D58）：云端路径会把台词文本、声线 ID 与演绎指令发往云端。
+无 API key / 声线配置非法 / 声线包不可用时 `voiceTts=false`、合成 503 并回退浏览器语音。
+本 RFC 保留仍有效的部分：人格 + 语境演绎、服务端合成入口契约（`{seq}`、可见性、不信任
+客户端文本）、客户端 `<audio>` 队列、VoiceGate/TurnGate 与回退链。云端口径验收归 RFC-030；
+声线包与 10 抽 8 归 RFC-029。
 
 来源：`changes/CHANGE-REQUEST-022.md`（2026-12-15 已接受）；里程碑 B 的范围变更见
-`changes/CHANGE-REQUEST-024.md`（2026-12-17 已接受）；调研见 CR-022 第 2 节。
+`changes/CHANGE-REQUEST-024.md`（2026-12-17 已接受）；CR-025（云端默认）、CR-027（env 声线）、
+CR-028（删除本地 TTS）；调研见 CR-022 第 2 节。
 
 ## 2. 边界
 
@@ -33,29 +35,28 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 - 语音关闭、TTS 超时/失败/离线必须回退；播放不能卡住规则推进（RFC-025 的 VoiceGate / 15 秒心跳 / `off`）。
 - 原始音频、参考样本、转写不进事件流、不进 LLM 上下文（RUL-24）。
 - 本轮不做玩家语音输入的模型替换、不做实时语音房、不做任意人物换声（voice conversion）。
-- 2026-12-17 起默认云端 provider（Seed TTS 3.0）归 RFC-030；2026-12-18 起 10 条复刻声线
-  已映射（`vpack-01`…`vpack-10`），云端每局从这 10 条中抽 8 条互异。本 RFC 只保留本地
-  MLX developer fallback 的 A 阶段事实，不验收云端路径。
+- 2026-12-17 起云端 Seed TTS 3.0 是唯一 provider（RFC-030）；2026-12-18 起 10 条复刻声线
+  已映射（`vpack-01`…`vpack-10`），云端每局从这 10 条中抽 8 条互异。**CR-028 已删除本地
+  CosyVoice sidecar、旧 12 档人格声线与其参考文件**；不再保留本地路径或 local fallback。
 
 ## 3. 设计
 
-### 3.1 独立 Python TTS sidecar（本地非默认 developer fallback）
+### 3.1 本地 TTS sidecar（已按 CR-028 删除）
 
-- 2026-12-17 CR-025 后：默认走 RFC-030 的云端 Seed TTS 3.0；本节 sidecar 只在显式
-  本地 fallback（`HOWL_TTS_PROVIDER=local` 或无云端 key 的旧配置）时使用。
-- 目录：`services/voice/`，独立 Python 3.12 虚拟环境；不把模型装进 Node。
-- 环境变量：`HOWL_TTS_URL`（默认 `http://127.0.0.1:8765`）、`HOWL_TTS_TIMEOUT_MS`、`HOWL_TTS_ENABLED`；仅服务端读取。
-- `GET /health`：就绪与模型名。
-- `POST /synthesize`：`{ text, voiceId, instruction }` → `audio/wav`（首版整句返回；首包/流式优化留待实测）。
-- 首版模型：CosyVoice 3 0.5B；`voiceId` 为下节 12 个内置声线档案之一，`instruction` 是中文演绎提示。里程碑 B 的寻址与验收见 RFC-029。
-- 结果按 `voiceId + instruction + text` 缓存；相同句不重复合成。
+CR-028 起 `services/voice/server.py`、`mlx_server.py`、`requirements*.txt`、`download_model.py`、
+`prepare_references.py`、`reference_lookup.py`、`references/`、`.venv*`、`CosyVoice/`、`models/`
+与全部本地 TTS 环境变量已删除；`package.json` 的 `voice:sidecar` / `voice:sidecar:pytorch` /
+`voice:references` 脚本也已删除。仓库不再有本地 TTS 引擎、本地 `/synthesize` 端点或本地
+模型样本；`services/voice/` 只保留离线声线包导入工具与 README（非运行时依赖）。
+`HOWL_TTS_TIMEOUT_MS` 仍用于云端请求。
 
-### 3.2 声线档案（里程碑 A）
+### 3.2 声线分配（RFC-029 / RFC-030）
 
-- `src/server/voice/profiles.ts` 定义 12 个稳定档案：id、显示名、性别/年龄感、音色描述、语调底子。
-- 每个 AI 座位按人格固定映射，整局不变；不是按身份。玩家无人格，不分配也不播。
-- 里程碑 A 的映射保证同局 8 个 AI 声线不同、整局不变，且不是按身份；纯函数、可测试。
-- 里程碑 B（CR-024）的声线来源、分配与验收见 RFC-029；本节的 12 个 A 阶段档案与人格映射不改。
+声线不再按人格固定：云端每局由 `gameId` 确定性从 `.env` 的 `VOLC_TTS_VOICE_IDS`
+按 `vpack-01`…`vpack-10` 顺序配置的 10 条 Seed 声线中抽 8 条互异，同局固定、下一局可换。
+`voiceDirection` 仍用人格生成演绎指令（人格 + 语境，不读他人内心）。旧 12 个
+`voice-<persona>` 声线档案、`voiceProfileForPersona` 及其参考文件已按 CR-028 删除；
+`voiceSynthesisRequest` 的 `voiceId` 必须来自声线包的 10 条池，不再有人格声线兜底。
 
 ### 3.3 人格 + 语境 → 演绎指令
 
@@ -74,14 +75,14 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 - `POST /api/games/:id/voice/synthesize`，body `{ seq }`。
 - 沿用会话校验；只允许该 `seq` 的事件（公开或当前玩家可见的私有）且为 `SPEECH` / `SHERIFF_SPEECH` /
   `LAST_WORDS` / `WOLF_CHAT_POSTED`；不信任客户端传的文本。
-- 用 `voiceProfileForPersona(seat.personaId).id` 与 `voiceDirection(...)` 调 sidecar；返回 `audio/wav`。
-  里程碑 B 的 `voiceId` 接线与验收见 RFC-029；本节只记 A 阶段已实现的 `voice-<persona>` 入口。
-  **CR-025 起**：`synthesizeVoice` 默认走 RFC-030 的 Seed TTS 3.0 云端并返回
-  `audio/mpeg`；只有显式本地 fallback 才调 sidecar 返回 `audio/wav`。这里的
-  `voice-<persona>` 入口只适用该本地 fallback；云端用 10 条已复刻声线的映射池（10 抽 8），
-  见 RFC-030 §7。
-- sidecar 离线/超时 → `503`（带明确 code），客户端回退浏览器语音或纯文字；不影响事件流/状态。
-- 不缓存参考音频到事件流；音频只在内存/短期磁盘缓存（按 content hash）。
+- 路由先要求声线包加载成功、`volcTtsVoicePool(env)` 合法且 `isVoiceTtsConfigured(env)` 为
+  true；任一不满足 → 503 `TTS_UNAVAILABLE` 且不发 fetch。然后用
+  `voiceIdForSeatInGame(pack, state, speaker, voicePool)` 算出该席位本局 `vpack-NN`，交给
+  `voiceSynthesisRequest(record, state, seq, packedVoiceId)` 与 `synthesizeVoice`，经
+  RFC-030 的 Seed TTS 3.0 云端返回 `audio/mpeg`。`packedVoiceId` 必填；缺失／空串 → 400。
+  **`voice-<persona>` 入口及其人格声线已删除**，不再有本地 sidecar 或 `audio/wav` 分支。
+- 云端超时/离线/失败 → `503`（带明确 code），客户端回退浏览器语音或纯文字；不影响事件流/状态。
+- 不缓存参考音频到事件流；音频只在内存/短期磁盘缓存。
 
 ### 3.5 客户端 `<audio>` 队列
 
@@ -94,35 +95,40 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
 ### 3.6 参考音频（里程碑 B，接口背景；验收与实现见 RFC-029）
 
 - 里程碑 B 为 RFC-029 的「内置真人参考音频声线包」；范围变更见 `changes/CHANGE-REQUEST-024.md`。
-- 接口背景：复用本文件 §3.1 的 sidecar `POST /synthesize` 契约与 §3.4 的
-  `POST /api/games/:id/voice/synthesize { seq }` 入口，客户端仍只传 `{ seq }`、`voiceId`
-  仍由服务端决定；参考音频与转写不进事件流、LLM prompt、客户端构建或静态路由。
+- 接口背景：复用本文件 §3.4 的 `POST /api/games/:id/voice/synthesize { seq }` 入口，客户端
+  仍只传 `{ seq }`、`voiceId` 仍由服务端决定；参考音频与转写不进事件流、LLM prompt、
+  客户端构建或静态路由。云端只用 `vpack-01`…`vpack-10` 的 10 条复刻 Seed 声线（RFC-030 §7）。
 - 里程碑 B 的声线来源、每局分配、隔离与全部验收归 RFC-029（§8 AC1–AC14）；
   本文件不为 B 写验收标准。
 - 如将来要「一段录音换声但保留内容」，另用 voice conversion（Seed-VC 等），不混在 TTS 里。
 
 ## 4. 验收标准
 
-> **CR-025 起适用前提**：以下 1–8 条只对显式选择的本地 developer fallback
-> （`HOWL_TTS_PROVIDER=local` 或无云端 key 的旧本地配置）验收；默认云端 Seed TTS 3.0
-> 路径的验收归 RFC-030。RFC-027 的 A 阶段本地路径与旧测试保持不变。
+> **CR-028 起适用**：以下验收只针对保留的云端路径（RFC-030）与语境演绎 / 播放 / 回退链；
+> 本地 sidecar 与 `audio/wav` 相关断言已删除。
 
-1. 显式启用本地 fallback 且 sidecar 就绪时，AI 一句发言播放 `<audio>` 的 WAV，不走 `speechSynthesis` 系统音色。
-2. 8 个 AI 座位各有不同声线档案，整局固定；玩家自己的发言不合成不播。
+1. 启用云端 TTS（RFC-030 配置齐全）时，AI 一句发言播放 `<audio>` 的 `audio/mpeg`，不走
+   `speechSynthesis` 系统音色；未配置时回退浏览器语音。
+2. 每局 8 个 AI 座位声线互异、整局固定（RFC-029 10 条 env 映射并抽 8）；玩家自己的发言不合成不播。
 3. 同一句话在不同人格/语境（普通发言、归票、遗言）生成的 instruction 不同，且测试可直接断言。
-4. sidecar 超时/500/离线时自动回退旧语音或文字；游戏事件、计时门闸、下一句队列不挂。
+4. 云端超时/500/离线/配置非法时自动回退旧语音或文字；游戏事件、计时门闸、下一句队列不挂。
 5. 合成仅对当前玩家可见的发言事件成功；不存在的 seq/别人的狼聊返回 404/403，不泄露内容；不信任客户端文本。
-6. 事件流中无音频、参考样本或声线内容；LLM prompt 不含这些数据；`HOWL_TTS_URL` 与任何 key 不进入 client 构建。
+6. 事件流中无音频、参考样本或声线内容；LLM prompt 不含这些数据；TTS 配置与 key 不进入
+   client 构建；本地 TTS 的代码、模型、参考文献与环境变量已全部删除。
 7. 旧 `speechSynthesis` 语音、Galgame 队列、自动下一条、VoiceGate/TurnGate 全部回归通过；文本模式不受影响。
-8. 测试用 fake TTS sidecar 可走完「发言 → 请求 → WAV → ended → 下一条」；真实 CosyVoice 延迟另行实测记录（不是自动硬门槛）。
+8. 测试用内嵌静音 WAV 的 fake 云端响应可走完「发言 → synthesize → `<audio>` 播放 → 下一条」；
+   不读取本地模型样本、不加载真实 CosyVoice。
 
 ## 5. 里程碑
 
-- A（已实现并通过评审；2026-12-17 起仅作非默认 developer fallback）：sidecar、12 个内置声线、人格/语境 instruction、`<audio>` 队列、回退、测试。
+- A（已实现并通过评审；**2026-12-18 CR-028 删除本地 CosyVoice sidecar 与 12 档声线**，
+  保留人格/语境演绎、队列、门闸与回退）：语境 instruction、`<audio>` 队列、回退、测试。
 - B：内置真人参考音频声线包（CR-024 / RFC-029）：由 RFC-029 定义、实现与验收；本文件只记 §3.6 的接口背景。
 - C（可选）：voice conversion。
 
 ## 6. Implementation Notes
+
+> 以下为按日期保留的历史实现记录；其中涉及本地 TTS、本地 sidecar、20 抽 8 fallback 或旧单声线兜底的描述均已被 **CR-028（2026-12-18）** 取代。现行规格以本文件顶部规范小节与 CR-028 Implementation Notes 为准。
 
 - 2026-12-15 开始实施：新增 `src/server/voice/profiles.ts`（12 人格 → 12 个固定声线档案）
   和 `src/server/voice/direction.ts`（人格 + phase + 结构化 claim → 中文演绎指令）。
@@ -218,3 +224,10 @@ A 阶段事实，并在 §3.6 保留 B 的接口背景，不列 B 的验收。
   Status 保持 `Implemented`（CR-025 后待 reviewer）。
 - 仅同步 §1 / §2 / §3.4 中指向 RFC-030 的声线数量表述；云端验收归 RFC-030 §7 / §9。
 - 本轮不改 `reviews/` 已存在结论，不启动独立评审。
+
+
+### 2026-12-18 CR-028：删除本地 TTS，云端唯一（Status → Implemented，待复核）
+
+- 用户确认项目已不依赖本地语音模型（见 `changes/CHANGE-REQUEST-028.md`）；删除本地 CosyVoice sidecar、模型/虚拟环境/参考音频、旧 12 档人格声线（`src/server/voice/profiles.ts`、`VOICE_PROFILES`、`voiceProfileForPersona`）、`voice-<persona>` 兜底与全部本地 TTS 环境变量/脚本；`services/voice/` 只余 README 与离线导入工具。
+- `src/server/voice/request.ts` 的 `voiceSynthesisRequest` 第 4 参数 `packedVoiceId` 必填，空串 → 400；`src/server/voice/tts.ts` 只有云端 `synthesizeSeedTts`，`isVoiceTtsConfigured` 要求 API key + 合法 10 条声线 map；`src/server/routes/games.ts` 无 API key / 声线配置非法 / 声线包不可用 → 503 `TTS_UNAVAILABLE` 且 0 fetch，`voiceTts=false`；`HOWL_TTS_TIMEOUT_MS` 保留用于云端超时。
+- §1–§5 与 AC1–8 已按 CR-028 重写（本地 `audio/wav`、sidecar 与 20 抽 8 的验收删除；云端口径见 RFC-030，声线包 10 抽 8 见 RFC-029）。`tests/server/voice-profiles.test.ts` 改名 `voice-direction.test.ts` 并只保留演绎指令测试；e2e `voice-tts` 改用内嵌静音 WAV 夹具。`reviews/` 未改，未启动独立评审。

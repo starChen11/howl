@@ -35,7 +35,7 @@ export interface GameViewResponse {
   ai?: { mode: AiMode; model: string | null };
   /** 本阶段最长等待时间；自动结算相位没有。 */
   timer?: { phase: string; totalSeconds: number; remainingSeconds: number } | null;
-  /** RFC-027：服务端已配置本地 TTS sidecar；旧响应无该字段时按浏览器语音处理。 */
+  /** 服务端已配置云端 TTS 且声线包可用；旧响应无该字段时按浏览器语音处理。 */
   voiceTts?: boolean;
 }
 

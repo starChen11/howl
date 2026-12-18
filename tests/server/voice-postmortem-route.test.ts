@@ -5,11 +5,10 @@ import { GameRegistry, type GameRecord } from '@server/store/game-registry';
 import { voiceDirection } from '@server/voice/direction';
 import { SEED_TTS_MAPPED_VOICE_IDS, type SeedTtsMappedVoiceId } from '@server/voice/volc-tts';
 import { voiceAssignmentsForGame } from '@server/voice/voice-pack';
-import { TEST_SEED_VOICE_MAP } from '../helpers/voice-seed-env';
+import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
 
 import {
   AUDIO_BYTES,
-  FALLBACK_SINGLE,
   TEST_KEY,
   cookieOf,
   createGame,
@@ -79,7 +78,6 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     expect(seedIdFromUrl(call.url)).toBe(
       TEST_SEED_VOICE_MAP[expectedSeat2 as SeedTtsMappedVoiceId],
     );
-    expect(seedIdFromUrl(call.url)).not.toBe(FALLBACK_SINGLE);
     expect(expectedAssignments.map((item) => item.seat)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
     expect(new Set(expectedAssignments.map((item) => item.voiceId)).size).toBe(8);
     expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
@@ -129,7 +127,6 @@ describe('RFC-031 · 赛后语音端点契约', () => {
       expect(seedId).toMatch(/^S_/);
       expect(mapped.has(seedId)).toBe(true);
     }
-    expect(seedIds).not.toContain(FALLBACK_SINGLE);
 
     const fromSnapshot = voiceAssignmentsForGame(
       realPack,
@@ -308,12 +305,11 @@ describe('RFC-031 · 拒绝面、鉴权与失败', () => {
     const { gameId, cookie } = await createGame(app);
     await finishGame(store, gameId);
 
-    // 1) 没有 provider：503 且不发 fetch。
+    // 1) 没有 API key：503 且不发 fetch（CR-028 起没有本地 provider 可回落）。
     const unusedFetch = vi.fn();
     vi.stubGlobal('fetch', unusedFetch);
-    vi.stubEnv('HOWL_TTS_ENABLED', '0');
-    vi.stubEnv('HOWL_TTS_PROVIDER', 'volc');
-    vi.stubEnv('VOLC_TTS_API_KEY', TEST_KEY);
+    vi.stubEnv('VOLC_TTS_API_KEY', '');
+    vi.stubEnv('VOLC_TTS_VOICE_IDS', TEST_VOLC_TTS_VOICE_IDS);
     const unavailable = await postVoice(app, gameId, cookie, { seat: 2, text: '没有引擎' });
     expect(unavailable.statusCode).toBe(503);
     expect(unavailable.json<{ error: string }>().error).toBe('TTS_UNAVAILABLE');
@@ -374,7 +370,6 @@ describe('RFC-031 · 拒绝面、鉴权与失败', () => {
       });
       expect(response.statusCode).toBe(503);
       expect(response.json<{ error: string }>().error).toBe('TTS_UNAVAILABLE');
-      expect(response.body).not.toContain(FALLBACK_SINGLE);
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });

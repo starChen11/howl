@@ -181,7 +181,7 @@ function convertFixtureContainer(root: string, id: string, container: 'mp3' | 'm
 }
 
 describe('RFC-029 AC1–AC3 · 离线导入器', () => {
-  it('在没有既有 manifest 的临时仓库成功生成同构 20 条包；ASR 读最终 WAV；源不改、不碰旧 references', () => {
+  it('在没有既有 manifest 的临时仓库成功生成同构 20 条包；ASR 读最终 WAV；源与无关文件不改', () => {
     const root = makeRoot({
       // 31s 源：静音边界 1000–2000 与 30000–31000，自动选出中段 28000ms。
       'vpack-02': {
@@ -192,9 +192,9 @@ describe('RFC-029 AC1–AC3 · 离线导入器', () => {
         ],
       },
     });
-    const staleReference = join(root, 'services', 'voice', 'references');
-    mkdirSync(staleReference, { recursive: true });
-    writeFileSync(join(staleReference, 'sentinel.txt'), 'do not touch');
+    const unrelatedDir = join(root, 'services', 'voice', 'old-data');
+    mkdirSync(unrelatedDir, { recursive: true });
+    writeFileSync(join(unrelatedDir, 'sentinel.txt'), 'do not touch');
     const beforeSource = Object.fromEntries(
       VOICE_PACK_IDS.map((id) => [id, sha(join(root, 'audio', SOURCE_NAMES[id] ?? ''))]),
     );
@@ -258,8 +258,8 @@ describe('RFC-029 AC1–AC3 · 离线导入器', () => {
     for (const id of VOICE_PACK_IDS) {
       expect(sha(join(root, 'audio', SOURCE_NAMES[id] ?? ''))).toBe(beforeSource[id]);
     }
-    expect(readFileSync(join(staleReference, 'sentinel.txt'), 'utf8')).toBe('do not touch');
-    expect(readdirSync(staleReference)).toEqual(['sentinel.txt']);
+    expect(readFileSync(join(unrelatedDir, 'sentinel.txt'), 'utf8')).toBe('do not touch');
+    expect(readdirSync(unrelatedDir)).toEqual(['sentinel.txt']);
     expect(leftOverStaging(root)).toEqual([]);
     expect(existsSync(join(root, 'reference-lookup.py'))).toBe(false);
   });

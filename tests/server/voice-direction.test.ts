@@ -1,22 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PERSONAS } from '@engine/personas';
-import { VOICE_PROFILES, voiceProfileForPersona } from '@server/voice/profiles';
 import { voiceDirection } from '@server/voice/direction';
-
-describe('RFC-027 · 内置声线档案', () => {
-  it('12 个人格各有唯一且非空的声线，人格映射稳定', () => {
-    expect(VOICE_PROFILES).toHaveLength(PERSONAS.length);
-    const ids = PERSONAS.map((persona) => voiceProfileForPersona(persona.id).id);
-    expect(new Set(ids).size).toBe(new Set(PERSONAS.map((persona) => persona.id)).size);
-    for (const persona of PERSONAS) {
-      const profile = voiceProfileForPersona(persona.id);
-      expect(profile.id).toBeTruthy();
-      expect(profile.description.length).toBeGreaterThan(8);
-      expect(voiceProfileForPersona(persona.id)).toBe(profile);
-    }
-  });
-});
 
 describe('RFC-027 · 人格 + 语境 → 演绎指令', () => {
   it('同一人格在遗言/夜聊/普通发言得到不同的演绎指令', () => {

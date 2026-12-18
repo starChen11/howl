@@ -4,7 +4,7 @@ import { startFromHome, waitForMyTurn } from './helpers';
 
 /**
  * RFC-025 AC10：Galgame 语音队列可推进，且播放期间不露出真人输入区。
- * 用真实 Chrome 的 speechSynthesis；不接 RFC-027 的 TTS sidecar。
+ * 用真实 Chrome 的 speechSynthesis；未启用云端 TTS。
  */
 test('语音队列显示时输入区隐藏，点击推进后可回到真人输入', async ({ page }) => {
   test.setTimeout(120_000);

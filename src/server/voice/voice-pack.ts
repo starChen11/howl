@@ -319,7 +319,7 @@ export function loadVoicePack(dir: string): VoicePackLoadResult {
  */
 export function deterministicVoiceOrder(
   gameId: string,
-  ids: readonly VoicePackId[] = VOICE_PACK_IDS,
+  ids: readonly VoicePackId[],
 ): VoicePackId[] {
   const order = [...ids];
   let block = createHash('sha256').update(`howl-voice-pack-v1:${gameId}`).digest();
@@ -366,13 +366,14 @@ export interface VoiceAssignment {
  * 每局为 `isPlayer === false` 的 8 个 AI 座位（按 seat 升序）抽 8 条不重复的声线。
  * 结果只由 `gameId`、包内固定顺序与座位序决定；纯函数、不写状态。
  *
- * `availableIds` 把选择池限制为给定的已映射声线（云端默认 10 条）；不传时用包内
- * 全部 20 条（RFC-029 本地 fallback 行为）。
+ * `availableIds` 必填：CR-028 起云端是唯一 TTS 引擎，选择池只能是
+ * `volcTtsVoicePool(env)` 解析出的 10 条已映射声线（`vpack-01`…`vpack-10`）。
+ * 包内 `vpack-11`…`vpack-20` 只保留为声线包来源数据，不参与任何运行时抽样。
  */
 export function voiceAssignmentsForGame(
   pack: Pick<VoicePack, 'entries'>,
   state: VoicePackGameView,
-  availableIds?: readonly VoicePackId[],
+  availableIds: readonly VoicePackId[],
 ): VoiceAssignment[] {
   const aiSeats = state.seats
     .filter((seat) => seat.isPlayer === false)
@@ -380,7 +381,7 @@ export function voiceAssignmentsForGame(
     .sort((a, b) => a - b);
   const packIds = new Set(pack.entries.map((entry) => entry.id));
   const seen = new Set<VoicePackId>();
-  const ids = (availableIds ?? pack.entries.map((entry) => entry.id)).filter((id) => {
+  const ids = availableIds.filter((id) => {
     if (!packIds.has(id) || seen.has(id)) return false;
     seen.add(id);
     return true;
@@ -398,7 +399,7 @@ export function voiceIdForSeatInGame(
   pack: Pick<VoicePack, 'entries'>,
   state: VoicePackGameView,
   seat: SeatId | number,
-  availableIds?: readonly VoicePackId[],
+  availableIds: readonly VoicePackId[],
 ): VoicePackId | undefined {
   return voiceAssignmentsForGame(pack, state, availableIds).find((item) => item.seat === seat)
     ?.voiceId;

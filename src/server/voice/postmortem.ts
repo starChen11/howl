@@ -2,7 +2,6 @@ import type { SeatId } from '@shared/domain';
 import type { ReplaySnapshot } from '@shared/replay';
 
 import { voiceDirection } from './direction';
-import { voiceProfileForPersona } from './profiles';
 import type { TtsRequest } from './tts';
 import { voiceIdForSeatInGame, type VoicePack, type VoicePackId } from './voice-pack';
 
@@ -17,10 +16,10 @@ export interface PostmortemVoiceInput {
   text: string;
   voicePack: VoicePack | null;
   /**
-   * 云端声线逻辑池（调用方用 `volcTtsVoicePool(env)` 解析）；不传走本地 20 条包。
+   * 云端声线逻辑池（调用方用 `volcTtsVoicePool(env)` 解析）。
    * `null` 表示云端声线配置不合法：不出声线，调用方按 503 回退浏览器语音。
    */
-  voicePool?: readonly VoicePackId[] | null;
+  voicePool: readonly VoicePackId[] | null;
 }
 
 /**
@@ -46,29 +45,21 @@ export function postmortemVoiceRequest(input: PostmortemVoiceInput): PostmortemV
   if (input.voicePool === null) {
     return { ok: false, status: 503, message: '云端声线配置缺失或格式错误' };
   }
-
-  let voiceId: string;
   if (input.voicePack === null) {
-    // 启动降级时与对局内 voiceSynthesisRequest 的 voice-<persona> 分支一致。
-    voiceId = voiceProfileForPersona(speaker.personaId).id;
-  } else {
-    const seatView = {
-      gameId: input.gameId,
-      seats: snapshot.seats.map((seat) => ({
-        seat: seat.seat as SeatId,
-        isPlayer: seat.seat === playerSeat,
-      })),
-    };
-    const selected = voiceIdForSeatInGame(
-      input.voicePack,
-      seatView,
-      input.seat,
-      input.voicePool ?? undefined,
-    );
-    if (selected === undefined) {
-      return { ok: false, status: 400, message: '该席位没有音色档案' };
-    }
-    voiceId = selected;
+    // CR-028：本地 TTS 与旧 12 档人格声线已删除；包不可用就没有声线可选。
+    return { ok: false, status: 503, message: '内置声线包不可用' };
+  }
+
+  const seatView = {
+    gameId: input.gameId,
+    seats: snapshot.seats.map((seat) => ({
+      seat: seat.seat as SeatId,
+      isPlayer: seat.seat === playerSeat,
+    })),
+  };
+  const voiceId = voiceIdForSeatInGame(input.voicePack, seatView, input.seat, input.voicePool);
+  if (voiceId === undefined) {
+    return { ok: false, status: 400, message: '该席位没有音色档案' };
   }
 
   return {

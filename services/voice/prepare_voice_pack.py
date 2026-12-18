@@ -7,11 +7,12 @@
 自动转写，写出 ``voice-pack/wav/vpack-NN.wav`` 与 ``voice-pack/manifest.json``。
 
 只在制作仓库资源时运行；运行时不依赖 ffmpeg 或 ASR，也不提交模型权重。
+这是离线的声线包导入工具，不是 TTS 引擎；本地 TTS sidecar 已按 CR-028 删除。
 
 默认从仓库根运行（ASR 默认用同一个 Python 解释器的 ``transcribe_voice.py``，
 需要装有 ``openai-whisper`` 并已下载 Whisper 模型）::
 
-    services/voice/.venv/bin/python services/voice/prepare_voice_pack.py
+    python3 services/voice/prepare_voice_pack.py
 
 源文件只读；全部 20 条与 ASR 都成功后，才把临时目录整体换成 ``voice-pack/``。
 """

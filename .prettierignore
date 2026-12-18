@@ -12,10 +12,3 @@ pnpm-lock.yaml
 .dsh
 docs
 changes
-
-# 本地语音 sidecar（同 eslint 忽略）
-services/voice/.venv
-services/voice/.venv-mlx
-services/voice/CosyVoice
-services/voice/models
-services/voice/references

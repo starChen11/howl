@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { buildApp } from '@server/app';
@@ -84,29 +84,16 @@ describe('RFC-029 AC6 / AC11 · 声线包不进 shared / client / AI / prompt', 
     expect(new Set(GAME_EVENT_TYPES).size).toBe(GAME_EVENT_TYPES.length);
   });
 
-  it('运行时（Node + sidecar）没有 ASR / 离线导入调用', () => {
-    const runtimeSources = [
-      ...collectTypeScriptFiles('src'),
-      ...readdirSync(join(REPO_ROOT, 'services/voice'), { withFileTypes: true })
-        .filter(
-          (entry) =>
-            entry.isFile() &&
-            entry.name.endsWith('.py') &&
-            entry.name !== 'prepare_voice_pack.py' &&
-            entry.name !== 'transcribe_voice.py',
-        )
-        .map((entry) => {
-          const absolutePath = join(REPO_ROOT, 'services/voice', entry.name);
-          return {
-            relativePath: relative(REPO_ROOT, absolutePath),
-            absolutePath,
-            source: readFileSync(absolutePath, 'utf8'),
-          };
-        }),
-    ];
+  it('运行时没有 ASR / 离线导入调用；services/voice 只保留离线工具', () => {
+    const runtimeSources = collectTypeScriptFiles('src');
     for (const needle of ['whisper', 'Whisper', 'prepare_voice_pack', 'transcribe_voice']) {
       expect(findFilesContaining(runtimeSources, needle), `runtime ← ${needle}`).toEqual([]);
     }
+    const remaining = readdirSync(join(REPO_ROOT, 'services/voice'), { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name)
+      .sort();
+    expect(remaining).toEqual(['README.md', 'prepare_voice_pack.py', 'transcribe_voice.py']);
     // 离线导入脚本本身不能把 ASR 拉起在服务端运行时里；它只由人工离线执行。
     const importer = readFileSync(join(REPO_ROOT, 'services/voice/prepare_voice_pack.py'), 'utf8');
     expect(importer).not.toContain('--in-place');
