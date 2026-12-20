@@ -250,3 +250,191 @@ night curtain__card--dead tag danger (0.84 over s-2):     4.53  (PASS)
 ### 7. Summary
 
 RFC-034 完成了终局 9 人翻牌谢幕、首屏双栏复盘与「嘴上发言 vs 内心 OS」气泡对照、`ReplayDrawer` 焦点陷阱、`PerspectiveFilter` 高亮与按节点 `seq` 查询、27 张轻体积公开表情差分 WebP（`RIFF/WEBP` 合法、零泄密、两段降级）及零外置资源的 Web Audio 5 类微音效，首页冷启动中位数保持 1.1s，`src/engine/` 与 `src/server/` 零改动且 14 项应红变异探针全部打红。但独立诊断、对比度实算与探针检出 3 项阻塞：客户端「悍跳 / 反水查杀」判定与 `PRD.md` / `src/engine/annotate.ts` 权威定义冲突（B1）、`pairThoughtForEntry` 与 `speechForThought` 未限定 `kind === 'speech'` 导致真实 `seq` 偏移下跨阶段错配内心 OS（B2）、以及白天主题下已出局卡片/席位芯片整块 `opacity` 导致对比度跌至 3.53–4.21:1（B3）。因此本次评审判定为 **`Changes requested`**。
+
+---
+
+## Round 2 -- 2026-12-21
+
+**评审模式**：全新上下文独立窄复核（未参与 RFC-034 实现或修复，仅依据仓库文件、`8a33564..9d5c01f` diff 与实跑输出）
+**复核范围**：`8a33564..9d5c01f`（20 个文件：`+770 / -281`，零触碰 `src/engine/`、`src/server/`、`voice-pack/`、`.dsh/skills/`、`PRD.md`、`FEATURES.md`、`RULES.md`、`reviews/`、`package.json`），重点对 Round 1 阻塞项 **B1–B3** 做双向验证（`REVIEW-PROMPT.md` §3）并复核非阻塞项 **N1–N8**。
+**Product Type**（依据 `PRD.md`）：同 Round 1（`game` 主 + `web app` 交付形态；显式跳过平台认证、帧预算、手柄、存档版本化、账号登录、按资源授权、SEO、离线可用）。
+**总体风险等级**：**Low**
+**评审结论**：**Reviewed**（B1–B3 双向验证全部通过并关闭；N1–N8 全部收口；0 阻塞；新增轻微非阻塞 `N-R2-1` ~ `N-R2-4`）
+
+---
+
+### 1. STEP 0 · 实跑输出
+
+使用项目匹配环境（`C:\Users\10713\AppData\Local\Programs\nodejs`，Node `v22.24.0` / pnpm `10.33.0`）。
+
+```text
+$ pnpm typecheck
+  tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+  EXIT_TYPECHECK=0
+
+$ pnpm lint
+  eslint .
+  EXIT_LINT=0
+
+$ pnpm format:check
+  All matched files use Prettier code style!
+  EXIT_FORMAT=0
+
+$ pnpm build
+  dist/client/index.html                       0.49 kB │ gzip:  0.35 kB
+  dist/client/assets/index-Bc1ioFrw.css       55.29 kB │ gzip: 10.22 kB
+  dist/client/assets/ReplayPage-DivFD9ar.js   41.38 kB │ gzip: 12.33 kB
+  dist/client/assets/App-Cgn2nEuO.js         201.09 kB │ gzip: 58.33 kB
+  dist/client/assets/index-DUw5ePmD.js       231.97 kB │ gzip: 73.33 kB
+  dist/server/assets/config-B9j6-Ndk.js        0.05 kB │ gzip:  0.07 kB
+  dist/server/assets/config-xBN7QkbE.js        1.40 kB │ gzip:  0.84 kB
+  dist/server/index.js                       358.15 kB │ gzip: 102.71 kB
+  EXIT_BUILD=0
+
+$ pnpm exec vitest run --project client
+  Test Files  34 passed (34) · Tests  295 passed (295) · Duration 7.46s · EXIT_CLIENT=0
+
+$ pnpm exec vitest run --project unit tests/server tests/shared tests/engine tests/security
+  Test Files  110 passed (110) · Tests  1109 passed (1109) · Duration 11.04s · EXIT_UNIT_FILTERED=0
+
+$ pnpm exec vitest run --project meta tests/meta/build.test.ts
+  Test Files  1 passed (1) · Tests  6 passed (6) · Duration 1.93s · EXIT_META_BUILD=0
+
+$ pnpm test:perf
+  3 passed (4.4s; AC-5 首屏可交互 5 次冷启动中位数 1.1s ≤ 2000ms) · EXIT_PERF=0
+
+$ HOWL_FAKE_AI=1 pnpm selfplay --games=2 --seed=13
+  跑完 2 局：成 2 / 败 0；狼人胜率 100.0%；平均 176.5 条事件、0.3 秒 · EXIT_SELFPLAY=0
+
+$ node scripts/verify-skills.mjs
+  OK：21 个固化技能与 lock 一致，Antigravity 桥接配置完整 · EXIT_VERIFY_SKILLS=0
+
+$ node scripts/trace-check.mjs .
+  71 requirements, 68 features, 90 rules, 34 RFCs · 0 failure(s), 15 warning(s) · EXIT_TRACE=0
+
+$ git diff 8a33564..9d5c01f --stat -- src/engine src/server voice-pack .dsh/skills PRD.md FEATURES.md RULES.md reviews package.json
+  （空：零改动）
+```
+
+**探针后干净工作树复跑（`git status --porcelain` 为空后执行）**：
+- `client`：`Test Files 34 passed (34) · Tests 295 passed (295)`（`7.59s`，`EXIT_CLIENT=0`）
+- `unit`（过滤目录 `tests/server tests/shared tests/engine tests/security`）：`Test Files 110 passed (110) · Tests 1109 passed (1109)`（`10.02s`，`EXIT_UNIT_FILTERED=0`）
+- `unit`（未过滤全量基线确认）：`Test Files 1 failed | 112 passed (113) · Tests 1 failed | 1130 passed (1131)`（`10.39s`，`EXIT_UNIT_ALL=1`，唯一失败仍为既有 Windows NTFS 遍历顺序 `tests/helpers/source-scan.test.ts:60`：`['a.ts', 'B.tsx']` vs `['B.tsx', 'a.ts']`）
+- `meta`（`tests/meta/build.test.ts`）：`Test Files 1 passed (1) · Tests 6 passed (6)`（`1.78s`，`EXIT_META_BUILD=0`）
+- Chromium E2E（`E2E_PORT=4295`，`browsers.spec.ts` / `postmortem.spec.ts` / `replay.spec.ts` / `voice.spec.ts`）：`5 passed (1.5m)`（`EXIT_E2E_SUB=0`）
+- Firefox E2E（`E2E_PORT=4296`，`browsers.spec.ts`）：`2 passed (48.8s)`（`EXIT_FF_E2E=0`）
+- Chromium E2E（`E2E_PORT=4297`，`game.spec.ts`）：`20 passed (4.4m)`（`EXIT_GAME_E2E=0`）
+
+**产物与静态核查**：
+- `dist/client/assets/index-DUw5ePmD.js`：`hits: []`、`chars: false`；其余 `dist/client/assets/*` 均零命中 `voice-pack` / `vpack-` / `reasoning_content` / `VOLC_TTS` / `DEEPSEEK`；
+- `src/client/**/*.{ts,tsx}` 静态扫描：0 处 `reasoning_content` / `dangerouslySetInnerHTML` / `innerHTML` / `TODO` / `console.log` / `@ts-ignore` / `@ts-expect-error` / `: any` / `voice-pack` / `vpack-`；`src/client/styles/*.css` 0 处 `http://` / `https://` / `@font-face` / `voice-pack` / `vpack-`；
+- 触及的 12 个 `src/client/` 文件行数（`Get-Content`）：最高 `curtain.css` 398（`read_file` 399）/ `App.tsx` 389 / `replay.css` 377 / `ReplayPage.tsx` 353 / `replay-helpers.ts` 319，全部满足 `STYLE-6` ≤ 400；
+- `TEST-STRATEGY.md` §3 总览表独立 Node 求和：`{ rows: 33, ac: 450, plan: 372, manual: 6 }`，与表尾完全一致。
+
+**`unverified` 项**（同 Round 1 既有环境边界）：
+- WebKit（`--project=webkit`）：本机未安装 WebKit；
+- 完整 `tests/meta` 与 `vitest --project unit --coverage`：未跑（`tests/helpers/source-scan.test.ts:60` 既有 NTFS 排序基线、`voice-pack-import.test.ts` 缺 `py`/`ffmpeg`，且本 RFC `src/engine/` 零改动）；
+- `tests/e2e/voice-tts.spec.ts`：未跑（既有 Windows 50ms 静音 WAV 时序基线，本 RFC 未改 TTS 播放链）。
+
+---
+
+### 2. Round 1 阻塞项双向验证（`REVIEW-PROMPT.md` §3）
+
+| 阻塞项 | 正向复现（原问题不再发生） | 反向验证（改回修复 → 定向测试必红） | 结论 |
+|---|---|---|---|
+| **B1**（悍跳 / 反水查杀权威口径） | 独立 `tsx` 诊断：① 狼自称 `villager` → 引擎 `isFakeSeerClaim: false`、客户端 `detectMilestoneTag: null`、`deriveHighlights` 无「悍跳演技」；② 狼跳 `seer` + 查验 → `悍跳` / `悍跳演技`；③ 狼自指 → `null`；④ 狼 `accuses` 同伴为狼 → `反水查杀` | `R2-B1a`（还原 `isFakeSeerClaimThought` 为 `!== 'wolf'`）→ **RED**；`R2-B1b`（去掉自指排除）→ **RED**；`R2-B1c`（去掉 `accuses` 分支）→ **RED**；`R2-B1d`（`checks.length >= 0`）→ **RED**；`R2-B1e`（禁用「最大票王」）→ **RED** | **Closed** |
+| **B2**（真实 `seq` 偏移防错配） | 独立 `tsx` 诊断：① 降级发言 `seq=12` + `vote` 推理 `seq=15` → `pairThoughtForEntry: null`、`speechForThought: null`；② 早前降级发言 `seq=8` + 同席位新发言 `seq=10` + 推理 `seq=11` → `seq=8` 返回 `null`、`seq=10` 与 `seq=11` 双向精确配对 | `R2-B2a`（去掉 `pairThoughtForEntry` 的 `thought.kind !== 'speech'`）→ **RED**；`R2-B2b`（去掉 `speechForThought` 的 `if (thought.kind !== 'speech') return null`）→ **RED**。（诊断探针 `R2-B2c`/`R2-B2d` 见 §3 与 `N-R2-1`） | **Closed** |
+| **B3**（白天主题已出局容器对比度） | CSS 实查 `curtain.css` `.curtain__card--dead`、`replay.css` `.replay__seat-chip--dead`、`roster.css` `.seat-card--dead` 均移除整块 `opacity`（改虚线边框，仅淡化 `.char-avatar`）；双态 `surface` / `surface-2` × `text` / `muted` / `ok` / `danger` / `gold` 全量实算：白天最低 **`ok` on `surface-2` = 4.62:1**（`danger` 4.71、`gold` 5.13、`muted` 5.93、`text` 13.15），黑夜最低 **5.78:1**，全部 **≥ 4.5:1 PASS** | `R2-B3a`（`curtain.css` 恢复 `opacity: 0.84`）→ **RED**；`R2-B3b`（`replay.css` 恢复 `opacity: 0.78`）→ **RED**；`R2-B3c`（`roster.css` 恢复 `opacity: 0.78`）→ **RED** | **Closed** |
+
+#### 2.1 独立复现诊断输出（`tsx` 运行）
+
+```text
+1) wolf claims villager -> engine isFakeSeerClaim: false
+1) wolf claims villager -> client detectMilestoneTag: null
+1) wolf claims villager -> client deriveHighlights: [{"seat":1,"badge":"稳守阵线","detail":"预言家存活至终局","tone":"gold"},{"seat":4,"badge":"稳守阵线","detail":"村民存活至终局","tone":"gold"}]
+1b) wolf claims seer+check -> engine: true
+1b) wolf claims seer+check -> client tag: {"label":"悍跳","tone":"gold"}
+1b) wolf claims seer+check -> client highlights: [{"seat":2,"badge":"悍跳演技","detail":"假跳预言家带节奏","tone":"wolf"},{"seat":1,"badge":"稳守阵线","detail":"预言家存活至终局","tone":"gold"},{"seat":4,"badge":"稳守阵线","detail":"村民存活至终局","tone":"gold"}]
+2) degraded speech seq=12 -> pairThoughtForEntry: null
+2) vote thought seq=15 -> speechForThought: null
+2b) early degraded seq=8 with nextSpeechSeq=10 -> pair: null
+2b) ok speech seq=10 -> pair: 11
+2b) ok thought seq=11 -> speechForThought: 新发言
+3) wolf self-accuse -> engine: false
+3) wolf self-accuse -> client: null
+4) wolf accuses teammate -> engine: true
+4) wolf accuses teammate -> client: {"label":"反水查杀","tone":"wolf"}
+Contrast day (surface / surface-2): text 15.03/13.15, muted 6.77/5.93, ok 5.29/4.62, danger 5.38/4.71, gold 5.86/5.13 -> ALL PASS
+Contrast night (surface / surface-2): text 14.00/12.01, muted 8.72/7.48, ok 10.10/8.67, danger 6.74/5.78, gold 9.72/8.34 -> ALL PASS
+```
+
+---
+
+### 3. Round 2 变异探针清单（22 项，全部校验唯一匹配注入、原始字节 SHA-256 还原；`ALL_PROBES_RESTORED=TRUE` & `ALL_EXTRA_PROBES_RESTORED=TRUE`）
+
+| ID | 文件与变异 | 定向测试 | 结果 | 预期 | 判读 |
+|---|---|---|---|---|---|
+| R2-B1a | `replay-helpers.ts`: `isFakeSeerClaimThought` 改回 `!== 'wolf'` | `curtain-call.test.tsx` | **RED** | RED | B1 假跳村民负向锁有效 |
+| R2-B1b | `replay-helpers.ts`: `isWolfAccusesWolfThought` 去掉 `item.target !== seat` | `curtain-call.test.tsx` | **RED** | DIAG | B1 自指边界锁有效 |
+| R2-B1c | `replay-helpers.ts`: `isWolfAccusesWolfThought` 移除 `accuses` 分支 | `curtain-call.test.tsx` | **RED** | RED | B1 同伴 `accuses` 正向锁有效 |
+| R2-B1d | `replay-helpers.ts`: `checks.length >= 1` → `>= 0` | `curtain-call.test.tsx` | **RED** | RED | B1 空跳无查验负向锁有效 |
+| R2-B1e | `replay-helpers.ts`: 禁用「最大票王」分支 | `curtain-call.test.tsx` | **RED** | RED | 最大票王高光锁有效 |
+| R2-B2a | `replay-helpers.ts`: `pairThoughtForEntry` 去掉 `thought.kind !== 'speech'` | `replay.test.tsx` | **RED** | RED | B2 发言→推理防错配锁有效 |
+| R2-B2b | `replay-helpers.ts`: `speechForThought` 去掉 `kind !== 'speech'` | `replay.test.tsx` | **RED** | RED | B2 推理→发言防错配锁有效 |
+| R2-B2c | `replay-helpers.ts`: `pairThoughtForEntry` 去掉 `thought.seq < nextSpeechSeq` | `replay.test.tsx` | **GREEN** | DIAG | 轻微测试缺口（`N-R2-1`） |
+| R2-B2d | `ReplayInspector.tsx`: 省去 `snapshot.timeline` 参数 | `replay.test.tsx` | **GREEN** | DIAG | 轻微测试缺口（`N-R2-1`） |
+| R2-B3a | `curtain.css`: `.curtain__card--dead` 恢复 `opacity: 0.84` | `a11y.test.tsx` | **RED** | RED | B3 谢幕卡对比度锁有效 |
+| R2-B3b | `replay.css`: `.replay__seat-chip--dead` 恢复 `opacity: 0.78` | `a11y.test.tsx` | **RED** | RED | B3 身份芯片对比度锁有效 |
+| R2-B3c | `roster.css`: `.seat-card--dead` 恢复 `opacity: 0.78` | `a11y.test.tsx` | **RED** | RED | B3 席位阵对比度锁有效 |
+| R2-N1 | `use-game-sfx.ts`: 移除 `typeof payload?.target === 'number'` | `sfx.test.tsx` | **RED** | RED | N1 猎人空枪静音锁有效 |
+| R2-N2a | `use-game-sfx.ts`: `trigger('cardFlip')` → `void 0`（原 `P15`） | `sfx.test.tsx` | **RED** | RED | N2 `cardFlip` 独立锁已补齐 |
+| R2-N2b | `use-game-sfx.ts`: `'dayBell'` → `'nightChime'`（原 `P16`） | `sfx.test.tsx` | **RED** | RED | N2 `dayBell` 独立锁已补齐 |
+| R2-N3 | `curtain.css`: `.os-compare__bubble--os .os-compare__label` → `var(--accent)`（原 `P18`） | `a11y.test.tsx` | **RED** | RED | N3 后代选择器扫描锁已补齐 |
+| R2-N4 | `expression.ts`: 注入读取隐藏字段 `['r' + 'ole'] === 'wolf'` 绕过静态正则 | `expression.test.tsx` | **RED** | RED | N4 行为防泄密锁已去同义反复 |
+| R2-N5 | `sfx.ts`: 移除 `suspended` 分支 `return false` | `sfx.test.tsx` | **RED** | RED | N5 `suspended` 不积压锁有效 |
+| R2-N6a | `use-game-sfx.ts`: 禁用 `gameId` 复位 `useEffect` | `sfx.test.tsx` | **RED** | RED | N6 换局复位锁有效 |
+| R2-N6b | `ReplayPage.tsx`: 移除 `loadPerspective` `.catch(...)` | `replay.test.tsx` | **RED** | DIAG | N6 未捕获拒绝锁有效 |
+| R2-N6d | `use-game-sfx.ts`: `shouldPlayActionTap` 放行 `WOLF_CHAT` | `sfx.test.tsx` | **RED** | RED | N6 落子过滤锁有效 |
+| R2-N7 | `PostmortemStages.tsx`: 并列排序改为 `b.target - a.target` | `replay.test.tsx` | **RED** | RED | N7 `rows[1..2]` 并列次序锁有效 |
+
+---
+
+### 4. Round 1 非阻塞项（N1–N8）核销与剩余非阻塞清单
+
+| 编号 | 状态 | 依据 |
+|---|---|---|
+| **N1** | **Closed** | `use-game-sfx.ts:73-77` 仅在 `typeof payload?.target === 'number'` 时响枪；`R2-N1` **RED** |
+| **N2** | **Closed** | `sfx.test.tsx:205-271` 拆步独立校验频率与波形；原盲区 `P15`/`P16`（`R2-N2a`/`R2-N2b`）均 **RED** |
+| **N3** | **Closed** | `a11y.test.tsx:226-267` 覆盖 `--accent-soft*` 同块与后代选择器；原盲区 `P18`（`R2-N3`）**RED** |
+| **N4** | **Closed** | `expression.ts` 删除未接线 `isEliminatedAnnouncement`，`expression.test.tsx:53-64` 显式注入私有字段；`R2-N4` **RED** |
+| **N5** | **Closed** | `audio/sfx.ts:191-200` `suspended` 下调用 `resume()` 并跳过 `synthesize` 返回 `false`；`R2-N5` **RED** |
+| **N6** | **Closed** | `ReplayPage.tsx` 补 `loadPerspective` `.catch`（`R2-N6b` **RED**）与 `copySeed` 定时器清理/成功提示；`ReplayDrawer.tsx` 使用 `onCloseRef` 且拆出 `ReplayDrawerContent`；`use-game-sfx.ts` 补 `gameId` 复位（`R2-N6a` **RED**）与 `shouldPlayActionTap`（`R2-N6d` **RED**） |
+| **N7** | **Closed** | `replay.test.tsx:394-397` 锁住 `rows[1]`（3号 1 票）与 `rows[2]`（5号 1 票）；`R2-N7` **RED** |
+| **N8** | **Closed** | `TEST-STRATEGY.md` v1.59 `## 3. 总览` 补齐 RFC-032/033/034（独立求和 `33 / 450 / 372 / 6` 精确匹配）；「最大票王」已实现并由 `R2-B1e` 锁住 |
+
+**新增轻微非阻塞项（不阻塞合并，后续维护可顺手收口）**：
+- **N-R2-1 (`tests/client/replay.test.tsx`, `R2-B2c` / `R2-B2d` GREEN)**：补充「同席位连续两条发言且前一条降级（如 `seq=8` 降级、`seq=10` 正常发言、`seq=11` `AI_THOUGHT`）」组件用例，锁住 `pairThoughtForEntry` 的 `nextSpeechSeq` 边界及 `ReplayInspector` 传入 `snapshot.timeline`。
+- **N-R2-2 (`tests/client/curtain-call.test.tsx:188`, `src/client/replay-helpers.ts:289-304`)**：单测夹具文案 `｜折算票：2 号 2 票（原始 2 票）` 少了真实服务端 `src/server/replay/snapshot.ts:237` 的括号 `（本局无警长）`，实际走到了 `parseVoteSummary` 的兜底分支而非折算主分支；另 `deriveHighlights`「最大票王」未排除私密 `狼队票型：`（尽管复盘处于终局揭示态）。
+- **N-R2-3 (`src/client/pages/ReplayPage.tsx:116-130`, `src/server/replay/snapshot.ts:460-464`, `src/client/styles/curtain.css`)**：`copySeed` 的 `.then()` 在异步完成前若组件已卸载未拦 `unmounted`；服务端 `buildThoughts`（不在 RFC-034 允许修改范围）将 `DAY_HUNTER_SHOOT` 归类为 `kind: 'speech'`，极端场景（遗言降级且 4 个 `seq` 内紧接猎人开枪）可能触发误配；`curtain.css` 已达 `399` 行（距离 `STYLE-6` 400 行上限仅余 1 行）。
+- **N-R2-4 (文档同步微调)**：`RFC-034 §6.4` 第 159 行保留评审前 `16 warning(s)`（因 `reviews/REVIEW-RFC-034.md` 已落盘，现实际为 `15 warning(s)`）；`RFC-034 §6.1` 第 109 行仍列 Round 1 行数（如 `replay-helpers.ts` 336 → 319、`curtain.css` 393 → 398、`ReplayDrawer.tsx` 91 → 187）；既有 `RFC-014 §8.16–8.19` 节号跳跃。
+
+---
+
+### 5. 五维度复核结论
+
+| 维度 | Verdict | 说明 |
+|---|---|---|
+| 1. RFC ADHERENCE | **PASS** | AC-1 ~ AC-12 全部有真实且会红的测试与实跑证据；B1/B2/B3 均闭合，最大票王已补齐；无超范围修改 `src/engine/` / `src/server/` |
+| 2. RULES COMPLIANCE | **PASS** | `ARCH-1` / `AI-5` / `SEC-5` / `D56` / `RUL-24` / `UI-2` / `NFR-6` / `A11Y-1~4` / `OPS-4` / `STYLE-6`（全部 ≤ 399 行）/ `DOC-2` 均满足；零新增依赖 |
+| 3. SECURITY | **PASS** | `dist/client` 与 `src/client` 零 `voice-pack` / `vpack-` / `reasoning_content` / 密钥命中；`expression.ts` 静态+运行时双锁防泄密（`R2-N4` **RED**） |
+| 4. PERFORMANCE | **PASS** | `pnpm test:perf` 3/3（5 次冷启动中位数 `1.1s ≤ 2.0s`），首页入口 chunk `index-DUw5ePmD.js` 零 `/characters/` |
+| 5. MAINTAINABILITY | **PASS** | `ReplayDrawerContent` 与 `replay-labels.ts` 拆分合理，全部修改文件 ≤ 399 行，Round 1 测试盲区 `P15`/`P16`/`P18`/`N4`/`N7` 全部封堵；仅余轻微 `N-R2-1` ~ `N-R2-4` |
+
+**Blocking Issues**：无（0 项）。
+**Overall Risk Level**：**Low**。
+
+---
+
+### 6. Summary
+
+`8a33564..9d5c01f` 完整修复了 Round 1 全部 3 项阻塞（B1–B3）与 8 项非阻塞（N1–N8）。独立正向复现、双态 WCAG 对比度实算（白天最低 4.62:1、黑夜最低 5.78:1）以及 22 项变异探针（20 项打红、2 项诊断为轻微缺口 `N-R2-1`，全部原始字节 SHA-256 还原）确认修复真实且回归锁有效；干净工作树下 `typecheck` / `lint` / `format:check` / `build` / `client`（295/295）/ 过滤 `unit`（1109/1109）/ `meta/build`（6/6）/ `test:perf`（1.1s）/ `selfplay`（2/2）/ Chromium E2E（25/25）/ Firefox E2E（2/2）/ `verify-skills` / `trace-check`（0 FAIL / 15 WARN）全部通过。判定 RFC-034 Status → **`Reviewed`**（`FEATURES.md` 无 Status 列，未改动）。
