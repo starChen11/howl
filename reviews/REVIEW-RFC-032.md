@@ -288,3 +288,81 @@
 - **N-R2-3（空态文案回归锁）**：`N6-1` 显示 `SpeechFeed.tsx:145` 空态 `effectiveTab === 'wolf'` 无专项单测锁。
 - **N-R2-4（文档数字同步）**：`RFC-032 ## Implementation Notes` 验证记录与 `TEST-STRATEGY.md:915,931,932` 仍保留旧统计（`27.73 kB / gzip 5.73 kB` → 实测 `27.88 kB / gzip 5.76 kB`；`client 256` → 实测 `259`；`a11y 12/12` → `13/13`；`ux-fixes-home 3/3` → `5/5`；`test:perf 850ms` → 本次 `927ms`；`TEST-STRATEGY.md:915` 仍写 `v1.53`）。
 - **N7（继承 Round 1，独立跟进）**：`tests/helpers/source-scan.test.ts:60`（NTFS 排序）、`tests/meta/voice-pack-import.test.ts`（缺 `py`/`ffmpeg`）、`tests/e2e/voice-tts.spec.ts:63`（50ms 静音 WAV 竞态）。
+
+
+---
+
+## Round 3 -- 2026-12-20
+
+> 复核范围：提交 `16f1757..e1f2615`（Round 2 唯一阻塞项 `B2-scroll` 双向窄复核 + 顺手清理项 `N-R2-1/3/4` 核查）；分支 `rfc/032-anime-moe-theme-and-ux-fixes`，HEAD `e1f2615ce55a7f60ba136665093b61356d56af5c`。
+> 执行方式：独立全新上下文 subagent（未参与实现，未修改 `src/` / `tests/`，无 `git commit`）。未重查 Round 1/2 已关闭的其余 AC。变更文件经核实仅限 `RFCS.md`、`RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md`、`TEST-STRATEGY.md` 与 3 个测试文件（`src/engine/`、`src/server/`、`src/shared/` 及 `src/client/` 相对 Round 2 零改动）。
+
+### 1. STEP 0 · 实跑输出
+
+环境说明：前置 `C:\Users\10713\AppData\Local\Programs\nodejs` 后为 **`Node v22.24.0` / `pnpm 10.33.0`**。
+
+| 命令 | 退出码 | 实测结果 |
+|---|---|---|
+| `pnpm typecheck` | `0` | `tsc` 三份配置（root / server / client）全部通过 |
+| `pnpm lint` | `0` | `eslint .` 通过 |
+| `pnpm format:check` | `0` | `All matched files use Prettier code style!` |
+| `pnpm build` | `0` | `dist/client/assets/index-BP4R6C3E.css 27.88 kB (gzip 5.76 kB)`、`ReplayPage-CJwljUuY.js 20.95 kB`、`App-4SYWO_1o.js 170.16 kB`、`index-B7CaTdLT.js 231.97 kB`；服务端 `dist/server/index.js 358.13 kB` |
+| `node scripts/trace-check.mjs .` | `0` | `71 requirements, 68 features, 90 rules, 34 RFCs` · `0 failure(s), 15 warning(s)` |
+| `pnpm test:perf` | `0` | `3 passed (3.7s)`；`AC-5` 冷启动 5 次合计 `926ms`（单次中位数 ≪ `2000ms`）；`AC-6/AC-7` 零泄漏 |
+| `pnpm test`（首次 `unit + client`） | `1` | `138 passed / 2 failed (140 files)` · `1389 passed / 2 failed (1391 tests)`：① 既有 `tests/helpers/source-scan.test.ts:60`（NTFS 顺序）；② 并发时机抖动 `tests/client/ux-fixes.test.tsx:241`（`ResultModal` 挂载与 passive `useEffect` 监听竞态，见新非阻塞 `N-R3-1`；`N-R2-1` 的 `:86/:93` 本轮全过） |
+| `pnpm exec vitest run --project meta` | `1` | `5 passed / 3 failed (8 files)` · `33 passed / 10 failed (43 tests)`：`commands.test.ts` (1) 与 `coverage.test.ts` (2) 因 `source-scan.test.ts:60` 级联失败（本机 Windows **引擎覆盖率门禁标记 `unverified`**，`src/engine/` 零改动）；`voice-pack-import.test.ts` (7/7) 缺 `py` / `ffmpeg`；其余 5/5 文件（`lint` / `tsconfig` / `dev-proxy` / `build` / `selfplay-entry`）全过 |
+| `pnpm exec playwright test tests/e2e/game.spec.ts --project=chromium -g "AC-2 / AC-4"` | `0` | `1 passed (40.8s)`（用例耗时 `37.0s`，同局 `DAY_SPEECH` 与 `DAY_VOTE` 两态全过） |
+| 探针恢复后复跑 `unit + client`（`--maxWorkers=2`） | `1` | `139 passed / 1 failed (140 files)` · `1390 passed / 1 failed (1391 tests)`；其中 **`client` 27/27 文件、260/260 用例全绿**（`a11y.test.tsx` 13/13、`ux-fixes.test.tsx` 8/8、`ux-fixes-home.test.tsx` 6/6），仅余既有 `source-scan.test.ts:60` |
+| 全量 `pnpm test:e2e` / WebKit e2e | `unverified`（本轮未重跑） | `16f1757..e1f2615` 仅改 `game.spec.ts` AC-2 用例与 2 个单测，零改 `src/`；已实跑定向 `AC-2 / AC-4` 正向 + 4 个反向探针（全量 Chromium+Firefox 结论沿用 Round 2） |
+| `pnpm selfplay` | N/A | `git diff 9a9373d..e1f2615 --name-only -- src/engine src/server src/shared` 为空 |
+
+---
+
+### 2. Round 2 阻塞项与清理项双向复核
+
+| 编号 | Round 2 问题 | 正向复现验证 | 反向变异验证 | 判定 |
+|---|---|---|---|---|
+| **B2-scroll** | `measureClippedFeed` 程序化 `scrollTop` 绕过 `overflow-y: hidden`（`game.spec.ts:563-572`） | `game.spec.ts:555-631` 先读 `getComputedStyle` 的 `mainOverflowY` / `listOverflowY`，仅对 `'auto' \| 'scroll'` 赋值 `scrollTop`，且在 `DAY_SPEECH`（595–596）与 `DAY_VOTE`（627–628）两态均断言属于 `['auto', 'scroll']`；Chromium 实跑 `1 passed (37.0s)` | `P-R3-B2-2` / `P-R3-B2-list` / `P-R3-B2-3` / `P-R3-B2-clip` **4/4 均 RED**（精准失败于 `game.spec.ts:595` 或 `596`） | **CLOSED**（连带 B2 完整闭合） |
+| **N-R2-1** | `ux-fixes.test.tsx:86` 昼夜 `documentElement.dataset.theme` 偶发竞态 | 第 86 行与第 93 行均已包入 `await waitFor(...)`；本轮两次全量 `unit + client` 均通过 | 静态确认断言语义未削弱，仅等待 React passive `useEffect` | **CLOSED** |
+| **N-R2-3** | `SpeechFeed.tsx:145` 空态 `effectiveTab === 'wolf'` 无单测锁 | `tests/client/ux-fixes-home.test.tsx:205-216` 已新增切狼聊 tab 后重渲染空公开态的回归用例，实跑通过 | `P-R3-NR23`（改回 `tab === 'wolf'`）→ **RED**（`ux-fixes-home.test.tsx:214` 找不到 `'还没有人发言。'`，实际渲染 `'狼队还没有讨论。'`） | **CLOSED** |
+| **N-R2-4** | `RFC-032` 与 `TEST-STRATEGY.md` 数字同步 | `TEST-STRATEGY.md` 顶部与 §RFC-032 均已升至 `v1.55`、`RFCS.md` `v2.275`；`index-BP4R6C3E.css` `27.88 kB / gzip 5.76 kB`、`client 27/27 (260/260)`、`a11y 13/13`、`ux-fixes-home 6/6`、`test:perf` 记录 `903ms`（本次实测 `926ms`，波动正常） | 核对实跑输出一致；仅 `RFC-032:135` 正文括注残留 `5.73 kB gzip`（记非阻塞 `N-R3-2`） | **CLOSED** |
+
+---
+
+### 3. 变异探针清单与结果（5 个有效探针，SHA-256 还原校验 `RESTORE_OK=True`）
+
+所有探针修改前均做内存字节备份 + 唯一匹配注入断言（无 silent no-op），结束时按原始字节写回并核对 SHA-256 全等（`RESTORE_OK=True`）。注：`P-R3-NR23` 初次运行误传 Vitest 5.1 不支持的 `--reporter=basic` 导致启动报错，已不带该参数重跑并取得真实断言失败输出（下表记录有效重跑结果）。
+
+| ID | 文件与变异内容 | 定向测试 | 失败位置 / 结果 |
+|---|---|---|---|
+| P-R3-B2-2 | `src/client/styles/layout.css:97` `.app__main` `overflow-y: auto` → `hidden` | `game.spec.ts --project=chromium -g "AC-2 / AC-4"` | **RED**（`game.spec.ts:595`：`Expected "hidden"` in `["auto", "scroll"]`） |
+| P-R3-B2-list | `src/client/styles/game.css:190` `.feed__list` `overflow-y: auto` → `hidden` | `game.spec.ts --project=chromium -g "AC-2 / AC-4"` | **RED**（`game.spec.ts:596`：`Expected "hidden"` in `["auto", "scroll"]`） |
+| P-R3-B2-3 | `layout.css:97` 与 `game.css:190` **同时** → `overflow-y: hidden`（复现 Round 2 B2-3） | `game.spec.ts --project=chromium -g "AC-2 / AC-4"` | **RED**（`game.spec.ts:595`：`Expected "hidden"` in `["auto", "scroll"]`） |
+| P-R3-B2-clip | `src/client/styles/layout.css:97` `.app__main` `overflow-y: auto` → `clip` | `game.spec.ts --project=chromium -g "AC-2 / AC-4"` | **RED**（`game.spec.ts:595`：`Expected "clip"` in `["auto", "scroll"]`） |
+| P-R3-NR23 | `src/client/components/SpeechFeed.tsx:145` `effectiveTab === 'wolf'` → `tab === 'wolf'` | `tests/client/ux-fixes-home.test.tsx` | **RED**（`ux-fixes-home.test.tsx:214`：渲染 `'狼队还没有讨论。'` 而非 `'还没有人发言。'`） |
+
+---
+
+### 4. 分维度结论（窄复核）
+
+- **RFC ADHERENCE**：**PASS** — Round 2 仅余的 `B2-scroll`（AC-2）与 `N-R2-1/3/4` 均已双向验证闭合；全部 14 条 AC 至此闭合。
+- **RULES COMPLIANCE**：**PASS** — `TEST-1`（`B2-scroll` 与 `N-R2-3` 均已有会打红的回归锁）、`STYLE-6` / `A11Y-3` / `DOC-1` / `DOC-2` / `ARCH-1` 均维持合规。
+- **SECURITY / PERFORMANCE / MAINTAINABILITY**：**PASS**（沿用 Round 1/2；`16f1757..e1f2615` 零改 `src/`，`test:perf` 3/3 冷启动 5 次合计 `926ms`）。
+
+---
+
+### 5. 总结与结论
+
+- **Overall Risk Level**: **Low**（`src/` 零改动，所有阻塞项均已双向验证闭合）
+- **Summary**: `B2-scroll`（以及 `N-R2-1` / `N-R2-3` / `N-R2-4`）经本轮正向实跑与 5 个有效反向变异探针（`P-R3-B2-2` / `P-R3-B2-list` / `P-R3-B2-3` / `P-R3-B2-clip` / `P-R3-NR23`）全部验证打红并安全还原（`RESTORE_OK=True`），`typecheck` / `lint` / `format:check` / `build` / `trace-check` / `test:perf` 与恢复后 `client` 27/27（260/260）全绿。无剩余阻塞项，**`RFCS.md` 中 RFC-032 Status → `Reviewed`**（`FEATURES.md` 无 Status 列，无需改动）。
+- **Artifact conflicts**: 无跨权威文件冲突。
+
+#### Blocking Issues
+
+无。
+
+#### Improvement Suggestions（非阻塞）
+
+- **N-R3-1（同源 flaky 时机抖动）**：`tests/client/ux-fixes.test.tsx:238-241`（`ResultModal` 打开时按 `Escape`）在本轮首次全量并发 `unit + client` 中失败 1 次，复跑 8/8 通过；根因与 `N-R2-1` 相同——`ResultModal.tsx:17-26` 在 passive `useEffect` 中注册捕获阶段 `keydown` 监听，而测试在 `findByRole('alertdialog')` 返回后立即同步 `fireEvent.keyDown(window, { key: 'Escape' })`。建议后续在等待监听器挂载或 `waitFor` 重试下派发 `Escape`（无生产缺陷）。
+- **N-R3-2（文档细节）**：`RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md:135` 的 Implementation Notes #2 括注仍写 `5.73 kB gzip`（验证记录第 175 行已更新为 `5.76 kB`）。
+- **继承未关闭的既有基线（不捆绑本 RFC）**：`N-R2-2`（`a11y.test.tsx` 跨规则子选择器扫描边界）、`N7`（Windows `source-scan.test.ts:60` NTFS 顺序导致本机 `coverage` 门禁 `unverified`、`voice-pack-import.test.ts` 缺 `py`/`ffmpeg`、`voice-tts.spec.ts:63` 50ms 静音 WAV 竞态）。
