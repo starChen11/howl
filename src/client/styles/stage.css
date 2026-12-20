@@ -12,9 +12,31 @@
   height: 100%;
 }
 
-/* Galgame 半身立绘舞台 */
+.app__stage-col > .feed {
+  flex: 1 1 0%;
+  height: auto;
+  min-height: 120px;
+}
+
+.app__stage-col > .feed.feed--collapsed {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+@media (max-width: 1023px) {
+  .app__stage-col {
+    height: auto;
+  }
+  .app__stage-col > .feed {
+    flex: 1 1 auto;
+    min-height: 180px;
+  }
+}
+
+/* Galgame 半身立绘舞台（flex: none 防被下方 .feed 挤压裁切工具栏与台词） */
 .galgame-stage {
   position: relative;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -23,7 +45,9 @@
   border: 1px solid var(--char-accent, var(--accent));
   background: linear-gradient(150deg, var(--surface) 0%, var(--surface-2) 100%);
   box-shadow: var(--shadow-card);
-  overflow: hidden;
+  cursor: default;
+  overflow-x: clip;
+  overflow-y: visible;
   transition: var(--transition-theme);
 }
 
@@ -31,7 +55,7 @@
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
   gap: 12px;
-  align-items: end;
+  align-items: stretch;
 }
 
 .galgame-stage__surface {
@@ -50,6 +74,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  align-self: end;
   min-height: 132px;
   animation: howl-sprite-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -112,8 +137,10 @@
 .galgame-stage__textbox {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 6px;
   min-width: 0;
+  min-height: 132px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   background-color: var(--surface);
@@ -187,11 +214,14 @@
 }
 
 .galgame-stage__text {
+  display: block;
   margin: 0;
   font-size: 1.02rem;
   line-height: 1.6;
   color: var(--text);
   overflow-wrap: anywhere;
+  max-height: clamp(72px, 20dvh, 160px);
+  overflow-y: auto;
 }
 
 .galgame-stage__cursor {
@@ -272,6 +302,7 @@
 }
 
 .voice-muted-bar {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -318,11 +349,16 @@
   .galgame-stage__portrait-slot {
     min-height: 94px;
   }
+  .galgame-stage__textbox {
+    min-height: 94px;
+    padding: 8px 10px;
+  }
   .char-portrait {
     width: 74px;
     height: 98px;
   }
   .galgame-stage__text {
     font-size: 0.94rem;
+    max-height: clamp(64px, 18dvh, 128px);
   }
 }

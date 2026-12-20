@@ -308,13 +308,13 @@
 /* Galgame 语音舞台 */
 .voice-stage {
   position: static;
+  flex: 0 0 auto;
   color: var(--text);
   width: 100%;
   margin: 0;
   padding: 6px 4px;
   border: 0;
   background: transparent;
-  cursor: pointer;
 }
 
 .voice-stage:focus-visible {

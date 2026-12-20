@@ -66,6 +66,36 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   await expect(stage).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel('你的发言')).toHaveCount(0);
 
+  // 回归锁：Galgame 立绘舞台不得被下方 .feed 挤压裁切，立绘与全部工具栏按钮必须完整可见且可命中
+  const stageLayout = await page.evaluate(() => {
+    const stageEl = document.querySelector('.galgame-stage');
+    const portraitEl = document.querySelector('.galgame-stage .char-portrait');
+    const toolbarEl = document.querySelector('.galgame-stage__toolbar');
+    const buttons = Array.from(document.querySelectorAll('.galgame-stage__toolbar button'));
+    if (stageEl === null || portraitEl === null || toolbarEl === null) return null;
+    const sRect = stageEl.getBoundingClientRect();
+    const pRect = portraitEl.getBoundingClientRect();
+    const tRect = toolbarEl.getBoundingClientRect();
+    const allButtonsHit = buttons.every((btn) => {
+      const r = btn.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (hit === btn || btn.contains(hit));
+    });
+    return {
+      overflowY: stageEl.scrollHeight - stageEl.clientHeight,
+      portraitClipped: pRect.bottom > sRect.bottom + 1,
+      toolbarClipped: tRect.bottom > sRect.bottom + 1,
+      buttonCount: buttons.length,
+      allButtonsHit,
+    };
+  });
+  expect(stageLayout).not.toBeNull();
+  expect(stageLayout?.overflowY).toBeLessThanOrEqual(2);
+  expect(stageLayout?.portraitClipped).toBe(false);
+  expect(stageLayout?.toolbarClipped).toBe(false);
+  expect(stageLayout?.buttonCount).toBe(4);
+  expect(stageLayout?.allButtonsHit).toBe(true);
+
   // 假 speechSynthesis 的 speaking 一直是 true：自动推进不会发生，必须点击。
   await page.waitForTimeout(800);
   expect(

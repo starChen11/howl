@@ -81,9 +81,9 @@
 
 .seat-card__you {
   position: absolute;
-  bottom: -4px;
-  right: -4px;
-  font-size: 0.68rem;
+  top: -4px;
+  right: -3px;
+  font-size: 0.64rem;
   line-height: 1.1;
   font-weight: 800;
   padding: 1px 4px;
@@ -260,6 +260,12 @@
     border-left: 1px solid var(--border);
     border-top: 3px solid var(--char-accent, var(--accent));
     gap: 4px;
+  }
+  .seat-card__you {
+    top: -6px;
+    right: -8px;
+    font-size: 0.66rem;
+    padding: 1px 5px;
   }
   .seat-card__meta {
     align-items: center;

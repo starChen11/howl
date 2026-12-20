@@ -69,7 +69,7 @@
 }
 
 @media (min-width: 1024px) {
-  .status__id-btn {
+  .button.status__id-btn {
     display: none;
   }
 }
@@ -143,7 +143,7 @@
     padding: 1px 7px;
     font-size: 0.78rem;
   }
-  .status__fact--desktop {
+  .status__facts .status__fact--desktop {
     display: none;
   }
 }
