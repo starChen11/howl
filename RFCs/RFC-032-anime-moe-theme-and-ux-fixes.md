@@ -122,4 +122,53 @@
 
 | ID | 问题 | 假设 |
 |---|---|---|
-| Q-032-1 | 狼聊准备门槛刷新不重置是否需要服务端新增字段？ | **(assumption)** 直接复用 `GET /api/games/:id` 已有的 `timer.startedAt` / `totalSeconds` / `remainingSeconds` 推导已流逝秒数，无需改后端接口。 |
+| Q-032-1 | 狼聊准备门槛刷新不重置是否需要服务端新增字段？ | **(assumption)** 直接复用 `GET /api/games/:id` 已有的 `timer.startedAt` / `totalSeconds` / `remainingSeconds` 推导已流逝秒数，无需改后端接口。**已实证关闭**：`src/server/project/timer.ts` 与 `src/server/routes/games.ts` 已返回 `startedAt` / `totalSeconds` / `remainingSeconds`，本 RFC 零改服务端。 |
+
+---
+
+## Implementation Notes
+
+### 偏离与设计说明（DOC-1）
+
+1. **白天三枚语义色半档校准（用户 Phase 1 批准）**：按 WCAG 2.1 精确亮度计算，`§2.1` 初稿的白天 `--accent`（`#c4366e`）、`--accent-2`（`#316ec4`）、`--gold`（`#9a6510`）在次级浅粉底 `--surface-2`（`#f7edf4`）上分别为 4.48 / 4.42 / 4.33，略低于 4.5:1。已按用户批准微调为 `--accent: #bc2f67`（4.91:1）、`--accent-2: #2b65b8`（5.03:1）、`--gold: #8c5a0c`（5.13:1），使白天与黑夜全部前景 × 三背景与主按钮前景全部 ≥ 4.62:1。
+2. **CSS 按 9 个语义模块拆分（而非初稿 5 个）**：原 5 模块方案经写入后单个文件在 448–510 行之间，违反 `STYLE-6`（≤ 400 行）。现拆为 `global.css`（148 行）、`layout.css`（213 行）、`home.css`（239 行）、`controls.css`（255 行）、`overlays.css`（194 行）、`game.css`（367 行）、`actions.css`（152 行）、`replay.css`（296 行）、`postmortem.css`（185 行），由 `global.css` 顶层 `@import` 并在 Vite 构建期合成为单份 CSS（5.73 kB gzip），首屏零额外请求且全员 ≤ 400 行。
+3. **移动端 `< 1024px` 布局兼顾 `.feed` 可见与既有 `elementFromPoint` 契约**：保持 `.app` 三段式 `height: 100dvh` 防止 `.app__footer` 掉出视口导致既有 `game.spec.ts` `elementFromPoint` 失败；同时移除 `.app__footer` 的 `min-height: 170px`、收紧移动端 `.status` 与 `.app__side`，将 `.app__main` 设为 `grid-template-rows: auto minmax(180px, 1fr); overflow-y: auto`（`≥ 1024px` 才启用 `overflow: hidden`），360×720 实测 `.feed` 高度 > 100px 且可滚、发言框与菜单均在视口内。
+4. **`PostmortemTurn` 提问者字段名与 `ux-fixes` 测试拆分**：源码实际类型字段为 `pendingQuestion.seat`（而非正文中简写的 `asker`），已修复 `PostmortemTurn.tsx:41` 使用 `label(pendingQuestion.seat)`。为守住 `STYLE-6`（≤ 400 行），将新增单测拆为 `tests/client/ux-fixes.test.tsx`（386 行）与 `tests/client/ux-fixes-home.test.tsx`（127 行）。
+
+### Files Changed（分支 `rfc/032-anime-moe-theme-and-ux-fixes`）
+
+- **新建**：
+  - `src/client/app-helpers.ts`
+  - `src/client/use-game-session.ts`
+  - `src/client/components/GameFooter.tsx`
+  - `src/client/components/TruthViewPanel.tsx`
+  - `src/client/styles/{actions,controls,game,home,layout,overlays,postmortem,replay}.css`
+  - `tests/client/ux-fixes.test.tsx`
+  - `tests/client/ux-fixes-home.test.tsx`
+- **修改**：
+  - `src/client/App.tsx`、`src/client/api.ts`、`src/client/pages/Home.tsx`
+  - `src/client/components/{GameMenu,NightAction,PostmortemTurn,ResultModal,SpeechFeed,SpeechInput,TermHint,VoiceStage}.tsx`（`IdCard.tsx` 保持语义不动，缩进对齐在 `game.css` 统一完成）
+  - `src/client/styles/global.css`
+  - `tests/client/a11y.test.tsx`、`tests/e2e/game.spec.ts`
+  - `RFCS.md`、`TEST-STRATEGY.md`、`RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md`
+- **删除**：
+  - `src/client/components/PhaseClock.tsx`
+- **零改动核实**：`src/engine/`、`src/server/`、`src/shared/`、`reviews/`、`.dsh/skills/` 均无改动。
+
+### 验证记录（2026-12-20，Windows 环境实测）
+
+- `pnpm typecheck`：退出码 0
+- `pnpm lint`：退出码 0
+- `pnpm format:check`：退出码 0
+- `pnpm build`：退出码 0（`dist/client/assets/index-*.css` 27.73 kB / gzip 5.73 kB；`ReplayPage` 与 `App` 独立分块）
+- `pnpm exec vitest run --project client`：27/27 文件、256/256 用例全绿（含 `a11y.test.tsx` 12/12、`ux-fixes.test.tsx` 8/8、`ux-fixes-home.test.tsx` 3/3）
+- `pnpm exec vitest run tests/security/no-hardcoded-terms.test.ts`：3/3 全绿
+- `pnpm test:perf`：3/3 全绿（首屏 5 次冷启动合计 850ms，中位数 ≪ 2000ms，chunk 扫描无泄露）
+- Playwright e2e：
+  - Chromium：`browsers.spec.ts`（2/2）、`game.spec.ts`（含 RFC-032 AC-2/3/4/10 新增 3 条，全部通过）、`postmortem.spec.ts`（1/1）、`voice.spec.ts`（1/1）全部通过
+  - Firefox：`browsers.spec.ts`（2/2）全部通过
+- `node scripts/trace-check.mjs .`：0 failure(s)
+- **既有未改文件的 Windows 环境差异（非本 RFC 引入，已保留原样不越界修改）**：
+  1. `tests/helpers/source-scan.test.ts:60` 在 Windows NTFS 上 `readdirSync` 返回 `['a.ts', 'B.tsx']` 而测试未 `.sort()` 期望 macOS APFS 顺序 `['B.tsx', 'a.ts']`（连带导致 `meta/commands.test.ts` 与 `meta/coverage.test.ts` 子进程退出码 1）。
+  2. `tests/meta/voice-pack-import.test.ts` 依赖本机 `py`（Python）与 `ffmpeg` 二进制，当前 Windows 环境未安装。
+  3. `tests/e2e/voice-tts.spec.ts`（提交 `38cb559` 将音频夹具缩为 50ms 静音 WAV）：Windows Chrome 经 `startFromHome` 同源点击后直接放行播放，两条夜聊在 `waitForTimeout(1_000)` 内已播完卸载 `dialog "当前发言"`，导致后续 `stage.innerText()` 轮询超时；`VoiceStage.tsx` 相对 `main` 仅删除 `console.log` 并加 `Escape` `stopPropagation()`，未改音频播放与队列逻辑。

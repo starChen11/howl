@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.52 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.270 · 最后更新 2026-12-20
+> 版本 v1.53 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.271 · 最后更新 2026-12-20
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -584,6 +584,8 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | v1.53 | RFC-032 实现完成回填：`## RFC-032` 14 条测试行全部改为 `existing`，指向 `tests/client/a11y.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/ux-fixes-home.test.tsx`、`tests/e2e/game.spec.ts`、`tests/security/no-hardcoded-terms.test.ts` 与 `tests/perf/first-paint.spec.ts`；引用 `RFCS.md` v2.271 |
+| 2026-12-20 | v1.52 | 按 CR-029 新增 `## RFC-032`（14 行）、`## RFC-033`（14 行）、`## RFC-034`（12 行）共 40 条计划测试；引用 PRD v0.18 / FEATURES v1.12 / RFCS v2.270 |
 | 2026-12-18 | v1.51 | 按 CR-028 重写 RFC-027 / 029 / 030 / 031 小节的测试行：本地 sidecar / CosyVoice / 20 抽 8 / 人格声线删除，新增删除锁、坏包 503 fail-safe、云端 10 抽 8、内嵌静音 WAV e2e 夹具；AC 410 / 计划行 332 / 人工 6；引用 PRD v0.17 / FEATURES v1.11 / RULES v1.19 |
 | 2026-12-18 | v1.50 | 按 CR-027：`VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序配置 10 条互异非空 Seed 声线；测试用 10 个 `S_TEST_*` fixture 与显式 env 注入，新增缺省 / 9 条 / 11 条 / 空项 / 重复与路由 503 回归锁；RFC-029 / 030 / 031 的测试行同步，AC 数不变（410 / 333 / 8）；引用 PRD v0.16 / FEATURES v1.10 / RULES v1.18 / RFCS v2.266 |
 | 2026-12-18 | v1.48 | 按 CR-025 §9 更新：10 条复刻声线 `vpack-01`…`vpack-10` → `S_*` 已填表，云端每局从 10 条池抽 8 条互异（不抽 `vpack-11`…`vpack-20`，不再回退单声线），本地 fallback 仍 20 条抽 8；RFC-029 AC5/AC7 与 RFC-030 AC2/AC7/AC9 的测试行同步，AC 数不变（396 / 319 / 8）；引用 PRD v0.14 / FEATURES v1.8 / RULES v1.17 / RFCS v2.262 |
@@ -909,24 +911,24 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-032: 二次元萌系双态视觉体系与核心交互体验修复
 
-> v1.52（按 CR-029 C1 预先制定；计划先于实现）：14 条 AC / 14 行，全部 `proposed`；F66 为 Should，其中 P0 交互与响应式阻塞修复按 Must 级回归门禁把关。零新增运行时依赖与外部字体，不改 `src/engine/`。
+> v1.53（实现回填）：14 条 AC / 14 行，全部 `existing`；F66 为 Should，其中 P0 交互与响应式阻塞修复按 Must 级回归门禁把关。零新增运行时依赖与外部字体，不改 `src/engine/` 与 `src/server/`。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme="night"]` 六位 hex Token（含 `--border`），断言两套主题的 `--text` / `--muted` 在 `--bg` / `--surface` / `--surface-2` 上对比度均 ≥ 4.5:1；`tests/client/ux-fixes.test.tsx` 断言夜晚阶段容器 `data-theme="night"`、白天为 `data-theme="day"` | client + a11y | proposed | Must |
-| 2 | `tests/e2e/game.spec.ts`：360×720 移动端视口进入发言/投票态，断言 `scrollWidth <= clientWidth`、`.feed` 的 `getBoundingClientRect().height > 0` 且可滚动阅读发言、菜单按钮在视口内可点击 | e2e | proposed | Must |
-| 3 | `tests/e2e/game.spec.ts`：1280×800 与 1100×800 桌面视口下进入投票/发言态，断言左侧「菜单（ESC）」按钮的 `bottom <= window.innerHeight` 不被 `.app__footer` 裁切 | e2e | proposed | Must |
-| 4 | `tests/client/ux-fixes.test.tsx` + `tests/e2e/game.spec.ts`：轮到玩家发言时 `.input__hint` 存在且计算样式 `display !== 'none'`、可见且不代填输入框；语音等待提示同样非隐藏 | client + e2e | proposed | Must |
-| 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（带 seat），断言界面渲染含该席位号的思考进度提示；切到 `done` 后提示消失 | client | proposed | Must |
-| 6 | `tests/client/ux-fixes.test.tsx`：`NightAction` 传入 `currentRemaining=18` 断言显示 18 秒而非硬编码 10 秒；点击目标后按钮带 `.button--selected` 且全局 CSS 定义了 `.button--selected` 样式；`#wolf-chat` 具标准输入类；传入服务端 `startedAt` 模拟刷新后准备门槛不再重置回满额 | client | proposed | Must |
-| 7 | `tests/client/ux-fixes.test.tsx`：`SpeechInput` 进入 `listening === true` 后语音按钮 `disabled === false`，再次点击调用 `stop()` 停止录音 | client | proposed | Should |
-| 8 | `tests/client/ux-fixes.test.tsx`：`ResultModal` 打开时派发 `Escape` 只关闭 `ResultModal`、`GameMenu` 保持关闭；焦点在 `VoiceStage` 时派发 `Escape` 推进下一条且不打开 `GameMenu` | client | proposed | Should |
-| 9 | `tests/client/ux-fixes.test.tsx`：`GameMenu` 公开事件点击「跳到发言」后菜单关闭；`PostmortemTurn` 断言提问前缀显示 `pendingQuestion.asker` 而非 `pendingQuestion.target` | client | proposed | Should |
-| 10 | `tests/client/ux-fixes.test.tsx` + `tests/e2e/game.spec.ts`：`Home` 渲染「屠边 / 屠城」切换（默认 `slaughter-side`），选「屠城」后建局请求 body 携带 `mode: 'slaughter-all'` | client + e2e | proposed | Must |
-| 11 | `tests/client/a11y.test.tsx`：递归扫描 `src/client/styles/**/*.css` 断言无 `:has(`、无裸 `outline: none`、无 `.night__stage` 与羊皮纸 `#fffdf8` 残留；静态扫描 `src/client/` 无 `PhaseClock` 与 `VoiceStage` 调试 `console.log` | client + static | proposed | Should |
-| 12 | `tests/security/no-hardcoded-terms.test.ts` 全绿；静态扫描断言 `src/client/styles/*.css`、`App.tsx` 及拆出的子模块均 ≤ 400 行（`STYLE-6`） | security + static | proposed | Must |
-| 13 | `pnpm test:perf` 5 次冷启动中位数 ≤ 2000ms 且首页零 `/api/` 请求；`git diff --name-only` 断言 `src/engine/` 零改动 | perf + static | proposed | Must |
-| 14 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm test` / `pnpm build` / `pnpm test:e2e`（含 `browsers.spec.ts`）/ `node scripts/trace-check.mjs .` 全绿 | regression | proposed | Must |
+| 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme='night']` 六位 hex Token（含 `--border`），断言两套主题的 `--text` / `--muted` / 语义色在 `--bg` / `--surface` / `--surface-2` 上对比度与主按钮前景色对比度均 ≥ 4.5:1；`tests/client/ux-fixes.test.tsx` 断言夜晚阶段容器及 `documentElement` 为 `data-theme="night"`、白天为 `data-theme="day"` | client + a11y | existing | Must |
+| 2 | `tests/e2e/game.spec.ts`（`AC-2 / AC-4 · 360×720 手机端发言态`）：断言 `scrollWidth <= clientWidth`、`.feed` 高度 > 100px 且可滚动阅读发言、菜单按钮可滚动到视口内并点击打开 | e2e | existing | Must |
+| 3 | `tests/e2e/game.spec.ts`（`AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口内不被裁切`）：断言两个视口下「菜单（ESC）」按钮 `bottom <= viewport.height` | e2e | existing | Must |
+| 4 | `tests/client/a11y.test.tsx`（无隐藏 `.input__hint` 规则）+ `tests/e2e/game.spec.ts`（`AC-2 / AC-4`）：轮到玩家发言时 `#speech-hint` 可见且计算样式 `display !== 'none'`、输入框不代填 | client + e2e | existing | Must |
+| 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（`seat: 4`），断言渲染「4 号正在思考…」；切到 `done` 后提示消失 | client | existing | Must |
+| 6 | `tests/client/ux-fixes.test.tsx`：`NightAction` 传入 `currentRemaining=18` 断言显示 18 秒而非 10 秒；选中目标带 `.button--selected` 且 `controls.css` 全局定义 `.button--selected`；`#wolf-chat` 具 `.night__input` 类；传入 `currentRemaining=75` / `timerStartedAt` 模拟刷新后准备门槛保留已流逝进度 | client | existing | Must |
+| 7 | `tests/client/ux-fixes.test.tsx`：`SpeechInput` 进入 `listening === true` 后按钮切为「停止录音」且 `disabled === false`，再次点击调用 `stop()` | client | existing | Should |
+| 8 | `tests/client/ux-fixes.test.tsx`：`ResultModal` 打开时派发 `Escape` 只关闭 `ResultModal`、`GameMenu` 保持关闭；焦点在 `VoiceStage` 时派发 `Escape` 推进下一条且不打开 `GameMenu` | client | existing | Should |
+| 9 | `tests/client/ux-fixes.test.tsx`（`GameMenu` 公开事件点「跳到发言」自动关闭菜单并定位）+ `tests/client/ux-fixes-home.test.tsx`（`PostmortemTurn` 提问正文前缀显示 `pendingQuestion.seat` 而非 `target`） | client | existing | Should |
+| 10 | `tests/client/ux-fixes-home.test.tsx` + `tests/e2e/game.spec.ts`：`Home` 渲染「屠边 / 屠城」切换（默认 `slaughter-side`，文案取自 `TERMS`），选「屠城」后建局请求 body 携带 `mode: 'slaughter-all'`，禁用模式卡带 `.mode-card--disabled` | client + e2e | existing | Must |
+| 11 | `tests/client/a11y.test.tsx`：扫描全部 `src/client/styles/*.css` 断言无 `:has(`、无裸 `outline: none`、无 `.night__stage` 与 `#fffdf8` 残留；断言 `PhaseClock.tsx` 已删除且 `VoiceStage.tsx` 无 `console.log` | client + static | existing | Should |
+| 12 | `tests/security/no-hardcoded-terms.test.ts` 全绿；`tests/client/a11y.test.tsx` 静态扫描全部 `src/client/styles/*.css`、`App.tsx`、拆出模块与 `Home.tsx` 单文件均 ≤ 400 行（`STYLE-6`） | security + static | existing | Must |
+| 13 | `pnpm test:perf` 3/3 通过（5 次冷启动合计 850ms ≪ 2000ms，首页零 `/api/` 请求）；`git diff main --name-only -- src/engine` 为空 | perf + static | existing | Must |
+| 14 | 门禁验证：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` / `vitest --project client`（27/27，256/256）/ Chromium + Firefox e2e / `pnpm test:perf` / `node scripts/trace-check.mjs .` 全绿（3 处既有未改文件的 Windows 环境差异如实记入 `RFC-032 ## Implementation Notes`） | regression | existing | Must |
 
 **测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。前置：`RFC-012` / `RFC-016` / `RFC-025` / `RFC-026` 均已 `Reviewed`。
 

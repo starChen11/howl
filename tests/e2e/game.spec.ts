@@ -505,6 +505,90 @@ test.describe('首页入口（RFC-016）', () => {
     await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
     await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
   });
+
+  test('RFC-032 AC-10 · 首页切换「屠城」规则后建局请求携带 slaughter-all', async ({ page }) => {
+    let createdBody: { mode?: string; aiMode?: string } | null = null;
+    await page.route('**/api/games', async (route) => {
+      if (route.request().method() === 'POST') {
+        createdBody = route.request().postDataJSON() as { mode?: string; aiMode?: string };
+      }
+      await route.continue();
+    });
+
+    await page.goto('/?home=1&seed=13');
+    await page.getByRole('button', { name: '开始一局' }).click();
+    await page.locator('input[name="win-mode"][value="slaughter-all"]').check({ force: true });
+    await page.locator('input[name="ai-mode"][value="scripted"]').check();
+    await page.getByRole('button', { name: '确认用「离线演示」开局' }).click();
+
+    await expect(page).toHaveURL(/game=/, { timeout: 30_000 });
+    expect(createdBody).toMatchObject({ mode: 'slaughter-all', aiMode: 'scripted' });
+  });
+});
+
+test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4）', () => {
+  test('AC-2 / AC-4 · 360×720 手机端发言态：无横滚、讨论流可见、新手引导可见且不代填、菜单可点', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+
+    await waitForMyTurn(page);
+    await dismissResultModal(page);
+    // 若此时仍有语音队列在播，先点完队列，确认发言框与新手引导完整出现。
+    for (let hop = 0; hop < 12; hop += 1) {
+      const nextBtn = page.getByRole('button', { name: '下一条' });
+      if ((await nextBtn.count()) === 0) break;
+      await nextBtn
+        .first()
+        .click({ timeout: 1_000 })
+        .catch(() => undefined);
+    }
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    const feedRect = await page.locator('.feed').boundingBox();
+    expect(feedRect).not.toBeNull();
+    expect(feedRect?.height ?? 0).toBeGreaterThan(100);
+
+    const hint = page.locator('#speech-hint');
+    await expect(hint).toBeVisible({ timeout: 10_000 });
+    const hintDisplay = await hint.evaluate((el) => getComputedStyle(el).display);
+    expect(hintDisplay).not.toBe('none');
+    await expect(page.getByLabel('你的发言')).toHaveValue('');
+
+    const menuButton = page.getByRole('button', { name: '菜单（ESC）' });
+    await menuButton.scrollIntoViewIfNeeded();
+    await expect(menuButton).toBeVisible();
+    await menuButton.click();
+    await expect(page.getByRole('dialog', { name: '游戏菜单' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  test('AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口内不被裁切', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+    await waitForMyTurn(page);
+    await dismissResultModal(page);
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 1100, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const menuButton = page.getByRole('button', { name: '菜单（ESC）' });
+      const box = await menuButton.boundingBox();
+      expect(box, `${viewport.width}×${viewport.height} 找不到菜单按钮`).not.toBeNull();
+      expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(viewport.height);
+    }
+  });
 });
 
 test.describe('猎人出局（回归：曾经卡死）', () => {

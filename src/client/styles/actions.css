@@ -1,0 +1,153 @@
+/*
+ * 操作与辅助面板：投票、开枪、夜间行动、警长、公开事件、记事板与真相视图（RFC-032 / STYLE-6）。
+ */
+
+.vote,
+.panel,
+.notepad,
+.spectator,
+.truth,
+.shoot,
+.night,
+.sheriff {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  min-width: 0;
+  box-shadow: var(--shadow-card);
+  transition: var(--transition-theme);
+}
+
+.vote__list,
+.order__list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vote__hint,
+.shoot__hint,
+.night__hint,
+.sheriff__hint,
+.spectator__notice {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.shoot__buttons,
+.night__buttons,
+.night__chat,
+.sheriff__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.night__chat-log {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.app__footer .night {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.app__footer .night__hint {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.app__footer .night__chat {
+  display: flex;
+  flex: 1 1 240px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app__footer .night__input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  padding: 6px 12px;
+}
+
+.sheriff__status {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.sheriff__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.sheriff__facts div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sheriff__facts dt {
+  color: var(--muted);
+}
+
+.sheriff__facts dd {
+  margin: 0;
+}
+
+.panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 36dvh;
+  overflow-y: auto;
+}
+
+.panel__item {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.panel__jump {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.panel__text {
+  color: var(--muted);
+}
+
+.truth ul {
+  margin: 0;
+  padding-left: 18px;
+}

@@ -1,0 +1,279 @@
+import { isSpeechEvent } from '@shared/events';
+import type { ProjectedContext } from '@shared/project';
+import { ROLE_LABELS } from '@shared/terms';
+
+import type { SpeechLine } from './components/SpeechFeed';
+import { buildBoard, isSheriffElectionPhase } from './game-state';
+import type { StreamState } from './use-stream';
+
+export interface SpeechCopy {
+  heading: string;
+  hint: string;
+  submitLabel: string;
+  skipLabel: string;
+}
+
+/** 竞选 / PK / 归票复用同一个输入框，只换文案（RFC-022 §7）。 */
+export function speechCopyFor(phase: string): SpeechCopy {
+  switch (phase) {
+    case 'DAY_SHERIFF_SPEECH':
+      return {
+        heading: '竞选发言',
+        hint: '你是警上候选人：说说你为什么适合当警长，以及你打算怎么带队。',
+        submitLabel: '发言',
+        skipLabel: '跳过',
+      };
+    case 'DAY_SHERIFF_PK':
+      return {
+        heading: 'PK 发言',
+        hint: '平票了：再说一轮，争取警下的票。',
+        submitLabel: '发言',
+        skipLabel: '跳过',
+      };
+    case 'DAY_SHERIFF_FINAL_SPEECH':
+      return {
+        heading: '警长归票发言',
+        hint: '所有人都说完了。这是你额外的一次归票发言，说完就进入投票。',
+        submitLabel: '归票发言',
+        skipLabel: '跳过',
+      };
+    case 'DAY_LAST_WORDS':
+      return {
+        heading: '遗言',
+        hint: '你已经出局。这是你最后一段公开发言：可以留下判断、提醒或怀疑对象。',
+        submitLabel: '发表遗言',
+        skipLabel: '跳过',
+      };
+    default:
+      return {
+        heading: '你的发言',
+        hint: '可以说说：你怀疑谁、为什么；你相信谁、为什么。',
+        submitLabel: '发言',
+        skipLabel: '过',
+      };
+  }
+}
+
+/** 狼队白天可翻牌的相位清单（RFC-022 §2.2）；归票阶段引擎只收发言。 */
+export function canSelfExpose(phase: string): boolean {
+  return (
+    phase === 'DAY_SPEECH' ||
+    phase === 'DAY_PK_SPEECH' ||
+    phase === 'DAY_VOTE' ||
+    isSheriffElectionPhase(phase)
+  );
+}
+
+/**
+ * 当前这一轮狼队事件（RUL-13）。
+ *
+ * 唱票（`WOLF_VOTE_REVEALED`）或刀口落定（`WOLF_KILL_CHOSEN`）会开启新一轮，
+ * 跨夜与跨轮必须重置，否则界面会混入上一轮票型。
+ */
+export function currentNightWolfEvents<T extends { type: string; payload: unknown }>(
+  events: T[],
+): T[] {
+  let start = 0;
+  events.forEach((event, index) => {
+    if (event.type === 'WOLF_VOTE_REVEALED' || event.type === 'WOLF_KILL_CHOSEN') {
+      start = index + 1;
+    }
+  });
+  return events.slice(start);
+}
+
+export function currentWolfVotes(
+  events: { type: string; payload: unknown }[],
+): { seat: number; target: number | 'abstain'; confirmed: boolean }[] {
+  const votes = new Map<number, { seat: number; target: number | 'abstain'; confirmed: boolean }>();
+  for (const event of currentNightWolfEvents(events)) {
+    if (event.type === 'WOLF_VOTE_CAST') {
+      const payload = event.payload as {
+        seat: number;
+        target: number | 'abstain';
+        confirmed: boolean;
+      };
+      votes.set(payload.seat, payload);
+    }
+    if (event.type === 'WOLF_VOTE_CONFIRMED') {
+      const payload = event.payload as { seat: number };
+      const existing = votes.get(payload.seat);
+      if (existing !== undefined) votes.set(payload.seat, { ...existing, confirmed: true });
+    }
+  }
+  return [...votes.values()];
+}
+
+export function buildEventTimes(safeView: ProjectedContext | null): Map<number, string> {
+  if (safeView === null) return new Map<number, string>();
+  const times = new Map<number, string>();
+  const all = [...safeView.publicEvents, ...safeView.privateEvents].sort((a, b) => a.seq - b.seq);
+  let day = 1;
+  let night = 1;
+  let current = `第 ${night} 夜`;
+  for (const event of all) {
+    if (event.type === 'GAME_STARTED') {
+      day = 1;
+      night = 1;
+      current = `第 ${night} 夜`;
+    } else if (event.type === 'NIGHT_STARTED') {
+      night += 1;
+      current = `第 ${night} 夜`;
+    } else if (event.type === 'DAY_STARTED') {
+      day = (event.payload as { day?: number }).day ?? day;
+      current = `第 ${day} 天`;
+    }
+    if (event.type.startsWith('SHERIFF')) current = `第 ${day} 天`;
+    times.set(event.seq, current);
+  }
+  return times;
+}
+
+export function buildSpeechLines(
+  safeView: ProjectedContext | null,
+  eventTimes: Map<number, string>,
+  stream: StreamState,
+): SpeechLine[] {
+  if (safeView === null) return [];
+  const degradedSeqs = new Set<number>();
+  safeView.publicEvents.forEach((event, index) => {
+    if (event.type !== 'DEGRADED') return;
+    const payload = event.payload as { seat?: number; fallbackText?: string };
+    if (payload.seat === undefined || payload.fallbackText === undefined) return;
+    for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
+      const candidate = safeView.publicEvents[earlier];
+      if (candidate === undefined || !isSpeechEvent(candidate)) continue;
+      const speech = candidate.payload as { seat?: number; text?: string };
+      if (speech.seat === payload.seat && speech.text === payload.fallbackText) {
+        degradedSeqs.add(candidate.seq);
+        break;
+      }
+    }
+  });
+  const committed = safeView.publicEvents
+    .filter(
+      (event) =>
+        event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
+    )
+    .map((event) => {
+      const payload = event.payload as { seat: number; text: string };
+      const when = eventTimes.get(event.seq);
+      return {
+        id: event.seq,
+        seat: payload.seat,
+        text: payload.text,
+        ...(when === undefined ? {} : { when }),
+        ...(event.type === 'SHERIFF_SPEECH'
+          ? { tag: '竞选发言' }
+          : event.type === 'LAST_WORDS'
+            ? { tag: '遗言' }
+            : {}),
+        ...(degradedSeqs.has(event.seq) ? { degraded: true } : {}),
+      };
+    })
+    .filter((line, index, list) => {
+      const previous = list[index - 1];
+      return previous === undefined || previous.seat !== line.seat || previous.text !== line.text;
+    });
+  const liveText =
+    stream.phase === 'degraded'
+      ? stream.fallbackText
+      : stream.phase === 'speaking' || stream.phase === 'done'
+        ? stream.text
+        : null;
+  if (liveText === null) return committed;
+  const liveLine: SpeechLine = {
+    id: 1_000_000,
+    seat: stream.seat ?? 0,
+    text: liveText,
+    ...(stream.phase === 'degraded' ? { degraded: true } : {}),
+  };
+  const matchesLive = (line: SpeechLine) =>
+    line.seat === liveLine.seat && line.text === liveLine.text;
+  if (committed.some(matchesLive)) {
+    return liveLine.degraded === true
+      ? committed.map((line) => (matchesLive(line) ? { ...line, degraded: true } : line))
+      : committed;
+  }
+  return [...committed, liveLine];
+}
+
+export function buildWolfLines(
+  safeView: ProjectedContext | null,
+  eventTimes: Map<number, string>,
+): SpeechLine[] {
+  if (safeView === null || safeView.self.role !== 'wolf') return [];
+  return safeView.privateEvents
+    .filter((event) => event.type === 'WOLF_CHAT_POSTED')
+    .map((event) => {
+      const payload = event.payload as { seat: number; text: string };
+      return {
+        id: event.seq,
+        seat: payload.seat,
+        text: payload.text,
+        when: eventTimes.get(event.seq) ?? '',
+        tag: '狼队讨论',
+      };
+    });
+}
+
+/** 没有台词时也告诉玩家当前阶段与行动方。 */
+export function phaseHintOf(ctx: ProjectedContext, board: ReturnType<typeof buildBoard>): string {
+  const day = `第 ${ctx.day} 天`;
+  const night = `第 ${ctx.day} 夜`;
+  if (ctx.phase === 'NIGHT') {
+    switch (ctx.pending) {
+      case 'chat':
+        return `${night} · 狼队正在讨论今晚行动。`;
+      case 'kill':
+      case 'wolf-vote':
+      case 'wolf-runoff':
+        return `${night} · 狼队正在选择袭击目标。`;
+      case 'check':
+        return `${night} · ${ROLE_LABELS.seer}正在查验一名玩家的身份。`;
+      case 'witch':
+        return `${night} · ${ROLE_LABELS.witch}正在决定是否用药。`;
+      case 'shoot':
+        return `${night} · ${ROLE_LABELS.hunter}正在决定是否开枪。`;
+      default:
+        return `${night} · 夜间行动正在结算。`;
+    }
+  }
+  switch (ctx.phase) {
+    case 'NIGHT_WOLF_CHAT':
+      return `${night} · 狼队正在讨论今晚行动。`;
+    case 'NIGHT_WOLVES':
+    case 'NIGHT_WOLF_RUNOFF':
+      return `${night} · 狼队正在投票选择袭击目标。`;
+    case 'NIGHT_SEER':
+      return `${night} · ${ROLE_LABELS.seer}正在查验一名玩家的身份。`;
+    case 'NIGHT_WITCH':
+      return `${night} · ${ROLE_LABELS.witch}正在决定是否用药。`;
+    case 'NIGHT_HUNTER_SHOOT':
+      return `${night} · ${ROLE_LABELS.hunter}正在决定是否开枪。`;
+    case 'NIGHT_RESOLVE':
+      return `${night} · 夜间行动正在结算。`;
+    case 'DAY_ANNOUNCE':
+      return `${day} · 正在公布昨夜死讯。`;
+    case 'DAY_SHERIFF_SIGNUP':
+    case 'DAY_SHERIFF_SPEECH':
+    case 'DAY_SHERIFF_WITHDRAW':
+    case 'DAY_SHERIFF_VOTE':
+    case 'DAY_SHERIFF_RUNOFF':
+      return `${day} · 警长竞选正在进行。`;
+    case 'DAY_SPEECH':
+    case 'DAY_PK_SPEECH':
+      return board.speakingSeat === null
+        ? `${day} · 正在轮流发言。`
+        : `${day} · ${board.speakingSeat} 号正在发言。`;
+    case 'DAY_VOTE':
+    case 'DAY_VOTE_RUNOFF':
+      return `${day} · 正在投票决定本轮出局者。`;
+    case 'DAY_LAST_WORDS':
+      return `${day} · 出局玩家正在发表遗言。`;
+    case 'FINISHED':
+      return '本局已经结束。';
+    default:
+      return `${day} · 等待下一步行动。`;
+  }
+}

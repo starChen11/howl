@@ -88,11 +88,6 @@ export function VoiceStage({
   }, [announcements]);
 
   useEffect(() => {
-    console.log(
-      '[voice] state',
-      current?.seq,
-      queue.map((item) => item.seq),
-    );
     if (current === null && queue.length > 0) {
       const [next, ...rest] = queue;
       setQueue(rest);
@@ -321,6 +316,7 @@ export function VoiceStage({
         }
         if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
           event.preventDefault();
+          event.stopPropagation();
           advance();
         }
       }}

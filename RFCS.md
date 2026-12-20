@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.270 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
+> 版本 v2.271 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -70,7 +70,7 @@
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
-| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Not started |
+| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Implemented |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Not started |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Not started |
 
@@ -2053,6 +2053,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | v2.271 | RFC-032 实现完成（Status → `Implemented`，待独立评审；分支 `rfc/032-anime-moe-theme-and-ux-fixes`）：樱奶柔光/星穹黛紫双态萌系视觉体系（双态全过 WCAG AA ≥ 4.62:1）、9 份 CSS 模块与 `App.tsx` 5 模块拆分（全员 ≤ 400 行）、全部 P0/P1 交互缺陷修复（360×720 讨论区可见可滚、桌面端不裁切菜单、新手引导恢复、AI 思考气泡、狼票权威计时/全局高亮/准备门槛刷新恢复、语音停止录音、`Escape` 优先级、菜单跳转关菜单、拷问提问者标签、首页屠边/屠城开关与 SVG 徽标、清理死文件与 `:has()`）；同步 `TEST-STRATEGY.md` v1.53 |
 | 2026-12-20 | v2.270 | 按 `changes/CHANGE-REQUEST-029.md`（用户接受 C1 / C2 / C3）新增 `RFC-032`（F66，Medium）、`RFC-033`（F67，High）、`RFC-034`（F68，Medium），状态均 `Not started`；同步 PRD v0.18（FR-51~53 / D63）、FEATURES v1.12（F66~68，合计 68）、TEST-STRATEGY v1.52（新增 3 节）及 `RFC-012/013/014` 演进备注；未改代码与 `reviews/`；详见 §8.148 |
 | 2026-12-18 | v2.269 | CR-028 窄复核（RFC-027 Round 10 / RFC-029 Round 4 / RFC-030 Round 4 / RFC-031 Round 3，Status → `Reviewed`）：只复核 `2fa6857..38cb559`；门禁 typecheck / lint / format:check / build exit 0，unit+client 138 / 1373、meta 8 / 43、定向 7 files 61、e2e 3 passed（35.1s）、trace-check 0 FAIL / 15 WARN；`services/voice` 32KiB，`audio/`+`voice-pack/` 摘要未变；8 个探针打红，P9 显示 postmortem 坏包 503 分支无测试（非阻塞 N-CR028-1）、RFC-029 §3.2 旧 CosyVoice 表述残留（N-CR028-2）；详见 §8.147 |
 | 2026-12-18 | v2.268 | CR-028 删除本地 TTS：sidecar/模型/venv/参考音频、旧 12 档人格声线、`VOLC_TTS_VOICE_ID` 单声线与本地环境变量/脚本清空，`services/voice` 约 3.6GB → 32KiB；`voiceTts` 要求 key + 10 条声线 + 声线包，否则 503 浏览器回退；PRD v0.17（D62）/ FEATURES v1.11 / RULES v1.19 / TEST-STRATEGY v1.51；RFC-027 / 029 / 030 / 031 → Implemented（待复核）；详见 §8.146 |
