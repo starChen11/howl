@@ -11,10 +11,12 @@ import { playSfx, readSfxEnabled, writeSfxEnabled, type SfxKind } from './audio/
  * - 静音（voiceOn === false）或关闭「界面音效」时静默不发声。
  */
 export function useGameSfx({
+  gameId,
   theme,
   display,
   voiceOn,
 }: {
+  gameId?: string;
   theme: 'day' | 'night';
   display: ProjectedContext | null;
   voiceOn: boolean;
@@ -23,6 +25,13 @@ export function useGameSfx({
   const prevTheme = useRef<'day' | 'night' | null>(null);
   const prevPhase = useRef<string | null>(null);
   const lastShotSeq = useRef<number>(0);
+
+  // 切换新对局时复位内部状态引用，避免沿用上一局 seq / theme
+  useEffect(() => {
+    prevTheme.current = null;
+    prevPhase.current = null;
+    lastShotSeq.current = 0;
+  }, [gameId]);
 
   const setSfxOn = useCallback((enabled: boolean) => {
     setSfxOnState(enabled);
@@ -61,7 +70,11 @@ export function useGameSfx({
       .reverse()
       .find((event) => event.type === 'HUNTER_SHOOT');
     if (latestShot !== undefined && latestShot.seq > lastShotSeq.current) {
-      if (lastShotSeq.current !== 0) trigger('hunterShot');
+      const payload = latestShot.payload as { target?: number | null } | undefined;
+      // 仅实际开枪命中具体席位时响枪；放弃开枪（target: null）不播枪声
+      if (lastShotSeq.current !== 0 && typeof payload?.target === 'number') {
+        trigger('hunterShot');
+      }
       lastShotSeq.current = latestShot.seq;
     } else if (lastShotSeq.current === 0 && display.publicEvents.length > 0) {
       lastShotSeq.current = display.publicEvents[display.publicEvents.length - 1]?.seq ?? 0;
@@ -69,4 +82,9 @@ export function useGameSfx({
   }, [display, trigger]);
 
   return { sfxOn, setSfxOn, triggerSfx: trigger };
+}
+
+/** 判定提交动作是否应触发投票/确认落子微音效（发言与狼队聊天不触发）。 */
+export function shouldPlayActionTap(action: Record<string, unknown>): boolean {
+  return action['type'] !== 'SPEECH' && action['type'] !== 'WOLF_CHAT';
 }

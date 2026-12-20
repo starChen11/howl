@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 import type { ProjectedContext } from '@shared/project';
@@ -8,15 +8,12 @@ import { ROLE_LABELS } from '@shared/terms';
 import { assignCharacters, characterForSeat } from '../characters/roster';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import { CurtainCall } from '../components/CurtainCall';
-import { PerspectiveFilter } from '../components/PerspectiveFilter';
 import type { PostmortemEntry } from '../components/PostmortemPanel';
 import type { PostmortemVoiceAudio } from '../components/postmortem-voice';
-import { ReplayDrawer } from '../components/ReplayDrawer';
+import { ReplayDrawer, ReplayDrawerContent } from '../components/ReplayDrawer';
 import { ReplayInspector } from '../components/ReplayInspector';
 import { ReplayPostmortemBar } from '../components/ReplayPostmortemBar';
-import { ThoughtCard } from '../components/ThoughtCard';
 import { Timeline } from '../components/Timeline';
-import { formatPerspectiveEvent, whenLabel } from '../replay-helpers';
 
 type Panel = 'seats' | 'perspective' | 'thoughts' | null;
 
@@ -60,6 +57,7 @@ export function ReplayPage({
   const [panel, setPanel] = useState<Panel>(null);
   const [mobileTab, setMobileTab] = useState<'timeline' | 'compare'>('timeline');
   const [seedCopied, setSeedCopied] = useState(false);
+  const seedTimerRef = useRef<number | null>(null);
   const [postmortemStarted, setPostmortemStarted] = useState(false);
   const [postmortemVisible, setPostmortemVisible] = useState(false);
   const [postmortemEntries, setPostmortemEntries] = useState<PostmortemEntry[]>([]);
@@ -82,13 +80,24 @@ export function ReplayPage({
       return;
     }
     let cancelled = false;
-    void loadPerspective(selected, activeSeq).then((value) => {
-      if (!cancelled) setPerspective(value);
-    });
+    void loadPerspective(selected, activeSeq)
+      .then((value) => {
+        if (!cancelled) setPerspective(value);
+      })
+      .catch(() => {
+        if (!cancelled) setPerspective(null);
+      });
     return () => {
       cancelled = true;
     };
   }, [activeSeq, loadPerspective, selected]);
+
+  useEffect(
+    () => () => {
+      if (seedTimerRef.current !== null) window.clearTimeout(seedTimerRef.current);
+    },
+    [],
+  );
 
   const thoughts = useMemo(
     () =>
@@ -106,11 +115,18 @@ export function ReplayPage({
 
   const copySeed = () => {
     const text = String(snapshot.seed);
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText !== undefined) {
-      void navigator.clipboard.writeText(text).catch(() => undefined);
-    }
-    setSeedCopied(true);
-    window.setTimeout(() => setSeedCopied(false), 1_500);
+    if (typeof navigator === 'undefined' || navigator.clipboard?.writeText === undefined) return;
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setSeedCopied(true);
+        if (seedTimerRef.current !== null) window.clearTimeout(seedTimerRef.current);
+        seedTimerRef.current = window.setTimeout(() => {
+          setSeedCopied(false);
+          seedTimerRef.current = null;
+        }, 1_500);
+      })
+      .catch(() => undefined);
   };
 
   const drawerTitle = panel === 'seats' ? '身份' : panel === 'perspective' ? '视角' : '推理';
@@ -322,71 +338,19 @@ export function ReplayPage({
       </main>
 
       <ReplayDrawer open={panel !== null} title={drawerTitle} onClose={() => setPanel(null)}>
-        {panel === 'seats' ? (
-          <ul className="replay__drawer-seats">
-            {snapshot.seats.map((seat) => {
-              const profile = characterForSeat(characters, seat.seat);
-              return (
-                <li key={seat.seat} className="replay__drawer-seat-row">
-                  <CharacterAvatar
-                    seat={seat.seat}
-                    character={profile}
-                    size="xs"
-                    dead={!seat.alive}
-                  />
-                  <span>
-                    {seat.seat} 号：{seat.roleLabel}
-                    {seat.personaLabel === null ? '' : `（${seat.personaLabel}）`}
-                    {seat.alive ? '' : '（已出局）'}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {panel === 'perspective' ? (
-          <>
-            <PerspectiveFilter
-              seats={snapshot.seats}
-              selected={selected}
-              characters={characters}
-              onSelect={setSelected}
-            />
-            {perspective === null ? null : (
-              <section aria-label="抽屉席位视角">
-                <h3>
-                  {perspective.seat} 号在节点 #{perspective.seq} 当时知道什么
-                </h3>
-                <ul>
-                  {perspective.view.publicEvents.map((event) => (
-                    <li key={`pub-${event.seq}`}>公开：{formatPerspectiveEvent(event)}</li>
-                  ))}
-                  {perspective.view.privateEvents.map((event) => (
-                    <li key={`priv-${event.seq}`}>私有：{formatPerspectiveEvent(event)}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
-          </>
-        ) : null}
-        {panel === 'thoughts' ? (
-          <section aria-label="推理">
-            {thoughts.length === 0 ? <p>这一局没有记录到推理。</p> : null}
-            {thoughts.map((thought) => (
-              <button
-                key={`${thought.seq}-${thought.seat}`}
-                type="button"
-                className="thought__jump"
-                onClick={() => {
-                  selectBySeq(thought.seq);
-                  setPanel(null);
-                }}
-              >
-                <ThoughtCard thought={thought} when={whenLabel(thought.seq, snapshot.timeline)} />
-              </button>
-            ))}
-          </section>
-        ) : null}
+        <ReplayDrawerContent
+          panel={panel}
+          snapshot={snapshot}
+          characters={characters}
+          selected={selected}
+          perspective={perspective}
+          thoughts={thoughts}
+          onSelectSeat={setSelected}
+          onJumpThought={(seq) => {
+            selectBySeq(seq);
+            setPanel(null);
+          }}
+        />
       </ReplayDrawer>
     </div>
   );

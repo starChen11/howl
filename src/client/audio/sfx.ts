@@ -188,11 +188,15 @@ export function playSfx(kind: SfxKind, options?: { enabled?: boolean; muted?: bo
   const ctx = resolveAudioContext();
   if (ctx === null) return false;
   try {
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      const maybePromise = ctx.resume();
-      if (maybePromise !== undefined && typeof maybePromise.catch === 'function') {
-        void maybePromise.catch(() => undefined);
+    if (ctx.state === 'suspended') {
+      if (typeof ctx.resume === 'function') {
+        const maybePromise = ctx.resume();
+        if (maybePromise !== undefined && typeof maybePromise.catch === 'function') {
+          void maybePromise.catch(() => undefined);
+        }
       }
+      // 尚未解封时跳过本次调度，避免自动播放解封瞬间集中补放积压音效
+      return false;
     }
     synthesize(ctx, kind);
     return true;

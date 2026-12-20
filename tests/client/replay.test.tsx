@@ -8,6 +8,7 @@ import { PostmortemResult } from '@client/components/PostmortemStages';
 import { ThoughtCard } from '@client/components/ThoughtCard';
 import { Timeline } from '@client/components/Timeline';
 import { ReplayPage } from '@client/pages/ReplayPage';
+import { pairThoughtForEntry, speechForThought } from '@client/replay-helpers';
 import type { ReplaySnapshot } from '@shared/replay';
 
 /**
@@ -95,6 +96,88 @@ describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs �
     expect(within(timeline).getByRole('group', { name: '本轮票型汇总' }).textContent).toContain(
       '2.5 票（原始 2）',
     );
+  });
+
+  it('B2 回归锁：按真实 seq 偏移配对发言内心 OS，降级发言绝不误配投票推理，投票卡不混入无关发言', async () => {
+    const speechEntry = {
+      seq: 10,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '1 号发言：我站边真预言家。',
+    };
+    const degradedSpeechEntry = {
+      seq: 12,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '3 号发言：先听大家说说。',
+    };
+    const speechThought = {
+      seq: 11,
+      seat: 1,
+      kind: 'speech' as const,
+      reason: '正常发言偏移 +1 应配对',
+      chose: '',
+    };
+    const voteThought = {
+      seq: 15,
+      seat: 3,
+      kind: 'vote' as const,
+      reason: '投票理由绝不可配给降级发言',
+      chose: '投 1 号',
+    };
+    const realistic: ReplaySnapshot = {
+      ...snapshot,
+      timeline: [
+        speechEntry,
+        degradedSpeechEntry,
+        { seq: 14, day: 1, phase: 'DAY_VOTE', text: '3 号投 1 号' },
+      ],
+      thoughts: [speechThought, voteThought],
+      degraded: [12],
+    };
+
+    // 正常发言（seq=10）与后落 AI_THOUGHT（seq=11）双向匹配
+    expect(pairThoughtForEntry(speechEntry, realistic.thoughts, realistic.timeline)?.seq).toBe(11);
+    expect(speechForThought(speechThought, realistic.timeline)).toBe('我站边真预言家。');
+
+    // 降级发言（seq=12）后面紧跟同席位投票推理（seq=15）：绝不跨阶段错配
+    expect(
+      pairThoughtForEntry(degradedSpeechEntry, realistic.thoughts, realistic.timeline),
+    ).toBeNull();
+    // 投票推理卡绝不把 seq=12 的发言错配成嘴上台词
+    expect(speechForThought(voteThought, realistic.timeline)).toBeNull();
+
+    // 组件层验证：点击降级发言节点时主对照卡显示无匹配内心 OS，且投票卡片不带「嘴上发言：先听大家说说。」
+    const user = userEvent.setup();
+    const failingPerspective = vi.fn(async () => {
+      throw new Error('network error');
+    });
+    render(
+      <ReplayPage
+        snapshot={realistic}
+        onRestart={() => undefined}
+        loadPerspective={failingPerspective}
+        initialCurtainOpen={false}
+      />,
+    );
+    const timeline = screen.getByRole('region', { name: '复盘时间线' });
+    await user.click(within(timeline).getByRole('button', { name: '3 号发言：先听大家说说。' }));
+
+    const compare = screen.getByRole('region', { name: '发言与内心 OS 对照' });
+    expect(
+      within(compare).getByText('该节点无 AI 内心独白（真人回合或公开系统事件）。'),
+    ).toBeTruthy();
+    const cards = compare.querySelectorAll('.os-compare');
+    const voteCard = [...cards].find((el) =>
+      el.textContent?.includes('投票理由绝不可配给降级发言'),
+    );
+    expect(voteCard).toBeTruthy();
+    expect(voteCard?.textContent).not.toContain('先听大家说说');
+
+    // 顺带锁 N6：loadPerspective 抛错时静默回落，不产生未处理拒绝
+    await user.click(within(compare).getByRole('button', { name: '视角 1号' }));
+    await waitFor(() => expect(failingPerspective).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: '席位视角' })).toBeNull();
   });
 
   it('显示结果、胜负条件与可复制种子按钮', () => {
@@ -308,6 +391,10 @@ describe('AC-7 / AC-8 / AC-14 / RFC-034 AC-6 · 降级、用量、再来一局�
     expect(rows).toHaveLength(3);
     expect(rows[0]?.textContent).toContain('2号');
     expect(rows[0]?.textContent).toContain('3 票');
+    expect(rows[1]?.textContent).toContain('3号');
+    expect(rows[1]?.textContent).toContain('1 票');
+    expect(rows[2]?.textContent).toContain('5号');
+    expect(rows[2]?.textContent).toContain('1 票');
   });
 
   it('独立 Timeline 与 ThoughtCard 保持既有契约', () => {

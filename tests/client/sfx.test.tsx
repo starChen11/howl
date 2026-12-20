@@ -11,7 +11,7 @@ import {
   writeSfxEnabled,
 } from '@client/audio/sfx';
 import { GameMenu } from '@client/components/GameMenu';
-import { useGameSfx } from '@client/use-game-sfx';
+import { shouldPlayActionTap, useGameSfx } from '@client/use-game-sfx';
 import type { ProjectedContext } from '@shared/project';
 
 /**
@@ -24,6 +24,10 @@ function createFakeAudioContextClass({
 } = {}) {
   const oscillators: {
     type: string;
+    frequency: {
+      setValueAtTime: ReturnType<typeof vi.fn>;
+      exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
+    };
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
   }[] = [];
@@ -95,11 +99,11 @@ describe('RFC-034 AC-8 · Web Audio 轻音效合成与容错', () => {
     }
   });
 
-  it('无 AudioContext 或 resume() 被拒时静默降级不抛错', async () => {
+  it('无 AudioContext 或 suspended / resume() 被拒时静默降级不抛错且不积压合成', async () => {
     expect(() => playSfx('dayBell')).not.toThrow();
     expect(playSfx('dayBell')).toBe(false);
 
-    const { FakeAudioContext, resume } = createFakeAudioContextClass({
+    const { FakeAudioContext, oscillators, resume } = createFakeAudioContextClass({
       initialState: 'suspended',
       rejectResume: true,
     });
@@ -108,7 +112,9 @@ describe('RFC-034 AC-8 · Web Audio 轻音效合成与容错', () => {
       value: FakeAudioContext,
     });
     expect(() => playSfx('nightChime')).not.toThrow();
-    expect(resume).toHaveBeenCalledTimes(1);
+    expect(playSfx('nightChime')).toBe(false);
+    expect(resume).toHaveBeenCalled();
+    expect(oscillators).toHaveLength(0);
     await Promise.resolve();
   });
 
@@ -155,7 +161,7 @@ describe('RFC-034 AC-8 · Web Audio 轻音效合成与容错', () => {
     expect(onSfxChange).toHaveBeenCalledWith(false);
   });
 
-  it('useGameSfx 在昼夜切换、开枪与终局自动发声，关闭开关或静音后 0 次播放', async () => {
+  it('useGameSfx 独立锁住入夜风铃、天亮清钟、实枪/空枪开枪、终局翻牌、换局复位与静音门控', async () => {
     const user = userEvent.setup();
     const { FakeAudioContext, oscillators } = createFakeAudioContextClass();
     Object.defineProperty(globalThis, 'AudioContext', {
@@ -164,84 +170,135 @@ describe('RFC-034 AC-8 · Web Audio 轻音效合成与容错', () => {
     });
 
     function Harness({
+      gameId = 'g1',
       theme,
       phase,
       voiceOn,
       publicEvents = [],
     }: {
+      gameId?: string;
       theme: 'day' | 'night';
       phase: string;
       voiceOn: boolean;
       publicEvents?: { seq: number; type: string; visibleTo: 'public'; payload: unknown }[];
     }) {
       const display = { phase, publicEvents } as unknown as ProjectedContext;
-      const { sfxOn, setSfxOn } = useGameSfx({ theme, display, voiceOn });
+      const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ gameId, theme, display, voiceOn });
       return (
-        <button type="button" onClick={() => setSfxOn(!sfxOn)}>
-          {sfxOn ? 'sfx-on' : 'sfx-off'}
-        </button>
+        <>
+          <button type="button" onClick={() => setSfxOn(!sfxOn)}>
+            {sfxOn ? 'sfx-on' : 'sfx-off'}
+          </button>
+          <button type="button" onClick={() => triggerSfx('voteTap')}>
+            tap
+          </button>
+        </>
       );
     }
 
+    const baseEvents = [{ seq: 1, type: 'DAY_STARTED', visibleTo: 'public' as const, payload: {} }];
     const { rerender } = render(
+      <Harness theme="day" phase="DAY_SPEECH" voiceOn publicEvents={baseEvents} />,
+    );
+    expect(oscillators).toHaveLength(0);
+
+    // 1) 白天 → 黑夜：触发 nightChime（880 Hz 起始）
+    rerender(<Harness theme="night" phase="NIGHT" voiceOn publicEvents={baseEvents} />);
+    const afterNight = oscillators.length;
+    expect(afterNight).toBe(2);
+    expect(oscillators[0]?.frequency.setValueAtTime).toHaveBeenCalledWith(880, expect.any(Number));
+
+    // 2) 黑夜 → 白天（N2 独立锁 P16）：触发 dayBell（587 Hz 起始，区别于 nightChime 的 880 Hz）
+    rerender(<Harness theme="day" phase="DAY_SPEECH" voiceOn publicEvents={baseEvents} />);
+    const afterDay = oscillators.length;
+    expect(afterDay).toBe(afterNight + 2);
+    expect(oscillators[afterNight]?.type).toBe('sine');
+    expect(oscillators[afterNight]?.frequency.setValueAtTime).toHaveBeenCalledWith(
+      587,
+      expect.any(Number),
+    );
+
+    // 3) 猎人放弃开枪（N1 target: null）：绝不播放枪声
+    rerender(
       <Harness
         theme="day"
         phase="DAY_SPEECH"
         voiceOn
-        publicEvents={[{ seq: 1, type: 'DAY_STARTED', visibleTo: 'public', payload: {} }]}
+        publicEvents={[
+          ...baseEvents,
+          { seq: 4, type: 'HUNTER_SHOOT', visibleTo: 'public', payload: { target: null } },
+        ]}
       />,
     );
-    expect(oscillators).toHaveLength(0);
+    expect(oscillators).toHaveLength(afterDay);
 
-    // 白天切黑夜触发 nightChime
+    // 4) 猎人实枪命中（target: 3）：触发 hunterShot（sawtooth 260 Hz）
     rerender(
       <Harness
-        theme="night"
-        phase="NIGHT"
+        theme="day"
+        phase="DAY_SPEECH"
         voiceOn
-        publicEvents={[{ seq: 1, type: 'DAY_STARTED', visibleTo: 'public', payload: {} }]}
+        publicEvents={[
+          ...baseEvents,
+          { seq: 4, type: 'HUNTER_SHOOT', visibleTo: 'public', payload: { target: null } },
+          { seq: 5, type: 'HUNTER_SHOOT', visibleTo: 'public', payload: { target: 3 } },
+        ]}
       />,
     );
-    const afterNight = oscillators.length;
-    expect(afterNight).toBeGreaterThan(0);
+    const afterShot = oscillators.length;
+    expect(afterShot).toBe(afterDay + 2);
+    expect(oscillators[afterDay]?.type).toBe('sawtooth');
 
-    // 公开开枪触发 hunterShot，终局触发 cardFlip
+    // 5) 独立切入 FINISHED（N2 独立锁 P15）：触发 cardFlip（triangle 587 Hz）
     rerender(
       <Harness
         theme="day"
         phase="FINISHED"
         voiceOn
         publicEvents={[
-          { seq: 1, type: 'DAY_STARTED', visibleTo: 'public', payload: {} },
-          { seq: 5, type: 'HUNTER_SHOOT', visibleTo: 'public', payload: {} },
+          ...baseEvents,
+          { seq: 4, type: 'HUNTER_SHOOT', visibleTo: 'public', payload: { target: null } },
+          { seq: 5, type: 'HUNTER_SHOOT', visibleTo: 'public', payload: { target: 3 } },
         ]}
       />,
     );
-    const afterFinished = oscillators.length;
-    expect(afterFinished).toBeGreaterThan(afterNight + 1);
+    const afterCardFlip = oscillators.length;
+    expect(afterCardFlip).toBe(afterShot + 2);
+    expect(oscillators[afterShot]?.type).toBe('triangle');
+    expect(oscillators[afterShot]?.frequency.setValueAtTime).toHaveBeenCalledWith(
+      587,
+      expect.any(Number),
+    );
 
-    // 关闭「界面音效」后再次昼夜切换：0 次新增振荡器
+    // 6) voteTap 手动触发（triangle 520 Hz）与动作落子判断
+    expect(shouldPlayActionTap({ type: 'VOTE', target: 2 })).toBe(true);
+    expect(shouldPlayActionTap({ type: 'SEER_CHECK', target: 3 })).toBe(true);
+    expect(shouldPlayActionTap({ type: 'SPEECH', text: 'hi' })).toBe(false);
+    expect(shouldPlayActionTap({ type: 'WOLF_CHAT', text: 'hi' })).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'tap' }));
+    const afterTap = oscillators.length;
+    expect(afterTap).toBe(afterCardFlip + 1);
+    expect(oscillators[afterCardFlip]?.frequency.setValueAtTime).toHaveBeenCalledWith(
+      520,
+      expect.any(Number),
+    );
+
+    // 7) 切换新对局 gameId 时复位内部 ref，首帧渲染不误响
+    rerender(<Harness gameId="g2" theme="night" phase="NIGHT" voiceOn publicEvents={baseEvents} />);
+    expect(oscillators).toHaveLength(afterTap);
+
+    // 8) 关闭「界面音效」后再次昼夜切换：0 次新增振荡器
     await user.click(screen.getByRole('button', { name: 'sfx-on' }));
     rerender(
-      <Harness
-        theme="night"
-        phase="NIGHT"
-        voiceOn
-        publicEvents={[{ seq: 1, type: 'DAY_STARTED', visibleTo: 'public', payload: {} }]}
-      />,
+      <Harness gameId="g2" theme="day" phase="DAY_SPEECH" voiceOn publicEvents={baseEvents} />,
     );
-    expect(oscillators).toHaveLength(afterFinished);
+    expect(oscillators).toHaveLength(afterTap);
 
-    // 重新开启但总静音（voiceOn=false）时同样 0 次新增
+    // 9) 重新开启但总静音（voiceOn=false）时同样 0 次新增
     await user.click(screen.getByRole('button', { name: 'sfx-off' }));
     rerender(
-      <Harness
-        theme="day"
-        phase="DAY_SPEECH"
-        voiceOn={false}
-        publicEvents={[{ seq: 1, type: 'DAY_STARTED', visibleTo: 'public', payload: {} }]}
-      />,
+      <Harness gameId="g2" theme="night" phase="NIGHT" voiceOn={false} publicEvents={baseEvents} />,
     );
-    expect(oscillators).toHaveLength(afterFinished);
+    expect(oscillators).toHaveLength(afterTap);
   });
 });

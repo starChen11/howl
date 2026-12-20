@@ -37,7 +37,7 @@ import {
 import { latestKeyResult } from './key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
-import { useGameSfx } from './use-game-sfx';
+import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
 import type { Announcement } from './voice';
 
 export { currentNightWolfEvents };
@@ -91,10 +91,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     [view],
   );
   const theme = safeView !== null && safeView.phase.startsWith('NIGHT') ? 'night' : 'day';
-  const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ theme, display: safeView, voiceOn });
+  const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ gameId, theme, display: safeView, voiceOn });
   const submitWithSfx = useCallback(
     async (action: Record<string, unknown>) => {
-      if (action['type'] !== 'SPEECH' && action['type'] !== 'WOLF_CHAT') triggerSfx('voteTap');
+      if (shouldPlayActionTap(action)) triggerSfx('voteTap');
       await submitAction(action);
     },
     [submitAction, triggerSfx],

@@ -156,7 +156,25 @@ $ E2E_PORT=4286 pnpm exec playwright test tests/e2e/replay.spec.ts --project=chr
 $ E2E_PORT=4285 pnpm exec playwright test tests/e2e/browsers.spec.ts --project=firefox
                                                                   → 2 passed (46.7s)
 $ node scripts/verify-skills.mjs                                  → exit 0 (21 固化技能与 .agents/ 桥接一致)
-$ node scripts/trace-check.mjs .                                  → 0 failure(s), 15 warning(s)
+$ node scripts/trace-check.mjs .                                  → 0 failure(s), 16 warning(s)（Implemented 态含待评审提醒）
 ```
 
 > **Windows 既有环境基线说明（与 RFC-034 无关）**：未过滤运行 `pnpm test` 时，`tests/helpers/source-scan.test.ts:60`（NTFS 与 APFS 目录排序差异，级联影响 `meta/commands.test.ts` 与 `meta/coverage.test.ts`）与 `tests/meta/voice-pack-import.test.ts`（本机无 `py`/`ffmpeg`）属既有基线；`tests/e2e/voice-tts.spec.ts:33`（50ms 静音 WAV 时序）属既有基线，本机未装 WebKit（`unverified`）。以上与 RFC-032 / RFC-033 评审基线一致。
+
+### 6.5 Round 1 阻塞项（B1–B3）与非阻塞项（N1–N8）修复记录（2026-12-21）
+
+| 编号 | 修复内容与回归锁 |
+|---|---|
+| **B1** | `src/client/replay-helpers.ts` 新增 `isFakeSeerClaimThought` 与 `isWolfAccusesWolfThought`，与 `PRD.md:435-436` / `src/engine/annotate.ts:35-59` 保持单一口径（狼仅在声称预言家且给查验时标悍跳/颁悍跳演技；反水查杀支持 `accuses` + `checks` 且排除自指 `target !== seat`），并补齐「最大票王」高光派生；`tests/client/curtain-call.test.tsx` 新增负/正向回归测试（2/2 绿） |
+| **B2** | `src/client/replay-helpers.ts` 收紧 `pairThoughtForEntry`（发言条目严格限定 `thought.kind === 'speech'`、向后对齐 `0 <= thought.seq - entry.seq <= 4` 且不跨越同席位下一条发言）并抽出 `speechForThought`（仅 `kind === 'speech'` 匹配发言）接入 `ReplayInspector.tsx`；`tests/client/replay.test.tsx` 新增真实 `+1` `seq` 偏移、降级发言后接 `vote` 推理与组件层防错配回归锁（11/11 绿） |
+| **B3** | 移除 `curtain.css` `.curtain__card--dead`、`replay.css` `.replay__seat-chip--dead` 与 `roster.css` `.seat-card--dead` 整块 `opacity` 衰减（改为虚线边框 + 仅淡化 `.char-avatar`），保证双态全部文字 ≥ 4.5:1；`tests/client/a11y.test.tsx` 新增容器级 `opacity` 合成对比度回归锁（15/15 绿） |
+| **N1 / N2 / N5 / N6** | `use-game-sfx.ts` 仅在 `HUNTER_SHOOT` `typeof target === 'number'` 时响枪、新增 `gameId` 复位与 `shouldPlayActionTap`；`audio/sfx.ts` 在 `ctx.state === 'suspended'` 时调 `resume()` 并跳过 `synthesize` 返回 `false`；`ReplayPage.tsx` 补 `loadPerspective` `.catch` 与 `copySeed` 定时器清理/成功回调；`ReplayDrawer.tsx` 抽 `ReplayDrawerContent`（同步将 `ReplayPage.tsx` 控在 357 行、将 `formatPerspectiveEvent` 归入 `replay-labels.ts` 使 `replay-helpers.ts` 控在 324 行）并用 ref 持 `onClose` 避免监听抖动；`tests/client/sfx.test.tsx` 拆步独立锁住 `nightChime` / `dayBell` / 空枪与实枪 `hunterShot` / `cardFlip` / `voteTap` / 换局复位 / `suspended`（5/5 绿） |
+| **N3 / N4 / N7 / N8** | `tests/client/a11y.test.tsx` 扩展 `--accent-soft*` 禁配 `var(--accent)` 扫描至全部后代选择器（封堵 `P18`）；`expression.ts` 清理未接线 `isEliminatedAnnouncement`，`expression.test.tsx` 改用显式注入私有字段验证忽略；`replay.test.tsx` 锁住 `PostmortemResult` `rows[1..2]` 并列次序；`TEST-STRATEGY.md` v1.59 同步 `## 3. 总览`（450 AC / 372 行 / 6 人工）与 `## RFC-034` 实测数字 |
+
+Round 1 修复后实跑（2026-12-21，提交前）：
+- `pnpm typecheck` / `pnpm lint` / `pnpm format:check`：全部 exit 0；
+- `vitest --project client`：**34 files / 295 tests passed**；
+- `vitest --project unit tests/server tests/shared tests/engine tests/security`：**110 files / 1109 tests passed**（`no-hardcoded-terms` 3/3、`voice-pack-isolation` 8/8）；
+- `vitest --project meta tests/meta/build.test.ts`：**1 file / 6 tests passed**；
+- `pnpm test:perf`：**3 passed (4.4s; 5 次冷启动 1.1s)**；
+- Chromium 定向 e2e（`replay.spec.ts` + `postmortem.spec.ts` + `voice.spec.ts`）：**3 passed (41.0s)**。

@@ -153,7 +153,12 @@
 }
 
 .replay__seat-chip--dead {
-  opacity: 0.78;
+  border-style: dashed;
+}
+
+.replay__seat-chip--dead .char-avatar {
+  opacity: 0.68;
+  filter: grayscale(0.55);
 }
 
 .replay__seat-chip-text {

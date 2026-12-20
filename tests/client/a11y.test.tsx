@@ -223,8 +223,10 @@ describe('AC-13 / RFC-032 AC-1 · 白天与黑夜双态对比度（WCAG AA）', 
     }
   });
 
-  it('任何使用 --accent-soft* 背景的 CSS 规则都不把前景色设为 --accent（防半透明跌破 AA）', () => {
-    for (const file of allCssFiles()) {
+  it('任何使用 --accent-soft* 背景的 CSS 规则及其后代选择器都不把前景色设为 --accent（防半透明跌破 AA）', () => {
+    const files = allCssFiles();
+    const softSelectors = new Set<string>();
+    for (const file of files) {
       const blocks = file.content.match(/[^{}]+\{[^{}]+\}/g) ?? [];
       for (const rule of blocks) {
         if (!/background(?:-color)?\s*:\s*var\(--accent-soft/.test(rule)) continue;
@@ -232,6 +234,74 @@ describe('AC-13 / RFC-032 AC-1 · 白天与黑夜双态对比度（WCAG AA）', 
           rule,
           `${file.name} 存在 --accent-soft 背景搭配 color: var(--accent)，请改用 --selected-fg 或 --text`,
         ).not.toMatch(/(?:^|[;\s])color\s*:\s*var\(--accent\)/);
+        const header = rule.slice(0, rule.indexOf('{'));
+        for (const sel of header.split(',')) {
+          const trimmed = sel.trim();
+          if (trimmed !== '') softSelectors.add(trimmed);
+        }
+      }
+    }
+    expect(softSelectors.size).toBeGreaterThan(0);
+
+    // 同步检查后代选择器（如 .os-compare__bubble--os .os-compare__label）
+    for (const file of files) {
+      const blocks = file.content.match(/[^{}]+\{[^{}]+\}/g) ?? [];
+      for (const rule of blocks) {
+        const brace = rule.indexOf('{');
+        const body = rule.slice(brace + 1);
+        if (!/(?:^|[;\s])color\s*:\s*var\(--accent\)/.test(body)) continue;
+        const selectors = rule
+          .slice(0, brace)
+          .split(',')
+          .map((s) => s.trim());
+        for (const sel of selectors) {
+          for (const softSel of softSelectors) {
+            expect(
+              sel.startsWith(`${softSel} `) || sel.startsWith(`${softSel}>`),
+              `${file.name} 后代规则 "${sel}" 位于 --accent-soft 容器内却使用 color: var(--accent)`,
+            ).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('RFC-034 B3 回归锁：已出局卡片与席位容器不得因整块 opacity 衰减导致双态文字跌破 AA 4.5:1', () => {
+    const themes = [
+      { name: 'day', block: blockOf(CSS, /:root/) },
+      { name: 'night', block: blockOf(CSS, /\[data-theme=['"]night['"]\]/) },
+    ];
+    const containerRuleRe =
+      /\.(?:curtain__card|replay__seat-chip|seat-card|os-compare|thought|postmortem)[\w-]*$/;
+    for (const file of allCssFiles()) {
+      const blocks = file.content.match(/[^{}]+\{[^{}]+\}/g) ?? [];
+      for (const rule of blocks) {
+        const brace = rule.indexOf('{');
+        const body = rule.slice(brace + 1);
+        const opMatch = /(?:^|[;\s])opacity\s*:\s*(0?\.\d+)/.exec(body);
+        if (opMatch === null) continue;
+        const opacity = Number(opMatch[1]);
+        if (opacity >= 1) continue;
+        const selectors = rule
+          .slice(0, brace)
+          .split(',')
+          .map((s) => s.trim());
+        for (const sel of selectors) {
+          if (!containerRuleRe.test(sel)) continue;
+          for (const theme of themes) {
+            const pageBg = rgbOf(hexVar(theme.block, 'bg'));
+            for (const surfaceName of ['surface', 'surface-2'] as const) {
+              const cardBg = composite(rgbOf(hexVar(theme.block, surfaceName)), opacity, pageBg);
+              for (const fg of ['text', 'muted', 'ok', 'danger', 'gold'] as const) {
+                const effFg = composite(rgbOf(hexVar(theme.block, fg)), opacity, pageBg);
+                expect(
+                  contrastRgb(effFg, cardBg),
+                  `${file.name} ${sel} (opacity: ${opacity}) ${theme.name} --${fg} on --${surfaceName}`,
+                ).toBeGreaterThanOrEqual(4.5);
+              }
+            }
+          }
+        }
       }
     }
   });
@@ -276,6 +346,7 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
       'src/client/audio/sfx.ts',
       'src/client/use-game-sfx.ts',
       'src/client/replay-helpers.ts',
+      'src/client/replay-labels.ts',
       'src/client/components/CharacterAvatar.tsx',
       'src/client/components/CurtainCall.tsx',
       'src/client/components/ReplayDrawer.tsx',

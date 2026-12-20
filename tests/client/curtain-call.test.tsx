@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ReplayPage } from '@client/pages/ReplayPage';
+import { deriveHighlights, detectMilestoneTag } from '@client/replay-helpers';
 import type { ReplaySnapshot } from '@shared/replay';
 
 /**
@@ -157,5 +158,107 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
     expect(curtainCss).toMatch(
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*\.curtain__card[\s\S]*animation:\s*none/,
     );
+  });
+
+  it('B1 回归锁：悍跳严格对齐权威定义（狼跳预言家且给查验），反水查杀支持 accuses 且排除自指', () => {
+    const base = fullNineSeatSnapshot();
+
+    // 1) 狼人仅自称村民或无查验空跳预言家：不得标「悍跳」也不得颁「悍跳演技」
+    const villagerSpeech = {
+      seq: 10,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '2 号发言：我是普通平民。',
+    };
+    const emptySeerSpeech = {
+      seq: 14,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '3 号发言：我是预言家但还没查。',
+    };
+    const fakeVillagerSnap: ReplaySnapshot = {
+      ...base,
+      timeline: [
+        villagerSpeech,
+        emptySeerSpeech,
+        {
+          seq: 18,
+          day: 1,
+          phase: 'DAY_VOTE',
+          text: '1 号投 2 号（1 票），5 号投 2 号（1 票）｜折算票：2 号 2 票（原始 2 票）',
+        },
+      ],
+      thoughts: [
+        {
+          seq: 11,
+          seat: 2,
+          kind: 'speech',
+          reason: '装好人混过去',
+          chose: '',
+          claim: { role: 'villager' },
+        },
+        {
+          seq: 15,
+          seat: 3,
+          kind: 'speech',
+          reason: '嘴上提一句预言家不报查验',
+          chose: '',
+          claim: { role: 'seer', checks: [] },
+        },
+      ],
+    };
+    expect(detectMilestoneTag(villagerSpeech, fakeVillagerSnap)).toBeNull();
+    expect(detectMilestoneTag(emptySeerSpeech, fakeVillagerSnap)).toBeNull();
+    const badges = deriveHighlights(fakeVillagerSnap);
+    expect(badges.some((b) => b.badge.includes('悍跳'))).toBe(false);
+    expect(badges.some((b) => b.badge === '最大票王' && b.seat === 2)).toBe(true);
+
+    // 2) 狼人自指自己为狼：不得误标「反水查杀」
+    const selfAccuseEntry = { seq: 20, day: 1, phase: 'DAY_SPEECH', text: '2 号发言：怀疑自己。' };
+    const selfAccuseSnap: ReplaySnapshot = {
+      ...base,
+      timeline: [selfAccuseEntry],
+      thoughts: [
+        {
+          seq: 21,
+          seat: 2,
+          kind: 'speech',
+          reason: '测试自指边界',
+          chose: '',
+          claim: {
+            role: 'villager',
+            checks: [{ target: 2, result: 'wolf' }],
+            accuses: [{ target: 2, as: 'wolf' }],
+          },
+        },
+      ],
+    };
+    expect(detectMilestoneTag(selfAccuseEntry, selfAccuseSnap)).toBeNull();
+
+    // 3) 狼人通过 claim.accuses 指认同伴 3 号为狼：正确标出「反水查杀」
+    const teammateAccuseEntry = {
+      seq: 30,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '2 号发言：3 号像狼。',
+    };
+    const teammateAccuseSnap: ReplaySnapshot = {
+      ...base,
+      timeline: [teammateAccuseEntry],
+      thoughts: [
+        {
+          seq: 31,
+          seat: 2,
+          kind: 'speech',
+          reason: '故意倒钩卖队友做身份',
+          chose: '',
+          claim: { role: 'villager', accuses: [{ target: 3, as: 'wolf' }] },
+        },
+      ],
+    };
+    expect(detectMilestoneTag(teammateAccuseEntry, teammateAccuseSnap)).toEqual({
+      label: '反水查杀',
+      tone: 'wolf',
+    });
   });
 });

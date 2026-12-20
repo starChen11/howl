@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.282 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
+> 版本 v2.283 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -72,7 +72,7 @@
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
-| [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Changes requested |
+| [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Implemented |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 033）、Medium 18、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 34 个 RFC。
 
@@ -2077,6 +2077,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.283 | RFC-034 Round 1 阻塞项（B1–B3）与非阻塞项（N1–N8）修复完成（Status → `Implemented`，待 Round 2 独立窄复核）：B1 在 `replay-helpers.ts` 对齐 `PRD.md`/`engine/annotate.ts` 单一口径（`isFakeSeerClaimThought`/`isWolfAccusesWolfThought` + 最大票王）并补负/正向回归锁；B2 收紧 `pairThoughtForEntry` 与 `speechForThought` 仅匹配 `kind === 'speech'` 且向后对齐真实 `seq` 偏移，补降级发言不误配投票推理回归锁；B3 移除 `curtain.css`/`replay.css`/`roster.css` 已出局整块 `opacity`（改虚线边框与仅淡化头像）并在 `a11y.test.tsx` 补容器 `opacity` 合成对比度与后代选择器 `--accent-soft` 扫描（N3）；N1–N8 同步收口（空枪不响、音效拆步独立锁、`suspended` 不积压、`expression` 私有字段注入锁、`loadPerspective`/剪贴板/`ReplayDrawer` 稳定性、`rows[1..2]` 次序锁、`TEST-STRATEGY.md` v1.59 总览同步 450/372/6）；client 34/34（295/295）、unit 110/110（1109/1109）、build 6/6、perf 3/3（1.1s）、Chromium 定向 3/3 全绿 |
 | 2026-12-21 | v2.282 | RFC-034 Round 1 首次评审（Status → `Changes requested`）：检出 3 项阻塞（B1 客户端「悍跳/反水查杀」判定与 `PRD.md`/`engine/annotate.ts` 权威定义冲突、B2 `pairThoughtForEntry`/`speechForThought` 未限定 `kind === 'speech'` 导致真实 `seq` 偏移下跨阶段错配内心 OS、B3 白天主题下已出局卡片/席位芯片整块 `opacity` 导致对比度跌至 3.53–4.21:1）及非阻塞 N1–N8；14 项应红变异探针全红、`P15`/`P16`/`P18` 暴露测试盲区，全部 SHA-256 还原且探针后复跑全绿；详见 §8.153 与 [`reviews/REVIEW-RFC-034.md`](reviews/REVIEW-RFC-034.md) |
 | 2026-12-21 | v2.281 | RFC-034（CR-029 C3）实现完成（Status → `Implemented`，待无上下文独立评审）：落地终局 9 人翻牌谢幕 `CurtainCall`（真实身份、人格标签、存活/出局印章、高光勋章与 `prefers-reduced-motion` 无阻塞）、复盘首屏全员身份总览 + 双栏时间线/票型条 +「嘴上发言 vs 内心 OS」对照（`AI-5` 仅取 `reason`，保留 `RFC-014` AC-10 时间线不变锁与唯一 `PostmortemPanel` 实例）、`PerspectiveFilter` 高亮与按节点 `seq` 拉取中文视角正文、无障碍模态抽屉 `ReplayDrawer`（多步 Tab/Shift+Tab 回绕 + `Escape` 还焦点）、27 张公开阶段透明 WebP 表情差分（17.1–32.0 KB，`SEC-5`/`D56` 零泄密 + 两段破图降级）与 Web Audio 原生零外置资源 5 类微音效（容错 + 设置开关 + 总静音联动）；同步更新 `RFC-014` AC-19/§8.21、`RFC-034` §6、`TEST-STRATEGY.md` v1.58；client 34/34（292/292）、unit 110/110（1109/1109）、build 6/6、perf 3/3（1.1s）、Chromium 25/25、Firefox 2/2、`trace-check` 0 FAIL 全绿 |
 | 2026-12-21 | v2.280 | RFC-033 Round 2 独立窄复核通过（Status → `Reviewed`，`C-300` Closed）：仅复核 `7255464..453e17e` 修复之 B1–B4 与 N1–N8；11 个变异探针（`P-R2-B1`、`P-R2-B2a/b/c`、`P-R2-B3/full`、`P-R2-B4/shift`、`P-R2-N1/N2/N3`）全部打红并按 SHA-256 还原；干净复跑 `client`（283/283）、`unit`（过滤 1109/1109，`channels.test.ts` 单跑 22/22）、`meta/build`（6/6）、`test:perf`（3/3，中位数 1.1s）、Chromium e2e（24/24）、Firefox e2e（2/2）全绿；`voice-tts.spec.ts` 实查仍属既有 Windows 时序基线；新增轻微非阻塞 `N-R2-1` / `N-R2-2`；详见 [`reviews/REVIEW-RFC-033.md`](reviews/REVIEW-RFC-033.md) Round 2 |

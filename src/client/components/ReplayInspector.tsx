@@ -6,6 +6,7 @@ import {
   extractSpeechSpeaker,
   formatPerspectiveEvent,
   pairThoughtForEntry,
+  speechForThought,
   whenLabel,
 } from '../replay-helpers';
 import { PerspectiveFilter } from './PerspectiveFilter';
@@ -43,19 +44,12 @@ export function ReplayInspector({
 }) {
   const speechInfo = selectedEntry === undefined ? null : extractSpeechSpeaker(selectedEntry);
   const focalThought =
-    selectedEntry === undefined ? null : pairThoughtForEntry(selectedEntry, snapshot.thoughts);
+    selectedEntry === undefined
+      ? null
+      : pairThoughtForEntry(selectedEntry, snapshot.thoughts, snapshot.timeline);
   const focalSeat = speechInfo?.seat ?? focalThought?.seat ?? selectedSeat;
   const focalSeatInfo =
     focalSeat === null ? undefined : snapshot.seats.find((item) => item.seat === focalSeat);
-
-  // 为每条推理匹配同轮公开发言正文
-  const speechForThought = (thought: ThoughtEntry): string | null => {
-    const matched = snapshot.timeline.find((entry) => {
-      const info = extractSpeechSpeaker(entry);
-      return info !== null && info.seat === thought.seat && Math.abs(entry.seq - thought.seq) <= 6;
-    });
-    return matched === undefined ? null : (extractSpeechSpeaker(matched)?.speechText ?? null);
-  };
 
   // 若当前选中节点的推理已出现在下方列表中，避免同一段 reason 渲染两遍
   const focalAlreadyInList =
@@ -137,7 +131,7 @@ export function ReplayInspector({
                     seat={thought.seat}
                     seatInfo={seatInfo}
                     when={whenLabel(thought.seq, snapshot.timeline)}
-                    publicSpeech={speechForThought(thought)}
+                    publicSpeech={speechForThought(thought, snapshot.timeline)}
                     thought={thought}
                     characters={characters}
                   />

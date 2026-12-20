@@ -8,6 +8,7 @@ import {
   CHARACTER_EXPRESSIONS,
   expressionForPublicState,
   portraitPathForExpression,
+  type PublicExpressionInput,
 } from '@client/characters/expression';
 import { CHARACTER_ROSTER, assignCharacters, characterForSeat } from '@client/characters/roster';
 import { CharacterPortrait } from '@client/components/CharacterAvatar';
@@ -33,28 +34,33 @@ describe('RFC-034 AC-7 · 公开阶段立绘表情差分', () => {
     );
     expect(expressionForPublicState({ phase: 'DAY_LAST_WORDS' })).toBe('sad');
     expect(expressionForPublicState({ phase: 'DAY_SPEECH', isLastWords: true })).toBe('sad');
-    expect(
-      expressionForPublicState({ phase: 'DAY_ANNOUNCE', isEliminatedAnnouncement: true }),
-    ).toBe('sad');
     expect(expressionForPublicState({ phase: 'DAY_SPEECH', isSelfExpose: true })).toBe('smirk');
     expect(expressionForPublicState({ phase: 'FINISHED', isPostmortem: true })).toBe('smirk');
   });
 
-  it('零泄密静态与行为锁：不接收 role / faction / AI_THOUGHT，未自曝狼人与好人在同阶段返回完全一致', () => {
+  it('零泄密静态与行为锁：不接收 role / faction / AI_THOUGHT，即使误传私有字段也绝不影响表情', () => {
     const src = readFileSync('src/client/characters/expression.ts', 'utf8');
     expect(src).not.toMatch(/\brole\b|\broles\b|\bfaction\b|AI_THOUGHT|privateEvents|knowledge/);
     expect(expressionForPublicState.length).toBe(1);
 
-    // 同一公开阶段下，无论说话人隐藏身份是狼人还是好人，不传入任何私密字段时结果严格相等
+    // 同一公开阶段下，即使调用方误传入私有 role / faction 字段，也完全忽略且产出一致
     const phases = [
       { phase: 'DAY_SPEECH' },
       { phase: 'DAY_SHERIFF_SPEECH', isSheriffSpeech: true },
       { phase: 'DAY_LAST_WORDS', isLastWords: true },
     ];
     for (const publicInput of phases) {
-      const hiddenWolfView = expressionForPublicState({ ...publicInput });
-      const hiddenGoodView = expressionForPublicState({ ...publicInput });
-      expect(hiddenWolfView).toBe(hiddenGoodView);
+      const asWolf = expressionForPublicState({
+        ...publicInput,
+        role: 'wolf',
+        faction: 'wolf',
+      } as unknown as PublicExpressionInput);
+      const asGood = expressionForPublicState({
+        ...publicInput,
+        role: 'villager',
+        faction: 'good',
+      } as unknown as PublicExpressionInput);
+      expect(asWolf).toBe(asGood);
     }
   });
 

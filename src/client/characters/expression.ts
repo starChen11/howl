@@ -19,7 +19,6 @@ export interface PublicExpressionInput {
   isSelfExpose?: boolean;
   isPostmortem?: boolean;
   isSheriffSpeech?: boolean;
-  isEliminatedAnnouncement?: boolean;
 }
 
 const SHERIFF_SPEECH_PHASES = new Set<string>([
@@ -33,11 +32,7 @@ export function expressionForPublicState(input: PublicExpressionInput): Characte
   if (input.isSelfExpose === true || input.isPostmortem === true) {
     return 'smirk';
   }
-  if (
-    input.isLastWords === true ||
-    input.isEliminatedAnnouncement === true ||
-    input.phase === 'DAY_LAST_WORDS'
-  ) {
+  if (input.isLastWords === true || input.phase === 'DAY_LAST_WORDS') {
     return 'sad';
   }
   if (input.isSheriffSpeech === true || SHERIFF_SPEECH_PHASES.has(input.phase)) {

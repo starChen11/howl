@@ -1,8 +1,9 @@
+import type { Claim } from '@shared/events';
 import { dayLabel } from '@shared/phase-labels';
 import type { ReplaySeat, ReplaySnapshot, ThoughtEntry, TimelineEntry } from '@shared/replay';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
-import { eventTypeLabel } from './replay-labels';
+export { formatPerspectiveEvent } from './replay-labels';
 
 /**
  * 复盘主视图与终局谢幕纯派生辅助函数（RFC-034 §2.1 / §2.2）。
@@ -105,7 +106,30 @@ export function extractSpeechSpeaker(
 
 const SELF_EXPOSE_RE = new RegExp(`^(\\d+)\\s*号${TERMS.selfExpose.label}$`);
 
-/** 识别某条时间线的关键高光标签（假跳 / 反水查杀 / 公开亮牌）。 */
+/** 判定一次推理是否构成假跳查验神职（对齐 PRD.md:435-436 / src/engine/annotate.ts:35-40）。 */
+export function isFakeSeerClaimThought(role: string, claim: Claim | undefined): boolean {
+  return role === 'wolf' && claim?.role === 'seer' && (claim.checks?.length ?? 0) >= 1;
+}
+
+/** 判定一次推理是否构成「反水查杀 / 同伴互咬」（对齐 src/engine/annotate.ts:43-59，排除自指）。 */
+export function isWolfAccusesWolfThought(
+  seat: number,
+  role: string,
+  claim: Claim | undefined,
+  wolfSeats: ReadonlySet<number>,
+): boolean {
+  if (role !== 'wolf' || claim === undefined) return false;
+  return (
+    (claim.accuses ?? []).some(
+      (item) => item.target !== seat && item.as === 'wolf' && wolfSeats.has(item.target),
+    ) ||
+    (claim.checks ?? []).some(
+      (item) => item.target !== seat && item.result === 'wolf' && wolfSeats.has(item.target),
+    )
+  );
+}
+
+/** 识别某条时间线的关键高光标签（悍跳 / 反水查杀 / 自曝）。 */
 export function detectMilestoneTag(
   entry: TimelineEntry,
   snapshot: ReplaySnapshot,
@@ -116,48 +140,73 @@ export function detectMilestoneTag(
   const speech = extractSpeechSpeaker(entry);
   if (speech === null) return null;
   const seatInfo = snapshot.seats.find((s) => s.seat === speech.seat);
-  const thought = pairThoughtForEntry(entry, snapshot.thoughts);
+  const thought = pairThoughtForEntry(entry, snapshot.thoughts, snapshot.timeline);
   if (seatInfo === undefined || thought === null) return null;
 
   const wolfSeats = new Set(snapshot.seats.filter((s) => s.role === 'wolf').map((s) => s.seat));
-  const accusedWolfTeammate =
-    seatInfo.role === 'wolf' &&
-    thought.claim?.checks?.some((c) => c.result === 'wolf' && wolfSeats.has(c.target)) === true;
-  if (accusedWolfTeammate) {
+  if (isWolfAccusesWolfThought(speech.seat, seatInfo.role, thought.claim, wolfSeats)) {
     return { label: '反水查杀', tone: 'wolf' };
   }
-  if (
-    seatInfo.role === 'wolf' &&
-    thought.claim?.role !== undefined &&
-    thought.claim.role !== 'wolf'
-  ) {
+  if (isFakeSeerClaimThought(seatInfo.role, thought.claim)) {
     return { label: TERMS.fakeSeerClaim.label, tone: 'gold' };
   }
   return null;
 }
 
-/** 为某条时间线匹配最贴近的同席位 AI 结构化推理（仅取 reason/claim/chose，AI-5）。 */
+/**
+ * 为某条时间线匹配同席位 AI 推理（AI-5）：发言严格限定 `kind === 'speech'` 且向后对齐（`thought.seq >= entry.seq`），
+ * 绝不把投票/夜间推理错配给发言，也不跨越同席位的下一条发言。
+ */
 export function pairThoughtForEntry(
   entry: TimelineEntry,
   thoughts: readonly ThoughtEntry[],
+  timeline?: readonly TimelineEntry[],
 ): ThoughtEntry | null {
-  const exact = thoughts.find((thought) => thought.seq === entry.seq);
-  if (exact !== undefined) return exact;
-
   const speech = extractSpeechSpeaker(entry);
-  if (speech === null) return null;
+  if (speech === null) return thoughts.find((thought) => thought.seq === entry.seq) ?? null;
+
+  let nextSpeechSeq = Number.POSITIVE_INFINITY;
+  if (timeline !== undefined) {
+    for (const candidate of timeline) {
+      if (candidate.seq <= entry.seq) continue;
+      if (extractSpeechSpeaker(candidate)?.seat === speech.seat) {
+        nextSpeechSeq = candidate.seq;
+        break;
+      }
+    }
+  }
 
   let best: ThoughtEntry | null = null;
-  let bestGap = Number.POSITIVE_INFINITY;
+  let bestDelta = Number.POSITIVE_INFINITY;
   for (const thought of thoughts) {
-    if (thought.seat !== speech.seat) continue;
-    const gap = Math.abs(thought.seq - entry.seq);
-    if (gap <= 6 && gap < bestGap) {
+    if (thought.kind !== 'speech' || thought.seat !== speech.seat) continue;
+    const delta = thought.seq - entry.seq;
+    if (delta >= 0 && delta <= 4 && thought.seq < nextSpeechSeq && delta < bestDelta) {
       best = thought;
-      bestGap = gap;
+      bestDelta = delta;
     }
   }
   return best;
+}
+
+/** 为某条 AI 推理匹配同轮公开发言正文（仅 `kind === 'speech'` 参与匹配）。 */
+export function speechForThought(
+  thought: ThoughtEntry,
+  timeline: readonly TimelineEntry[],
+): string | null {
+  if (thought.kind !== 'speech') return null;
+  let bestText: string | null = null;
+  let bestDelta = Number.POSITIVE_INFINITY;
+  for (const entry of timeline) {
+    const delta = thought.seq - entry.seq;
+    if (delta < 0 || delta > 4) continue;
+    const info = extractSpeechSpeaker(entry);
+    if (info !== null && info.seat === thought.seat && delta < bestDelta) {
+      bestText = info.speechText;
+      bestDelta = delta;
+    }
+  }
+  return bestText;
 }
 
 /** 从复盘快照纯前端派生本局高光勋章（用于终局 9 人翻牌谢幕板）。 */
@@ -174,19 +223,14 @@ export function deriveHighlights(snapshot: ReplaySnapshot): CurtainHighlight[] {
   const seatMap = new Map<number, ReplaySeat>(snapshot.seats.map((s) => [s.seat, s]));
   const wolfSeats = new Set(snapshot.seats.filter((s) => s.role === 'wolf').map((s) => s.seat));
 
-  // 1. 假跳演技：狼阵营成员在结构化 claim 里假冒好人阵营身份
+  // 1. 假跳演技：严格对齐权威定义（wolf 声称 seer 并给出至少一条查验）
   for (const thought of snapshot.thoughts) {
     const info = seatMap.get(thought.seat);
-    if (
-      info?.role === 'wolf' &&
-      thought.claim?.role !== undefined &&
-      thought.claim.role !== 'wolf'
-    ) {
-      const fakeLabel = ROLE_LABELS[thought.claim.role] ?? thought.claim.role;
+    if (info !== undefined && isFakeSeerClaimThought(info.role, thought.claim)) {
       add({
         seat: thought.seat,
         badge: `${TERMS.fakeSeerClaim.label}演技`,
-        detail: `假跳${fakeLabel}带节奏`,
+        detail: `假跳${ROLE_LABELS.seer}带节奏`,
         tone: 'wolf',
       });
       break;
@@ -241,7 +285,25 @@ export function deriveHighlights(snapshot: ReplaySnapshot): CurtainHighlight[] {
     }
   }
 
-  // 5. 胜方幸存 MVP（兜底保证每局至少有高光徽章）
+  // 5. 最大票王：单轮公开计票得票最高者
+  if (badges.length < 4) {
+    let top: VoteBarItem | null = null;
+    for (const entry of snapshot.timeline) {
+      for (const row of parseVoteSummary(entry.text) ?? []) {
+        if (top === null || row.weightValue > top.weightValue) top = row;
+      }
+    }
+    if (top !== null && top.weightValue >= 2) {
+      add({
+        seat: top.target,
+        badge: '最大票王',
+        detail: `单轮最高获 ${top.weightText} 票`,
+        tone: 'gold',
+      });
+    }
+  }
+
+  // 6. 胜方幸存 MVP（兜底保证每局至少有高光徽章）
   if (badges.length < 2) {
     const winningSurvivors = snapshot.seats.filter((seat) =>
       snapshot.result === 'wolf'
@@ -259,82 +321,4 @@ export function deriveHighlights(snapshot: ReplaySnapshot): CurtainHighlight[] {
   }
 
   return badges.slice(0, 4);
-}
-
-/** 把视角投影里单条事件格式化为易读中文正文（无payload细节时保留纯事件标签）。 */
-export function formatPerspectiveEvent(event: {
-  seq: number;
-  type: string;
-  payload: unknown;
-}): string {
-  const label = eventTypeLabel(event.type);
-  const payload =
-    typeof event.payload === 'object' && event.payload !== null
-      ? (event.payload as Record<string, unknown>)
-      : {};
-
-  switch (event.type) {
-    case 'SPEECH':
-    case 'SHERIFF_SPEECH':
-    case 'LAST_WORDS':
-    case 'WOLF_CHAT_POSTED': {
-      const seat = payload['seat'];
-      const text = payload['text'];
-      if (typeof seat === 'number' && typeof text === 'string' && text.trim() !== '') {
-        return `${label} · ${seat} 号：${text}`;
-      }
-      return label;
-    }
-    case 'SEER_CHECKED': {
-      const target = payload['target'];
-      const result = payload['result'];
-      if (typeof target === 'number') {
-        return `${label} · ${target} 号是${result === 'wolf' ? ROLE_LABELS.wolf : '好人'}`;
-      }
-      return label;
-    }
-    case 'WITCH_POTION_USED': {
-      const potion = payload['potion'] === 'heal' ? '解药' : '毒药';
-      const target = payload['target'];
-      if (typeof target === 'number') return `${label} · ${potion} → ${target} 号`;
-      return label;
-    }
-    case 'VOTE_CAST':
-    case 'SHERIFF_VOTE_CAST':
-    case 'WOLF_VOTE_CAST': {
-      const seat = payload['seat'];
-      const target = payload['target'];
-      if (typeof seat === 'number' && (typeof target === 'number' || target === 'abstain')) {
-        return `${label} · ${seat} 号${target === 'abstain' ? '弃权' : `投 ${target} 号`}`;
-      }
-      return label;
-    }
-    case 'DAY_STARTED': {
-      const day = payload['day'];
-      const died = Array.isArray(payload['diedLastNight']) ? payload['diedLastNight'] : null;
-      if (typeof day === 'number' && died !== null) {
-        return died.length === 0
-          ? `${label} · 第 ${day} 天平安夜`
-          : `${label} · 第 ${day} 天 ${died.join('、')} 号出局`;
-      }
-      return label;
-    }
-    case 'PLAYER_DIED': {
-      const seat = payload['seat'];
-      if (typeof seat === 'number') return `${label} · ${seat} 号`;
-      return label;
-    }
-    case 'SHERIFF_ELECTED': {
-      const seat = payload['seat'];
-      if (typeof seat === 'number') return `${label} · ${seat} 号`;
-      return label;
-    }
-    case 'SELF_EXPOSE': {
-      const seat = payload['seat'];
-      if (typeof seat === 'number') return `${label} · ${seat} 号`;
-      return label;
-    }
-    default:
-      return label;
-  }
 }
