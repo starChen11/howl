@@ -1,0 +1,399 @@
+/*
+ * 终局 9 人翻牌谢幕、票型条与「嘴上发言 vs 内心 OS」对照样式（RFC-034 / STYLE-6）。
+ */
+
+.curtain {
+  background: linear-gradient(155deg, var(--surface) 0%, var(--surface-2) 100%);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.curtain--wolf {
+  border-color: var(--danger);
+}
+
+.curtain--good {
+  border-color: var(--ok);
+}
+
+.curtain__banner {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.curtain__eyebrow {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.curtain__winner {
+  margin: 0;
+  font-size: 1.5rem;
+  color: var(--text);
+}
+
+.curtain__condition {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.curtain__highlights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.curtain__medal {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: var(--surface);
+  border: 1px solid var(--char-accent, var(--border));
+  font-size: 0.84rem;
+}
+
+.curtain__medal-tag {
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.curtain__medal--wolf .curtain__medal-tag {
+  color: var(--danger);
+}
+
+.curtain__medal--good .curtain__medal-tag {
+  color: var(--ok);
+}
+
+.curtain__medal-detail {
+  color: var(--muted);
+}
+
+.curtain__grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 1024px) {
+  .curtain__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.curtain__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 12px 10px;
+  border-radius: var(--radius);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--char-accent, var(--accent));
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+  animation: howl-card-flip 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.curtain__card--wolf {
+  border-top-color: var(--danger);
+}
+
+.curtain__card--god {
+  border-top-color: var(--accent-2);
+}
+
+.curtain__card--villager {
+  border-top-color: var(--ok);
+}
+
+.curtain__card--dead {
+  border-style: dashed;
+  background-color: var(--surface-2);
+}
+
+.curtain__card--dead .char-avatar {
+  opacity: 0.68;
+  filter: grayscale(0.55);
+}
+
+@keyframes howl-card-flip {
+  from {
+    opacity: 0;
+    transform: perspective(640px) rotateY(-22deg) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(640px) rotateY(0deg) translateY(0);
+  }
+}
+
+.curtain__card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.curtain__card-emblem {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.curtain__card--wolf .curtain__card-emblem {
+  color: var(--danger);
+}
+
+.curtain__card--god .curtain__card-emblem {
+  color: var(--accent-2);
+}
+
+.curtain__card--villager .curtain__card-emblem {
+  color: var(--ok);
+}
+
+.curtain__card-name {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.curtain__card-name strong {
+  color: var(--char-accent, var(--accent));
+}
+
+.curtain__card-role {
+  margin: 0;
+  font-weight: 800;
+  font-size: 0.96rem;
+  color: var(--text);
+}
+
+.curtain__card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.curtain__tag {
+  font-size: 0.74rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  color: var(--muted);
+}
+
+.curtain__tag--alive {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.curtain__tag--dead {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.curtain__tag--medal {
+  color: var(--gold);
+  border-color: var(--gold);
+  font-weight: 700;
+}
+
+.curtain__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* 可视化聚合票条 */
+.vote-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.vote-bars__row {
+  display: grid;
+  grid-template-columns: minmax(76px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.vote-bars__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.vote-bars__label strong {
+  color: var(--char-accent, var(--accent));
+}
+
+.vote-bars__nick {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.vote-bars__track {
+  height: 10px;
+  border-radius: 999px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.vote-bars__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--char-accent, var(--accent));
+}
+
+.vote-bars__count {
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 「嘴上发言 vs 内心 OS」双气泡对照卡 */
+.os-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--char-accent, var(--accent));
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.os-compare__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.os-compare__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.os-compare__name {
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.os-compare__name strong {
+  color: var(--char-accent, var(--accent));
+}
+
+.os-compare__sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.os-compare__bubble {
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.os-compare__bubble--public {
+  background-color: var(--surface-2);
+}
+
+.os-compare__bubble--os {
+  background-color: var(--accent-soft);
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.os-compare__bubble--empty {
+  background-color: var(--surface-2);
+  color: var(--muted);
+}
+
+.os-compare__label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.os-compare__bubble--os .os-compare__label {
+  color: var(--selected-fg);
+}
+
+.os-compare__body {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.os-compare__extra {
+  margin: 5px 0 0;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .curtain__card {
+    animation: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .curtain {
+    padding: 12px;
+  }
+  .curtain__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .vote-bars__nick {
+    display: none;
+  }
+}

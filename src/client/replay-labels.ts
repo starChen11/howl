@@ -51,3 +51,73 @@ export function eventTypeLabel(type: string): string {
 export function localizeChoiceText(text: string): string {
   return text.replaceAll('counterclockwise', '逆时针').replaceAll('clockwise', '顺时针');
 }
+
+/** 把视角投影里单条事件格式化为易读中文正文（无 payload 细节时保留纯事件标签）。 */
+export function formatPerspectiveEvent(event: {
+  seq: number;
+  type: string;
+  payload: unknown;
+}): string {
+  const label = eventTypeLabel(event.type);
+  const payload =
+    typeof event.payload === 'object' && event.payload !== null
+      ? (event.payload as Record<string, unknown>)
+      : {};
+
+  switch (event.type) {
+    case 'SPEECH':
+    case 'SHERIFF_SPEECH':
+    case 'LAST_WORDS':
+    case 'WOLF_CHAT_POSTED': {
+      const seat = payload['seat'];
+      const text = payload['text'];
+      if (typeof seat === 'number' && typeof text === 'string' && text.trim() !== '') {
+        return `${label} · ${seat} 号：${text}`;
+      }
+      return label;
+    }
+    case 'SEER_CHECKED': {
+      const target = payload['target'];
+      const result = payload['result'];
+      if (typeof target === 'number') {
+        return `${label} · ${target} 号是${result === 'wolf' ? ROLE_LABELS.wolf : '好人'}`;
+      }
+      return label;
+    }
+    case 'WITCH_POTION_USED': {
+      const potion = payload['potion'] === 'heal' ? '解药' : '毒药';
+      const target = payload['target'];
+      if (typeof target === 'number') return `${label} · ${potion} → ${target} 号`;
+      return label;
+    }
+    case 'VOTE_CAST':
+    case 'SHERIFF_VOTE_CAST':
+    case 'WOLF_VOTE_CAST': {
+      const seat = payload['seat'];
+      const target = payload['target'];
+      if (typeof seat === 'number' && (typeof target === 'number' || target === 'abstain')) {
+        return `${label} · ${seat} 号${target === 'abstain' ? '弃权' : `投 ${target} 号`}`;
+      }
+      return label;
+    }
+    case 'DAY_STARTED': {
+      const day = payload['day'];
+      const died = Array.isArray(payload['diedLastNight']) ? payload['diedLastNight'] : null;
+      if (typeof day === 'number' && died !== null) {
+        return died.length === 0
+          ? `${label} · 第 ${day} 天平安夜`
+          : `${label} · 第 ${day} 天 ${died.join('、')} 号出局`;
+      }
+      return label;
+    }
+    case 'PLAYER_DIED':
+    case 'SHERIFF_ELECTED':
+    case 'SELF_EXPOSE': {
+      const seat = payload['seat'];
+      if (typeof seat === 'number') return `${label} · ${seat} 号`;
+      return label;
+    }
+    default:
+      return label;
+  }
+}

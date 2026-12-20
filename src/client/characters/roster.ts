@@ -33,11 +33,25 @@ export interface CharacterProfile {
   readonly accentNight: string;
   /** 圆形头像路径（public/characters/，≤ 15KB WebP）。 */
   readonly avatar: string;
-  /** Galgame 半身立绘路径（public/characters/，≤ 70KB WebP）。 */
+  /** Galgame 半身立绘路径（public/characters/，≤ 70KB WebP，默认 neutral）。 */
   readonly portrait: string;
+  /** 公开阶段表情差分立绘路径（RFC-034 §2.3，按需懒加载，失败回退 portrait）。 */
+  readonly expressions: Readonly<{
+    confident: string;
+    sad: string;
+    smirk: string;
+  }>;
 }
 
 export type CharacterAssignment = Readonly<Record<SeatId, CharacterProfile>>;
+
+function buildExpressions(num: string): CharacterProfile['expressions'] {
+  return {
+    confident: `/characters/portrait-${num}-confident.webp`,
+    sad: `/characters/portrait-${num}-sad.webp`,
+    smirk: `/characters/portrait-${num}-smirk.webp`,
+  };
+}
 
 export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   {
@@ -48,6 +62,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#ff8fba',
     avatar: '/characters/avatar-01.webp',
     portrait: '/characters/portrait-01.webp',
+    expressions: buildExpressions('01'),
   },
   {
     id: 'char-02',
@@ -57,6 +72,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#bfa3ff',
     avatar: '/characters/avatar-02.webp',
     portrait: '/characters/portrait-02.webp',
+    expressions: buildExpressions('02'),
   },
   {
     id: 'char-03',
@@ -66,6 +82,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#ffb970',
     avatar: '/characters/avatar-03.webp',
     portrait: '/characters/portrait-03.webp',
+    expressions: buildExpressions('03'),
   },
   {
     id: 'char-04',
@@ -75,6 +92,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#72ebd0',
     avatar: '/characters/avatar-04.webp',
     portrait: '/characters/portrait-04.webp',
+    expressions: buildExpressions('04'),
   },
   {
     id: 'char-05',
@@ -84,6 +102,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#8cc6ff',
     avatar: '/characters/avatar-05.webp',
     portrait: '/characters/portrait-05.webp',
+    expressions: buildExpressions('05'),
   },
   {
     id: 'char-06',
@@ -93,6 +112,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#ff8c9b',
     avatar: '/characters/avatar-06.webp',
     portrait: '/characters/portrait-06.webp',
+    expressions: buildExpressions('06'),
   },
   {
     id: 'char-07',
@@ -102,6 +122,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#f6d06b',
     avatar: '/characters/avatar-07.webp',
     portrait: '/characters/portrait-07.webp',
+    expressions: buildExpressions('07'),
   },
   {
     id: 'char-08',
@@ -111,6 +132,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#e699e0',
     avatar: '/characters/avatar-08.webp',
     portrait: '/characters/portrait-08.webp',
+    expressions: buildExpressions('08'),
   },
   {
     id: 'char-09',
@@ -120,6 +142,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
     accentNight: '#7ce8a4',
     avatar: '/characters/avatar-09.webp',
     portrait: '/characters/portrait-09.webp',
+    expressions: buildExpressions('09'),
   },
 ] as const;
 

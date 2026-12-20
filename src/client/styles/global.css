@@ -9,7 +9,9 @@
 @import './stage.css';
 @import './picker.css';
 @import './actions.css';
+@import './curtain.css';
 @import './replay.css';
+@import './replay-drawer.css';
 @import './postmortem.css';
 
 /*

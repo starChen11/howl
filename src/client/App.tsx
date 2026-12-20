@@ -37,6 +37,7 @@ import {
 import { latestKeyResult } from './key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
+import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
 import type { Announcement } from './voice';
 
 export { currentNightWolfEvents };
@@ -90,6 +91,14 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     [view],
   );
   const theme = safeView !== null && safeView.phase.startsWith('NIGHT') ? 'night' : 'day';
+  const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ gameId, theme, display: safeView, voiceOn });
+  const submitWithSfx = useCallback(
+    async (action: Record<string, unknown>) => {
+      if (shouldPlayActionTap(action)) triggerSfx('voteTap');
+      await submitAction(action);
+    },
+    [submitAction, triggerSfx],
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -213,22 +222,24 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     voiceResetPhase.current = null;
   }, [voiceActive, view, board, setRemaining, voiceResetPhase]);
 
+  if (replay !== null && (view === null || board === null || view.view.phase === 'FINISHED')) {
+    const resolvedPlayerSeat = view?.view.self.seat ?? replay.playerSeat;
+    return (
+      <ReplayShell
+        snapshot={replay}
+        onRestart={restart}
+        restarting={restarting}
+        voiceEnabled={voiceOn}
+        voicePostmortemAudio={voicePostmortemAudio}
+        postmortem={postmortem}
+        loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
+        error={error}
+        {...(resolvedPlayerSeat === undefined ? {} : { playerSeat: resolvedPlayerSeat })}
+      />
+    );
+  }
+
   if (view === null || board === null) {
-    if (replay !== null) {
-      return (
-        <ReplayShell
-          snapshot={replay}
-          onRestart={restart}
-          restarting={restarting}
-          voiceEnabled={voiceOn}
-          voicePostmortemAudio={voicePostmortemAudio}
-          postmortem={postmortem}
-          loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
-          error={error}
-          {...(replay.playerSeat === undefined ? {} : { playerSeat: replay.playerSeat })}
-        />
-      );
-    }
     return (
       <main className="loading-card">
         <p role="status">正在发牌…</p>
@@ -238,22 +249,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           </p>
         )}
       </main>
-    );
-  }
-
-  if (view.view.phase === 'FINISHED' && replay !== null) {
-    return (
-      <ReplayShell
-        snapshot={replay}
-        playerSeat={view.view.self.seat}
-        voiceEnabled={voiceOn}
-        voicePostmortemAudio={voicePostmortemAudio}
-        postmortem={postmortem}
-        loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
-        restarting={restarting}
-        onRestart={restart}
-        error={error}
-      />
     );
   }
 
@@ -356,7 +351,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         wolfTarget={wolfTarget}
         onWolfTargetChange={setWolfTarget}
         onDraft={syncDraft}
-        onSubmitAction={submitAction}
+        onSubmitAction={submitWithSfx}
         onExpose={expose}
       />
       <GameMenu
@@ -372,6 +367,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         onVoiceChange={setVoiceOn}
         autoAdvance={autoAdvance}
         onAutoAdvanceChange={setAutoAdvance}
+        sfxOn={sfxOn}
+        onSfxChange={setSfxOn}
         seatsPanel={<SeatGrid seats={board.seats} characters={characters} />}
         eventsPanel={<EventPanel entries={panelEntries} onJump={jumpTo} />}
         notesPanel={<Notepad gameId={gameId} />}

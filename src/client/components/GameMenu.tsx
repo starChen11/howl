@@ -14,6 +14,8 @@ export function GameMenu({
   onVoiceChange,
   autoAdvance,
   onAutoAdvanceChange,
+  sfxOn,
+  onSfxChange,
   seatsPanel,
   eventsPanel,
   notesPanel,
@@ -26,6 +28,8 @@ export function GameMenu({
   onVoiceChange: (enabled: boolean) => void;
   autoAdvance: boolean;
   onAutoAdvanceChange: (enabled: boolean) => void;
+  sfxOn?: boolean;
+  onSfxChange?: (enabled: boolean) => void;
   seatsPanel?: ReactNode;
   eventsPanel?: ReactNode;
   notesPanel?: ReactNode;
@@ -151,7 +155,19 @@ export function GameMenu({
               />
               语音播完后自动下一条
             </label>
-            <p className="menu__hint">关闭后 AI 发言、狼队讨论和赛后拷问都不再播放语音。</p>
+            {onSfxChange === undefined ? null : (
+              <label className="menu__setting">
+                <input
+                  type="checkbox"
+                  checked={sfxOn === true}
+                  onChange={(event) => onSfxChange(event.target.checked)}
+                />
+                界面音效
+              </label>
+            )}
+            <p className="menu__hint">
+              关闭语音播报后，AI 发言、狼队讨论、赛后拷问与界面音效将同步静音。
+            </p>
           </div>
         ) : null}
       </section>

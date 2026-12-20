@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { portraitPathForExpression, type CharacterExpression } from '../characters/expression';
 import type { CharacterProfile } from '../characters/roster';
 
 /**
@@ -58,22 +59,30 @@ export function CharacterAvatar({
   );
 }
 
-/** Galgame 中央舞台的半身立绘（加载失败时平滑降级为大号应援色徽章）。 */
+/** Galgame 中央舞台的半身立绘（支持公开表情差分：差分失败先回退 neutral，再降级徽章）。 */
 export function CharacterPortrait({
   seat,
   character,
+  expression = 'neutral',
 }: {
   seat: number;
   character: CharacterProfile;
+  expression?: CharacterExpression;
 }) {
+  const [fallbackToNeutral, setFallbackToNeutral] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    setFallbackToNeutral(false);
     setFailed(false);
-  }, [character.portrait]);
+  }, [character.portrait, expression]);
+
+  const effectiveExpression: CharacterExpression =
+    fallbackToNeutral || expression === 'neutral' ? 'neutral' : expression;
+  const src = portraitPathForExpression(character, effectiveExpression);
 
   return (
-    <span className="char-portrait" data-char={character.id}>
+    <span className="char-portrait" data-char={character.id} data-expression={effectiveExpression}>
       {failed ? (
         <span className="char-portrait__fallback" aria-hidden="true">
           <span className="char-portrait__fallback-seat">{seat}号</span>
@@ -82,10 +91,17 @@ export function CharacterPortrait({
       ) : (
         <img
           className="char-portrait__img"
-          src={character.portrait}
+          src={src}
           alt={`${seat}号 ${character.name} 立绘`}
+          loading={effectiveExpression === 'neutral' ? undefined : 'lazy'}
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (effectiveExpression !== 'neutral') {
+              setFallbackToNeutral(true);
+            } else {
+              setFailed(true);
+            }
+          }}
         />
       )}
     </span>

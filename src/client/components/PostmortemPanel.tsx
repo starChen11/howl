@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 import type { ReplaySnapshot } from '@shared/replay';
 
+import { assignCharacters } from '../characters/roster';
 import { usePostmortemVoice, type PostmortemVoiceAudio } from './postmortem-voice';
 import { PostmortemHistory, PostmortemResult, PostmortemVoting } from './PostmortemStages';
 import { PostmortemTurn } from './PostmortemTurn';
@@ -60,6 +61,7 @@ export function PostmortemPanel({
   historyRef.current = history;
   const reportedHistory = useRef(0);
   const speakPostmortem = usePostmortemVoice(voiceEnabled, voiceAudio);
+  const characters = useMemo(() => assignCharacters(snapshot.seed), [snapshot.seed]);
 
   useEffect(() => {
     if (onEntries === undefined || history.length <= reportedHistory.current) return;
@@ -337,6 +339,7 @@ export function PostmortemPanel({
           turnSeat={turnSeat}
           playerSeat={playerSeat}
           label={label}
+          characters={characters}
           busy={busy}
           pendingQuestion={pendingQuestion}
           humanAnswer={humanAnswer}
@@ -357,6 +360,7 @@ export function PostmortemPanel({
         <PostmortemVoting
           seats={SEATS}
           label={label}
+          characters={characters}
           busy={busy}
           onVote={(seat) => void castVote(seat)}
         />
@@ -369,6 +373,7 @@ export function PostmortemPanel({
           speeches={speeches}
           playerSeat={playerSeat}
           label={label}
+          characters={characters}
           speechDraft={speechDraft}
           onSpeechDraftChange={setSpeechDraft}
           onSubmitSpeech={submitSpeech}
@@ -378,7 +383,7 @@ export function PostmortemPanel({
 
       {phase === 'done' ? <p className="postmortem__status">赛后环节结束。</p> : null}
 
-      <PostmortemHistory history={history} label={label} />
+      <PostmortemHistory history={history} label={label} characters={characters} />
     </section>
   );
 }

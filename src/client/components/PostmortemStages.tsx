@@ -1,13 +1,19 @@
+import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import type { VoteBarItem } from '../replay-helpers';
+import { CharacterAvatar } from './CharacterAvatar';
 import type { PostmortemEntry } from './PostmortemPanel';
+import { VoteBarSummary } from './VoteBarSummary';
 
 export function PostmortemVoting({
   seats,
   label,
+  characters,
   busy,
   onVote,
 }: {
   seats: readonly number[];
   label: (seat: number) => string;
+  characters?: CharacterAssignment;
   busy: boolean;
   onVote: (seat: number) => void;
 }) {
@@ -17,20 +23,44 @@ export function PostmortemVoting({
       <p>每个人一票，可以投自己。最高票者负责发表感想；并列则并列者共同承担。</p>
       {busy ? <p className="postmortem__status">正在收集投票…</p> : null}
       <div className="postmortem__targets">
-        {seats.map((seat) => (
-          <button
-            key={seat}
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() => onVote(seat)}
-          >
-            投 {label(seat)}
-          </button>
-        ))}
+        {seats.map((seat) => {
+          const profile = characters === undefined ? undefined : characterForSeat(characters, seat);
+          return (
+            <button
+              key={seat}
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => onVote(seat)}
+            >
+              {profile === undefined ? null : (
+                <CharacterAvatar seat={seat} character={profile} size="xs" />
+              )}
+              <span>投 {label(seat)}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
+}
+
+/** 按得票数降序聚合责任票条（RFC-034 §2.2 / AC-6）。 */
+export function aggregatePostmortemVotes(votes: Record<number, number>): VoteBarItem[] {
+  const counts = new Map<number, number>();
+  for (const target of Object.values(votes)) {
+    if (typeof target === 'number' && Number.isFinite(target)) {
+      counts.set(target, (counts.get(target) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .map(([target, count]) => ({
+      target,
+      weightText: String(count),
+      weightValue: count,
+      rawVotes: count,
+    }))
+    .sort((a, b) => b.weightValue - a.weightValue || a.target - b.target);
 }
 
 export function PostmortemResult({
@@ -39,6 +69,7 @@ export function PostmortemResult({
   speeches,
   playerSeat,
   label,
+  characters,
   speechDraft,
   onSpeechDraftChange,
   onSubmitSpeech,
@@ -49,48 +80,66 @@ export function PostmortemResult({
   speeches: Record<number, string>;
   playerSeat: number;
   label: (seat: number) => string;
+  characters?: CharacterAssignment;
   speechDraft: string;
   onSpeechDraftChange: (value: string) => void;
   onSubmitSpeech: () => void;
   onEnd: () => void;
 }) {
+  const tallyBars = aggregatePostmortemVotes(votes);
+
   return (
     <div className="postmortem__result">
       <h3>最大责任人：{winners.map(label).join('、')}</h3>
+      {tallyBars.length === 0 ? null : (
+        <VoteBarSummary
+          items={tallyBars}
+          {...(characters === undefined ? {} : { characters })}
+          ariaLabel="责任投票结果汇总"
+        />
+      )}
       <p>
         得票：
         {Object.entries(votes)
           .map(([seat, vote]) => `${seat}→${vote}`)
           .join('，')}
       </p>
-      {winners.map((seat) => (
-        <article key={seat} className="postmortem__speech">
-          <h4>{label(seat)} 的感想</h4>
-          {seat === playerSeat ? (
-            speeches[seat] === undefined ? (
-              <div>
-                <label className="postmortem__question">
-                  最大责任人感想
-                  <textarea
-                    className="postmortem__box"
-                    value={speechDraft}
-                    onChange={(event) => onSpeechDraftChange(event.target.value)}
-                    rows={3}
-                    maxLength={500}
-                  />
-                </label>
-                <button className="button button--primary" type="button" onClick={onSubmitSpeech}>
-                  发表感想
-                </button>
-              </div>
+      {winners.map((seat) => {
+        const profile = characters === undefined ? undefined : characterForSeat(characters, seat);
+        return (
+          <article key={seat} className="postmortem__speech">
+            <div className="postmortem__speaker-head">
+              {profile === undefined ? null : (
+                <CharacterAvatar seat={seat} character={profile} size="sm" />
+              )}
+              <h4>{label(seat)} 的感想</h4>
+            </div>
+            {seat === playerSeat ? (
+              speeches[seat] === undefined ? (
+                <div>
+                  <label className="postmortem__question">
+                    最大责任人感想
+                    <textarea
+                      className="postmortem__box"
+                      value={speechDraft}
+                      onChange={(event) => onSpeechDraftChange(event.target.value)}
+                      rows={3}
+                      maxLength={500}
+                    />
+                  </label>
+                  <button className="button button--primary" type="button" onClick={onSubmitSpeech}>
+                    发表感想
+                  </button>
+                </div>
+              ) : (
+                <p>{speeches[seat]}</p>
+              )
             ) : (
-              <p>{speeches[seat]}</p>
-            )
-          ) : (
-            <p>{speeches[seat] ?? '正在酝酿感想…'}</p>
-          )}
-        </article>
-      ))}
+              <p>{speeches[seat] ?? '正在酝酿感想…'}</p>
+            )}
+          </article>
+        );
+      })}
       <button className="button" type="button" onClick={onEnd}>
         结束赛后环节
       </button>
@@ -101,25 +150,41 @@ export function PostmortemResult({
 export function PostmortemHistory({
   history,
   label,
+  characters,
 }: {
   history: PostmortemEntry[];
   label: (seat: number) => string;
+  characters?: CharacterAssignment;
 }) {
   if (history.length === 0) return null;
   return (
     <ol className="postmortem__history">
-      {history.map((entry, index) => (
-        <li key={`${entry.seat}-${entry.target}-${index}`}>
-          <strong>
-            {label(entry.seat)} 问 {label(entry.target)}：
-          </strong>
-          {entry.question}
-          <p>
-            <span className="postmortem__answer-tag">答</span>
-            {entry.answer}
-          </p>
-        </li>
-      ))}
+      {history.map((entry, index) => {
+        const askerProfile =
+          characters === undefined ? undefined : characterForSeat(characters, entry.seat);
+        const targetProfile =
+          characters === undefined ? undefined : characterForSeat(characters, entry.target);
+        return (
+          <li key={`${entry.seat}-${entry.target}-${index}`}>
+            <div className="postmortem__dialog-line">
+              {askerProfile === undefined ? null : (
+                <CharacterAvatar seat={entry.seat} character={askerProfile} size="xs" />
+              )}
+              <strong>
+                {label(entry.seat)} 问 {label(entry.target)}：
+              </strong>
+              <span>{entry.question}</span>
+            </div>
+            <p className="postmortem__dialog-reply">
+              {targetProfile === undefined ? null : (
+                <CharacterAvatar seat={entry.target} character={targetProfile} size="xs" />
+              )}
+              <span className="postmortem__answer-tag">答</span>
+              {entry.answer}
+            </p>
+          </li>
+        );
+      })}
     </ol>
   );
 }

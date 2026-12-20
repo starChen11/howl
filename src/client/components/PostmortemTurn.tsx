@@ -1,9 +1,14 @@
+import { expressionForPublicState } from '../characters/expression';
+import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
+
 const SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export function PostmortemTurn({
   turnSeat,
   playerSeat,
   label,
+  characters,
   busy,
   pendingQuestion,
   humanAnswer,
@@ -19,6 +24,7 @@ export function PostmortemTurn({
   turnSeat: number;
   playerSeat: number;
   label: (seat: number) => string;
+  characters?: CharacterAssignment;
   busy: boolean;
   pendingQuestion: { seat: number; target: number; question: string } | null;
   humanAnswer: string;
@@ -31,16 +37,41 @@ export function PostmortemTurn({
   onAsk: () => void;
   onFinish: () => void;
 }) {
+  const banterExpression = expressionForPublicState({ phase: 'FINISHED', isPostmortem: true });
+  const askerProfile =
+    characters === undefined || pendingQuestion === null
+      ? undefined
+      : characterForSeat(characters, pendingQuestion.seat);
+  const turnProfile = characters === undefined ? undefined : characterForSeat(characters, turnSeat);
+
   return (
     <div className="postmortem__turn">
-      {pendingQuestion === null ? <h3>轮到 {label(turnSeat)}</h3> : null}
+      {pendingQuestion === null ? (
+        <div className="postmortem__speaker-head">
+          {turnProfile === undefined ? null : (
+            <CharacterAvatar seat={turnSeat} character={turnProfile} size="sm" />
+          )}
+          <h3>轮到 {label(turnSeat)}</h3>
+        </div>
+      ) : null}
       {pendingQuestion !== null ? (
         <>
           <h3>{label(pendingQuestion.seat)} 问你</h3>
-          <p className="postmortem__directed">
-            <strong>{label(pendingQuestion.seat)}：</strong>
-            {pendingQuestion.question}
-          </p>
+          <div className="postmortem__banter">
+            {askerProfile === undefined ? null : (
+              <div className="postmortem__banter-portrait">
+                <CharacterPortrait
+                  seat={pendingQuestion.seat}
+                  character={askerProfile}
+                  expression={banterExpression}
+                />
+              </div>
+            )}
+            <p className="postmortem__directed">
+              <strong>{label(pendingQuestion.seat)}：</strong>
+              {pendingQuestion.question}
+            </p>
+          </div>
           <label className="postmortem__question">
             你的回答
             <textarea
@@ -65,16 +96,23 @@ export function PostmortemTurn({
       ) : turnSeat === playerSeat ? (
         <>
           <div className="postmortem__targets">
-            {SEATS.filter((seat) => seat !== playerSeat).map((seat) => (
-              <button
-                key={seat}
-                type="button"
-                className={`button${target === seat ? ' button--selected' : ''}`}
-                onClick={() => onSelectTarget(seat)}
-              >
-                {label(seat)}
-              </button>
-            ))}
+            {SEATS.filter((seat) => seat !== playerSeat).map((seat) => {
+              const profile =
+                characters === undefined ? undefined : characterForSeat(characters, seat);
+              return (
+                <button
+                  key={seat}
+                  type="button"
+                  className={`button${target === seat ? ' button--selected' : ''}`}
+                  onClick={() => onSelectTarget(seat)}
+                >
+                  {profile === undefined ? null : (
+                    <CharacterAvatar seat={seat} character={profile} size="xs" />
+                  )}
+                  <span>{label(seat)}</span>
+                </button>
+              );
+            })}
           </div>
           <label className="postmortem__question">
             拷问内容
