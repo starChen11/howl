@@ -1,0 +1,183 @@
+# REVIEW-RFC-032 · 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1）
+
+> 评审对象：`RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md` · 分支 `rfc/032-anime-moe-theme-and-ux-fixes` · HEAD `e941578805ed930175dd0e74d079a5e3497aec3d`
+> 评审日期：2026-12-20 · 独立全新上下文 subagent 执行（未参与实现，未修改 `src/` / `tests/`，无 `git commit`）
+
+---
+
+## Round 1 -- 2026-12-20
+
+### 0. Product Type 与检查范围
+
+依据 `PRD.md` **Product Type**（`game` + `web app`），本轮只检查适用于纯前端视觉/交互修复与文件拆分的维度：
+
+- **适用**：核心界面与状态展示、响应式布局（360×720 / 1100×800 / 1280×800）、无障碍（键盘焦点、双态 WCAG AA 对比度、语义标签）、浏览器兼容（Chromium / Firefox，禁用 `:has()`）、首屏预算（`pnpm test:perf`）、`STYLE-1`~`STYLE-7` 与零新增依赖（`DOC-2`）。
+- **显式跳过（原因）**：
+  - 平台认证 / 手柄输入 / 存档版本化 / 账号登录 / 按资源授权 / SEO / 离线可用：与 PRD 声明一致，v1 不涉及；
+  - `pnpm selfplay`：本 RFC 零改 `src/engine/`、`src/server/`、`src/shared/`（`git diff 9a9373d..e941578 --name-only -- src/engine src/server src/shared` 为空），仅跑 `meta/selfplay-entry.test.ts`（通过）。
+  - WebKit e2e（`E2E_ALL=1`）：本机默认 `pnpm test:e2e` 覆盖 Chromium + Firefox；未单独跑 WebKit，记为 `unverified`。
+
+---
+
+### 1. STEP 0 · 实跑输出
+
+环境说明：本机 subshell 默认 `PATH` 命中 `Node v20.20.2` 且无 `pnpm`，前置 `C:\Users\10713\AppData\Local\Programs\nodejs` 后为 **`Node v22.24.0` / `pnpm 10.33.0`**（符合 `RULES.md` §2 `engines.node >= 22.13.0`）。
+
+| 命令 | 退出码 | 实测结果 |
+|---|---|---|
+| `pnpm typecheck` | `0` | `tsc` 三份配置（root / server / client）全部通过 |
+| `pnpm lint` | `0` | `eslint .` 通过 |
+| `pnpm format:check` | `0` | `All matched files use Prettier code style!` |
+| `pnpm build` | `0` | `dist/client/assets/index-iyPxSiTo.css 27.73 kB (gzip 5.73 kB)`、`ReplayPage-t5dJ9VNX.js 20.95 kB`、`App-Dti5SOFy.js 170.07 kB`、`index-DBdWr7LS.js 231.97 kB`；服务端 `dist/server/index.js 358.13 kB` |
+| `node scripts/trace-check.mjs .` | `0` | `71 requirements, 68 features, 90 rules, 34 RFCs` · `0 failure(s), 16 warning(s)`（含 `RFC-032 is implemented but not reviewed`） |
+| `pnpm test` (`unit + client`) | `1` | `139 passed / 1 failed (140 files)` · `1386 passed / 1 failed (1387 tests)`；其中 `client` **27/27 文件、256/256 用例全绿**；唯一失败：`tests/helpers/source-scan.test.ts:60`（Windows NTFS `readdirSync` 返回 `['a.ts', 'B.tsx']`，期望 `['B.tsx', 'a.ts']`——既有未改文件） |
+| `pnpm exec vitest run --project meta` | `1` | `5 passed / 3 failed (8 files)` · `33 passed / 10 failed (43 tests)`：`commands.test.ts` (1) 与 `coverage.test.ts` (2) 均因上述 `source-scan.test.ts:60` 失败（因此 **引擎覆盖率门禁在本机 Windows 上标记为 `unverified`**，但 `src/engine/` 零改动）；`voice-pack-import.test.ts` (7/7) 因本机未安装 `py` 与 `ffmpeg`；`lint` / `tsconfig` / `dev-proxy` / `build` / `selfplay-entry` 全部通过 |
+| `pnpm test:perf` | `0` | `3 passed (3.6s)`；`AC-5` 冷启动 5 次合计 `863ms`（即单次中位数 ≪ `2000ms`）；`AC-6/AC-7` 客户端产物无复盘/流式/模型代码 |
+| `pnpm test:e2e`（Chromium + Firefox） | `1` | `25 passed / 1 failed (5.9m)`：Chromium `browsers.spec.ts` (2/2)、`game.spec.ts` (19/19，含 RFC-032 AC-2/3/4/10 新增 3 条)、`postmortem.spec.ts` (1/1)、`voice.spec.ts` (1/1) 与 Firefox `browsers.spec.ts` (2/2) 全部通过；唯一失败：`tests/e2e/voice-tts.spec.ts:63`（`error-context.md` 显示已进入 `第 1 天 · 警长竞选`，50ms 静音 WAV 夹具在 `waitForTimeout(1_000)` 内已播完并卸载 `dialog "当前发言"`——来自提交 `38cb559`，非本 RFC 引入） |
+| 变异探针恢复后复跑 `unit + client` | `1` | `139 passed / 1 failed (140 files)` · `1386 passed / 1 failed (1387 tests)`（与探针前完全一致，仅既有 `source-scan.test.ts:60`） |
+| `pnpm selfplay` | N/A | 零改引擎与服务端 |
+
+#### 额外独立验证（对比度 + 构建 CSS + 真浏览器几何实测）
+
+1. **构建产物 CSS 扫描（`dist/client/assets/index-iyPxSiTo.css`，27,733 B）**：
+   - `has@import = false`（Vite 构建期已全部内联为单文件，首屏零额外请求）
+   - `has:has( = false`、`has--border = true`、`hasNight = true`、`has#fffdf8 = false`、`hasBtnSel = true`
+   - 唯一 `display:none`：`.postmortem--embedded .postmortem__history{display:none}`（不含 `.input__hint`）
+   - `dist/client/index.html` 无任何外链字体
+2. **精确 WCAG 2.1 对比度核算（含未纳入 `a11y.test.tsx` 的渐变与半透明合成背景）**：
+   - 实色 Token（`a11y.test.tsx` 已测）：白天/黑夜全部 ≥ `4.62:1`（`--muted` on `--surface-2` = `5.93:1`；`--accent` `#bc2f67` = `4.91:1`；`--accent-2` `#2b65b8` = `5.03:1`；`--gold` `#8c5a0c` = `5.13:1`；`--danger` `#c4324b` = `4.71:1`；`--ok` `#1f7a55` = `4.62:1`）
+   - `--accent-grad` 渐变两端与 `--btn-primary-fg`：白天 `#fff` on `#cc3875` = **`4.78:1`**、`#b0255d` = **`6.42:1`**；黑夜 `#1a1730` on `#ffa1c5` = **`9.23:1`**、`#f076a6` = **`6.49:1`**（均 PASS）
+   - **发现实缺陷（见阻塞项 B1）**：半透明合成背景 `--accent-soft` / `--accent-soft-hover` 与 `--accent` 文字组合**低于 4.5:1**：
+     - 白天 `--accent` `#bc2f67` on `--accent-soft`（12%）over `--surface` `#ffffff` = `4.68:1`（PASS）
+     - **白天 `--accent` `#bc2f67` on `--accent-soft`（12%）over `--surface-2` `#f7edf4` = `4.13:1`（FAIL）** —— 实际出现在 `PostmortemTurn.tsx:72` 的 `.button--selected`（位于 `postmortem.css:44-48` `.postmortem__turn { background-color: var(--surface-2) }` 内）
+     - **白天 `--accent` `#bc2f67` on `--accent-soft-hover`（18%）over `--surface` `#ffffff` = `4.27:1`（FAIL）** / over `--surface-2` `#f7edf4` = **`3.78:1`（FAIL）** —— 实际出现在 `controls.css:60` `.button--selected:hover:not(:disabled)`
+     - **黑夜 `--accent` `#ff8fb8` on `--accent-soft-hover`（24%）over `--surface` `#252042` = `4.46:1`（FAIL）** / over `--surface-2` `#312a54` = **`3.93:1`（FAIL）**
+3. **Playwright 真浏览器几何实测（seed 13，独立脚本起 `scripts/e2e-server.ts` 测完即杀）**：
+   - `360×720`（`警下投票` 态，4 条发言，底栏高 `324px`）：`overflowX: 0`、`.app__main` `h=206 / scrollH=378`（自动滚至 `scrollTop=162`）、`.feed` 框高 `180` / 裁剪后可视高 **`170px`**、`.feed__list` 高 **`87px`** / `scrollH=321`（可滚距离 **`234px`**）、`.app__menu-btn` `menuHit: true`
+   - `1280×800` 与 `1100×800`：`overflowX: 0`、`.app__main` `top=75 / bottom=466 / h=392`、`.app__menu-btn` `top=264 / bottom=305 / h=41`、**`menuHit: true`**（完全在侧栏与视口内未被裁切）
+
+---
+
+### 2. 逐条验收标准核对（「哪个测试会红」）
+
+| AC | 要求 | 对应测试 | 变异探针 / 实证 | 判定 |
+|---|---|---|---|---|
+| **AC-1** | 双态 Token（含 `--border`）、昼夜 `data-theme` 切换、双态 AA ≥ 4.5:1 | `tests/client/a11y.test.tsx`、`tests/client/ux-fixes.test.tsx` | `P1` / `P2` / `P2b` / `P2c` **均红**；但 `P20`（渐变起色改 `#ff99cc`）仍绿；且**实测 `--accent-soft` / `--accent-soft-hover` 合成对比度跌破 4.5:1**（`4.13` / `4.27` / `4.46` / `3.93`） | **NEEDS WORK（B1）** |
+| **AC-2** | 360×720 覆盖**发言/投票态**，无横滚、`.feed` 有效可视高 > 0 **且可滚动看到发言**、菜单可点 | `tests/e2e/game.spec.ts:530-571` | 运行时经独立 Playwright 探测成立（`警下投票` 态可视高 170px、`.feed__list` 87px/可滚 234px）；但现有用例仅跑发言态、不测 `DAY_VOTE`、只断言 `feed.boundingBox().height > 100`（受 `minmax(180px, 1fr)` 托底，即便被 `.app__main` 裁成 0px 也会假绿）且未测滚动 | **NEEDS WORK（B2）** |
+| **AC-3** | 1280×800 与 1100×800 左侧菜单按钮不被裁切（`bottom <= viewport.height`） | `tests/e2e/game.spec.ts:573-591` | Chromium 实跑通过；独立探测 `bottom=305 <= 466 <= 800` 且 `menuHit=true`（建议补 `elementFromPoint` 或 `<= main.bottom` 防 `overflow: hidden` 裁切，见 N4） | PASS |
+| **AC-4** | `#speech-hint` 与语音等待提示真实可见（非 `display: none`）且不代填 | `tests/client/a11y.test.tsx:133`、`tests/e2e/game.spec.ts:559-563` | `P3` **红**；e2e 断言 `display !== 'none'` 且 `value === ''` | PASS |
+| **AC-5** | `stream.phase === 'thinking'` 渲染席位思考进度，结束后消失 | `tests/client/ux-fixes.test.tsx:97-114` | `P4` **红** | PASS |
+| **AC-6** | 狼票倒计时跟随 `currentRemaining`、全局 `.button--selected`、`#wolf-chat` 标准样式、准备门槛刷新不重置 | `tests/client/ux-fixes.test.tsx:116-189` | `P5` / `P6` / `P7` / `P7b` / `P8` **均红**；注：§2.3 #4 正文写的「字数提示」未实现且未记入 `Implementation Notes`（见 N1） | PASS（含 N1） |
+| **AC-7** | `SpeechInput` `listening === true` 时保持可点击并触发 `stop()` | `tests/client/ux-fixes.test.tsx:191-231` | `P9` **红** | PASS |
+| **AC-8** | `ResultModal` / `VoiceStage` 的 `Escape` 分层无冲突 | `tests/client/ux-fixes.test.tsx:233-331` | `P11` **红**；`ResultModal` 为双层防御（`P10` 绿、`P10b` 绿、`P10c` 双删后 **红**）；缺失「两者同时打开」与 `audioBlocked` 下按 `Escape` 用例（见 N3） | PASS（含 N3） |
+| **AC-9** | 菜单跳转自动关菜单；`PostmortemTurn` 提问正文前缀显示 `pendingQuestion.seat` | `tests/client/ux-fixes.test.tsx:333-387`、`tests/client/ux-fixes-home.test.tsx:19-44` | `P12` / `P13` **均红**；`Implementation Notes` #4 已记录字段名为 `pendingQuestion.seat`（而非 `asker`） | PASS |
+| **AC-10** | 首页「屠边 / 屠城」切换（默认 `slaughter-side`，文案取自 `TERMS`），选「屠城」传 `mode: 'slaughter-all'`，禁用卡 `.mode-card--disabled` | `tests/client/ux-fixes-home.test.tsx:46-111`、`tests/e2e/game.spec.ts:509-526` | `P14` / `P15` **均红**；e2e 通过 | PASS |
+| **AC-11** | CSS 无 `:has()` / 裸 `outline: none` / `.night__stage` / `#fffdf8`，删除 `PhaseClock.tsx` 与 `VoiceStage` `console.log` | `tests/client/a11y.test.tsx:61-81,123-143` | `P16` / `P17` **均红**；产物扫描确认干净；`P21`（`overlays.css` 硬编码 `#ffffff`）仍绿（见 N2） | PASS（含 N2） |
+| **AC-12** | `no-hardcoded-terms` 全绿；拆分后的 CSS 与改造前端文件均 ≤ 400 行 | `tests/security/no-hardcoded-terms.test.ts`（3/3）、`tests/client/a11y.test.tsx:145-159` | `P18` **红**；实测全部 9 份 CSS（152–369 行）与全部改动 TS/TSX（60–388 行）均 ≤ 400 行 | PASS |
+| **AC-13** | `pnpm test:perf` 中位数 ≤ 2s 且零 `/api/`；`src/engine/` 零改动 | `tests/perf/first-paint.spec.ts`、`git diff` | `test:perf` 3/3（5 次合计 863ms）；`src/engine/` / `src/server/` / `src/shared/` 零改动 | PASS |
+| **AC-14** | 全量门禁通过 | 见 §1 实跑表 | `typecheck` / `lint` / `format:check` / `build` / `trace-check` / `client` / `test:perf` 全绿；3 处既有 Windows 环境/夹具差异与实施者备注一致；`coverage` 因 `source-scan.test.ts` 在本机为 `unverified` | PASS（注 `coverage` 与 WebKit `unverified`） |
+
+---
+
+### 3. 变异探针清单与结果
+
+所有探针改前均做字节备份 + 注入断言（无 silent no-op），改后按 SHA-256 逐字节还原（`RESTORE_OK=true`），结束时 `git status --porcelain -- src tests` 为空。
+
+| ID | 文件与变异内容 | 目标测试 | 结果 |
+|---|---|---|---|
+| P1 | `src/client/App.tsx`：夜晚主题判定固定为 `'day'` | `ux-fixes.test.tsx` | **RED** |
+| P2 | `src/client/styles/global.css`：白天 `--muted` 改 `#b0a8b8` | `a11y.test.tsx` | **RED** |
+| P2b | `src/client/styles/global.css`：黑夜 `--muted` 改 `#4e456e` | `a11y.test.tsx` | **RED** |
+| P2c | `src/client/styles/global.css`：黑夜删除 `--border` | `a11y.test.tsx` | **RED** |
+| P3 | `src/client/styles/controls.css`：给 `.input__hint` 加 `display: none` | `a11y.test.tsx` | **RED** |
+| P4 | `src/client/App.tsx`：`thinkingSeat` 固定为 `null` | `ux-fixes.test.tsx` | **RED** |
+| P5 | `src/client/components/NightAction.tsx`：`voteRemaining` 改回 `Math.max(0, 10 - elapsed)` | `ux-fixes.test.tsx` | **RED** |
+| P6 | `src/client/components/NightAction.tsx`：移除 `' button--selected'` | `ux-fixes.test.tsx` | **RED** |
+| P7 | `src/client/components/NightAction.tsx`：`readyElapsed` 改回 `elapsed` | `ux-fixes.test.tsx` | **RED** |
+| P7b | `src/client/components/NightAction.tsx`：仅把 `chatSeconds - currentRemaining` 改为 `elapsed` | `ux-fixes.test.tsx` | **RED** |
+| P8 | `src/client/components/NightAction.tsx`：`#wolf-chat` 的 `night__input` 改回 `input` | `ux-fixes.test.tsx` | **RED** |
+| P9 | `src/client/components/SpeechInput.tsx`：`disabled` 改回 `!voiceSupported \|\| listening` | `ux-fixes.test.tsx` | **RED** |
+| P10 | `src/client/components/ResultModal.tsx`：移除 `preventDefault` / `stopImmediatePropagation` | `ux-fixes.test.tsx` | GREEN（`App.tsx:164` `blockingOpen` 双重兜底） |
+| P10b | `src/client/App.tsx`：`if (blockingOpen \|\| menuOpen)` 改为 `if (menuOpen)` | `ux-fixes.test.tsx` | GREEN（`ResultModal` 捕获阶段双重兜底） |
+| P10c | 同时应用 P10 + P10b | `ux-fixes.test.tsx` | **RED**（证明测试能打红 `Escape` 冲突） |
+| P11 | `src/client/components/VoiceStage.tsx`：移除 `Escape` 分支的 `preventDefault` / `stopPropagation` | `ux-fixes.test.tsx` | **RED** |
+| P12 | `src/client/App.tsx`：`jumpTo` 移除 `setMenuOpen(false)` | `ux-fixes.test.tsx` | **RED** |
+| P13 | `src/client/components/PostmortemTurn.tsx`：`pendingQuestion.seat` 改回 `pendingQuestion.target` | `ux-fixes-home.test.tsx` | **RED** |
+| P14 | `src/client/pages/Home.tsx`：`mode: winMode` 改回 `mode: 'slaughter-side'` | `ux-fixes-home.test.tsx` | **RED** |
+| P15 | `src/client/pages/Home.tsx`：移除 `' mode-card--disabled'` | `ux-fixes-home.test.tsx` | **RED** |
+| P16 | `src/client/styles/home.css`：`.mode-card--disabled` 改回 `.mode-card:has(input:disabled)` | `a11y.test.tsx` | **RED** |
+| P17 | `src/client/components/VoiceStage.tsx`：注入 `console.log('probe')` | `a11y.test.tsx` | **RED** |
+| P18 | `src/client/App.tsx`：追加 50 空行（380 → 430 行） | `a11y.test.tsx` | **RED** |
+| P19 | `src/client/components/TermHint.tsx`：移除再次点击关闭分支 | `ux-fixes-home.test.tsx` | **RED** |
+| P20 | `src/client/styles/global.css`：`--accent-grad` 改为 `#ff99cc`（浅粉白字不可读） | `a11y.test.tsx` | **GREEN**（见 N2） |
+| P21 | `src/client/styles/overlays.css`：`.result-modal` 背景硬编码 `#ffffff` | `a11y.test.tsx` | **GREEN**（见 N2） |
+
+---
+
+### 4. 分维度评审
+
+#### 4.1 RFC ADHERENCE
+- **Verdict**: **NEEDS WORK**
+- **Findings**:
+  - `RFC-032 §5 AC-2` 要求的「覆盖发言/投票态」与「可滚动看到发言内容」在 `tests/e2e/game.spec.ts:530-571` 未完全落地（详见 B2）。
+  - `RFC-032 §2.3 #4` 要求 `#wolf-chat` 含「字数提示」，但 `src/client/components/NightAction.tsx:122-128` 只有 `.night__input` 与 `placeholder`，且 `## Implementation Notes` 未记录省略理由（`DOC-1`，见 N1）。
+  - `RFC-032 §2.1` 表格仍保留初稿三枚旧色值（`#c4366e` / `#316ec4` / `#9a6510`），未与 `Implementation Notes` §1 及 `global.css` 对齐（见 N5）。
+  - `Implementation Notes` §2（CSS 9 模块）、§3（移动端保留 `height: 100dvh` 兼顾 `elementFromPoint`）、§4（`pendingQuestion.seat` 与测试拆分）记录清晰、理由成立。
+- **Suggestions**: 补齐 B2；在 N1 中二选一（补字数提示或登记省略）；同步 §2.1 表值。
+
+#### 4.2 RULES COMPLIANCE
+- **Verdict**: **NEEDS WORK**
+- **Findings**:
+  - `ARCH-1` / `ARCH-9` / `OPS-4` / `DOC-2` / `UI-2` / `STYLE-1~7` 均合规（零新增依赖、零改引擎/服务端、`no-hardcoded-terms` 3/3、全部改动文件 ≤ 400 行、无裸 `outline: none`、无 `:has()`、无外链字体）。
+  - **`A11Y-3` / `F66 AC-1`（B1）**：`src/client/styles/global.css:34-35,63-64` 的半透明底 `--accent-soft` / `--accent-soft-hover` 与 `--accent` 前景合成后，在 `.postmortem__turn .button--selected`（白天 **4.13:1**）和 `.button--selected:hover`（白天 **4.27:1**、黑夜 **4.46:1** / `surface-2` 上 **3.93:1**）低于 WCAG AA 4.5:1。
+  - **`DOC-1`（N1）**：`#wolf-chat` 省略了 §2.3 #4 的字数提示而未记入 `Implementation Notes`。
+  - **`TEST-1`（B2）**：AC-2 e2e 断言未覆盖投票态与裁剪后可视高度/滚动。
+- **Suggestions**: 见 B1、B2、N1。
+
+#### 4.3 SECURITY
+- **Verdict**: PASS
+- **Findings**: 零改动 `src/engine/`、`src/server/`、`src/shared/`；零引入 API key、外部脚本或外链字体；`tests/perf/first-paint.spec.ts` 与 `tests/security/no-hardcoded-terms.test.ts` 全绿；`Home.tsx` 仍严格只在点击「开始一局」后才发 `/api/ai-modes`，`POST /api/games` 的 `mode` 仅取受限 `WinMode`（`'slaughter-side' | 'slaughter-all'`）。
+- **Suggestions**: 无。
+
+#### 4.4 PERFORMANCE
+- **Verdict**: PASS
+- **Findings**: `pnpm test:perf` 3/3 通过（5 次冷启动合计 `863ms`，中位数 ≪ `2000ms`）；Vite 将 9 个 CSS 模块合成为单份 `index-iyPxSiTo.css`（`5.73 kB` gzip），`ReplayPage` 与 `App` 保持独立分块；无外部字体与运行时重库。
+- **Suggestions**: 无。
+
+#### 4.5 MAINTAINABILITY
+- **Verdict**: PASS
+- **Findings**: `global.css`（1,544 行 → 9 份 152–369 行模块）与 `App.tsx`（1,143 行 → `App.tsx` 380 / `app-helpers.ts` 280 / `use-game-session.ts` 213 / `GameFooter.tsx` 309 / `TruthViewPanel.tsx` 64）职责清晰、可读性显著提升；死文件 `PhaseClock.tsx`、`.night__stage` 与 `VoiceStage.tsx` 调试 `console.log` 已清除。
+- **Suggestions**: `src/client/App.tsx`（380/400 行）与 `tests/client/ux-fixes.test.tsx`（388/400 行）已接近 `STYLE-6` 上限，后续 RFC-033/034 改动前需注意控制体积；顺手留意既有 `SpeechFeed.tsx:144` 用了 `tab === 'wolf'` 而非 `effectiveTab === 'wolf'`。
+
+---
+
+### 5. 总结与结论
+
+- **Overall Risk Level**: **Low–Medium**（功能主路径、安全边界与性能均完好；风险集中在选中态/悬停态合成对比度与 AC-2 e2e 回归锁缺口）
+- **Summary**: RFC-032 已高质量落地樱奶/星穹双态萌系主题、超长前端文件拆分与绝大多数 P0/P1 交互缺陷修复；独立实跑的 `typecheck` / `lint` / `format:check` / `build` / `test:perf` / `client`（256/256）及真浏览器几何探测均表现良好，26 个变异探针中有 22 个打红（其余 4 个为 `P10`/`P10b` 双层防御验证与 `P20`/`P21` 扫描盲区）。但评审发现了 1 处真实 AA 对比度缺口（`--accent-soft` / `--accent-soft-hover` 叠加态）与 1 处 AC-2 e2e 回归锁缺口（仅测发言态且 `boundingBox().height` 无法防裁切），暂置 **`Changes requested`**。
+- **Artifact conflicts**: 无跨权威文件冲突；`RFC-032 §2.1` 旧色值与 §2.3 #4 `字数提示` 属 RFC 内部漂移，不涉及 `PRD.md` / `FEATURES.md` / `RULES.md` 冲突。
+
+#### Blocking Issues（必须修复后再复核）
+
+1. **B1（AC-1 / `A11Y-3` / `F66 AC-1` · 半透明叠加态对比度跌破 4.5:1）**
+   - 位置：`src/client/styles/global.css:34-35,63-64`、`src/client/styles/controls.css:53-62`、`src/client/styles/postmortem.css:44-48`、`src/client/components/PostmortemTurn.tsx:72`。
+   - 证据：实算 `.button--selected` 与 `.button--selected:hover` 文本 `--accent` 在合成背景上的对比度为：
+     - 白天 `--surface-2` `#f7edf4` 上叠加 `--accent-soft`（12%）：**`4.13:1`**（`< 4.5:1`，在 `PostmortemTurn` 中真实触发）；
+     - 白天 `--surface` 上叠加 `--accent-soft-hover`（18%）：**`4.27:1`**；`--surface-2` 上：**`3.78:1`**；
+     - 黑夜 `--surface` 上叠加 `--accent-soft-hover`（24%）：**`4.46:1`**；`--surface-2` 上：**`3.93:1`**。
+   - 要求：调整选中态/悬停态文字色或底色（例如改用 `--text` 或足够深/浅的专用 `--selected-fg` / 不透明浅底 Token），确保白天/黑夜在 `--surface` 与 `--surface-2` 上均 ≥ `4.5:1`；并在 `tests/client/a11y.test.tsx` 增加对 `--accent-soft` / `--accent-soft-hover` 合成对比度的自动化断言（同时顺手核验 `--accent-grad` 两端，见 N2）。
+
+2. **B2（AC-2 / `TEST-1` · 360×720 e2e 回归锁不完整）**
+   - 位置：`tests/e2e/game.spec.ts:530-571`。
+   - 证据：AC-2 明确要求「覆盖发言/投票态，断言无横向滚动、`.feed` 有效可视高度 > 0 且可滚动看到发言内容」。现行用例仅覆盖 `DAY_SPEECH`（未覆盖 `DAY_VOTE`），且仅断言 `feed.boundingBox().height > 100`——因 `layout.css:94` 写死 `grid-template-rows: auto minmax(180px, 1fr)`，即便 `.app__main` 被底栏挤到 `0px` 高，`.feed` 的布局 `boundingBox` 仍是 `180px`（假绿），且未断言 `.feed__list` 或 `.app__main` 可滚动看到发言条目。
+   - 要求：在 `tests/e2e/game.spec.ts` 补齐：① 计算 `.feed` 与 `.app__main` 的交集可视高度 `> 0`；② 当发言超过容器高度时验证实际滚动偏移变化或目标条目可滚入视口；③ 在 `360×720` 下补测投票态（`DAY_VOTE`）的无横滚与讨论区可见。
+
+#### Improvement Suggestions（非阻塞）
+
+- **N1（`DOC-1` / §2.3 #4）**：`src/client/components/NightAction.tsx:122-128` 的 `#wolf-chat` 缺失 §2.3 #4 提及的「字数提示」且未在 `## Implementation Notes` 记录省略原因；建议补齐轻量字数提示或在备注中说明不限字数原因。
+- **N2（`TEST` / P20, P21）**：`tests/client/a11y.test.tsx` 建议补 `--accent-grad` 起止色与 `--btn-primary-fg` 的对比度校验（现状实际值 4.78–9.23:1 全过），并把 `overlays.css` 的 `#fffdf8` 单色检查扩为「不含硬编码亮色背景 hex（如 `#fff` / `#ffffff`）」（现状 `overlays.css` 全用变量）。
+- **N3（`TEST` / AC-8）**：`ux-fixes.test.tsx` 的 `AC-8` 仅测了单层 `ResultModal` 打开时按 `Escape`，建议补「`GameMenu` 已打开后再弹 `ResultModal` 按 `Escape` 仅关 `ResultModal`」用例，锁住 `ResultModal` 的捕获阶段优先权；另可在 `VoiceStage` `audioBlocked` 态按 `Escape` 时决定是否也 `stopPropagation()` 避免误弹菜单。
+- **N4（`TEST` / AC-3）**：桌面端 `tests/e2e/game.spec.ts:581-590` 建议一并断言 `menuButton` `bottom <= main.bottom` 或 `elementFromPoint` 命中，防范 `.app__main` 的 `overflow: hidden` 造成视口内局部裁切。
+- **N5（文档漂移）**：同步 `RFC-032 §2.1` 表格中的三枚白天色值为校准后的 `#bc2f67` / `#2b65b8` / `#8c5a0c`（与 `global.css` 及 `Implementation Notes` §1 一致）。
+- **N6（小细节）**：`SpeechFeed.tsx:144` 建议 `tab === 'wolf'` 改 `effectiveTab === 'wolf'`（既有问题）；`game.spec.ts:520` 的 `.check({ force: true })` 可改为点击可见 `<label>` 文本更贴近真实用户操作；`App.tsx`（380 行）与 `ux-fixes.test.tsx`（388 行）接近 `STYLE-6` 上限。
+- **N7（既有 Windows 环境基线，独立跟进，不捆绑本 RFC）**：① `tests/helpers/source-scan.test.ts:60` 建议加 `.sort()`，消除 NTFS 顺序导致的 `commands.test.ts` 与 `coverage.test.ts` 级联失败，恢复 Windows 本机覆盖率门禁可验证性；② `tests/meta/voice-pack-import.test.ts` 在缺少 `py`/`ffmpeg` 环境考虑清晰提示或文档说明；③ `tests/e2e/voice-tts.spec.ts:63` 因 `38cb559` 将静音 WAV 缩至 50ms 导致竞态超时，需加长静音样本或调整断言方式。
