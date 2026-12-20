@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.55 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.275 · 最后更新 2026-12-20
+> 版本 v1.57 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.279 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -937,24 +937,24 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-033: 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台
 
-> v1.52（按 CR-029 C2 预先制定；计划先于实现）：14 条 AC / 14 行，全部 `proposed`；F67 为 Should。重点锁定角色零泄密、声线包隔离、首屏零预加载、`VoiceGate`/`TurnGate` 门闸不退化与 `RFC-012` AC-9 同步演进。
+> v1.57（Round 1 修复回填）：14 条 AC / 14 行，全部 `existing`；F67 为 Should。重点锁定角色零泄密、声线包隔离、首屏零预加载、`VoiceGate`/`TurnGate` 门闸不退化、流式舞台与语义按钮、`RFC-012` AC-9 同步演进。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/characters.test.ts`：`assignCharacters(seed)` 覆盖多组 seed，断言 1..9 席产出 9 个互异角色；同 seed 多次调用深度相等；不接收 `role` / `playerSeat` 参数，对调身份或真人席位映射不变 | unit | proposed | Must |
-| 2 | `tests/security/voice-pack-isolation.test.ts` + `tests/meta/build.test.ts`：扫描 `src/client/` 与 `dist/client/` 零出现 `voice-pack` / `vpack-` / `audio/` 源文件名 | security | proposed | Must |
-| 3 | `tests/client/characters.test.ts`（检查 `public/characters/*.webp` 单张体积：头像 ≤ 15KB、立绘 ≤ 70KB）+ `tests/perf/first-paint.spec.ts`：首页网络请求零 `/characters/` 与 `/api/`，5 次冷启动中位数 ≤ 2000ms | static + perf | proposed | Must |
-| 4 | `tests/e2e/game.spec.ts`：未开 ESC 菜单时，1280×800 与 360×720 下主屏均渲染 9 席头像、座位号、装饰昵称、存活/出局文字、警长/警上/退水标签、本人标记与当前发言高亮，且 360px 无整页横向滚动 | e2e | proposed | Must |
-| 5 | `tests/client/characters.test.ts` + `tests/client/galgame-stage.test.tsx`：名牌与席位卡同时展示 `N号` 与装饰昵称，提交 `POST /actions` 的 payload 与事件文案仍用座位号 | client | proposed | Should |
-| 6 | `tests/client/components.test.tsx`：5 种身份 `IdCard` 使用 `ROLE_LABELS` 且含 SVG 徽章；女巫药水与预言家查验同时含图形与文字；<1024px 可从顶栏展开/收起身份卡 | client | proposed | Should |
-| 7 | `tests/client/galgame-stage.test.tsx`：语音开启且有当前台词时渲染对应立绘、名牌、流式正文、声浪与「静音 / 自动手动 / 下一条 / 快进本轮」；当前 `seq` 不在 `SpeechFeed` 重复渲染；点「快进本轮」清空队列并发 `played` | client | proposed | Must |
-| 8 | `tests/client/voice-stage.test.tsx` + `tests/client/turn-status.test.tsx`：5 秒 `playing` 心跳、15 秒失联、弹窗/语音阻塞 `turnStatus('blocked')` 与放行回归全绿；舞台 DOM 不含外层 `role="dialog"` 且无按钮嵌套 | client | proposed | Must |
-| 9 | `tests/client/target-picker.test.tsx`：投票 / 预言家查验 / 女巫毒药 / 猎人开枪 / 警下投票 / 警徽移交与撕徽，单点候选头像仅高亮（0 次 `onSubmit`），点击确认键才提交；弃权/不用药独立按钮可用 | client | proposed | Must |
-| 10 | `tests/client/sheriff.test.tsx` + `tests/client/components.test.tsx`：警长选序界面显示顺/逆时针前 3 位席位预览；`SelfExposeButton` 为紧凑胶囊并保留两步确认与非狼隐藏 | client | proposed | Should |
-| 11 | `tests/client/truth-modal.test.tsx`：出局后点「打开真相视图」弹出 `role="dialog" aria-modal="true"` 浮层分阵营展示 9 席头像与身份，`Escape` 关闭并恢复公开视图，`.app__footer` 不再渲染长真相列表 | client | proposed | Should |
-| 12 | `tests/client/characters.test.ts`（模拟 `<img onError>` 降级为应援色徽章 + 座位号）+ `tests/security/no-hardcoded-terms.test.ts` + `tests/client/a11y.test.tsx` 双态对比度全绿 | client + security | proposed | Must |
-| 13 | 文档与 e2e 一致性：`RFC-012` AC-9 与 `tests/e2e/game.spec.ts` 同步更新为常驻 9 席位契约，`node scripts/trace-check.mjs .` 0 FAIL | docs + e2e | proposed | Should |
-| 14 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm test` / `pnpm build` / `pnpm test:e2e`（含 `browsers.spec.ts` / `voice.spec.ts` / `voice-tts.spec.ts`）/ `pnpm test:perf` 全绿 | regression | proposed | Must |
+| 1 | `tests/client/characters.test.tsx` + `tests/server/session.test.ts`：`assignCharacters(seed)` 覆盖多组 seed，断言 1..9 席产出 9 个互异角色；同 seed 多次调用深度相等；`assignCharacters.length === 1` 不接收 `role`/`playerSeat`，对调身份或真人席位映射不变；`GET /api/games/:id` 返回与开局一致的公开 `seed` | unit + integration | existing | Must |
+| 2 | `tests/security/voice-pack-isolation.test.ts`（8/8）+ `tests/meta/build.test.ts`（6/6）：扫描 `src/client/` 与 `dist/client/` 零出现 `voice-pack` / `vpack-` / `audio/` 源文件名或转写 | security | existing | Must |
+| 3 | `tests/client/characters.test.tsx`（校验 `public/characters/*.webp` 单张体积与 `RIFF`/`WEBP` 魔数头：头像 4.9–7.6KB ≤ 15KB、立绘 19.4–33.8KB ≤ 70KB）+ `tests/perf/first-paint.spec.ts`（3/3）：首页入口 chunk 零 `/characters/`，5 次冷启动零 `/characters/` 与 `/api/` 请求且中位数 ≤ 2000ms（合计 991ms） | static + perf | existing | Must |
+| 4 | `tests/e2e/game.spec.ts`（`1100×800` 与 `RFC-033 AC-4`）：未开 ESC 菜单时，1280×800 与 360×720 下主屏均渲染 9 席头像、座位号、装饰昵称（存活无删除线、出局有删除线）、存活/出局文字、本人标记与当前发言高亮，360px 零整页横向滚动、席位条高 ≤ 72px 且顶栏高 ≤ 84px | e2e | existing | Must |
+| 5 | `tests/client/characters.test.tsx` + `tests/client/galgame-stage.test.tsx` + `tests/client/target-picker.test.tsx`：名牌与席位卡同时展示 `N号 · 昵称`，提交 `POST /actions` 的 payload 与事件文案仍用座位号 | client | existing | Should |
+| 6 | `tests/client/components.test.tsx`：5 种身份 `IdCard` 使用 `ROLE_LABELS` 且各具互异 SVG 徽章；女巫药水瓶与预言家星象笔记同时含图形与文字；移动端可从顶栏「我的身份」按钮展开/收起身份卡 | client | existing | Should |
+| 7 | `tests/client/galgame-stage.test.tsx`：语音开启且有当前台词或 SSE `speaking` 增量时渲染对应立绘、名牌、流式正文、声浪与快捷控件；当前 `seq` 与实时流式发言均不在 `SpeechFeed` 重复渲染，播完/快进/静音后平滑回落记录流；点「快进本轮」清空队列并发 `played` | client | existing | Must |
+| 8 | `tests/client/voice-stage.test.tsx`（14/14，含假时钟 5s `playing` 心跳间隔断言）+ `tests/client/turn-status.test.tsx`（3/3）+ `tests/client/galgame-stage.test.tsx`（舞台 `role="region"`、推进面为原生 `<button type="button">` 且零交互控件嵌套）+ `tests/e2e/voice.spec.ts` | client + e2e | existing | Must |
+| 9 | `tests/client/target-picker.test.tsx` + `tests/client/sheriff.test.tsx` + `tests/client/shoot.test.tsx` + `tests/e2e/game.spec.ts`：放逐投票 / 警下投票 / 预言家查验 / 女巫毒药 / 猎人开枪 / 警徽移交与撕徽，单点候选头像仅高亮（0 次提交），点确认键才提交；弃权/不用药/不开枪独立按钮可用 | client + e2e | existing | Must |
+| 10 | `tests/client/target-picker.test.tsx`：警长选序界面显示顺/逆时针前 3 位席位预览；`SelfExposeButton` 为紧凑胶囊（`.self-expose` / `.self-expose__pill`）并保留两步确认与非狼隐藏 | client | existing | Should |
+| 11 | `tests/client/truth-modal.test.tsx` + `tests/client/spectator.test.tsx`：出局后点「打开真相视图」弹出 `role="dialog" aria-modal="true"` 分阵营抽屉展示 9 席头像与身份，多步 Tab / Shift+Tab 回绕焦点陷阱与 `Escape` 关闭还焦点，`.app__footer` 不再渲染长真相列表 | client | existing | Should |
+| 12 | `tests/client/characters.test.tsx`（头像与立绘 `onError` 降级）+ `tests/security/no-hardcoded-terms.test.ts`（3/3）+ `tests/client/a11y.test.tsx`（14/14，直接解析 `characters.css` 校验与 `roster.ts` 同步且 9 角色双态应援色 ≥ 4.5:1，全模块 `STYLE-6` ≤ 400 行） | client + security | existing | Must |
+| 13 | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`（§2.1 / §2.4 / AC-9 / §8.25 同步）+ `tests/e2e/game.spec.ts` + `node scripts/trace-check.mjs .`（0 FAIL） | docs + e2e | existing | Should |
+| 14 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `vitest --project client`（31/31，283/283）/ `vitest --project unit tests/server tests/shared tests/engine tests/security`（110/110，1109/1109；排除既有 Windows NTFS 基线 `tests/helpers/source-scan.test.ts:60`）/ `tests/meta/build.test.ts`（6/6）/ `pnpm build` / `pnpm test:perf`（3/3）/ Chromium + Firefox e2e / `trace-check`（0 FAIL）全绿（Windows 既有基线如实记入 `RFC-033 §6.4`） | regression | existing | Must |
 
 **测试数据与替身**：角色映射与 UI 组件用确定性 seed 与 jsdom；e2e 沿用 `HOWL_FAKE_AI=1` 与既有内嵌静音 WAV 夹具；严禁在客户端测试中读取 `voice-pack/`。前置：`RFC-012` / `RFC-013` / `RFC-025` / `RFC-032` 均须 `Reviewed`。
 

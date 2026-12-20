@@ -280,3 +280,111 @@ describe('C-116 · 词汇表里的术语悬停/聚焦可见', () => {
     await waitFor(() => expect(screen.getAllByRole('tooltip').length).toBeGreaterThan(0));
   });
 });
+
+describe('RFC-033 AC-6 · 魔导风 IdCard（5 身份 SVG 徽章、药水瓶/星象笔记、移动端顶栏展开）', () => {
+  it('5 种身份均使用 ROLE_LABELS 并渲染独立魔导 SVG 徽章；女巫药水与预言家查验双表达', async () => {
+    const { IdCard } = await import('@client/components/IdCard');
+    const { ROLE_LABELS } = await import('@shared/terms');
+    const { assignCharacters } = await import('@client/characters/roster');
+    const chars = assignCharacters(13);
+
+    const svgSnapshots = new Set<string>();
+    for (const role of ['wolf', 'seer', 'witch', 'hunter', 'villager'] as const) {
+      cleanup();
+      const { container } = render(
+        <IdCard
+          ctx={
+            {
+              self: { seat: 2, role, alive: true, personaId: null },
+              phase: 'DAY_SPEECH',
+              day: 2,
+              aliveSeats: [1, 2, 3],
+              deadSeats: [],
+              publicEvents: [],
+              privateEvents: [],
+              knowledge: {
+                teammates: role === 'wolf' ? [4] : [],
+                checks: role === 'seer' ? [{ day: 1, target: 4, result: 'wolf' }] : [],
+                potions: { heal: 'available', poison: 'used' },
+                canShoot: role === 'hunter',
+                knownKillTarget: null,
+              },
+              legalTargets: [],
+              pending: null,
+            } as never
+          }
+          character={chars[2]}
+        />,
+      );
+      expect(screen.getByText(new RegExp(`2 号 · ${ROLE_LABELS[role]}`))).toBeTruthy();
+      const emblem = container.querySelector('svg.idcard__emblem');
+      expect(emblem).not.toBeNull();
+      svgSnapshots.add(emblem?.innerHTML ?? '');
+
+      if (role === 'witch') {
+        expect(container.querySelectorAll('svg.potion-icon')).toHaveLength(2);
+        expect(screen.getByText('解药可用')).toBeTruthy();
+        expect(screen.getByText(/毒药已用/)).toBeTruthy();
+      }
+      if (role === 'seer') {
+        expect(container.querySelectorAll('svg.star-note__icon')).toHaveLength(1);
+        expect(screen.getByText(/第 1 夜查 4 号：狼人/)).toBeTruthy();
+      }
+    }
+    // 5 种身份各具不同 SVG 图形（防共用一张图假绿）
+    expect(svgSnapshots.size).toBe(5);
+  });
+
+  it('移动端可经顶栏「我的身份」按钮切换展开/收起身份卡', async () => {
+    const user = userEvent.setup();
+    const { App } = await import('@client/App');
+    const client = {
+      game: async () => ({
+        version: 4,
+        seed: 13,
+        view: {
+          self: { seat: 1, role: 'seer', alive: true, personaId: null },
+          phase: 'DAY_SPEECH',
+          day: 2,
+          aliveSeats: [1, 2, 3],
+          deadSeats: [],
+          publicEvents: [],
+          privateEvents: [],
+          knowledge: {
+            teammates: [],
+            checks: [],
+            potions: { heal: 'used', poison: 'used' },
+            canShoot: false,
+            knownKillTarget: null,
+          },
+          legalTargets: [],
+          pending: null,
+        },
+      }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      truth: async () => null,
+      replay: async () => null,
+    } as never;
+
+    const { container } = render(<App gameId="g" client={client} />);
+    const toggle = await screen.findByRole('button', { name: /我的身份 · 预言家/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('#player-idcard-panel')?.className).not.toContain(
+      'idcard--mobile-open',
+    );
+
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('#player-idcard-panel')?.className).toContain(
+      'idcard--mobile-open',
+    );
+
+    await user.click(screen.getByRole('button', { name: '收起' }));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('#player-idcard-panel')?.className).not.toContain(
+      'idcard--mobile-open',
+    );
+  });
+});

@@ -1,16 +1,21 @@
+import { useEffect, useState } from 'react';
+
 import type { SheriffElectionView } from '@shared/project';
 import type { SpeechDirection } from '@shared/domain';
 
+import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { SheriffOrderOption } from '../game-state';
-import { directionLabel } from '../game-state';
+import { directionLabel, rotateAlive } from '../game-state';
+import { CharacterAvatar } from './CharacterAvatar';
+import { TargetPicker } from './TargetPicker';
 import { VoteInput } from './VoteInput';
 
 /**
- * RFC-022 §7 的警长竞选与警徽操作面板。
+ * RFC-022 §7 / RFC-033 §2.5 的警长竞选与警徽操作面板。
  *
- * 拆成几个小面板而不是一个巨型条件组件：每个面板只描述「这一阶段能做什么」，
- * 挂不挂由 `App` 按相位决定。所有面板都是普通 section（不是弹窗），
- * 键盘与读屏的行为与现有输入区一致。
+ * - 警下投票 / 重投复用 `VoteInput`（带头像两步确认）；
+ * - `SheriffOrderPicker` 展示顺/逆时针的前 3 位发言顺序弧线预览（AC-10）；
+ * - `BadgeTransferPanel` 升级为带头像两步防误触（支持移交或确认撕徽，AC-9）。
  */
 
 function seatNames(seats: readonly number[]): string {
@@ -86,7 +91,6 @@ export function SheriffWithdraw({
   candidates: number[];
   withdrawn: number[];
   selfSeat: number;
-  /** `true` 已退水、`false` 已明确不退水、`undefined` 还没表态。 */
   decided: boolean | undefined;
   onWithdraw: (withdraw: boolean) => void;
 }) {
@@ -128,20 +132,17 @@ export function SheriffWithdraw({
   );
 }
 
-/**
- * `DAY_SHERIFF_VOTE` / `DAY_SHERIFF_RUNOFF`：警下投票。
- *
- * - 候选人（与已退水者）不在候选按钮里；
- * - 首轮可以弃权，重投只能投并列者且不能弃权。
- */
+/** `DAY_SHERIFF_VOTE` / `DAY_SHERIFF_RUNOFF`：警下投票（复用两步确认 `VoteInput`）。 */
 export function SheriffVoteInput({
   election,
   selfSeat,
   onVote,
+  characters,
 }: {
   election: SheriffElectionView;
   selfSeat: number;
   onVote: (target: number) => void;
+  characters?: CharacterAssignment;
 }) {
   const runoff = election.phase === 'runoff' || election.runoff.length > 0;
   const eligible = runoff
@@ -163,17 +164,33 @@ export function SheriffVoteInput({
       targets={targets}
       allowAbstain={!runoff}
       onVote={onVote}
+      {...(characters === undefined ? {} : { characters })}
     />
   );
 }
 
-/** `DAY_SHERIFF_ORDER`：警长决定今天的发言起点与方向。 */
+const DEFAULT_SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+/** 计算警长选序的前 3 位发言顺序预览（按存活席位或完整 9 席兜底）。 */
+export function previewOrderSeats(
+  option: SheriffOrderOption,
+  aliveSeats?: readonly number[],
+): number[] {
+  const pool = aliveSeats !== undefined && aliveSeats.length > 0 ? aliveSeats : [...DEFAULT_SEATS];
+  return rotateAlive(pool, option.startSeat, option.direction).slice(0, 3);
+}
+
+/** `DAY_SHERIFF_ORDER`：警长决定今天的发言起点与方向（含前 3 位顺序预览）。 */
 export function SheriffOrderPicker({
   options,
   onChoose,
+  aliveSeats,
+  characters,
 }: {
   options: SheriffOrderOption[];
   onChoose: (startSeat: number, direction: SpeechDirection) => void;
+  aliveSeats?: readonly number[];
+  characters?: CharacterAssignment;
 }) {
   return (
     <section className="sheriff" aria-label="警长定序">
@@ -185,48 +202,106 @@ export function SheriffOrderPicker({
         <p className="sheriff__status">现在没有可选的发言顺序。</p>
       ) : (
         <ul className="order__list">
-          {options.map((option) => (
-            <li key={`${option.startSeat}-${option.direction}`}>
-              <button
-                type="button"
-                className="button"
-                onClick={() => onChoose(option.startSeat, option.direction)}
-              >
-                从 {option.startSeat} 号开始（{directionLabel(option.direction)}）
-              </button>
-            </li>
-          ))}
+          {options.map((option) => {
+            const preview = previewOrderSeats(option, aliveSeats);
+            const arrow = option.direction === 'clockwise' ? '↻' : '↺';
+            return (
+              <li key={`${option.startSeat}-${option.direction}`} className="order__item">
+                <button
+                  type="button"
+                  className="button order__card"
+                  aria-label={`从 ${option.startSeat} 号开始（${directionLabel(option.direction)}）`}
+                  onClick={() => onChoose(option.startSeat, option.direction)}
+                >
+                  <span className="order__title">
+                    <span className="order__arrow" aria-hidden="true">
+                      {arrow}
+                    </span>
+                    从 {option.startSeat} 号开始（{directionLabel(option.direction)}）
+                  </span>
+                </button>
+                <div
+                  className="order__preview"
+                  aria-label={`前三位发言顺序：${preview.map((seat) => `${seat}号`).join('、')}`}
+                >
+                  {preview.map((seat, index) => {
+                    const character = characterForSeat(characters, seat);
+                    return (
+                      <span key={seat} className="order__step" data-char={character.id}>
+                        {index > 0 ? (
+                          <span className="order__sep" aria-hidden="true">
+                            →
+                          </span>
+                        ) : null}
+                        <CharacterAvatar seat={seat} character={character} size="xs" />
+                        <span className="order__seat">
+                          {seat}号 {character.name}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
   );
 }
 
-/** `DAY_BADGE_TRANSFER`：死亡警长移交警徽 / 撕徽。 */
+/** `DAY_BADGE_TRANSFER`：死亡警长移交警徽 / 撕徽（两步防误触，AC-9）。 */
 export function BadgeTransferPanel({
   targets,
   onTransfer,
+  characters,
 }: {
   /** 可以接任的存活玩家（不含自己）。 */
   targets: number[];
   onTransfer: (target: number | 'tear') => void;
+  characters?: CharacterAssignment;
 }) {
+  const [choice, setChoice] = useState<number | 'tear' | null>(null);
+
+  useEffect(() => {
+    if (typeof choice === 'number' && !targets.includes(choice)) setChoice(null);
+  }, [choice, targets]);
+
   return (
     <section className="sheriff badge-transfer" aria-label="移交警徽">
       <h2>移交警徽</h2>
       <p className="sheriff__hint">
-        你作为警长已经出局。可以把警徽交给一名存活玩家，让他接任警长；也可以撕掉警徽，本局不再有警长。
+        你作为警长已经出局。先选择接任警徽的玩家或「撕掉警徽」，再点击确认提交。
       </p>
-      <div className="sheriff__actions">
-        {targets.map((seat) => (
-          <button key={seat} type="button" className="button" onClick={() => onTransfer(seat)}>
-            移交给 {seat} 号
-          </button>
-        ))}
-        <button type="button" className="button button--danger" onClick={() => onTransfer('tear')}>
-          撕掉警徽
-        </button>
-      </div>
+      <TargetPicker
+        targets={targets}
+        {...(characters === undefined ? {} : { characters })}
+        selected={typeof choice === 'number' ? choice : null}
+        onSelect={(seat) => setChoice(seat)}
+        candidatePrefix="移交给"
+        extraOption={{
+          label: '撕掉警徽',
+          selected: choice === 'tear',
+          danger: true,
+          onClick: () => setChoice('tear'),
+        }}
+        confirmDanger={choice === 'tear'}
+        confirmDisabled={choice === null}
+        confirmLabel={
+          choice === null
+            ? '请先选择接任者或撕徽'
+            : choice === 'tear'
+              ? '确认撕掉警徽'
+              : `确认移交给 ${choice} 号`
+        }
+        onConfirm={() => {
+          if (choice === null) return;
+          const next = choice;
+          setChoice(null);
+          onTransfer(next);
+        }}
+        onCancelSelection={() => setChoice(null)}
+      />
     </section>
   );
 }

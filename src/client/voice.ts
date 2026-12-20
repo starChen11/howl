@@ -6,6 +6,8 @@ export interface Announcement {
   seat: number;
   text: string;
   kind: 'speech' | 'last-words' | 'wolf-chat';
+  /** 舞台名牌旁的阶段标签（如「竞选发言 / 遗言 / 狼队讨论」）。 */
+  label?: string;
 }
 
 /** 从公开事件和自己可见的狼聊里取发言；玩家自己的输入不播。 */
@@ -29,6 +31,7 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
           : event.type === 'LAST_WORDS'
             ? ('last-words' as const)
             : ('speech' as const),
+      ...(event.type === 'SHERIFF_SPEECH' ? { label: '竞选发言' } : {}),
     }))
     .filter((entry) => entry.text.trim() !== '')
     .sort((a, b) => a.seq - b.seq);

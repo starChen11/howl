@@ -62,7 +62,7 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   await page.goto('/?home=1&seed=13');
   await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
-  const stage = page.getByRole('dialog', { name: '当前发言' });
+  const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel('你的发言')).toHaveCount(0);
 
@@ -71,7 +71,7 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   expect(
     await page.evaluate(() => (window as unknown as { __voiceCount: number }).__voiceCount),
   ).toBe(1);
-  await stage.click();
+  await stage.locator('.galgame-stage__surface').click();
   await page.waitForFunction(
     () => (window as unknown as { __voiceCount: number }).__voiceCount >= 2,
     undefined,

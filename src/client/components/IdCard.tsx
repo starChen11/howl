@@ -3,22 +3,70 @@ import type { ProjectedContext } from '@shared/project';
 import { dayLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 
+import type { CharacterProfile } from '../characters/roster';
+import { CharacterAvatar } from './CharacterAvatar';
+import { PotionIcon, RoleArtSvg, StarNoteIcon } from './RoleArtSvg';
+
 /**
- * 身份卡（RFC-011 §2.1 的界面部分）。
+ * 魔导风身份卡（RFC-011 §2.1 / RFC-033 §2.3 / AC-6）。
  *
- * 只读投影推导出来的卡片（`buildIdCard`），不自己算任何身份信息。
+ * 只读投影推导出来的卡片，不自己算任何身份信息；
+ * 5 种身份名称一律取自 `ROLE_LABELS`（UI-2），药水与查验采用图形 + 文字双表达（A11Y-3）。
  */
-export function IdCard({ ctx }: { ctx: ProjectedContext }) {
+export function IdCard({
+  ctx,
+  character,
+  mobileOpen = false,
+  onCloseMobile,
+}: {
+  ctx: ProjectedContext;
+  character?: CharacterProfile;
+  /** 移动端（< 1024px）是否由顶栏「我的身份」按钮展开。 */
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+}) {
   const role = ctx.self.role;
   const label = ROLE_LABELS[role] ?? role;
+  const faction = role === 'wolf' ? 'wolf' : role === 'villager' ? 'villager' : 'god';
 
   return (
-    <section className="idcard" aria-label="你的身份">
-      <h2>你的身份</h2>
-      <p className="idcard__role">
-        {ctx.self.seat} 号 · {label}
-        {ctx.self.alive ? '' : '（已出局）'}
-      </p>
+    <section
+      id="player-idcard-panel"
+      className={`idcard idcard--${faction}${mobileOpen ? ' idcard--mobile-open' : ''}`}
+      data-role={role}
+      data-char={character?.id}
+      aria-label="你的身份"
+    >
+      <div className="idcard__head">
+        <h2>你的身份</h2>
+        {onCloseMobile === undefined ? null : (
+          <button type="button" className="button idcard__mobile-close" onClick={onCloseMobile}>
+            收起
+          </button>
+        )}
+      </div>
+      <div className="idcard__hero">
+        <RoleArtSvg role={role} />
+        <div className="idcard__identity">
+          <p className="idcard__role">
+            {ctx.self.seat} 号 · {label}
+            {ctx.self.alive ? '' : '（已出局）'}
+          </p>
+          {character === undefined ? null : (
+            <div className="idcard__persona">
+              <CharacterAvatar
+                seat={ctx.self.seat}
+                character={character}
+                size="xs"
+                dead={!ctx.self.alive}
+              />
+              <span className="idcard__nick">
+                {ctx.self.seat}号 · {character.name}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
       <p className="idcard__goal">{goalOf(ctx)}</p>
       <ul className="idcard__skills">
         {skillsOf(ctx).map((skill) => (
@@ -33,19 +81,33 @@ export function IdCard({ ctx }: { ctx: ProjectedContext }) {
             .join('，')}
         </p>
       ) : null}
-      <ul className="idcard__facts">
+      <ul
+        className={`idcard__facts${role === 'seer' || role === 'witch' ? ' idcard__facts--cards' : ''}`}
+      >
         {role === 'seer'
           ? ctx.knowledge.checks.map((check) => (
-              <li key={`${check.target}-${check.day}`}>
-                {dayLabel(check.day, 'NIGHT')}查 {check.target} 号：
-                {check.result === 'wolf' ? ROLE_LABELS.wolf : '好人'}
+              <li
+                key={`${check.target}-${check.day}`}
+                className={`idcard__star-note idcard__star-note--${check.result}`}
+              >
+                <StarNoteIcon />
+                <span>
+                  {dayLabel(check.day, 'NIGHT')}查 {check.target} 号：
+                  {check.result === 'wolf' ? ROLE_LABELS.wolf : '好人'}
+                </span>
               </li>
             ))
           : null}
         {role === 'witch' ? (
           <>
-            <li>{potionFact(ctx, 'heal')}</li>
-            <li>{potionFact(ctx, 'poison')}</li>
+            <li className="idcard__potion-row">
+              <PotionIcon kind="heal" used={ctx.knowledge.potions.heal === 'used'} />
+              <span>{potionFact(ctx, 'heal')}</span>
+            </li>
+            <li className="idcard__potion-row">
+              <PotionIcon kind="poison" used={ctx.knowledge.potions.poison === 'used'} />
+              <span>{potionFact(ctx, 'poison')}</span>
+            </li>
           </>
         ) : null}
         {role === 'hunter' ? <li>{ctx.knowledge.canShoot ? '可以开枪' : '暂不能开枪'}</li> : null}
@@ -94,7 +156,6 @@ function skillsOf(ctx: ProjectedContext): string[] {
 
 function goalOf(ctx: ProjectedContext): string {
   if (!ctx.self.alive) {
-    // 出局不等于没事做：轮到你开枪时要说清这一点。
     if (ctx.pending === 'shoot') return '你已出局，但可以开枪带走一个人（或不开枪）。';
     if (ctx.pending === 'last-words') return '你已出局，现在可以发表遗言（也可以跳过）。';
     return '你已经出局，只能旁观。';

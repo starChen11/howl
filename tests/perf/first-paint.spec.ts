@@ -20,6 +20,7 @@ test('AC-6 / AC-7 · 首屏入口 chunk 不含复盘、流式接口与模型地�
   const source = await readFile(join('dist/client/assets', entry as string), 'utf8');
   expect(source).not.toContain('复盘时间线');
   expect(source).not.toContain('/stream');
+  expect(source).not.toContain('/characters/');
   expect(source).not.toContain('api.deepseek');
   expect(source).not.toContain('DEEPSEEK_API_KEY');
 
@@ -50,6 +51,14 @@ test('AC-5 · 首屏可交互 ≤ 2 秒（冷启动 5 次中位数）', async ({
     const context = await browser.newContext();
     const page = await context.newPage();
     let transferred = 0;
+    const forbiddenRequests: string[] = [];
+
+    page.on('request', (request) => {
+      const url = request.url();
+      if (url.includes('/characters/') || url.includes('/api/')) {
+        forbiddenRequests.push(url);
+      }
+    });
 
     page.on('response', async (response) => {
       if (response.url().endsWith('/') || response.url().includes('/assets/')) {
@@ -66,6 +75,7 @@ test('AC-5 · 首屏可交互 ≤ 2 秒（冷启动 5 次中位数）', async ({
     await expect(button).toBeEnabled();
 
     const elapsed = Date.now() - before;
+    expect(forbiddenRequests, '首页冷启动期间不得预加载 /characters/ 或请求 /api/').toEqual([]);
     samples.push(elapsed);
     transferredPerSample.push(transferred);
     await context.close();

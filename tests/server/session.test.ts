@@ -89,6 +89,9 @@ describe('AC-1 / AC-2 / AC-3 · 创建对局', () => {
       headers: { cookie },
     });
     expect(view.statusCode).toBe(200);
+    // RFC-033：GET /api/games/:id 携带与 POST /api/games 一致的公开 seed 元数据，供刷新后保持角色映射一致。
+    const createdBody = created.json<{ seed: number }>();
+    expect(view.json<{ seed: number }>().seed).toBe(createdBody.seed);
   });
 
   it('cookie 有 HttpOnly / SameSite=Lax / Path=/，会话 id 长度 ≥ 32', async () => {

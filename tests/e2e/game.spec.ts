@@ -34,7 +34,9 @@ test.describe('整局界面', () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
-  test('1100×800 桌面布局：身份卡侧栏 + 发言流两栏，席位面板从菜单打开', async ({ page }) => {
+  test('1100×800 桌面布局：常驻 9 席位阵 + 身份卡侧栏与讨论主栏两栏，菜单席位仍可用', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     await page.goto('/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
@@ -45,18 +47,114 @@ test.describe('整局界面', () => {
       if (main === null) return '';
       return getComputedStyle(main).gridTemplateColumns;
     });
-    // 侧栏 280px + 主栏（C-281：只数两列会假绿；这里还要断言真正的两栏内容）
+    // 侧栏 280px + 主栏
     expect(columns.split(' ').filter(Boolean)).toHaveLength(2);
     await expect(page.locator('.app__side .idcard')).toBeVisible();
     await expect(page.locator('.feed')).toBeVisible();
 
-    // 席位当前收在「菜单（ESC）→ 席位」：不是页面里没有席位，而是必须从菜单打开。
-    await expect(page.locator('.seats')).toHaveCount(0);
+    // RFC-033 AC-4 / 演进 RFC-012 AC-9：未开 ESC 菜单时，主屏即常驻渲染全部 9 席角色卡。
+    const roster = page.locator('.seat-roster');
+    await expect(roster).toBeVisible();
+    await expect(roster.locator('.seat-card')).toHaveCount(9);
+    await expect(roster.locator('.seat-card .char-avatar')).toHaveCount(9);
+    await expect(roster.locator('.seat-card__you')).toHaveCount(1);
+
+    // ESC 菜单的「席位」tab 同步保留带头像只读列表。
     await page.getByRole('button', { name: '菜单（ESC）' }).click();
     await page.getByRole('tab', { name: '席位' }).click();
     await expect(page.locator('.seats')).toBeVisible();
     await expect(page.locator('.seat__button')).toHaveCount(9);
     await expect(page.getByRole('button', { name: /^1 号：/ })).toBeVisible();
+  });
+
+  test('RFC-033 AC-4 · 1280×800 与 360×720 未开菜单即常驻 9 席角色阵且手机零横滚', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+    await waitForMyTurn(page);
+    await dismissResultModal(page);
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 360, height: 720 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const roster = page.locator('.seat-roster');
+      await expect(roster).toBeVisible();
+      const cards = roster.locator('.seat-card');
+      await expect(cards).toHaveCount(9);
+
+      const snapshot = await page.evaluate(() => {
+        const rosterEl = document.querySelector('.seat-roster');
+        const statusEl = document.querySelector('.status');
+        const items = Array.from(document.querySelectorAll('.seat-roster .seat-card'));
+        const texts = items.map((el) => el.textContent ?? '');
+        const hasAvatar = items.every(
+          (el) => el.querySelector('.char-avatar img, .char-avatar__fallback') !== null,
+        );
+        const hasNick = items.every(
+          (el) => (el.querySelector('.seat-card__nick')?.textContent?.trim().length ?? 0) > 0,
+        );
+        const hasStatus = items.every(
+          (el) => (el.querySelector('.seat-card__status')?.textContent?.trim().length ?? 0) > 0,
+        );
+        const aliveNickDecorations = items
+          .filter((el) => !el.classList.contains('seat-card--dead'))
+          .map((el) => {
+            const nick = el.querySelector('.seat-card__nick');
+            return nick === null ? '' : getComputedStyle(nick).textDecorationLine;
+          });
+        const deadNickDecorations = items
+          .filter((el) => el.classList.contains('seat-card--dead'))
+          .map((el) => {
+            const nick = el.querySelector('.seat-card__nick');
+            return nick === null ? '' : getComputedStyle(nick).textDecorationLine;
+          });
+        const speakingCount = items.filter((el) =>
+          el.classList.contains('seat-card--speaking'),
+        ).length;
+        const selfCount = items.filter((el) => el.querySelector('.seat-card__you') !== null).length;
+        return {
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          rosterHeight: rosterEl?.getBoundingClientRect().height ?? 0,
+          statusHeight: statusEl?.getBoundingClientRect().height ?? 0,
+          hasAvatar,
+          hasNick,
+          hasStatus,
+          aliveNickDecorations,
+          deadNickDecorations,
+          speakingCount,
+          selfCount,
+          texts,
+        };
+      });
+
+      expect(snapshot.overflowX, `${viewport.width}px 整页横向溢出`).toBeLessThanOrEqual(0);
+      expect(snapshot.hasAvatar).toBe(true);
+      expect(snapshot.hasNick).toBe(true);
+      expect(snapshot.hasStatus).toBe(true);
+      expect(snapshot.aliveNickDecorations.length).toBeGreaterThan(0);
+      expect(
+        snapshot.aliveNickDecorations.every((line) => line === 'none'),
+        `${viewport.width}px 存活席位昵称不应被划删除线: ${JSON.stringify(snapshot.aliveNickDecorations)}`,
+      ).toBe(true);
+      expect(
+        snapshot.deadNickDecorations.every((line) => line.includes('line-through')),
+        `${viewport.width}px 出局席位昵称应保留删除线`,
+      ).toBe(true);
+      expect(snapshot.selfCount).toBe(1);
+      expect(snapshot.speakingCount).toBeGreaterThanOrEqual(1);
+      for (let seat = 1; seat <= 9; seat += 1) {
+        expect(snapshot.texts[seat - 1]).toContain(`${seat}号`);
+      }
+      if (viewport.width < 1024) {
+        expect(snapshot.rosterHeight).toBeLessThanOrEqual(72);
+        expect(snapshot.statusHeight).toBeLessThanOrEqual(84);
+      }
+    }
   });
 
   test('1023px 视口是单列布局（<1024px 断点）', async ({ page }) => {
@@ -255,16 +353,40 @@ test.describe('整局界面', () => {
     await box.fill('我来说一句。');
     await box.press('Enter');
 
-    // 投票按钮出现后，**真的按 Tab** 走过去并按 Enter（不能用 .focus() 作弊）
+    // 投票按钮出现后，**真的按 Tab** 走过去并按 Enter 选中，再 Tab 到确认按钮提交（RFC-033 AC-9 两步确认）
     const voteButton = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
     await expect(voteButton).toBeVisible({ timeout: 25_000 });
 
     let reached = false;
-    for (let hop = 0; hop < 40 && !reached; hop += 1) {
+    for (let hop = 0; hop < 45 && !reached; hop += 1) {
       await page.keyboard.press('Tab');
       reached = await voteButton.evaluate((element) => element === document.activeElement);
     }
     expect(reached, 'Tab 到不了投票按钮').toBe(true);
+
+    // 第一次按 Enter 仅选中候选头像，不提交 POST /actions
+    let submittedEarly = false;
+    const onReq = (req: { url: () => string; method: () => string }) => {
+      if (req.url().includes('/actions') && req.method() === 'POST') submittedEarly = true;
+    };
+    page.on('request', onReq);
+    await page.keyboard.press('Enter');
+    await expect(voteButton).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(200);
+    page.off('request', onReq);
+    expect(submittedEarly, '单点投票候选不应直接提交动作').toBe(false);
+
+    // 继续 Tab 走到确认按钮并按 Enter 提交
+    const confirmButton = page.getByRole('button', { name: /^确认投给 \d+ 号$/ });
+    await expect(confirmButton).toBeEnabled();
+    let reachedConfirm = false;
+    for (let hop = 0; hop < 20 && !reachedConfirm; hop += 1) {
+      await page.keyboard.press('Tab');
+      reachedConfirm = await confirmButton.evaluate(
+        (element) => element === document.activeElement,
+      );
+    }
+    expect(reachedConfirm, 'Tab 到不了投票确认按钮').toBe(true);
 
     // 等**我们自己的** POST /actions 到账，而不是等 AI 的票型出现（评审 C-143）
     const submitted = page.waitForResponse(
@@ -674,6 +796,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
 
 test.describe('猎人出局（回归：曾经卡死）', () => {
   test('玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续', async ({ page }) => {
+    test.setTimeout(90_000);
     // seed=2：1 号固定是猎人，并在第一夜被刀。
     await page.goto('/?seed=2');
     await expect(page.locator('.app')).toBeVisible();

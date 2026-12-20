@@ -153,6 +153,44 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-025 / RFC-033 AC-8：播报期间每 5 秒续报一次 playing 心跳', () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = setup();
+      Object.defineProperty(window.speechSynthesis, 'speaking', {
+        configurable: true,
+        value: true,
+      });
+      const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+      const props = {
+        gameId: 'g',
+        api,
+        onCurrentChange: () => undefined,
+        onActiveChange: () => undefined,
+      };
+      const view = render(<VoiceStage {...props} announcements={[]} />);
+      (api.voiceStatus as ReturnType<typeof vi.fn>).mockClear();
+      view.rerender(<VoiceStage {...props} announcements={[first]} />);
+
+      const playingCalls = () =>
+        (api.voiceStatus as ReturnType<typeof vi.fn>).mock.calls.filter(
+          ([, status, seq]) => status === 'playing' && seq === 1,
+        ).length;
+
+      expect(playingCalls()).toBe(1);
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(playingCalls()).toBe(2);
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(playingCalls()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('RFC-025：没有语音能力且关闭自动推进时仍会 off，并退出语音舞台', () => {
     const { api } = setup();
     const originalSynth = window.speechSynthesis;
@@ -253,23 +291,22 @@ describe('RFC-025 · VoiceStage 队列', () => {
     view.rerender(<VoiceStage {...props} announcements={[first, second, third]} />);
     expect(spoken.map((item) => item.text)).toEqual(['第一句']);
     cancel.mockClear();
+    const surface = screen
+      .getByRole('region', { name: '当前发言' })
+      .querySelector('.galgame-stage__surface') as HTMLElement;
     act(() => {
-      screen.getByRole('dialog').click();
+      surface.click();
     });
     expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句']);
     // 一次来自 advance 的显式 cancel，一次来自旧 utterance 的 effect cleanup；
     // 如果 advance 不 cancel，只剩 cleanup 的 1 次（评审 M-R6-3）。
     expect(cancel).toHaveBeenCalledTimes(2);
     act(() => {
-      screen
-        .getByRole('dialog')
-        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      surface.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
     expect(spoken.map((item) => item.text)).toEqual(['第一句', '第二句', '第三句']);
     act(() => {
-      screen
-        .getByRole('dialog')
-        .dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      surface.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
     });
     expect(screen.queryByText('第三句')).toBeNull();
     expect(api.voiceStatus).toHaveBeenCalledWith('g', 'played', 0);

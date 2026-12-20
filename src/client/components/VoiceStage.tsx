@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { ApiClient } from '../api';
+import type { CharacterAssignment } from '../characters/roster';
 import type { Announcement } from '../voice';
 import { speakAnnouncement } from '../voice';
+import { GalgameStage, type LiveStreamLine } from './GalgameStage';
 
 function isAutoplayBlocked(error: unknown): boolean {
   return (
@@ -30,10 +32,10 @@ function voiceAudioFor(
 }
 
 /**
- * Galgame 式语音队列（RFC-025）。
+ * Galgame 式语音队列与门闸控制器（RFC-025 / RFC-027 / RFC-033 §2.4）。
  *
- * 当前台词是主内容；点击/Enter/空格取消当前播报并下一条。
- * 播放中每 5 秒给服务端心跳；队列空时发 played，放行真人回合。
+ * 原封不动保留 `VoiceGate` 心跳（5 秒 `playing`）、队列空 `played`、失败/卸载 `off`
+ * 与 `onActiveChange` / `onCurrentChange` 契约；视觉渲染交由 `GalgameStage`。
  */
 export function VoiceStage({
   gameId,
@@ -42,6 +44,11 @@ export function VoiceStage({
   phaseHint,
   autoAdvance = true,
   ttsEnabled = false,
+  characters,
+  thinkingSeat = null,
+  liveStream = null,
+  onMuteToggle,
+  onAutoAdvanceToggle,
   onActiveChange,
   onCurrentChange,
 }: {
@@ -49,10 +56,18 @@ export function VoiceStage({
   api: ApiClient;
   announcements: Announcement[];
   phaseHint?: string;
-  /** 默认播完自动去下一条；设置里可以关掉。 */
+  /** 默认播完自动去下一条；设置或舞台工具栏可以切换。 */
   autoAdvance?: boolean;
   /** 服务端已启用云端 TTS；旧服务端/未配置时走浏览器 speechSynthesis。 */
   ttsEnabled?: boolean;
+  /** 当前对局的 9 位萌系角色映射（缺省时按座位号确定性兜底）。 */
+  characters?: CharacterAssignment;
+  /** 当前正在思考的席位号，用于舞台空闲态展示萌系思考气泡。 */
+  thinkingSeat?: number | null;
+  /** 尚未提交的实时 SSE 流式发言，用于在舞台直接逐字呈现（UI-3 / AC-7）。 */
+  liveStream?: LiveStreamLine | null;
+  onMuteToggle?: () => void;
+  onAutoAdvanceToggle?: () => void;
   onActiveChange: (active: boolean) => void;
   onCurrentChange: (current: Announcement | null) => void;
 }) {
@@ -95,7 +110,7 @@ export function VoiceStage({
     }
   }, [current, queue]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (current !== null) {
       onActiveChange(true);
       onCurrentChange(current);
@@ -114,15 +129,12 @@ export function VoiceStage({
     };
   }, [onActiveChange, onCurrentChange]);
 
-  // 队列长度不能放进播报 effect 的依赖：把下一条从 queue 移到 current 会改变
-  // queue.length，若此时依赖它，React 会先 cancel 当前句再重启同一句，
-  // 浏览器里听起来就是“女声播一半又换男声重播”。
+  // 队列长度不能放进播报 effect 的依赖，避免切换下一条时重播同一句。
   useEffect(() => {
     if (current === null && queue.length === 0) report('played');
   }, [current, queue.length]);
 
-  // LLM 往往已经提前把几条发言写好了。当前句还在合成/播放时先要后两条，
-  // 服务端会串行合成；这样长句的 15s 生成能被前一句 24s 的播放完全盖住。
+  // 预取队列后两条云端音频，盖住串行合成耗时。
   useEffect(() => {
     if (!ttsEnabled || typeof api.voiceAudio !== 'function') return;
     for (const item of queue.slice(0, 2)) {
@@ -171,16 +183,12 @@ export function VoiceStage({
         utterance = null;
       }
       if (utterance === null) {
-        // 浏览器不支持或被策略拒绝：不再挂着 playing 心跳，退出 Galgame 语音流，
-        // 让后面的文字输入/事件继续走（autoAdvance=false 时也一样）。
         report('off');
         setQueue([]);
         setCurrent(null);
       } else {
         utterance.onerror = () => {
           if (cancelled || local !== token.current) return;
-          // speechSynthesis 的失败回调（不是 throw）也要立即 off，不能只走 finish，
-          // 否则 autoAdvance=false 时 heartbeat 会一直挂在 playing。
           report('off');
           setQueue([]);
           setCurrent(null);
@@ -190,7 +198,6 @@ export function VoiceStage({
     if (ttsEnabled && typeof api.voiceAudio === 'function') {
       setPreparing(true);
       const request = voiceAudioFor(audioCache.current, api, gameId, current.seq);
-      // 本句已经开始使用，从缓存里移除；否则 resolve 出来的 Blob 会一直被 Map 持有。
       audioCache.current.delete(current.seq);
       void request
         .then((blob) => {
@@ -209,8 +216,6 @@ export function VoiceStage({
           void audio.play().catch((error: unknown) => {
             if (cancelled || local !== token.current) return;
             if (isAutoplayBlocked(error)) {
-              // Chrome/Edge 的自动播放策略：没有用户手势时 play() 会拒绝。
-              // 保留这一句、停住队列，等一次真实点击后再从同一句继续。
               blockedRef.current = true;
               setAudioBlocked(true);
               return;
@@ -239,8 +244,6 @@ export function VoiceStage({
   useEffect(() => {
     if (!autoAdvance || current === null) return;
     if (ttsEnabled && playbackKind !== 'browser') return;
-    // 浏览器 TTS 在部分窗口/语音包下不触发 onend。不要按文本长度硬切语音：
-    // 轮询 speechSynthesis.speaking，真正说完（或浏览器明确未在播）才自动下一条。
     const timer = setInterval(() => {
       if (window.speechSynthesis?.speaking !== true) setCurrent(null);
     }, 500);
@@ -253,13 +256,17 @@ export function VoiceStage({
     };
   }, [api, gameId]);
 
-  const advance = () => {
+  const stopActivePlayback = () => {
     token.current += 1;
     blockedRef.current = false;
     setAudioBlocked(false);
     audioRef.current?.pause();
     audioRef.current = null;
     window.speechSynthesis?.cancel();
+  };
+
+  const advance = () => {
+    stopActivePlayback();
     if (queue.length > 0) {
       const [next, ...rest] = queue;
       setQueue(rest);
@@ -267,6 +274,13 @@ export function VoiceStage({
     } else {
       setCurrent(null);
     }
+  };
+
+  /** 快进本轮：停止当前句并清空队列，触发 `current===null && queue.length===0 → played` 放行。 */
+  const skipRound = () => {
+    stopActivePlayback();
+    setQueue([]);
+    setCurrent(null);
   };
 
   const resumeBlockedAudio = () => {
@@ -284,76 +298,22 @@ export function VoiceStage({
     );
   };
 
-  if (current === null) {
-    if (phaseHint === undefined || phaseHint.trim() === '') return null;
-    return (
-      <section className="voice-stage voice-stage--idle" aria-label="阶段提示">
-        <span className="voice-stage__idle-label">当前阶段</span>
-        <p className="voice-stage__idle-text">{phaseHint}</p>
-      </section>
-    );
-  }
   return (
-    <section
-      className="voice-stage"
-      role="dialog"
-      aria-label="当前发言"
-      tabIndex={0}
-      onClick={() => {
-        if (audioBlocked) {
-          resumeBlockedAudio();
-          return;
-        }
-        advance();
-      }}
-      onKeyDown={(event) => {
-        if (audioBlocked) {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            resumeBlockedAudio();
-          }
-          return;
-        }
-        if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          advance();
-        }
-      }}
-    >
-      <div className="voice-stage__speaker">{current.seat} 号</div>
-      <p className="voice-stage__text">{current.text}</p>
-      <p className="voice-stage__hint">
-        {audioBlocked
-          ? '浏览器拦截了自动播放 · 点击 / Enter 开启声音 · '
-          : preparing
-            ? '正在准备声音… · '
-            : '播放中 · '}
-        还有 {queue.length} 条 · 点击 / Enter 继续
-      </p>
-      {audioBlocked ? (
-        <button
-          type="button"
-          className="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            resumeBlockedAudio();
-          }}
-        >
-          点击开启声音
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            advance();
-          }}
-        >
-          下一条
-        </button>
-      )}
-    </section>
+    <GalgameStage
+      current={current}
+      queueLength={queue.length}
+      preparing={preparing}
+      audioBlocked={audioBlocked}
+      autoAdvance={autoAdvance}
+      {...(phaseHint === undefined ? {} : { phaseHint })}
+      {...(characters === undefined ? {} : { characters })}
+      thinkingSeat={thinkingSeat}
+      liveStream={liveStream}
+      onAdvance={advance}
+      onSkipRound={skipRound}
+      onResumeBlocked={resumeBlockedAudio}
+      {...(onMuteToggle === undefined ? {} : { onMuteToggle })}
+      {...(onAutoAdvanceToggle === undefined ? {} : { onAutoAdvanceToggle })}
+    />
   );
 }

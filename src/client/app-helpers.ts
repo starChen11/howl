@@ -129,6 +129,9 @@ export function buildEventTimes(safeView: ProjectedContext | null): Map<number, 
   return times;
 }
 
+/** 未提交的实时 SSE 流式发言在 SpeechFeed 中的临时行 ID（用于舞台去重）。 */
+export const LIVE_STREAM_LINE_ID = 1_000_000;
+
 export function buildSpeechLines(
   safeView: ProjectedContext | null,
   eventTimes: Map<number, string>,
@@ -183,7 +186,7 @@ export function buildSpeechLines(
         : null;
   if (liveText === null) return committed;
   const liveLine: SpeechLine = {
-    id: 1_000_000,
+    id: LIVE_STREAM_LINE_ID,
     seat: stream.seat ?? 0,
     text: liveText,
     ...(stream.phase === 'degraded' ? { degraded: true } : {}),

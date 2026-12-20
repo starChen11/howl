@@ -30,6 +30,8 @@ export interface ApiClientOptions {
 
 export interface GameViewResponse {
   version: number;
+  /** 本局确定性视觉洗牌种子（RFC-033；旧客户端/测试夹具缺省时按 gameId 确定性派生）。 */
+  seed?: number;
   view: ProjectedContext;
   /** 本局的 AI 来源与模型名；旧响应没有这个字段时按未知显示。 */
   ai?: { mode: AiMode; model: string | null };

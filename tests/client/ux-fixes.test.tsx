@@ -316,10 +316,11 @@ describe('RFC-032 AC-8 · Escape 键分层优先级', () => {
         }),
       );
 
-      const stage = await screen.findByRole('dialog', { name: '当前发言' });
+      const stage = await screen.findByRole('region', { name: '当前发言' });
       expect(stage.textContent).toContain('第一条语音台词');
-      stage.focus();
-      fireEvent.keyDown(stage, { key: 'Escape' });
+      const surface = stage.querySelector('.galgame-stage__surface') as HTMLElement;
+      surface.focus();
+      fireEvent.keyDown(surface, { key: 'Escape' });
 
       await waitFor(() => expect(stage.textContent).toContain('第二条语音台词'));
       expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();

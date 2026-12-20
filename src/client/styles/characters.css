@@ -1,0 +1,145 @@
+/*
+ * 9 位原创萌系角色应援色与头像容错样式（RFC-033 §2.1 / STYLE-6）。
+ *
+ * 9 组白天/黑夜应援色在三层底色上均通过 WCAG AA（≥ 4.5:1）。
+ */
+
+[data-char='char-01'] {
+  --char-accent: #b82864;
+}
+[data-char='char-02'] {
+  --char-accent: #6b3fc2;
+}
+[data-char='char-03'] {
+  --char-accent: #a84c00;
+}
+[data-char='char-04'] {
+  --char-accent: #0f755d;
+}
+[data-char='char-05'] {
+  --char-accent: #1f5eb8;
+}
+[data-char='char-06'] {
+  --char-accent: #b8253b;
+}
+[data-char='char-07'] {
+  --char-accent: #875808;
+}
+[data-char='char-08'] {
+  --char-accent: #8a2f82;
+}
+[data-char='char-09'] {
+  --char-accent: #207340;
+}
+
+[data-theme='night'] [data-char='char-01'] {
+  --char-accent: #ff8fba;
+}
+[data-theme='night'] [data-char='char-02'] {
+  --char-accent: #bfa3ff;
+}
+[data-theme='night'] [data-char='char-03'] {
+  --char-accent: #ffb970;
+}
+[data-theme='night'] [data-char='char-04'] {
+  --char-accent: #72ebd0;
+}
+[data-theme='night'] [data-char='char-05'] {
+  --char-accent: #8cc6ff;
+}
+[data-theme='night'] [data-char='char-06'] {
+  --char-accent: #ff8c9b;
+}
+[data-theme='night'] [data-char='char-07'] {
+  --char-accent: #f6d06b;
+}
+[data-theme='night'] [data-char='char-08'] {
+  --char-accent: #e699e0;
+}
+[data-theme='night'] [data-char='char-09'] {
+  --char-accent: #7ce8a4;
+}
+
+/* 圆形角色头像（含破图降级徽章） */
+.char-avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--char-accent, var(--accent));
+  background-color: var(--surface-2);
+  box-shadow: 0 2px 8px rgb(45 34 56 / 10%);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease;
+}
+
+.char-avatar--xs {
+  width: 28px;
+  height: 28px;
+  font-size: 0.78rem;
+}
+
+.char-avatar--sm {
+  width: 38px;
+  height: 38px;
+  font-size: 0.88rem;
+}
+
+.char-avatar--md {
+  width: 46px;
+  height: 46px;
+  font-size: 0.96rem;
+}
+
+.char-avatar--lg {
+  width: 56px;
+  height: 56px;
+  font-size: 1.05rem;
+}
+
+.char-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.char-avatar__fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background-color: var(--surface-2);
+  color: var(--char-accent, var(--accent));
+  font-weight: 800;
+}
+
+.char-avatar--speaking {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--char-accent, var(--accent));
+  animation: howl-halo 1.8s ease-in-out infinite;
+}
+
+.char-avatar--dead {
+  filter: grayscale(0.75) opacity(0.66);
+}
+
+@keyframes howl-halo {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 4px var(--char-accent, var(--accent));
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px var(--surface),
+      0 0 0 6px var(--accent-soft-hover);
+  }
+}
