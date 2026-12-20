@@ -1,0 +1,195 @@
+/*
+ * 弹窗与抽屉：轻小说章节式 ResultModal 与 ESC 游戏菜单（RFC-032 / STYLE-6）。
+ */
+
+.result-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--backdrop);
+  animation: howl-fade-in 0.18s ease-out;
+}
+
+.result-modal {
+  position: relative;
+  overflow: hidden;
+  width: min(26rem, 100%);
+  padding: 22px 24px 20px;
+  border-radius: 20px;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  animation: howl-pop-in 0.2s ease-out;
+}
+
+.result-modal::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 6px;
+  background: var(--accent-grad);
+}
+
+.result-modal--danger::before {
+  background: var(--danger);
+}
+
+.result-modal--good::before {
+  background: var(--ok);
+}
+
+.result-modal__eyebrow {
+  margin: 0 0 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.result-modal__title {
+  margin: 0 0 8px;
+  font-size: 1.4rem;
+  color: var(--text);
+}
+
+.result-modal__body {
+  margin: 0 0 16px;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.result-modal__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--surface-2);
+}
+
+.result-modal__progress-bar {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  animation: howl-countdown 2s linear forwards;
+}
+
+@keyframes howl-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes howl-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes howl-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* ESC 游戏菜单 */
+.menu__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.menu {
+  width: min(680px, 100%);
+  max-height: 84dvh;
+  overflow-y: auto;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-pop);
+}
+
+.menu__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.menu__header h2 {
+  margin: 0;
+  color: var(--accent);
+}
+
+.menu__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.menu__tab {
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.menu__tab--active {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--selected-fg);
+}
+
+.menu__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.menu__setting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.menu__setting input {
+  accent-color: var(--accent);
+}
+
+.menu__hint {
+  color: var(--muted);
+  margin: 0;
+  font-size: 0.9rem;
+}

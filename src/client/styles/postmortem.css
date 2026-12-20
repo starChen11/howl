@@ -1,0 +1,186 @@
+/*
+ * 赛后拷问 / 最大责任投票样式（RFC-023 / RFC-032 / STYLE-6）。
+ */
+
+.postmortem {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  min-width: 0;
+  box-shadow: var(--shadow-card);
+}
+
+.postmortem h2,
+.postmortem h3,
+.postmortem h4 {
+  margin-top: 0;
+}
+
+.postmortem h2 {
+  margin-bottom: 6px;
+}
+
+.postmortem h3 {
+  margin-bottom: 8px;
+}
+
+.postmortem h4 {
+  margin-bottom: 4px;
+}
+
+.postmortem__hint,
+.postmortem__status {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.postmortem__error {
+  margin: 0 0 10px;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.postmortem__turn,
+.postmortem__vote,
+.postmortem__result {
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  min-width: 0;
+}
+
+.postmortem__targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.postmortem__targets .button {
+  width: 100%;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.postmortem__directed {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background-color: var(--surface);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  overflow-wrap: anywhere;
+}
+
+.postmortem__directed strong {
+  color: var(--accent);
+}
+
+.postmortem__question {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.postmortem__box,
+.postmortem__speech textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.postmortem__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.postmortem__vote > p,
+.postmortem__result > p {
+  margin: 0 0 10px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.postmortem__history {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.postmortem__history > li {
+  background-color: var(--surface-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.postmortem__history > li > strong {
+  display: block;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+
+.postmortem__history > li > p,
+.postmortem__speech > p {
+  margin: 6px 0 0;
+  color: var(--text);
+}
+
+.postmortem__answer-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.postmortem__speech {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.postmortem--embedded {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.postmortem--embedded .postmortem__history {
+  display: none;
+}
+
+.postmortem--embedded h3 {
+  margin: 4px 0 8px;
+}
+
+.postmortem--embedded .postmortem__box {
+  min-height: 48px;
+}
+
+@media (max-width: 480px) {
+  .postmortem__targets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

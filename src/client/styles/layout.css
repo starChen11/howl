@@ -1,0 +1,214 @@
+/*
+ * 页面骨架、顶栏、侧栏、底栏与响应式断点（RFC-032 / STYLE-6）。
+ */
+
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  max-width: 100%;
+  gap: 8px;
+  padding: 8px;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 10% 8%, var(--bg-glow-1), transparent 42%),
+    radial-gradient(circle at 90% 12%, var(--bg-glow-2), transparent 40%);
+  color: var(--text);
+  transition: var(--transition-theme);
+}
+
+@media (min-width: 1024px) {
+  .app {
+    gap: 12px;
+    padding: 12px 16px;
+  }
+}
+
+/* 顶部状态条 */
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  transition: var(--transition-theme);
+}
+
+@media (min-width: 1024px) {
+  .status {
+    gap: 8px 16px;
+    padding: 10px 16px;
+  }
+}
+
+.status__title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  margin: 0;
+  color: var(--accent);
+}
+
+.status__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.status__facts div {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.status__facts dt {
+  color: var(--muted);
+}
+
+.status__facts dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.status__timer {
+  margin: 0 0 0 auto;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 主区：<1024px 单列可滚，避免讨论流被压成 0px；≥1024px 侧栏 + 讨论主栏 */
+.app__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(180px, 1fr);
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+@media (min-width: 1024px) {
+  .app__main {
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 12px;
+    overflow: hidden;
+  }
+}
+
+/* 左侧栏：身份卡 + 菜单入口 */
+.app__side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .app__side {
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+}
+
+.app__menu-btn {
+  width: 100%;
+  flex: none;
+}
+
+.app__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* 底部操作区：移除虚高 min-height，按实际内容紧凑伸展 */
+.app__footer {
+  position: static;
+  height: auto;
+  min-height: 0;
+  flex: none;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: visible;
+  transition: var(--transition-theme);
+}
+
+@media (min-width: 1024px) {
+  .app__footer {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+}
+
+/* 全局告警条与结算等待条 */
+.app__error {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 80;
+  max-width: min(520px, calc(100vw - 24px));
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background-color: var(--surface);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: var(--shadow-pop);
+}
+
+.settlement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* 加载态与兜底卡片 */
+.fallback,
+.loading-card {
+  max-width: min(520px, calc(100% - 24px));
+  margin: 14dvh auto;
+  padding: 24px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+}
+
+.fallback h1 {
+  margin-top: 0;
+  color: var(--accent);
+}

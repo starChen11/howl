@@ -38,7 +38,7 @@ export function PostmortemTurn({
         <>
           <h3>{label(pendingQuestion.seat)} 问你</h3>
           <p className="postmortem__directed">
-            <strong>{label(pendingQuestion.target)}：</strong>
+            <strong>{label(pendingQuestion.seat)}：</strong>
             {pendingQuestion.question}
           </p>
           <label className="postmortem__question">

@@ -34,7 +34,12 @@ export interface GameViewResponse {
   /** 本局的 AI 来源与模型名；旧响应没有这个字段时按未知显示。 */
   ai?: { mode: AiMode; model: string | null };
   /** 本阶段最长等待时间；自动结算相位没有。 */
-  timer?: { phase: string; totalSeconds: number; remainingSeconds: number } | null;
+  timer?: {
+    phase: string;
+    totalSeconds: number;
+    remainingSeconds: number;
+    startedAt?: number;
+  } | null;
   /** 服务端已配置云端 TTS 且声线包可用；旧响应无该字段时按浏览器语音处理。 */
   voiceTts?: boolean;
 }

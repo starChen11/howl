@@ -119,12 +119,14 @@ export function SpeechInput({
         else onSubmit(text);
       }}
     >
-      <label className="input__label" htmlFor="speech">
-        {heading}
-      </label>
-      <p className="input__meta">
-        {count}/{SPEECH_MAX_CHARS} 字 · {remaining} 秒
-      </p>
+      <div className="input__head">
+        <label className="input__label" htmlFor="speech">
+          {heading}
+        </label>
+        <p className="input__meta">
+          {count}/{SPEECH_MAX_CHARS} 字 · {remaining} 秒
+        </p>
+      </div>
       <p className="input__hint" id="speech-hint">
         {hint}
       </p>
@@ -157,12 +159,18 @@ export function SpeechInput({
         </button>
         <button
           type="button"
-          className="button"
-          disabled={!voiceSupported || listening}
-          title={voiceSupported ? '用麦克风输入发言' : '当前浏览器不支持语音识别'}
+          className={`button${listening ? ' button--recording' : ''}`}
+          disabled={!voiceSupported}
+          title={
+            !voiceSupported
+              ? '当前浏览器不支持语音识别'
+              : listening
+                ? '点击停止录音'
+                : '用麦克风输入发言'
+          }
           onClick={startVoice}
         >
-          {listening ? '正在听…' : '语音输入'}
+          {listening ? '停止录音' : '语音输入'}
         </button>
       </div>
       {voiceError === null ? null : (

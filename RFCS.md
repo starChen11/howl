@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.270 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
+> 版本 v2.276 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -70,7 +70,7 @@
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
-| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Not started |
+| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Not started |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Not started |
 
@@ -2049,10 +2049,28 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 > - **RFC-034（C3 · F68，Medium，`Not started`）**：终局 9 人翻牌谢幕、复盘首屏「全员身份 + 嘴上发言 vs 内心 OS（仅取 `reason`）」双栏对照（落地时同步改写 `RFC-014` AC-19，保留 AC-10 不变锁与单实例赛后拷问）、仅基于公开阶段的 3–4 档立绘表情差分与 Web Audio 零资源微音效。前置：`RFC-014, RFC-023, RFC-031, RFC-033`。
 > - **文档同步**：PRD v0.18（FR-51~53 / D63）、FEATURES v1.12（F66~68，全部摘要表重算对齐 68 项）、TEST-STRATEGY v1.52（新增 RFC-032 / 033 / 034 测试计划小节，40 条计划行）、`RFC-012` / `RFC-013` / `RFC-014` 备注登记演进指针（保持现行代码对应的 `Reviewed` 以免触发前置死锁）；未改 `RULES.md`、`src/`、`tests/` 与 `reviews/`。
 
+### 8.149 RFC-032 Round 1 首次评审（2026-12-20）
+
+> 独立全新上下文评审（分支 `rfc/032-anime-moe-theme-and-ux-fixes`，HEAD `e941578`）；完整证据见 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) Round 1。门禁实跑：`typecheck` / `lint` / `format:check` / `build` / `trace-check`（0 FAIL / 16 WARN）/ `test:perf`（3/3，5 次合计 863ms）/ `client`（27/27，256/256）全绿；`unit+client` 139/140 文件（1386/1387；其中 `client` 27/27、256/256）、`meta` 5/8 文件与 `e2e` 25/26 仅余 3 处既有未改文件的 Windows 环境/夹具差异（`source-scan.test.ts:60` 致本机 `coverage` 门禁 `unverified`、`voice-pack-import.test.ts` 缺 `py`/`ffmpeg`、`voice-tts.spec.ts:63` 50ms 静音 WAV 竞态）。26 个变异探针中 22 个打红（`P10`/`P10b`/`P10c` 验证 `ResultModal` 捕获双防），恢复校验 `RESTORE_OK=true`；独立 Playwright 探测实证 360×720（`警下投票`）与 1280/1100×800 几何均正常。**2 项阻塞 → Status = `Changes requested`**：**B1**（AC-1 / `A11Y-3`：半透明 `--accent-soft` / `--accent-soft-hover` 叠加态对比度低于 4.5:1——`.postmortem__turn .button--selected` 白天 4.13:1，`.button--selected:hover` 白天 4.27:1、黑夜 4.46:1 / `surface-2` 上 3.93:1，且 `a11y.test.tsx` 未测合成背景）；**B2**（AC-2 / `TEST-1`：`tests/e2e/game.spec.ts` 仅测发言态、缺 `DAY_VOTE` 且只断言布局 `boundingBox().height > 100` 未锁裁剪后可视高与滚动）。非阻塞 N1–N7（`#wolf-chat` 字数提示未登记、渐变/硬编码色扫描盲区、`ResultModal`+`GameMenu` 双开用例、桌面 `elementFromPoint`、§2.1 旧色表、`SpeechFeed` 既有 `tab` 与文件行数余量、既有 Windows 基线）。工作树 `src/` / `tests/` 干净、无 commit。
+
+### 8.150 RFC-032 Round 2 窄复核（2026-12-20）
+
+> 独立全新上下文窄复核（`9105511..b4b47aa`，HEAD `b4b47aa`）；完整证据见 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) Round 2。实跑：`typecheck` / `lint` / `format:check` / `build`（`index-BP4R6C3E.css` 27.88 kB / gzip 5.76 kB）/ `trace-check`（0 FAIL / 15 WARN）/ `test:perf`（3/3，5 次合计 927ms）全绿；首次 `unit+client` 138/140（含 `ux-fixes.test.tsx:86` 并发 `useEffect` 抖动），探针恢复后复跑 `unit+client` 139/140 文件（1389/1390，其中 `client` 27/27、259/259 全绿）；`meta` 5/8 与 `e2e` 25/26 仅余既有 3 处 Windows 环境/夹具差异（本机 `coverage` 与 WebKit 标记 `unverified`）。独立 WCAG 核算：`--selected-fg` 合成对比度白天 5.43–6.60:1、黑夜 6.88–10.32:1，`--accent-grad` 4.78–9.23:1。15 个变异探针（`RESTORE_OK=true`）：**B1 Closed**（`B1-1/2/3/4`、`N2-1/2` 全红）；**N1–N6 Closed**（`N1-1`、`N3-1`、`N4-1` 全红，`N6-1` 无空态单测非阻塞）；**B2 仅余 1 项测试阻塞 → Status = `Changes requested`**：**B2-scroll**（`B2-1`/`B2-4` 打红、`DAY_VOTE` 覆盖成立，但 `B2-2`/`B2-3` 将 `.app__main` 与 `.feed__list` 双双改为 `overflow-y: hidden` 后，Chromium 中 JS 程序化 `el.scrollTop = el.scrollHeight` 仍返回非零偏移，AC-2 假绿；只需在 `game.spec.ts:563-572` 断言 `getComputedStyle(el).overflowY` 为 `'auto' | 'scroll'`）。非阻塞 N-R2-1~4（`ux-fixes.test.tsx:86` `waitFor`、跨规则子选择器边界、`SpeechFeed` 空态单测、文档数字同步）。无 commit。
+
+### 8.151 RFC-032 Round 3 窄复核（2026-12-20）
+
+> 独立全新上下文窄复核（`16f1757..e1f2615`，HEAD `e1f2615`）；完整证据见 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) Round 3。`src/` 相对 Round 2 零改动；实跑：`typecheck` / `lint` / `format:check` / `build`（`index-BP4R6C3E.css` 27.88 kB / gzip 5.76 kB）/ `trace-check`（0 FAIL / 15 WARN）/ `test:perf`（3/3，5 次合计 926ms）/ Chromium 定向 `AC-2 / AC-4`（1/1，37.0s）全绿；首次 `unit+client` 138/140（含 `ux-fixes.test.tsx:241` 同源 passive `useEffect` 并发抖动，记非阻塞 `N-R3-1`），探针恢复后复跑 `unit+client` 139/140 文件（1390/1391，其中 `client` 27/27、260/260 全绿）；`meta` 5/8 仅余既有 Windows 基线差异（本机 `coverage` 与全量 `test:e2e`/WebKit 标记 `unverified`）。5 个有效反向变异探针全红（`RESTORE_OK=True`）：**B2-scroll Closed**（`P-R3-B2-2` / `P-R3-B2-list` / `P-R3-B2-3` / `P-R3-B2-clip` 均精准打红于 `game.spec.ts:595` 或 `596`），**N-R2-1 Closed**，**N-R2-3 Closed**（`P-R3-NR23` 打红于 `ux-fixes-home.test.tsx:214`），**N-R2-4 Closed**（仅 `RFC-032:135` 残留 `5.73 kB gzip` 小 nit `N-R3-2`）。**无剩余阻塞 → Status = `Reviewed`**（`FEATURES.md` 无 Status 列）。无 commit。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | v2.276 | RFC-032 Round 3 窄复核（Status → `Reviewed`）：`B2-scroll`（4 个探针 `P-R3-B2-2`/`list`/`3`/`clip` 全红）与 `N-R2-1/3/4`（`P-R3-NR23` 打红）全部双向验证 Closed；无剩余阻塞项；新增非阻塞 `N-R3-1`（`ux-fixes.test.tsx:241` 同源 `useEffect` 竞态）与 `N-R3-2`（`RFC-032:135` 括注 `5.73 kB gzip`）；详见 §8.151 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |
+| 2026-12-20 | v2.275 | RFC-032 Round 2 阻塞修复（Status → `Implemented`，待 Round 3 窄复核）：闭合 `B2-scroll`（`game.spec.ts` AC-2 在 `DAY_SPEECH` 与 `DAY_VOTE` 两态校验 `.app__main` 与 `.feed__list` 的计算 `overflowY ∈ ['auto','scroll']` 且仅对可滚容器测滚动偏移）；同步关闭 `N-R2-1/3/4`（`ux-fixes.test.tsx` 昼夜 `documentElement` 断言加 `waitFor`、`ux-fixes-home.test.tsx` 补 `SpeechFeed` `effectiveTab` 空态锁、同步 `RFC-032` 与 `TEST-STRATEGY.md` v1.55 实测数字） |
+| 2026-12-20 | v2.274 | RFC-032 Round 2 窄复核（Status → `Changes requested`，仅余 1 项 2 行测试阻塞 `B2-scroll`）：B1 与 N1–N6 全部双向验证 Closed（`--selected-fg` 5.43–10.32:1，`B1-1/2/3/4`、`N1-1`、`N2-1/2`、`N3-1`、`N4-1` 全红）；B2 裁切可视高（`B2-1`/`B2-4` 红）与 `DAY_VOTE` 已闭合，但 `B2-2`/`B2-3` 双容器改 `overflow-y: hidden` 时程序化 `scrollTop` 绕过检测致 AC-2 假绿；详见 §8.150 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |
+| 2026-12-20 | v2.273 | RFC-032 Round 1 阻塞修复（Status → `Implemented`，待 Round 2 窄复核）：闭合 B1（新增 `--selected-fg` 并收紧 `--accent-soft*` 透明度使半透明选中/悬停合成对比度全员 5.43–10.32:1，`a11y.test.tsx` 补齐合成对比度与禁止 `--accent-soft`+`--accent` 配对扫描）、闭合 B2（`game.spec.ts` AC-2 同局覆盖 `DAY_SPEECH` + `DAY_VOTE`，断言 `.feed` 与 `.app__main`/视口真实裁剪交集高 > 60px 且实测滚动偏移 > 0），顺手关闭 N1–N6（`#wolf-chat` 字数提示、`--accent-grad` 与 `overlays.css` 扫描、`GameMenu`+`ResultModal` 双开 `Escape` 锁、桌面 AC-3 `elementFromPoint` 命中、§2.1 色表同步与 `SpeechFeed` `effectiveTab`） |
+| 2026-12-20 | v2.272 | RFC-032 Round 1 首次评审（Status → `Changes requested`）：B1 半透明 `--accent-soft` / `--accent-soft-hover` 叠加态对比度 < 4.5:1（4.13 / 4.27 / 4.46 / 3.93）、B2 AC-2 e2e 仅测发言态且缺裁剪可视高/滚动断言；其余 12 条 AC 与 `test:perf` / `client` / 零引擎改动通过，22 个探针打红；非阻塞 N1–N7；详见 §8.149 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |
+| 2026-12-20 | v2.271 | RFC-032 实现完成（Status → `Implemented`，待独立评审；分支 `rfc/032-anime-moe-theme-and-ux-fixes`）：樱奶柔光/星穹黛紫双态萌系视觉体系（双态全过 WCAG AA ≥ 4.62:1）、9 份 CSS 模块与 `App.tsx` 5 模块拆分（全员 ≤ 400 行）、全部 P0/P1 交互缺陷修复（360×720 讨论区可见可滚、桌面端不裁切菜单、新手引导恢复、AI 思考气泡、狼票权威计时/全局高亮/准备门槛刷新恢复、语音停止录音、`Escape` 优先级、菜单跳转关菜单、拷问提问者标签、首页屠边/屠城开关与 SVG 徽标、清理死文件与 `:has()`）；同步 `TEST-STRATEGY.md` v1.53 |
 | 2026-12-20 | v2.270 | 按 `changes/CHANGE-REQUEST-029.md`（用户接受 C1 / C2 / C3）新增 `RFC-032`（F66，Medium）、`RFC-033`（F67，High）、`RFC-034`（F68，Medium），状态均 `Not started`；同步 PRD v0.18（FR-51~53 / D63）、FEATURES v1.12（F66~68，合计 68）、TEST-STRATEGY v1.52（新增 3 节）及 `RFC-012/013/014` 演进备注；未改代码与 `reviews/`；详见 §8.148 |
 | 2026-12-18 | v2.269 | CR-028 窄复核（RFC-027 Round 10 / RFC-029 Round 4 / RFC-030 Round 4 / RFC-031 Round 3，Status → `Reviewed`）：只复核 `2fa6857..38cb559`；门禁 typecheck / lint / format:check / build exit 0，unit+client 138 / 1373、meta 8 / 43、定向 7 files 61、e2e 3 passed（35.1s）、trace-check 0 FAIL / 15 WARN；`services/voice` 32KiB，`audio/`+`voice-pack/` 摘要未变；8 个探针打红，P9 显示 postmortem 坏包 503 分支无测试（非阻塞 N-CR028-1）、RFC-029 §3.2 旧 CosyVoice 表述残留（N-CR028-2）；详见 §8.147 |
 | 2026-12-18 | v2.268 | CR-028 删除本地 TTS：sidecar/模型/venv/参考音频、旧 12 档人格声线、`VOLC_TTS_VOICE_ID` 单声线与本地环境变量/脚本清空，`services/voice` 约 3.6GB → 32KiB；`voiceTts` 要求 key + 10 条声线 + 声线包，否则 503 浏览器回退；PRD v0.17（D62）/ FEATURES v1.11 / RULES v1.19 / TEST-STRATEGY v1.51；RFC-027 / 029 / 030 / 031 → Implemented（待复核）；详见 §8.146 |

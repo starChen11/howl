@@ -505,6 +505,171 @@ test.describe('首页入口（RFC-016）', () => {
     await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
     await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
   });
+
+  test('RFC-032 AC-10 · 首页切换「屠城」规则后建局请求携带 slaughter-all', async ({ page }) => {
+    let createdBody: { mode?: string; aiMode?: string } | null = null;
+    await page.route('**/api/games', async (route) => {
+      if (route.request().method() === 'POST') {
+        createdBody = route.request().postDataJSON() as { mode?: string; aiMode?: string };
+      }
+      await route.continue();
+    });
+
+    await page.goto('/?home=1&seed=13');
+    await page.getByRole('button', { name: '开始一局' }).click();
+    await page.locator('.mode-pill', { hasText: '屠城' }).click();
+    await page.locator('input[name="ai-mode"][value="scripted"]').check();
+    await page.getByRole('button', { name: '确认用「离线演示」开局' }).click();
+
+    await expect(page).toHaveURL(/game=/, { timeout: 30_000 });
+    expect(createdBody).toMatchObject({ mode: 'slaughter-all', aiMode: 'scripted' });
+  });
+});
+
+test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4）', () => {
+  test('AC-2 / AC-4 · 360×720 手机端发言与投票态：无横滚、讨论流裁剪后可视且可滚、新手引导可见、菜单可点', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+
+    const drainVoice = async () => {
+      for (let hop = 0; hop < 16; hop += 1) {
+        const nextBtn = page.getByRole('button', { name: '下一条' });
+        if ((await nextBtn.count()) === 0) break;
+        await nextBtn
+          .first()
+          .click({ timeout: 1_000 })
+          .catch(() => undefined);
+      }
+    };
+
+    const measureClippedFeed = async () =>
+      page.evaluate(() => {
+        const main = document.querySelector('.app__main');
+        const feed = document.querySelector('.feed');
+        const list = document.querySelector('.feed__list');
+        if (main === null || feed === null || list === null) return null;
+        const mainOverflowY = getComputedStyle(main).overflowY;
+        const listOverflowY = getComputedStyle(list).overflowY;
+        const userScrollable = (ov: string) => ov === 'auto' || ov === 'scroll';
+
+        // 先让用户可滚的 .app__main 滚动到讨论区，检验真实裁剪交集可视高度与滚动能力。
+        if (userScrollable(mainOverflowY)) main.scrollTop = main.scrollHeight;
+        const mainRect = main.getBoundingClientRect();
+        const feedRect = feed.getBoundingClientRect();
+        const visibleTop = Math.max(feedRect.top, mainRect.top, 0);
+        const visibleBottom = Math.min(feedRect.bottom, mainRect.bottom, window.innerHeight);
+        const clippedHeight = Math.max(0, visibleBottom - visibleTop);
+
+        let scrolledOffset = 0;
+        if (userScrollable(listOverflowY) && list.scrollHeight > list.clientHeight) {
+          list.scrollTop = 0;
+          list.scrollTop = list.scrollHeight;
+          scrolledOffset = list.scrollTop;
+        } else if (userScrollable(mainOverflowY) && main.scrollHeight > main.clientHeight) {
+          main.scrollTop = 0;
+          main.scrollTop = main.scrollHeight;
+          scrolledOffset = main.scrollTop;
+        }
+        return {
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          mainOverflowY,
+          listOverflowY,
+          clippedHeight,
+          lineCount: list.querySelectorAll('.feed__line').length,
+          scrolledOffset,
+        };
+      });
+
+    // 1. 发言态（DAY_SPEECH）
+    await waitForMyTurn(page);
+    await dismissResultModal(page);
+    await drainVoice();
+
+    const speechMetrics = await measureClippedFeed();
+    expect(speechMetrics).not.toBeNull();
+    expect(speechMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
+    expect(['auto', 'scroll']).toContain(speechMetrics?.mainOverflowY);
+    expect(['auto', 'scroll']).toContain(speechMetrics?.listOverflowY);
+    expect(speechMetrics?.clippedHeight ?? 0).toBeGreaterThan(60);
+    expect(speechMetrics?.lineCount ?? 0).toBeGreaterThan(0);
+    expect(speechMetrics?.scrolledOffset ?? 0).toBeGreaterThan(0);
+
+    const hint = page.locator('#speech-hint');
+    await expect(hint).toBeVisible({ timeout: 10_000 });
+    const hintDisplay = await hint.evaluate((el) => getComputedStyle(el).display);
+    expect(hintDisplay).not.toBe('none');
+    const speechBox = page.getByLabel('你的发言');
+    await expect(speechBox).toHaveValue('');
+
+    const menuButton = page.getByRole('button', { name: '菜单（ESC）' });
+    await menuButton.scrollIntoViewIfNeeded();
+    await expect(menuButton).toBeVisible();
+    await menuButton.click();
+    await expect(page.getByRole('dialog', { name: '游戏菜单' })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // 2. 提交发言推进到投票态（DAY_VOTE），复测 360×720 无横滚与讨论区裁剪后可视
+    await speechBox.fill('我来说一句。');
+    await speechBox.press('Enter');
+    await dismissResultModal(page);
+    await drainVoice();
+    const voteButton = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
+    await expect(voteButton).toBeVisible({ timeout: 30_000 });
+    await drainVoice();
+
+    const voteMetrics = await measureClippedFeed();
+    expect(voteMetrics).not.toBeNull();
+    expect(voteMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
+    expect(['auto', 'scroll']).toContain(voteMetrics?.mainOverflowY);
+    expect(['auto', 'scroll']).toContain(voteMetrics?.listOverflowY);
+    expect(voteMetrics?.clippedHeight ?? 0).toBeGreaterThan(60);
+    expect(voteMetrics?.lineCount ?? 0).toBeGreaterThan(0);
+    expect(voteMetrics?.scrolledOffset ?? 0).toBeGreaterThan(0);
+  });
+
+  test('AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口与侧栏内不被裁切', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?seed=13');
+    await expect(page.locator('.app')).toBeVisible();
+    await waitForMyTurn(page);
+    await dismissResultModal(page);
+
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 1100, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      const menuButton = page.getByRole('button', { name: '菜单（ESC）' });
+      const check = await menuButton.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const mainRect = document.querySelector('.app__main')?.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+        );
+        return {
+          bottom: rect.bottom,
+          mainBottom: mainRect?.bottom ?? 0,
+          hit: hit !== null && (element === hit || element.contains(hit)),
+        };
+      });
+      expect(check.bottom, `${viewport.width}×${viewport.height} 按钮超出视口`).toBeLessThanOrEqual(
+        viewport.height,
+      );
+      expect(
+        check.bottom,
+        `${viewport.width}×${viewport.height} 按钮被 .app__main 裁切`,
+      ).toBeLessThanOrEqual(check.mainBottom + 1);
+      expect(check.hit, `${viewport.width}×${viewport.height} 菜单按钮未直接命中`).toBe(true);
+    }
+  });
 });
 
 test.describe('猎人出局（回归：曾经卡死）', () => {

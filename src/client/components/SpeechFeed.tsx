@@ -21,6 +21,8 @@ export function SpeechFeed({
   wolfLines = [],
   wolfActive = false,
   highlightSeq,
+  thinkingSeat = null,
+  streamError = false,
 }: {
   lines: SpeechLine[];
   /** 当前玩家可见的狼队讨论；只有狼会传，非狼为空。 */
@@ -28,6 +30,10 @@ export function SpeechFeed({
   /** 当前是否处于狼队讨论阶段；白天要自动回到公开发言。 */
   wolfActive?: boolean;
   highlightSeq?: number | null;
+  /** 当前正在思考发言的席位号（UI-5 / F18）；非思考态为 null。 */
+  thinkingSeat?: number | null;
+  /** SSE 流异常时的可见回退提示（UI-5）。 */
+  streamError?: boolean;
 }) {
   const [tab, setTab] = useState<'public' | 'wolf'>('public');
   const manualTab = useRef(false);
@@ -135,9 +141,22 @@ export function SpeechFeed({
           </li>
         ))}
         {shown.length === 0 ? (
-          <li className="feed__empty">{tab === 'wolf' ? '狼队还没有讨论。' : '还没有人发言。'}</li>
+          <li className="feed__empty">
+            {effectiveTab === 'wolf' ? '狼队还没有讨论。' : '还没有人发言。'}
+          </li>
         ) : null}
       </ol>
+      {thinkingSeat === null ? null : (
+        <p className="feed__thinking" aria-live="polite">
+          <span className="feed__thinking-dot" aria-hidden="true" />
+          <span>{thinkingSeat} 号正在思考…</span>
+        </p>
+      )}
+      {streamError ? (
+        <p className="feed__thinking feed__thinking--error" aria-live="polite">
+          实时连接出现波动，正在自动同步最新发言…
+        </p>
+      ) : null}
       {atBottom || shown.length === 0 || newCount === 0 ? null : (
         <button
           type="button"

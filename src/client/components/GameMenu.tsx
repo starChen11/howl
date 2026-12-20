@@ -52,7 +52,11 @@ export function GameMenu({
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
       if (event.key !== 'Tab') return;
       const dialog = dialogRef.current;
       if (dialog === null) return;

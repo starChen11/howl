@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
 /**
@@ -19,7 +20,9 @@ export function NightAction({
   localTarget = null,
   onConfirmVote,
   chatSeconds = 100,
+  voteSeconds = 20,
   currentRemaining = null,
+  timerStartedAt = null,
   readyAfterSeconds = 30,
   readySeats = [],
   wolfCount = 0,
@@ -48,8 +51,12 @@ export function NightAction({
   onConfirmVote?: () => void;
   /** 讨论总时长（秒）。 */
   chatSeconds?: number;
+  /** 狼队投票总时长（秒），仅在未收到服务端剩余秒数时作兜底。 */
+  voteSeconds?: number;
   /** 服务端权威的当前剩余秒数；优先于本地 elapsed。 */
   currentRemaining?: number | null;
+  /** 服务端权威的当前计时起点（毫秒时间戳），防止刷新重置准备门槛。 */
+  timerStartedAt?: number | null;
   /** 多少秒后才允许点「准备完成」。 */
   readyAfterSeconds?: number;
   /** 已经准备的狼。 */
@@ -64,6 +71,7 @@ export function NightAction({
   onWitch: (choice: 'none' | `heal:${number}` | `poison:${number}`) => void;
 }) {
   const [elapsed, setElapsed] = useState(0);
+  const [chatDraft, setChatDraft] = useState('');
   useEffect(() => {
     setElapsed(0);
     const timer = setInterval(() => setElapsed((value) => value + 1), 1_000);
@@ -73,7 +81,13 @@ export function NightAction({
   if (pending === 'chat') {
     const remaining =
       currentRemaining === null ? Math.max(0, chatSeconds - elapsed) : currentRemaining;
-    const canReady = elapsed >= readyAfterSeconds;
+    const readyElapsed =
+      currentRemaining !== null
+        ? Math.max(0, chatSeconds - currentRemaining)
+        : timerStartedAt !== null
+          ? Math.max(0, Math.floor((Date.now() - timerStartedAt) / 1000))
+          : elapsed;
+    const canReady = readyElapsed >= readyAfterSeconds;
 
     return (
       <section className="night" aria-label={`${ROLE_LABELS.wolf}队讨论`}>
@@ -92,23 +106,34 @@ export function NightAction({
               ? '已准备，等待队友'
               : canReady
                 ? '准备完成'
-                : `准备完成（${Math.max(0, readyAfterSeconds - elapsed)} 秒后可点）`}
+                : `准备完成（${Math.max(0, readyAfterSeconds - readyElapsed)} 秒后可点）`}
           </button>
         )}
         <form
           className="night__chat"
           onSubmit={(event) => {
             event.preventDefault();
-            const text = new FormData(event.currentTarget).get('wolf-chat');
-            if (typeof text === 'string' && text.trim() !== '') onChat(text);
-            event.currentTarget.reset();
+            if (chatDraft.trim() !== '') onChat(chatDraft);
+            setChatDraft('');
           }}
         >
           <label className="sr-only" htmlFor="wolf-chat">
             狼队讨论
           </label>
-          <input id="wolf-chat" name="wolf-chat" className="input" autoComplete="off" />
-          <button type="submit" className="button">
+          <input
+            id="wolf-chat"
+            name="wolf-chat"
+            className="night__input"
+            placeholder="和队友商量今晚的计划…"
+            autoComplete="off"
+            maxLength={SPEECH_MAX_CHARS}
+            value={chatDraft}
+            onChange={(event) => setChatDraft(event.target.value)}
+          />
+          <span className="input__meta" aria-live="off">
+            {charCount(chatDraft)}/{SPEECH_MAX_CHARS} 字
+          </span>
+          <button type="submit" className="button button--primary">
             说
           </button>
         </form>
@@ -156,6 +181,8 @@ export function NightAction({
 
   if (pending === 'wolf-vote' || pending === 'wolf-runoff') {
     const isRunoff = pending === 'wolf-runoff';
+    const voteRemaining =
+      currentRemaining === null ? Math.max(0, voteSeconds - elapsed) : currentRemaining;
     const serverVote = wolfVotes.find((vote) => vote.seat === selfSeat);
     const ownVote =
       serverVote ??
@@ -168,8 +195,8 @@ export function NightAction({
         <p className="night__hint">
           {isRunoff
             ? '平票了，只能投并列者（且不能弃权）。'
-            : '狼队投票决定今晚刀谁；票型只有狼看得到。'}
-          {selfConfirmed ? '' : ` 还剩 ${Math.max(0, 10 - elapsed)} 秒。`}
+            : '狼队投票决定今晚行动目标；票型只有狼看得到。'}
+          {selfConfirmed ? '' : ` 还剩 ${voteRemaining} 秒。`}
         </p>
 
         {wolfVotes.length === 0 ? null : (
