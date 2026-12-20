@@ -22,9 +22,9 @@
 
 | 区域 | 内容 |
 |---|---|
-| 顶部状态条 `StatusBar` | 第 N 天 / 第 N 夜、阶段、存活人数、当前发言者（遗言时为「N 号遗言」）、警长 / 警徽（1.5 票）、AI 模式（真实模型名 / 离线演示）与 `role="timer"` 倒计时（`aria-live="off"`，不逐秒播报） |
-| 主区 `app__main`（≥1024px 两栏） | 左列 `app__side`：`IdCard` + 「菜单（ESC）」按钮；右列 `SpeechFeed`：公开发言 / 狼队讨论两个 tab、竞选发言 / 遗言标签、新发言提示 |
-| 主区（<1024px） | 单列：身份卡 + 菜单入口，再是发言流；席位不常驻主区，由菜单的「席位」tab 打开 `SeatGrid` |
+| 顶部状态条 `StatusBar` + 常驻 9 席位阵 `SeatRoster` | 第 N 天 / 第 N 夜、阶段、存活人数、当前发言者（遗言时为「N 号遗言」）、警长 / 警徽（1.5 票）、AI 模式、移动端「我的身份」展开键与 `role="timer"` 倒计时；下方常驻 9 人原创萌系角色席位阵（≥1024px 单排 9 卡片，<1024px 紧凑横滑头像条，RFC-033 演进） |
+| 主区 `app__main`（≥1024px 两栏） | 左列 `app__side`：魔导风 `IdCard` + 「菜单（ESC）」按钮；右列 `GameStageColumn`：中央 Galgame 立绘舞台（`VoiceStage` / `GalgameStage`）+ `SpeechFeed` 讨论记录 |
+| 主区（<1024px） | 单列：顶栏可展开身份卡 + 菜单入口，下方是中央舞台与发言流；9 席位阵常驻顶栏下方，ESC 菜单的「席位」tab 同步保留只读 `SeatGrid` |
 | ESC 菜单 `GameMenu` | `role="dialog" aria-modal="true"`：帮助（`OnboardingHints`）、席位、公开事件、记事板、设置；打开后初始焦点在对话框内，Tab / Shift+Tab 焦点陷阱，Escape 关闭并还焦点给打开按钮 |
 | 底部 `app__footer` | `VoiceStage`（当前台词 / 阶段提示）、`SpeechInput` / `VoteInput` / `NightAction` / `ShootInput` / `SheriffPanel` / `SelfExposeButton` 等玩家操作区，以及 RUL-22 的结算状态 |
 | 弹窗 | `ResultModal`（`role="alertdialog"`，只读公开结果）、`GameMenu` |
@@ -50,7 +50,7 @@
 两档断点：
 
 - `< 1024px`：单列，发言流占满宽度；360px 宽度下不得出现横向滚动；输入框用 `position: sticky`，不得遮挡轮次、倒计时与当前发言。
-- `>= 1024px`：桌面两栏——左列 280px（`IdCard` + 菜单入口），右列 `SpeechFeed`；席位面板从「菜单（ESC）→ 席位」打开（C-281：按现行布局改写，不再要求席位常驻侧栏）。
+- `>= 1024px`：桌面两栏——左列 280px（魔导风 `IdCard` + 菜单入口），右列 `GameStageColumn`（中央 Galgame 立绘舞台 + `SpeechFeed`）；上方拉通常驻 9 人萌系席位阵 `SeatRoster`（RFC-033 同步取代旧 C-281 菜单隐藏布局，ESC 菜单「席位」tab 同步保留）。
 
 ### 2.5 无障碍（F30）与 UI-5
 
@@ -124,7 +124,7 @@ ESC 菜单的「设置」有语音播报与「语音播完后自动下一条」�
 6. 发言顺序可视化显示：当前发言者、已发言、未发言、已出局，以及警长 / 警上 / 警下标签，且与实际状态一致。
 7. 发言顺序由事件流推导：以最近一次 `DAY_STARTED.speechStartSeat` 与之后的发言事件为准；当前发言者与事件流一致，跨天不串。
 8. 360px 视口下页面无横向滚动（`document.documentElement.scrollWidth <= clientWidth`）。
-9. 1024px 及以上视口（含 1100×800）为桌面两栏布局：左列身份卡 + 菜单入口，右列发言流；`<1024px` 单列。席位面板不再常驻侧栏，而从「菜单（ESC）→ 席位」打开，打开后 9 个 `.seat__button` 渲染且各有可访问名称（`aria-label`）；席位是只读展示，App 不传 `onSelect`，按钮 `disabled`（C-281 / C-284）。
+9. 1024px 及以上视口（含 1100×800 / 1280×800）为桌面两栏主区（左列身份卡 + 菜单入口，右列舞台与发言流），`<1024px` 单列；**主屏常驻渲染全部 9 人角色席位阵**（`SeatRoster`：桌面 9 列卡阵、手机 ≤ 72px 单行横滑头像条，未开 ESC 菜单即可见 9 席头像、座位号、昵称、存活/出局、警长/警上/退水与当前发言高亮，RFC-033 演进取代 C-281）。ESC 菜单「席位」tab 同步保留只读 `SeatGrid`（9 个带 `aria-label` 的只读 `.seat__button`）。
 10. 手机视口下输入框不遮挡状态条、倒计时与当前发言（元素几何不重叠）。
 11. 全部交互可用键盘完成：Tab 可达、Enter/Space 可触发，存在纯键盘完成「发言 → 投票」的 e2e。
 12. 焦点元素有可见样式：扫描 CSS 不存在无替代的 `outline: none`。
@@ -488,6 +488,8 @@ $ pnpm exec prettier --check tests/client/turn-status.test.tsx tests/e2e/game.sp
 - **C-284 单列断言**：把 `.app__main` 的 `@media (min-width: 1024px)` 改成 1000px（重建）→ 1023px 用例 **1 failed**（`received 2`：`["280px","707px"]`）；还原后 CSS SHA-256 一致。
 - **AC-19 心跳锁**：把 `setInterval(report, 5_000)` 改成 `setInterval(report, 50_000)` → `turn-status.test.tsx` **1 failed / 2 passed**（`expected 1 to be greater than 1`）；还原后 `App.tsx` SHA-256 一致、3 passed。
 
-### 8.25 CR-029 演进指针（2026-12-20）
+### 8.25 CR-029 演进记录（2026-12-20 / 2026-12-21）
 
-> 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C1 / C2 / C3）：本 RFC 保持反映现行已审代码的 `Reviewed` 基线；其中样式与交互硬伤修复由 [`RFC-032`](RFC-032-anime-moe-theme-and-ux-fixes.md) 承接，AC-9（席位由 ESC 菜单改回主屏常驻 9 席位萌系头像阵）与 AC-20（`VoiceStage` 升级为立绘台词舞台）将在 [`RFC-033`](RFC-033-anime-characters-seat-stage-and-galgame-ui.md) 落地时同步更新本文件 AC 与 `tests/e2e/game.spec.ts`。
+> 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C1 / C2 / C3）：
+> - C1（[`RFC-032`](RFC-032-anime-moe-theme-and-ux-fixes.md)，`Reviewed`）：落地樱奶柔光 / 星穹黛紫双态配色与 P0/P1 交互修复；
+> - C2（[`RFC-033`](RFC-033-anime-characters-seat-stage-and-galgame-ui.md)）：已同步更新本文件 §2.1、§2.4、AC-9 与 `tests/e2e/game.spec.ts`——主屏常驻 9 席位萌系角色阵（`SeatRoster`）取代 C-281 菜单隐藏口径（ESC 菜单「席位」tab 保留），`VoiceStage` 升级为中央立绘台词舞台（`GalgameStage`，去 `role="dialog"` 误标与按钮嵌套）。

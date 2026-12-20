@@ -190,11 +190,11 @@ describe('AC-19 · App 的 TurnGate 接线', () => {
         ],
       }),
     );
-    const stage = await screen.findByRole('dialog', { name: '当前发言' });
+    const stage = await screen.findByRole('region', { name: '当前发言' });
     await waitFor(() => expect(turnCalls.at(-1)).toBe('blocked'));
 
     await user.click(screen.getByRole('button', { name: '下一条' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '当前发言' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: '当前发言' })).toBeNull());
     await waitFor(() => expect(turnCalls.at(-1)).toBe('ready'));
     expect(turnCalls).toEqual(['blocked', 'ready', 'blocked', 'ready']);
     expect(stage).toBeTruthy();

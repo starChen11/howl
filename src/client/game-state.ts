@@ -567,7 +567,7 @@ function daySpeechOrder(ctx: ProjectedContext): number[] {
   return rotateAlive(ctx.aliveSeats, startSeat, 'clockwise');
 }
 
-function rotateAlive(
+export function rotateAlive(
   aliveSeats: readonly number[],
   startSeat: number,
   direction: SpeechDirection,

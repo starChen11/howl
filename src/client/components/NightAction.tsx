@@ -3,11 +3,15 @@ import { useEffect, useState } from 'react';
 import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
+import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { CharacterAvatar } from './CharacterAvatar';
+import { TargetPicker } from './TargetPicker';
+
 /**
- * 夜间行动（玩家亲自操作）。
+ * 夜间行动（RFC-012 / RFC-018 / RFC-019 / RFC-032 / RFC-033 AC-9）。
  *
- * 之前夜间全由脚本/模型代劳，玩家当狼时会「一觉醒来天亮了」。现在狼要发言与刀人、
- * 神职要查验或用药——目标都从投影的合法清单里选。
+ * - 查验、毒药与刀人统一升级为带头像「点选 → 确认」两步防误触面板；
+ * - 狼队自由投票展示角色头像并保留 RUL-15 的未确认意向 + 确认锁定契约。
  */
 export function NightAction({
   pending,
@@ -15,6 +19,7 @@ export function NightAction({
   potions,
   killTarget,
   wolfVotes,
+  characters,
   selfConfirmed = false,
   selfSeat = 0,
   localTarget = null,
@@ -39,31 +44,20 @@ export function NightAction({
   killTarget: number | null;
   /** 狼队当前票型（只有狼看得到）。 */
   wolfVotes: { seat: number; target: number | 'abstain'; confirmed: boolean }[];
-  /** 狼队投票进行中、但还轮不到自己（或自己已投）：面板保留但只读。 */
+  characters?: CharacterAssignment;
   waiting?: boolean;
-  /** 自己这一票是否已经投出（用于区分错误文案）。 */
   hasVoted?: boolean;
-  /** 自己的狼票是否已确认。 */
   selfConfirmed?: boolean;
   selfSeat?: number;
-  /** 客户端刚点选、还没等到服务端事件回显的目标。 */
   localTarget?: number | null;
   onConfirmVote?: () => void;
-  /** 讨论总时长（秒）。 */
   chatSeconds?: number;
-  /** 狼队投票总时长（秒），仅在未收到服务端剩余秒数时作兜底。 */
   voteSeconds?: number;
-  /** 服务端权威的当前剩余秒数；优先于本地 elapsed。 */
   currentRemaining?: number | null;
-  /** 服务端权威的当前计时起点（毫秒时间戳），防止刷新重置准备门槛。 */
   timerStartedAt?: number | null;
-  /** 多少秒后才允许点「准备完成」。 */
   readyAfterSeconds?: number;
-  /** 已经准备的狼。 */
   readySeats?: number[];
-  /** 本局存活狼数。 */
   wolfCount?: number;
-  /** 自己是否已准备。 */
   selfReady?: boolean;
   onReady?: () => void;
   onChat: (text: string) => void;
@@ -72,11 +66,18 @@ export function NightAction({
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [chatDraft, setChatDraft] = useState('');
+  const [pickedTarget, setPickedTarget] = useState<number | null>(null);
+
   useEffect(() => {
     setElapsed(0);
+    setPickedTarget(null);
     const timer = setInterval(() => setElapsed((value) => value + 1), 1_000);
     return () => clearInterval(timer);
   }, [pending]);
+
+  useEffect(() => {
+    if (pickedTarget !== null && !targets.includes(pickedTarget)) setPickedTarget(null);
+  }, [pickedTarget, targets]);
 
   if (pending === 'chat') {
     const remaining =
@@ -143,6 +144,14 @@ export function NightAction({
 
   if (pending === 'witch') {
     const canHeal = potions.heal === 'available' && killTarget !== null && killTarget !== selfSeat;
+    const canPoison = potions.poison === 'available' && targets.length > 0;
+    const secondary = [
+      ...(canHeal
+        ? [{ label: `用解药救 ${killTarget} 号`, onClick: () => onWitch(`heal:${killTarget}`) }]
+        : []),
+      { label: '不用药', onClick: () => onWitch('none') },
+    ];
+
     return (
       <section className="night" aria-label={`${ROLE_LABELS.witch}用药`}>
         <p className="night__hint">
@@ -153,28 +162,33 @@ export function NightAction({
             {ROLE_LABELS.witch}不能自救。你可以毒一名玩家，或不用药。
           </p>
         ) : null}
-        <div className="night__buttons">
-          {canHeal ? (
-            <button type="button" className="button" onClick={() => onWitch(`heal:${killTarget}`)}>
-              用解药救 {killTarget} 号
-            </button>
-          ) : null}
-          {potions.poison === 'available'
-            ? targets.map((seat) => (
-                <button
-                  key={`poison-${seat}`}
-                  type="button"
-                  className="button"
-                  onClick={() => onWitch(`poison:${seat}`)}
-                >
-                  用毒药毒 {seat} 号
-                </button>
-              ))
-            : null}
-          <button type="button" className="button" onClick={() => onWitch('none')}>
-            不用药
-          </button>
-        </div>
+        {canPoison ? (
+          <TargetPicker
+            targets={targets}
+            {...(characters === undefined ? {} : { characters })}
+            selected={pickedTarget}
+            onSelect={setPickedTarget}
+            candidatePrefix="用毒药毒"
+            confirmDanger
+            confirmDisabled={pickedTarget === null}
+            confirmLabel={pickedTarget === null ? '先选要毒的目标' : `确认毒杀 ${pickedTarget} 号`}
+            onConfirm={() => {
+              if (pickedTarget === null) return;
+              const target = pickedTarget;
+              setPickedTarget(null);
+              onWitch(`poison:${target}`);
+            }}
+            secondaryActions={secondary}
+          />
+        ) : (
+          <div className="night__buttons">
+            {secondary.map((action) => (
+              <button key={action.label} type="button" className="button" onClick={action.onClick}>
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
     );
   }
@@ -236,16 +250,26 @@ export function NightAction({
                   : `当前选择：${ownVote.target} 号（未确认）`}
             </p>
             <div className="night__buttons">
-              {targets.map((seat) => (
-                <button
-                  key={seat}
-                  type="button"
-                  className={`button${ownVote?.target === seat ? ' button--selected' : ''}`}
-                  onClick={() => onTarget(seat)}
-                >
-                  选 {seat} 号
-                </button>
-              ))}
+              {targets.map((seat) => {
+                const character = characterForSeat(characters, seat);
+                return (
+                  <button
+                    key={seat}
+                    type="button"
+                    className={`button target-card${ownVote?.target === seat ? ' button--selected target-card--selected' : ''}`}
+                    aria-pressed={ownVote?.target === seat}
+                    aria-label={`选 ${seat} 号`}
+                    data-char={character.id}
+                    onClick={() => onTarget(seat)}
+                  >
+                    <CharacterAvatar seat={seat} character={character} size="xs" />
+                    <span className="target-card__info">
+                      <strong className="target-card__seat">选 {seat} 号</strong>
+                      <span className="target-card__nick">{character.name}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
@@ -268,21 +292,33 @@ export function NightAction({
       aria-label={pending === 'kill' ? `${ROLE_LABELS.wolf}刀人` : `${ROLE_LABELS.seer}查验`}
     >
       {pending === 'kill' ? (
-        <>
-          <p className="night__hint">
-            狼队今晚只有一刀：<strong>你选谁，今晚就刀谁</strong>。
-          </p>
-        </>
+        <p className="night__hint">
+          狼队今晚只有一刀：<strong>你选谁，今晚就刀谁</strong>。
+        </p>
       ) : (
         <p className="night__hint">选择今晚要{verb}的人。</p>
       )}
-      <div className="night__buttons">
-        {targets.map((seat) => (
-          <button key={seat} type="button" className="button" onClick={() => onTarget(seat)}>
-            {verb} {seat} 号
-          </button>
-        ))}
-      </div>
+      <TargetPicker
+        targets={targets}
+        {...(characters === undefined ? {} : { characters })}
+        selected={pickedTarget}
+        onSelect={setPickedTarget}
+        candidatePrefix={verb}
+        confirmDisabled={pickedTarget === null}
+        confirmLabel={
+          pickedTarget === null
+            ? `请先选择要${verb}的目标`
+            : pending === 'kill'
+              ? `确认${verb} ${pickedTarget} 号`
+              : `确认查验 ${pickedTarget} 号`
+        }
+        onConfirm={() => {
+          if (pickedTarget === null) return;
+          const target = pickedTarget;
+          setPickedTarget(null);
+          onTarget(target);
+        }}
+      />
     </section>
   );
 }

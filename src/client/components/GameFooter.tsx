@@ -1,14 +1,13 @@
 import type { ProjectedContext } from '@shared/project';
-import type { TruthView } from '@shared/truth';
 
-import type { ApiClient, GameViewResponse } from '../api';
+import type { GameViewResponse } from '../api';
 import {
   canSelfExpose,
   currentNightWolfEvents,
   currentWolfVotes,
-  phaseHintOf,
   speechCopyFor,
 } from '../app-helpers';
+import type { CharacterAssignment } from '../characters/roster';
 import {
   buildBoard,
   hasCastSheriffVote,
@@ -17,9 +16,7 @@ import {
   ownWithdrawalDecision,
   sheriffElectionOf,
   sheriffOrderOptions,
-  shouldHideDeaths,
 } from '../game-state';
-import { announcementsFrom, type Announcement } from '../voice';
 import { NightAction } from './NightAction';
 import { SelfExposeButton } from './SelfExposeButton';
 import {
@@ -32,25 +29,17 @@ import {
 import { ShootInput } from './ShootInput';
 import { SpectatorBar } from './SpectatorBar';
 import { SpeechInput } from './SpeechInput';
-import { TruthViewPanel } from './TruthViewPanel';
-import { VoiceStage } from './VoiceStage';
 import { VoteInput, VoteReceipt } from './VoteInput';
 
 export interface GameFooterProps {
-  gameId: string;
-  api: ApiClient;
   view: GameViewResponse;
   display: ProjectedContext;
   board: ReturnType<typeof buildBoard>;
+  characters: CharacterAssignment;
   sheriffSeat: number | null;
   remaining: number | null;
-  voiceOn: boolean;
-  autoAdvance: boolean;
   voiceActive: boolean;
-  onVoiceActiveChange: (active: boolean) => void;
-  onVoiceCurrentChange: (current: Announcement | null) => void;
   truthEnabled: boolean;
-  truthData: TruthView | null;
   onToggleTruth: () => void;
   wolfTarget: number | null;
   onWolfTargetChange: (target: number | null) => void;
@@ -60,23 +49,20 @@ export interface GameFooterProps {
 }
 
 /**
- * 对局底部操作区装配（RFC-032 按 STYLE-6 从 App.tsx 拆出）。
+ * 对局底部玩家行动区装配（RFC-032 / RFC-033）。
+ *
+ * Galgame 语音舞台已迁至中央舞台列，真相视图已迁至独立模态抽屉 `TruthModal`；
+ * 底部专注承载发言、带头像两步决策面板、观战条与紧凑自曝入口。
  */
 export function GameFooter({
-  gameId,
-  api,
   view,
   display,
   board,
+  characters,
   sheriffSeat,
   remaining,
-  voiceOn,
-  autoAdvance,
   voiceActive,
-  onVoiceActiveChange,
-  onVoiceCurrentChange,
   truthEnabled,
-  truthData,
   onToggleTruth,
   wolfTarget,
   onWolfTargetChange,
@@ -101,34 +87,54 @@ export function GameFooter({
   const nightWolfEvents = currentNightWolfEvents(ctx.privateEvents);
   const wolfVotes = currentWolfVotes(ctx.privateEvents);
 
+  const showSpectator = !(display.self.alive || ctx.pending !== null || badgeTransferMine);
+  const showSpeech = (display.self.alive && myTurn) || lastWordsMine;
+  const showNight =
+    ctx.pending === 'chat' ||
+    ctx.pending === 'kill' ||
+    ctx.pending === 'check' ||
+    ctx.pending === 'witch' ||
+    ctx.wolfVoteOpen === true;
+  const showVote =
+    display.self.alive && (ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF');
+  const showSheriffSignup = ctx.phase === 'DAY_SHERIFF_SIGNUP' && display.self.alive;
+  const showSheriffWithdraw = ctx.phase === 'DAY_SHERIFF_WITHDRAW';
+  const showSheriffVote =
+    (ctx.phase === 'DAY_SHERIFF_VOTE' || ctx.phase === 'DAY_SHERIFF_RUNOFF') &&
+    election.isVoter &&
+    display.self.alive &&
+    !castSheriffVote;
+  const showShoot = ctx.pending === 'shoot';
+  const showExpose = display.self.alive && ctx.self.role === 'wolf' && canSelfExpose(ctx.phase);
+
+  const hasContent =
+    showSpectator ||
+    showSpeech ||
+    showNight ||
+    showVote ||
+    showSheriffSignup ||
+    showSheriffWithdraw ||
+    showSheriffVote ||
+    orderMine ||
+    badgeTransferMine ||
+    showShoot ||
+    showExpose;
+
+  if (!hasContent) return null;
+
   return (
     <footer className="app__footer">
-      {voiceOn ? (
-        <VoiceStage
-          gameId={gameId}
-          api={api}
-          announcements={announcementsFrom(display, display.self.seat)}
-          phaseHint={phaseHintOf(display, board)}
-          autoAdvance={autoAdvance}
-          ttsEnabled={view.voiceTts === true}
-          onActiveChange={onVoiceActiveChange}
-          onCurrentChange={onVoiceCurrentChange}
-        />
-      ) : null}
-      {display.self.alive || ctx.pending !== null || badgeTransferMine ? null : (
+      {showSpectator ? (
         <SpectatorBar truthEnabled={truthEnabled} onToggleTruth={onToggleTruth} />
-      )}
-      {shouldHideDeaths(ctx) || !truthEnabled || truthData === null ? null : (
-        <TruthViewPanel truthData={truthData} />
-      )}
-      {ctx.phase === 'DAY_SHERIFF_SIGNUP' && display.self.alive ? (
+      ) : null}
+      {showSheriffSignup ? (
         <SheriffSignup
           election={election}
           selfSeat={selfSeat}
           onSignup={(run) => void onSubmitAction({ type: 'SHERIFF_SIGNUP', run })}
         />
       ) : null}
-      {ctx.phase === 'DAY_SHERIFF_WITHDRAW' ? (
+      {showSheriffWithdraw ? (
         <SheriffWithdraw
           candidates={election.candidates}
           withdrawn={election.withdrawn}
@@ -137,13 +143,11 @@ export function GameFooter({
           onWithdraw={(withdraw) => void onSubmitAction({ type: 'SHERIFF_WITHDRAW', withdraw })}
         />
       ) : null}
-      {(ctx.phase === 'DAY_SHERIFF_VOTE' || ctx.phase === 'DAY_SHERIFF_RUNOFF') &&
-      election.isVoter &&
-      display.self.alive &&
-      !castSheriffVote ? (
+      {showSheriffVote ? (
         <SheriffVoteInput
           election={election}
           selfSeat={selfSeat}
+          characters={characters}
           onVote={(target) =>
             void onSubmitAction({ type: 'SHERIFF_VOTE', target: target < 0 ? 'abstain' : target })
           }
@@ -152,6 +156,8 @@ export function GameFooter({
       {orderMine ? (
         <SheriffOrderPicker
           options={orderOptions}
+          aliveSeats={display.aliveSeats}
+          characters={characters}
           onChoose={(startSeat, direction) =>
             void onSubmitAction({ type: 'SHERIFF_ORDER', startSeat, direction })
           }
@@ -160,10 +166,11 @@ export function GameFooter({
       {badgeTransferMine ? (
         <BadgeTransferPanel
           targets={ctx.aliveSeats.filter((seat) => seat !== selfSeat)}
+          characters={characters}
           onTransfer={(target) => void onSubmitAction({ type: 'BADGE_TRANSFER', target })}
         />
       ) : null}
-      {(display.self.alive && myTurn) || lastWordsMine ? (
+      {showSpeech ? (
         voiceActive ? (
           <p className="input__hint" role="status">
             语音播报结束后自动显示输入区…
@@ -181,11 +188,7 @@ export function GameFooter({
           />
         )
       ) : null}
-      {ctx.pending === 'chat' ||
-      ctx.pending === 'kill' ||
-      ctx.pending === 'check' ||
-      ctx.pending === 'witch' ||
-      ctx.wolfVoteOpen === true ? (
+      {showNight ? (
         <NightAction
           pending={
             ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff'
@@ -194,6 +197,7 @@ export function GameFooter({
                 ? 'wolf-vote'
                 : (ctx.pending as 'chat' | 'kill' | 'check' | 'witch')
           }
+          characters={characters}
           hasVoted={wolfVotes.some((vote) => vote.seat === selfSeat)}
           chatSeconds={view.timer?.totalSeconds ?? 100}
           voteSeconds={view.timer?.totalSeconds ?? 20}
@@ -267,11 +271,12 @@ export function GameFooter({
           }}
         />
       ) : null}
-      {ctx.pending === 'shoot' ? (
+      {showShoot ? (
         <ShootInput
           targets={ctx.legalTargets
             .filter((target) => typeof target === 'number' && target !== selfSeat)
             .map((target) => Number(target))}
+          characters={characters}
           onShoot={(target) =>
             void onSubmitAction({
               type: 'HUNTER_SHOOT',
@@ -280,7 +285,7 @@ export function GameFooter({
           }
         />
       ) : null}
-      {display.self.alive && (ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF') ? (
+      {showVote ? (
         dayVote === undefined ? (
           <VoteInput
             targets={ctx.legalTargets
@@ -292,17 +297,16 @@ export function GameFooter({
               )
               .map((target) => Number(target))}
             allowAbstain={ctx.phase === 'DAY_VOTE'}
+            characters={characters}
             onVote={(target) =>
               void onSubmitAction({ type: 'VOTE', target: target < 0 ? 'abstain' : target })
             }
           />
         ) : (
-          <VoteReceipt target={dayVote.target} />
+          <VoteReceipt target={dayVote.target} characters={characters} />
         )
       ) : null}
-      {display.self.alive && ctx.self.role === 'wolf' && canSelfExpose(ctx.phase) ? (
-        <SelfExposeButton onExpose={() => void onExpose()} />
-      ) : null}
+      {showExpose ? <SelfExposeButton onExpose={() => void onExpose()} /> : null}
     </footer>
   );
 }

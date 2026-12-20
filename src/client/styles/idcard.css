@@ -1,0 +1,147 @@
+/*
+ * 魔导风身份卡样式与移动端顶栏展开态（RFC-033 §2.3 / STYLE-6）。
+ */
+
+.idcard {
+  position: relative;
+  overflow: hidden;
+}
+
+.idcard::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: var(--accent-grad);
+}
+
+.idcard--wolf::before {
+  background: var(--danger);
+}
+
+.idcard--god::before {
+  background: var(--accent-2);
+}
+
+.idcard--villager::before {
+  background: var(--ok);
+}
+
+.idcard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.idcard__mobile-close {
+  display: none;
+  padding: 2px 10px;
+  font-size: 0.8rem;
+}
+
+.idcard__hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 6px;
+}
+
+.idcard__emblem {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  color: var(--accent);
+}
+
+.idcard--wolf .idcard__emblem {
+  color: var(--danger);
+}
+
+.idcard--god .idcard__emblem {
+  color: var(--accent-2);
+}
+
+.idcard--villager .idcard__emblem {
+  color: var(--ok);
+}
+
+.idcard__identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.idcard__persona {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.idcard__nick {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--char-accent, var(--accent));
+}
+
+.idcard__potion-row,
+.idcard__star-note {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -18px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.idcard__potion-row + .idcard__potion-row,
+.idcard__star-note + .idcard__star-note {
+  margin-top: 5px;
+}
+
+.potion-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.potion-icon--heal {
+  color: var(--ok);
+}
+
+.potion-icon--poison {
+  color: var(--danger);
+}
+
+.potion-icon--used {
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+.star-note__icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--gold);
+}
+
+.idcard__star-note--wolf .star-note__icon {
+  color: var(--danger);
+}
+
+@media (max-width: 1023px) {
+  .idcard {
+    display: none;
+  }
+  .idcard.idcard--mobile-open {
+    display: block;
+  }
+  .idcard__mobile-close {
+    display: inline-flex;
+  }
+}

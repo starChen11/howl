@@ -207,6 +207,8 @@ describe('RFC-022 AC-3 / AC-4 · 警下投票与重投', () => {
     expect(screen.getByRole('button', { name: '弃权' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: '投 1 号' }));
+    expect(submitted).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '确认投给 1 号' }));
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]?.action).toMatchObject({
       type: 'SHERIFF_VOTE',
@@ -257,6 +259,8 @@ describe('RFC-022 AC-3 / AC-4 · 警下投票与重投', () => {
     expect(screen.queryByRole('button', { name: '弃权' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: '投 3 号' }));
+    expect(submitted).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '确认投给 3 号' }));
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]?.action).toMatchObject({ type: 'SHERIFF_VOTE', target: 3 });
   });
@@ -376,6 +380,8 @@ describe('RFC-022 AC-9 / AC-11 · 警徽移交与撕徽', () => {
     const { submitted } = await renderApp(transferView());
 
     await user.click(await screen.findByRole('button', { name: '移交给 2 号' }));
+    expect(submitted).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '确认移交给 2 号' }));
 
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]?.action).toMatchObject({
@@ -390,6 +396,8 @@ describe('RFC-022 AC-9 / AC-11 · 警徽移交与撕徽', () => {
     const { submitted } = await renderApp(transferView());
 
     await user.click(await screen.findByRole('button', { name: '撕掉警徽' }));
+    expect(submitted).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '确认撕掉警徽' }));
 
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted[0]?.action).toMatchObject({ type: 'BADGE_TRANSFER', target: 'tear' });

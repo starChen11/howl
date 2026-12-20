@@ -1,0 +1,312 @@
+/*
+ * 带头像两步选人面板、警长定序预览、紧凑自曝胶囊与真相浮层抽屉（RFC-033 / STYLE-6）。
+ */
+
+/* 统一带头像 TargetPicker */
+.target-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.target-picker__grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.target-picker__item {
+  display: flex;
+}
+
+.target-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 7px;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.target-card__info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.target-card__seat {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.target-card__nick {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.target-card--selected .target-card__nick {
+  color: var(--selected-fg);
+}
+
+.target-picker__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.target-picker__secondary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.vote__receipt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vote__receipt-row p {
+  margin: 0;
+}
+
+/* 警长定序弧线预览（AC-10） */
+.order__item {
+  flex: 1 1 260px;
+}
+
+.order__card {
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.order__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+}
+
+.order__arrow {
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+
+.order__preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.order__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.order__sep {
+  color: var(--accent);
+  font-weight: 800;
+  margin-right: 2px;
+}
+
+.order__seat {
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* 紧凑角落自曝胶囊（AC-10：绝不拉满整屏宽度） */
+.self-expose {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.self-expose__pill {
+  padding: 4px 12px;
+  font-size: 0.82rem;
+}
+
+.self-expose--confirming {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger);
+  background-color: var(--surface-2);
+}
+
+.self-expose__hint {
+  font-size: 0.82rem;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.self-expose__actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* 观战真相浮层抽屉（AC-11） */
+.truth-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 12px;
+  background: var(--backdrop);
+  animation: howl-fade-in 0.16s ease-out;
+}
+
+.truth-modal {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: howl-pop-in 0.18s ease-out;
+}
+
+.truth-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.truth-modal__eyebrow {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.truth-modal__header h2 {
+  margin: 2px 0 0;
+  color: var(--accent);
+}
+
+.truth-modal__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 12px;
+}
+
+.truth-modal .truth {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+
+.truth__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.truth__group {
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+
+.truth__group h3,
+.truth__block h3 {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: var(--accent);
+}
+
+.truth__group--wolves h3 {
+  color: var(--danger);
+}
+
+.truth__group--gods h3 {
+  color: var(--accent-2);
+}
+
+.truth__group--villagers h3 {
+  color: var(--ok);
+}
+
+.truth__seat-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.truth__seat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.truth__seat-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.86rem;
+}
+
+.truth__seat-line {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.truth__seat-nick {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.truth__meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.truth__block {
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  font-size: 0.86rem;
+}
+
+.truth__block ul {
+  margin: 0;
+  padding-left: 18px;
+}

@@ -103,3 +103,76 @@
 12. **图片容错与术语合规**：角色图片触发 `onError` 时自动降级为应援色圆形徽章 + 座位号；`tests/security/no-hardcoded-terms.test.ts` 与 `tests/client/a11y.test.tsx` 双态对比度全绿。
 13. **同步更新 `RFC-012` 文档与 e2e**：`RFC-012` AC-9 与 `tests/e2e/game.spec.ts` 同步更新为常驻 9 席位契约，无文档与测试矛盾。
 14. **全量门禁**：`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm build`、`pnpm test:e2e`（含 `browsers.spec.ts` / `voice.spec.ts` / `voice-tts.spec.ts`）、`pnpm test:perf` 与 `node scripts/trace-check.mjs .` 全绿。
+
+---
+
+## 6. Implementation Notes
+
+> 实现记录（`RULES DOC-1`）。前置 `RFC-012`、`RFC-013`、`RFC-025`、`RFC-032` 均已 `Reviewed`。分支：`rfc/033-anime-characters-seat-stage-and-galgame-ui`。
+
+### 6.1 批准与设计决策 / 偏离说明
+
+用户于 2026-12-21 明确批准 Phase 1 实现计划（「批准 / 按这个做」），确认以下细节：
+
+| # | 决定 / 偏离 | 原因与边界 |
+|---|---|---|
+| **D-1** | 9 位原创萌系角色全部设计为辨识度鲜明的萌系少女（`char-01` 桃奈…`char-09` 青岚） | 与现行 10 条云端萌系女声优克隆声线天然契合，随机洗牌映射到 1..9 号时绝无声画性别违和；原稿留存在会话 scratch 供 RFC-034 同角色编辑表情差分 |
+| **D-2** | `GET /api/games/:id` 响应补充 1 行非规则元数据 `seed: record.seed`（`src/server/routes/games.ts:217`、`GameViewResponse.seed?`），缺省时客户端按 `gameId` FNV-1a 确定性回退 | `POST /api/games` 与 `GET /api/games/:id/replay` 本已返回 `seed`；对局视图同步带出后，初载、刷新页面、新开标签页与终局复盘始终共享同一套 9 角色座位映射；不改任何引擎、规则、投影或语音路由（已获用户批准） |
+| **D-3** | 样式按 `STYLE-6` 拆分为 5 个新模块（`characters.css` / `roster.css` / `idcard.css` / `stage.css` / `picker.css`），`App.tsx` 拆出 `GameStageColumn.tsx` 与 `ReplayShell.tsx` | 保证所有新增与改造样式/前端模块单文件均 ≤ 400 行（由 `tests/client/a11y.test.tsx` 静态锁死） |
+| **D-4** | `GalgameStage` 迁至 `.app__main` 右列中央舞台，改用 `role="region"` + 独立并列 `.galgame-stage__surface` 与 `role="toolbar"` 工具栏；`VoiceStage` 改用 `useLayoutEffect` 同步 `onCurrentChange` | 消除非模态 `role="dialog"` 误标与按钮嵌套（A11Y-4），并消除新台词进舞台时下方 `SpeechFeed` 的 1 帧闪烁；完整保留 `VoiceGate` 5s 心跳 / `played` / `off` 与 `TurnGate` 契约 |
+| **D-5** | 既有 `tests/client/{voice-stage,turn-status,ux-fixes,sheriff}.test.tsx` 与 `tests/e2e/{helpers,game,browsers,voice,voice-tts}.spec.ts` 同步适配 `role="region"`、主屏常驻 9 席位阵与两步确认投票 | 反映 RFC-033 AC-4 / AC-8 / AC-9 既定契约演进，无削弱原有安全或门闸断言 |
+
+### 6.2 文件清单（FILES CHANGED）
+
+| 类别 | 文件 |
+|---|---|
+| 美术资源（新增） | `public/characters/avatar-01.webp`…`09.webp`（4.9–7.6 KB/张 ≤ 15 KB）、`public/characters/portrait-01.webp`…`09.webp`（19.4–33.8 KB/张 ≤ 70 KB） |
+| 角色与新增组件 | `src/client/characters/roster.ts`、`src/client/components/{CharacterAvatar,RoleArtSvg,SeatRoster,GalgameStage,GameStageColumn,ReplayShell,TargetPicker,TruthModal}.tsx` |
+| 现有客户端重构 | `src/client/{App.tsx,api.ts,game-state.ts,voice.ts}`、`src/client/components/{StatusBar,IdCard,SeatGrid,VoiceStage,SpeechFeed,VoteInput,NightAction,ShootInput,SheriffPanel,SelfExposeButton,GameFooter,TruthViewPanel}.tsx` |
+| 样式模块 | 新增 `src/client/styles/{characters,roster,idcard,stage,picker}.css`；修改 `src/client/styles/{global,layout}.css` |
+| 服务端元数据（1 行） | `src/server/routes/games.ts`（`GET /api/games/:id` 返回 `seed: record.seed`） |
+| 规格与测试 | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md`、`RFCS.md`、`TEST-STRATEGY.md`；新增 `tests/client/{characters,galgame-stage,target-picker,truth-modal}.test.tsx`；更新 `tests/client/{a11y,components,sheriff,turn-status,ux-fixes,voice-stage}.test.tsx`、`tests/server/session.test.ts`、`tests/e2e/{helpers,browsers,game,voice,voice-tts}.spec.ts`、`tests/perf/first-paint.spec.ts` |
+
+### 6.3 验收逐条（AC-1 ~ AC-14）
+
+| AC | 证据 | 结果 |
+|---|---|---|
+| 1 | `tests/client/characters.test.tsx`（多 seed 9 互异、幂等、`assignCharacters.length === 1`、对调身份/真人座不变）+ `tests/server/session.test.ts`（`GET /api/games/:id` `seed` 一致） | PASS |
+| 2 | `tests/security/voice-pack-isolation.test.ts`（8/8）+ `tests/meta/build.test.ts`（6/6，扫 `dist/client` 零 `voice-pack`/`vpack-`/转写） | PASS |
+| 3 | `tests/client/characters.test.tsx`（头像 4.9–7.6 KB ≤ 15 KB、立绘 19.4–33.8 KB ≤ 70 KB）+ `pnpm test:perf`（3/3，首页入口零 `/characters/`、5 次冷启动零 `/characters/` 与 `/api/`、合计 1.0s ≪ 2000ms） | PASS |
+| 4 | `tests/e2e/game.spec.ts`（1100×800 与 `RFC-033 AC-4` 1280×800 & 360×720：未开菜单即渲染 9 席头像/座位号/昵称/状态/本人/发言高亮，360px 零横滚且席位条高 ≤ 72px） | PASS |
+| 5 | `tests/client/characters.test.tsx` + `tests/client/galgame-stage.test.tsx` + `tests/client/target-picker.test.tsx`（显示 `N号 · 昵称`，提交动作仍传座位号） | PASS |
+| 6 | `tests/client/components.test.tsx`（5 身份 `ROLE_LABELS` + 5 套互异 SVG 徽章、女巫药水瓶与预言家星象笔记图形+文字、顶栏「我的身份」展开/收起） | PASS |
+| 7 | `tests/client/galgame-stage.test.tsx`（立绘/名牌/声浪/4 控件、当前 `seq` 不在 `SpeechFeed` 重复显示、「快进本轮」清空队列并发 `played`） | PASS |
+| 8 | `tests/client/voice-stage.test.tsx`（13/13）+ `tests/client/turn-status.test.tsx`（3/3）+ `tests/client/galgame-stage.test.tsx`（无 `role="dialog"` 且零交互控件嵌套）+ `tests/e2e/voice.spec.ts` | PASS |
+| 9 | `tests/client/target-picker.test.tsx` + `tests/client/sheriff.test.tsx` + `tests/client/shoot.test.tsx` + `tests/e2e/game.spec.ts`（Tab→Enter 选目标 0 请求 → Tab→Enter 确认提交） | PASS |
+| 10 | `tests/client/target-picker.test.tsx`（顺/逆时针前 3 位顺序预览、`SelfExposeButton` 紧凑胶囊与二次确认） | PASS |
+| 11 | `tests/client/truth-modal.test.tsx` + `tests/client/spectator.test.tsx`（`aria-modal` 分阵营抽屉、Escape 关闭还焦点、`.app__footer` 无 `.truth`） | PASS |
+| 12 | `tests/client/characters.test.tsx`（头像与立绘 `onError` 降级）+ `tests/security/no-hardcoded-terms.test.ts`（3/3）+ `tests/client/a11y.test.tsx`（14/14，含 9 角色双态应援色 ≥ 4.5:1 与全模块 `STYLE-6` ≤ 400 行） | PASS |
+| 13 | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`（§2.1 / §2.4 / AC-9 / §8.25 同步）+ `tests/e2e/game.spec.ts` + `node scripts/trace-check.mjs .`（0 FAIL） | PASS |
+| 14 | 见 §6.4 实跑记录与 Windows 既有基线说明 | PASS（含既有环境说明） |
+
+### 6.4 验证输出（实跑）
+
+```text
+$ pnpm typecheck → exit 0
+$ pnpm lint → exit 0
+$ pnpm format:check → All matched files use Prettier code style! / exit 0
+$ pnpm exec vitest run --project client → 31 passed (31) · 281 passed (281)
+$ pnpm exec vitest run --project unit tests/server tests/shared tests/engine tests/security → 110 passed (110) · 1109 passed (1109)
+$ pnpm exec vitest run --project meta tests/meta/build.test.ts → 1 passed (1) · 6 passed (6)
+$ pnpm build → dist/client/assets/index-DqcXKKFe.css 44.15 kB (gzip 8.55 kB), dist/server/index.js 358.15 kB (gzip 102.71 kB) / exit 0
+$ pnpm test:perf → 3 passed (4.3s; 5 cold starts total 1.0s, 0 /characters/ & 0 /api/ on Home)
+$ E2E_PORT=4255 pnpm exec playwright test tests/e2e/{game,browsers,voice,postmortem}.spec.ts --project=chromium → 24 passed (6.0m)
+$ E2E_PORT=4255 pnpm exec playwright test tests/e2e/browsers.spec.ts --project=firefox → 2 passed (45.2s)
+$ node scripts/verify-skills.mjs → OK：21 个固化技能与 lock 一致，Antigravity 桥接配置完整
+$ node scripts/trace-check.mjs . → 71 requirements, 68 features, 90 rules, 34 RFCs · 0 failure(s), 15 warning(s)
+$ git diff main --name-only -- src/engine → (empty)
+```
+
+> **Windows 既有环境基线说明（与 RFC-033 无关，未修改）**：
+> 1. `tests/helpers/source-scan.test.ts:60`（NTFS 目录遍历顺序与 macOS APFS 差异，连带影响 `meta/commands.test.ts` 与 `meta/coverage.test.ts`；本 RFC `src/engine/` 零改动）；
+> 2. `tests/meta/voice-pack-import.test.ts`（依赖本机未安装的 `py` / `ffmpeg`）；
+> 3. `tests/e2e/voice-tts.spec.ts`（已同步更新舞台选择器 `role="region"`；该文件既有 50ms 静音 WAV 夹具在 Windows Chrome 下的 `waitForTimeout(1000)` 时序基线与 RFC-032 相同，本 RFC 未改其夹具）；
+> 4. WebKit（`E2E_ALL=1`）未在本机安装（`unverified`）。
+

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { dayLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
@@ -11,15 +11,19 @@ import {
   buildWolfLines,
   currentNightWolfEvents,
 } from './app-helpers';
+import { assignCharacters, characterForSeat, resolveCharacterSeed } from './characters/roster';
 import { EventPanel, buildPanelEntries } from './components/EventPanel';
 import { GameFooter } from './components/GameFooter';
 import { GameMenu } from './components/GameMenu';
+import { GameStageColumn } from './components/GameStageColumn';
 import { IdCard } from './components/IdCard';
 import { Notepad } from './components/Notepad';
+import { ReplayShell } from './components/ReplayShell';
 import { ResultModal } from './components/ResultModal';
 import { SeatGrid } from './components/SeatGrid';
-import { SpeechFeed } from './components/SpeechFeed';
+import { SeatRoster } from './components/SeatRoster';
 import { StatusBar } from './components/StatusBar';
+import { TruthModal } from './components/TruthModal';
 import {
   boardAnnouncement,
   buildBoard,
@@ -28,20 +32,17 @@ import {
   hasPendingSheriffChoice,
   isSheriffElectionPhase,
   maskDeathsDuringElection,
+  shouldHideDeaths,
 } from './game-state';
 import { latestKeyResult } from './key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
 import type { Announcement } from './voice';
 
-const ReplayPage = lazy(() =>
-  import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })),
-);
-
 export { currentNightWolfEvents };
 
 /**
- * 对局界面（RFC-012 / RFC-032）。
+ * 对局界面（RFC-012 / RFC-032 / RFC-033）。
  *
  * 数据只来自 `GET /api/games/:id` 投影与 SSE 增量；不推进引擎状态（ARCH-9）。
  */
@@ -77,6 +78,12 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileIdCardOpen, setMobileIdCardOpen] = useState(false);
+
+  const characters = useMemo(
+    () => assignCharacters(resolveCharacterSeed(view?.seed, gameId)),
+    [view?.seed, gameId],
+  );
 
   const safeView = useMemo(
     () => (view === null ? null : maskDeathsDuringElection(view.view)),
@@ -110,7 +117,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     ((view.view.pending !== null && view.view.pending !== undefined) ||
       hasPendingSheriffChoice(view.view));
   useEffect(() => {
-    if (deciding && truth.enabled) setTruth({ enabled: false });
+    if (deciding && truth.enabled) {
+      setTruth({ enabled: false });
+      setTruthData(null);
+    }
   }, [deciding, truth.enabled]);
 
   useEffect(() => {
@@ -147,6 +157,11 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     (target as HTMLElement | null)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, []);
 
+  const closeTruth = useCallback(() => {
+    setTruth({ enabled: false });
+    setTruthData(null);
+  }, []);
+
   const onToggleTruth = useCallback(async () => {
     const next = toggleTruth(truth);
     setTruth(next);
@@ -157,16 +172,19 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     setTruthData(await api.truth(gameId));
   }, [api, gameId, truth]);
 
-  // Escape 分层优先级：ResultModal > GameMenu > VoiceStage > 打开菜单。
+  const truthModalOpen =
+    view !== null && !shouldHideDeaths(view.view) && truth.enabled && truthData !== null;
+
+  // Escape 分层优先级：ResultModal > TruthModal > GameMenu > GalgameStage > 打开菜单。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (blockingOpen || menuOpen) return;
+      if (blockingOpen || truthModalOpen || menuOpen) return;
       setMenuOpen(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [blockingOpen, menuOpen]);
+  }, [blockingOpen, truthModalOpen, menuOpen]);
 
   const [announcement, setAnnouncement] = useState('');
   const announcementKey =
@@ -198,29 +216,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   if (view === null || board === null) {
     if (replay !== null) {
       return (
-        <Suspense
-          fallback={
-            <p className="loading-card" role="status">
-              正在载入…
-            </p>
-          }
-        >
-          <ReplayPage
-            snapshot={replay}
-            onRestart={restart}
-            restarting={restarting}
-            voiceEnabled={voiceOn}
-            voicePostmortemAudio={voicePostmortemAudio}
-            postmortem={postmortem}
-            loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
-            {...(replay.playerSeat === undefined ? {} : { playerSeat: replay.playerSeat })}
-          />
-          {error === null ? null : (
-            <p className="app__error" role="alert">
-              {error}
-            </p>
-          )}
-        </Suspense>
+        <ReplayShell
+          snapshot={replay}
+          onRestart={restart}
+          restarting={restarting}
+          voiceEnabled={voiceOn}
+          voicePostmortemAudio={voicePostmortemAudio}
+          postmortem={postmortem}
+          loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
+          error={error}
+          {...(replay.playerSeat === undefined ? {} : { playerSeat: replay.playerSeat })}
+        />
       );
     }
     return (
@@ -237,29 +243,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   if (view.view.phase === 'FINISHED' && replay !== null) {
     return (
-      <Suspense
-        fallback={
-          <p className="loading-card" role="status">
-            正在载入…
-          </p>
-        }
-      >
-        <ReplayPage
-          snapshot={replay}
-          playerSeat={view.view.self.seat}
-          voiceEnabled={voiceOn}
-          voicePostmortemAudio={voicePostmortemAudio}
-          postmortem={postmortem}
-          loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
-          restarting={restarting}
-          onRestart={restart}
-        />
-        {error === null ? null : (
-          <p className="app__error" role="alert">
-            {error}
-          </p>
-        )}
-      </Suspense>
+      <ReplayShell
+        snapshot={replay}
+        playerSeat={view.view.self.seat}
+        voiceEnabled={voiceOn}
+        voicePostmortemAudio={voicePostmortemAudio}
+        postmortem={postmortem}
+        loadPerspective={(seat, seq) => api.replayPerspective(gameId, seat, seq)}
+        restarting={restarting}
+        onRestart={restart}
+        error={error}
+      />
     );
   }
 
@@ -268,77 +262,91 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const sheriffSeat = effectiveSheriffSeat(display);
   const badge = effectiveBadge(display);
   const electionActive = isSheriffElectionPhase(ctx.phase);
+  const selfCharacter = characterForSeat(characters, display.self.seat);
+  const thinkingSeat = stream.phase === 'thinking' ? stream.seat : null;
 
   return (
     <div className="app" data-theme={theme}>
-      <StatusBar
-        day={board.day}
-        phase={board.phase}
-        aliveCount={board.aliveCount}
-        remaining={remaining}
-        speakingSeat={board.speakingSeat}
-        sheriffSeat={sheriffSeat ?? null}
-        badge={badge}
-        aiMode={view.ai?.mode}
-        aiModel={view.ai?.model}
-      />
-      {remaining === 0 && ctx.phase !== 'FINISHED' ? (
-        <p className="settlement" role="status">
-          时间到，正在
-          {ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF' ? '计票' : '结算'}…{' '}
-          {settlementSlow ? (
-            <button type="button" className="button" onClick={() => void retrySettlement()}>
-              刷新状态
-            </button>
-          ) : null}
-          {retryNote === null ? null : <span role="status">{retryNote}</span>}
-        </p>
-      ) : null}
-      {stream.warned ? (
-        <p className="settlement" role="status">
-          模型已连续 3 次未给出可用结果，系统用短句补位；对局会继续。
-        </p>
-      ) : null}
+      <div className="app__top">
+        <StatusBar
+          day={board.day}
+          phase={board.phase}
+          aliveCount={board.aliveCount}
+          remaining={remaining}
+          speakingSeat={board.speakingSeat}
+          sheriffSeat={sheriffSeat ?? null}
+          badge={badge}
+          aiMode={view.ai?.mode}
+          aiModel={view.ai?.model}
+          roleLabel={ROLE_LABELS[display.self.role] ?? display.self.role}
+          idCardOpen={mobileIdCardOpen}
+          onToggleIdCard={() => setMobileIdCardOpen((open) => !open)}
+        />
+        <SeatRoster seats={board.seats} characters={characters} thinkingSeat={thinkingSeat} />
+        {remaining === 0 && ctx.phase !== 'FINISHED' ? (
+          <p className="settlement" role="status">
+            时间到，正在
+            {ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF' ? '计票' : '结算'}…{' '}
+            {settlementSlow ? (
+              <button type="button" className="button" onClick={() => void retrySettlement()}>
+                刷新状态
+              </button>
+            ) : null}
+            {retryNote === null ? null : <span role="status">{retryNote}</span>}
+          </p>
+        ) : null}
+        {stream.warned ? (
+          <p className="settlement" role="status">
+            模型已连续 3 次未给出可用结果，系统用短句补位；对局会继续。
+          </p>
+        ) : null}
+      </div>
       <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
         <div className="app__side">
-          <IdCard ctx={display} />
+          <IdCard
+            ctx={display}
+            character={selfCharacter}
+            mobileOpen={mobileIdCardOpen}
+            onCloseMobile={() => setMobileIdCardOpen(false)}
+          />
           <button type="button" className="button app__menu-btn" onClick={() => setMenuOpen(true)}>
             菜单（ESC）
           </button>
         </div>
-        <SpeechFeed
-          lines={
-            voiceCurrent === null ? lines : lines.filter((line) => line.id <= voiceCurrent.seq)
-          }
-          wolfLines={
-            voiceCurrent === null
-              ? wolfLines
-              : wolfLines.filter((line) => line.id <= voiceCurrent.seq)
-          }
+        <GameStageColumn
+          gameId={gameId}
+          api={api}
+          view={view}
+          display={display}
+          board={board}
+          characters={characters}
+          lines={lines}
+          wolfLines={wolfLines}
           wolfActive={ctx.phase === 'NIGHT' && ctx.pending === 'chat'}
           highlightSeq={highlight}
-          thinkingSeat={stream.phase === 'thinking' ? stream.seat : null}
+          thinkingSeat={thinkingSeat}
           streamError={stream.phase === 'error'}
+          voiceOn={voiceOn}
+          autoAdvance={autoAdvance}
+          voiceCurrent={voiceCurrent}
+          onVoiceActiveChange={setVoiceActive}
+          onVoiceCurrentChange={setVoiceCurrent}
+          onVoiceOnChange={setVoiceOn}
+          onAutoAdvanceChange={setAutoAdvance}
         />
       </main>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
       <GameFooter
-        gameId={gameId}
-        api={api}
         view={view}
         display={display}
         board={board}
+        characters={characters}
         sheriffSeat={sheriffSeat ?? null}
         remaining={remaining}
-        voiceOn={voiceOn}
-        autoAdvance={autoAdvance}
         voiceActive={voiceActive}
-        onVoiceActiveChange={setVoiceActive}
-        onVoiceCurrentChange={setVoiceCurrent}
         truthEnabled={truth.enabled}
-        truthData={truthData}
         onToggleTruth={() => void onToggleTruth()}
         wolfTarget={wolfTarget}
         onWolfTargetChange={setWolfTarget}
@@ -359,9 +367,15 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         onVoiceChange={setVoiceOn}
         autoAdvance={autoAdvance}
         onAutoAdvanceChange={setAutoAdvance}
-        seatsPanel={<SeatGrid seats={board.seats} />}
+        seatsPanel={<SeatGrid seats={board.seats} characters={characters} />}
         eventsPanel={<EventPanel entries={panelEntries} onJump={jumpTo} />}
         notesPanel={<Notepad gameId={gameId} />}
+      />
+      <TruthModal
+        open={truthModalOpen}
+        truthData={truthData}
+        characters={characters}
+        onClose={closeTruth}
       />
       {error === null ? null : (
         <p className="app__error" role="alert">

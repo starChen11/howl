@@ -17,9 +17,11 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   // 打开页面时看到的是首页，不是一局陌生的游戏（AC-8）
   await expect(page.getByRole('heading', { name: 'Howl' })).toBeVisible();
 
-  // 首屏到「开始一局」可点期间，不该有任何后端请求（A 方案：首屏不碰后端）
+  // 首屏到「开始一局」可点期间，不该有任何后端请求或角色立绘预加载（A 方案 / RFC-033 AC-3）
   const apiBeforeStart = requests.filter((url) => url.includes('/api/'));
+  const charsBeforeStart = requests.filter((url) => url.includes('/characters/'));
   expect(apiBeforeStart).toEqual([]);
+  expect(charsBeforeStart).toEqual([]);
 
   await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
@@ -30,11 +32,12 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   await box.fill('我来说一句。');
   await box.press('Enter');
 
-  // 进入投票后投一票
+  // 进入投票后投一票（RFC-033 AC-9：先点选候选，再点确认提交）
   await dismissResultModal(page);
   const voteButton = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
   await expect(voteButton).toBeVisible({ timeout: 30_000 });
   await voteButton.click();
+  await page.getByRole('button', { name: /^确认投给 \d+ 号$/ }).click();
 
   // 这一票真的进了票型（公开事件面板），而不是等按钮消失靠时序碰运气
   await page.getByRole('button', { name: /菜单/ }).click();

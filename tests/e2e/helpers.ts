@@ -48,6 +48,11 @@ export async function passNight(page: Page): Promise<boolean> {
         .first()
         .click({ timeout: 2_000 })
         .catch(() => undefined);
+      const confirm = page.getByRole('button', { name: /^确认(查验|刀)?/ });
+      await confirm
+        .first()
+        .click({ timeout: 2_000 })
+        .catch(() => undefined);
       continue;
     }
 
@@ -115,13 +120,21 @@ export async function passSheriffElection(page: Page): Promise<boolean> {
       .first()
       .click({ timeout: 2_000 })
       .catch(() => undefined);
+    await page
+      .getByRole('button', { name: '确认撕掉警徽' })
+      .click({ timeout: 2_000 })
+      .catch(() => undefined);
     return true;
   }
 
-  // 警下投票：第一票；重投没有弃权，所以先找候选按钮。
+  // 警下投票：点选候选 → 点确认投给（RFC-033 AC-9 两步防误触）。
   const sheriffVote = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
   if ((await sheriffVote.count()) > 0) {
     await sheriffVote.click({ timeout: 2_000 }).catch(() => undefined);
+    await page
+      .getByRole('button', { name: /^确认投给 \d+ 号$/ })
+      .click({ timeout: 2_000 })
+      .catch(() => undefined);
     return true;
   }
   return false;
@@ -168,8 +181,11 @@ export async function waitForMyTurn(page: Page, timeoutMs = 45_000): Promise<voi
         .first()
         .click({ timeout: 2_000 })
         .catch(() => undefined);
-      const confirm = page.getByRole('button', { name: '确认' });
-      await confirm.click({ timeout: 2_000 }).catch(() => undefined);
+      const confirm = page.getByRole('button', { name: /^确认(投给 \d+ 号)?$/ });
+      await confirm
+        .first()
+        .click({ timeout: 2_000 })
+        .catch(() => undefined);
       continue;
     }
 

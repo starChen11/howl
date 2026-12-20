@@ -51,7 +51,7 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
 
   await page.goto('/?home=1&seed=13');
   await startFromHome(page);
-  const stage = page.getByRole('dialog', { name: '当前发言' });
+  const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => seqs.length, { timeout: 15_000 }).toBeGreaterThan(0);
   const before = await stage.innerText();

@@ -214,6 +214,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
 
       return reply.send({
         version: state.seq,
+        seed: record.seed,
         view,
         ai: { mode: record.aiMode, model: record.modelName ?? null },
         timer,

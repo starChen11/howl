@@ -5,7 +5,7 @@ import { dayLabel, phaseLabel } from '@shared/phase-labels';
 import { countdownText } from '../game-state';
 
 /**
- * 顶部状态条（RFC-012 §2.1 / AC-1 / AC-14；RFC-022 §7 增加警长）。
+ * 顶部状态条（RFC-012 §2.1 / AC-1 / AC-14；RFC-022 警长；RFC-033 移动端身份快速展开）。
  *
  * 倒计时视觉上每秒更新（醒目），但读屏不每秒播报：`aria-live` 关闭，
  * 由 App 的阶段播报负责。
@@ -20,6 +20,9 @@ export function StatusBar({
   badge,
   aiMode,
   aiModel,
+  roleLabel,
+  idCardOpen,
+  onToggleIdCard,
 }: {
   day: number;
   phase: string;
@@ -31,6 +34,11 @@ export function StatusBar({
   badge?: SheriffBadgeState | undefined;
   aiMode?: AiMode | undefined;
   aiModel?: string | null | undefined;
+  /** 当前玩家身份展示标签（仅用于移动端顶栏快捷徽章，源自 ROLE_LABELS）。 */
+  roleLabel?: string | undefined;
+  /** 移动端身份卡展开态。 */
+  idCardOpen?: boolean | undefined;
+  onToggleIdCard?: (() => void) | undefined;
 }) {
   return (
     <header className="status" aria-label="对局状态">
@@ -58,20 +66,33 @@ export function StatusBar({
                 : `${speakingSeat} 号发言`}
           </dd>
         </div>
-        <div>
+        <div className="status__fact--desktop">
           <dt>警长</dt>
           <dd>{sheriffText(sheriffSeat, badge)}</dd>
         </div>
-        <div>
+        <div className="status__fact--desktop">
           <dt>模式</dt>
           <dd>{aiModeText(aiMode, aiModel)}</dd>
         </div>
       </dl>
-      {remaining === null ? null : (
-        <p className="status__timer" role="timer" aria-live="off">
-          {countdownText(remaining)}
-        </p>
-      )}
+      <div className="status__right">
+        {onToggleIdCard === undefined ? null : (
+          <button
+            type="button"
+            className={`button status__id-btn${idCardOpen === true ? ' button--selected' : ''}`}
+            aria-expanded={idCardOpen === true}
+            aria-controls="player-idcard-panel"
+            onClick={onToggleIdCard}
+          >
+            {roleLabel === undefined ? '我的身份' : `我的身份 · ${roleLabel}`}
+          </button>
+        )}
+        {remaining === null ? null : (
+          <p className="status__timer" role="timer" aria-live="off">
+            {countdownText(remaining)}
+          </p>
+        )}
+      </div>
     </header>
   );
 }

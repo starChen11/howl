@@ -3,6 +3,11 @@
 @import './controls.css';
 @import './overlays.css';
 @import './game.css';
+@import './characters.css';
+@import './roster.css';
+@import './idcard.css';
+@import './stage.css';
+@import './picker.css';
 @import './actions.css';
 @import './replay.css';
 @import './postmortem.css';

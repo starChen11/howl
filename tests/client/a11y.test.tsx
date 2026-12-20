@@ -186,6 +186,24 @@ describe('AC-13 / RFC-032 AC-1 · 白天与黑夜双态对比度（WCAG AA）', 
     }
   });
 
+  it('RFC-033 AC-12：9 位原创角色的白天/黑夜应援色在三层底色上均 ≥ 4.5:1', async () => {
+    const { CHARACTER_ROSTER } = await import('@client/characters/roster');
+    const dayBlock = blockOf(CSS, /:root/);
+    const nightBlock = blockOf(CSS, /\[data-theme=['"]night['"]\]/);
+    for (const profile of CHARACTER_ROSTER) {
+      for (const bg of ['bg', 'surface', 'surface-2']) {
+        expect(
+          contrast(profile.accentDay, hexVar(dayBlock, bg)),
+          `day ${profile.id} (${profile.accentDay}) on --${bg}`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrast(profile.accentNight, hexVar(nightBlock, bg)),
+          `night ${profile.id} (${profile.accentNight}) on --${bg}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('任何使用 --accent-soft* 背景的 CSS 规则都不把前景色设为 --accent（防半透明跌破 AA）', () => {
     for (const file of allCssFiles()) {
       const blocks = file.content.match(/[^{}]+\{[^{}]+\}/g) ?? [];
@@ -234,6 +252,15 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
       'src/client/App.tsx',
       'src/client/app-helpers.ts',
       'src/client/use-game-session.ts',
+      'src/client/characters/roster.ts',
+      'src/client/components/CharacterAvatar.tsx',
+      'src/client/components/RoleArtSvg.tsx',
+      'src/client/components/SeatRoster.tsx',
+      'src/client/components/GalgameStage.tsx',
+      'src/client/components/GameStageColumn.tsx',
+      'src/client/components/ReplayShell.tsx',
+      'src/client/components/TargetPicker.tsx',
+      'src/client/components/TruthModal.tsx',
       'src/client/components/GameFooter.tsx',
       'src/client/components/TruthViewPanel.tsx',
       'src/client/pages/Home.tsx',

@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.276 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
+> 版本 v2.277 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -71,7 +71,7 @@
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
-| [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Not started |
+| [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Implemented |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Not started |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 033）、Medium 18、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 34 个 RFC。
@@ -2065,6 +2065,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.277 | RFC-033（CR-029 C2）实现完成（Status → `Implemented`，待无上下文独立评审）：落地 9 位原创萌系少女 WebP 头像（4.9–7.6KB）与半身立绘（19.4–33.8KB）、`assignCharacters(seed)` 确定性纯视觉洗牌与 `GET /api/games/:id` 1 行 `seed` 元数据、主屏常驻 9 席位阵 `SeatRoster`（同步演进 `RFC-012` AC-9）、魔导风 5 身份 SVG `IdCard` 与移动端顶栏展开、中央真 Galgame 立绘舞台 `GalgameStage`（去重 + 快进本轮 + `role="region"` 零控件嵌套，保留 `VoiceGate`/`TurnGate` 契约）、统一带头像两步防误触 `TargetPicker`、警长定序前 3 位预览、紧凑自曝胶囊与 `TruthModal` 分阵营抽屉；客户端 31/31（281/281）、unit 110/110（1109/1109）、build 6/6、perf 3/3、Chromium 24/24、Firefox 2/2、`trace-check` 0 FAIL 全绿 |
 | 2026-12-20 | v2.276 | RFC-032 Round 3 窄复核（Status → `Reviewed`）：`B2-scroll`（4 个探针 `P-R3-B2-2`/`list`/`3`/`clip` 全红）与 `N-R2-1/3/4`（`P-R3-NR23` 打红）全部双向验证 Closed；无剩余阻塞项；新增非阻塞 `N-R3-1`（`ux-fixes.test.tsx:241` 同源 `useEffect` 竞态）与 `N-R3-2`（`RFC-032:135` 括注 `5.73 kB gzip`）；详见 §8.151 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |
 | 2026-12-20 | v2.275 | RFC-032 Round 2 阻塞修复（Status → `Implemented`，待 Round 3 窄复核）：闭合 `B2-scroll`（`game.spec.ts` AC-2 在 `DAY_SPEECH` 与 `DAY_VOTE` 两态校验 `.app__main` 与 `.feed__list` 的计算 `overflowY ∈ ['auto','scroll']` 且仅对可滚容器测滚动偏移）；同步关闭 `N-R2-1/3/4`（`ux-fixes.test.tsx` 昼夜 `documentElement` 断言加 `waitFor`、`ux-fixes-home.test.tsx` 补 `SpeechFeed` `effectiveTab` 空态锁、同步 `RFC-032` 与 `TEST-STRATEGY.md` v1.55 实测数字） |
 | 2026-12-20 | v2.274 | RFC-032 Round 2 窄复核（Status → `Changes requested`，仅余 1 项 2 行测试阻塞 `B2-scroll`）：B1 与 N1–N6 全部双向验证 Closed（`--selected-fg` 5.43–10.32:1，`B1-1/2/3/4`、`N1-1`、`N2-1/2`、`N3-1`、`N4-1` 全红）；B2 裁切可视高（`B2-1`/`B2-4` 红）与 `DAY_VOTE` 已闭合，但 `B2-2`/`B2-3` 双容器改 `overflow-y: hidden` 时程序化 `scrollTop` 绕过检测致 AC-2 假绿；详见 §8.150 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |

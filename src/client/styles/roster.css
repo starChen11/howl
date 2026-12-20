@@ -1,0 +1,275 @@
+/*
+ * 主屏常驻 9 席位阵样式（RFC-033 §2.2 / STYLE-6）。
+ */
+
+/* 主屏常驻 9 人席位阵：手机端紧凑单行横滑（高 ≤ 72px，整页零横滚） */
+.seat-roster {
+  min-width: 0;
+  max-width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  transition: var(--transition-theme);
+}
+
+.seat-roster__list {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  max-width: 100%;
+}
+
+.seat-card {
+  flex: 0 0 auto;
+  min-width: 96px;
+  scroll-snap-align: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--char-accent, var(--accent));
+  background-color: var(--surface-2);
+  transition:
+    transform 0.16s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.seat-card--speaking {
+  border-color: var(--char-accent, var(--accent));
+  background-color: var(--accent-soft);
+}
+
+.seat-card--dead {
+  opacity: 0.78;
+}
+
+.seat-card--self {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.seat-card__top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.seat-card__crown {
+  position: absolute;
+  top: -7px;
+  left: -4px;
+  font-size: 0.76rem;
+  line-height: 1;
+  color: var(--gold);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 3px;
+}
+
+.seat-card__you {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  font-size: 0.68rem;
+  line-height: 1.1;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  color: var(--btn-primary-fg);
+}
+
+.seat-card__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.seat-card__name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.seat-card__num {
+  color: var(--char-accent, var(--accent));
+  font-weight: 800;
+}
+
+.seat-card--speaking .seat-card__num {
+  color: var(--selected-fg);
+}
+
+.seat-card__nick {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seat-card--dead .seat-card--speaking .seat-card__num {
+  color: var(--selected-fg);
+}
+
+.seat-card__nick {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.seat-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.seat-card--speaking .seat-card__status {
+  color: var(--selected-fg);
+  font-weight: 700;
+}
+
+.seat-card--dead .seat-card__status {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.seat-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.seat-card__badge--sheriff {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.seat-card__tag {
+  font-size: 0.68rem;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background-color: var(--surface);
+}
+
+.seat-card__thinking {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--selected-fg);
+}
+
+/* 正在发言迷你声波 */
+.seat-card__wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+
+.seat-card__wave i {
+  display: block;
+  width: 2px;
+  height: 6px;
+  border-radius: 2px;
+  background-color: var(--char-accent, var(--accent));
+  animation: howl-wave 0.9s ease-in-out infinite;
+}
+
+.seat-card__wave i:nth-child(2) {
+  height: 10px;
+  animation-delay: 0.18s;
+}
+
+.seat-card__wave i:nth-child(3) {
+  height: 7px;
+  animation-delay: 0.36s;
+}
+
+@keyframes howl-wave {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* 移动端限制席位条高 ≤ 72px，保留警长/警上/退水紧凑可见 */
+@media (max-width: 1023px) {
+  .seat-roster {
+    max-height: 72px;
+    padding: 4px 6px;
+  }
+  .seat-card {
+    padding: 3px 7px;
+    min-width: 98px;
+  }
+  .seat-card__badges {
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+  .seat-card__badge--sheriff,
+  .seat-card__tag,
+  .seat-card__thinking {
+    font-size: 0.64rem;
+    white-space: nowrap;
+  }
+}
+
+/* 桌面端（≥ 1024px）：顶部单排 9 列卡片阵，一屏全览 */
+@media (min-width: 1024px) {
+  .seat-roster {
+    padding: 8px 10px;
+  }
+  .seat-roster__list {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    overflow: visible;
+    padding: 0;
+    gap: 8px;
+  }
+  .seat-card {
+    min-width: 0;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 8px 5px 7px;
+    border-left: 1px solid var(--border);
+    border-top: 3px solid var(--char-accent, var(--accent));
+    gap: 4px;
+  }
+  .seat-card__meta {
+    align-items: center;
+    width: 100%;
+  }
+  .seat-card__badges {
+    justify-content: center;
+  }
+}
+
+.seat__nick {
+  font-weight: 600;
+  color: var(--text);
+}
