@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.54 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.273 · 最后更新 2026-12-20
+> 版本 v1.55 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.275 · 最后更新 2026-12-20
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -584,6 +584,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | v1.55 | RFC-032 Round 2 阻塞修复同步：AC-2 补 `.app__main` 与 `.feed__list` 计算样式 `overflowY ∈ ['auto','scroll']` 断言锁死 `B2-scroll`；同步 `client`（27/27，260/260）与 `test:perf`（5 次合计 903ms）实测数字；引用 `RFCS.md` v2.275 |
 | 2026-12-20 | v1.54 | RFC-032 Round 1 阻塞修复同步：AC-1 补半透明 `--accent-soft*` 合成对比度与 `--accent-grad` 起止色断言（B1/N2）；AC-2 扩为 360×720 发言+投票两态真实裁剪交集高 > 60px 与滚动偏移锁（B2）；AC-3 补 `bottom <= main.bottom` 与 `elementFromPoint` 命中（N4）；AC-6/AC-8/AC-11 补字数提示、双开 `Escape` 与 `overlays.css` 零硬编码 hex 锁（N1/N2/N3）；引用 `RFCS.md` v2.273 |
 | 2026-12-20 | v1.53 | RFC-032 实现完成回填：`## RFC-032` 14 条测试行全部改为 `existing`，指向 `tests/client/a11y.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/ux-fixes-home.test.tsx`、`tests/e2e/game.spec.ts`、`tests/security/no-hardcoded-terms.test.ts` 与 `tests/perf/first-paint.spec.ts`；引用 `RFCS.md` v2.271 |
 | 2026-12-20 | v1.52 | 按 CR-029 新增 `## RFC-032`（14 行）、`## RFC-033`（14 行）、`## RFC-034`（12 行）共 40 条计划测试；引用 PRD v0.18 / FEATURES v1.12 / RFCS v2.270 |
@@ -912,12 +913,12 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-032: 二次元萌系双态视觉体系与核心交互体验修复
 
-> v1.53（实现回填）：14 条 AC / 14 行，全部 `existing`；F66 为 Should，其中 P0 交互与响应式阻塞修复按 Must 级回归门禁把关。零新增运行时依赖与外部字体，不改 `src/engine/` 与 `src/server/`。
+> v1.55（Round 2 阻塞修复回填）：14 条 AC / 14 行，全部 `existing`；F66 为 Should，其中 P0 交互与响应式阻塞修复按 Must 级回归门禁把关。零新增运行时依赖与外部字体，不改 `src/engine/` 与 `src/server/`。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme='night']` 六位 hex Token（含 `--border`、`--selected-fg`）、`--accent-grad` 两端与半透明 `--accent-soft*` 合成背景，断言实色/渐变/合成选中与悬停态对比度均 ≥ 4.5:1 且无 `--accent-soft`+`--accent` 配对；`tests/client/ux-fixes.test.tsx` 断言昼夜 `data-theme` 切换 | client + a11y | existing | Must |
-| 2 | `tests/e2e/game.spec.ts`（`AC-2 / AC-4 · 360×720 手机端发言与投票态`）：同局覆盖 `DAY_SPEECH` 与 `DAY_VOTE`，断言 `scrollWidth <= clientWidth`、`.feed` 与 `.app__main`/视口真实裁剪交集高 > 60px、实际滚动偏移 > 0、菜单按钮可点 | e2e | existing | Must |
+| 2 | `tests/e2e/game.spec.ts`（`AC-2 / AC-4 · 360×720 手机端发言与投票态`）：同局覆盖 `DAY_SPEECH` 与 `DAY_VOTE`，断言 `scrollWidth <= clientWidth`、`.app__main` 与 `.feed__list` 计算 `overflowY` 为 `auto`/`scroll`、`.feed` 与 `.app__main`/视口真实裁剪交集高 > 60px、实际滚动偏移 > 0、菜单按钮可点 | e2e | existing | Must |
 | 3 | `tests/e2e/game.spec.ts`（`AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口与侧栏内不被裁切`）：断言两个视口下「菜单（ESC）」按钮 `bottom <= viewport.height`、`bottom <= main.bottom` 且 `elementFromPoint` 直接命中 | e2e | existing | Must |
 | 4 | `tests/client/a11y.test.tsx`（无隐藏 `.input__hint` 规则）+ `tests/e2e/game.spec.ts`（`AC-2 / AC-4`）：轮到玩家发言时 `#speech-hint` 可见且计算样式 `display !== 'none'`、输入框不代填 | client + e2e | existing | Must |
 | 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（`seat: 4`），断言渲染「4 号正在思考…」；切到 `done` 后提示消失 | client | existing | Must |
@@ -928,8 +929,8 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 10 | `tests/client/ux-fixes-home.test.tsx` + `tests/e2e/game.spec.ts`：`Home` 渲染「屠边 / 屠城」切换（默认 `slaughter-side`，文案取自 `TERMS`），选「屠城」后建局请求 body 携带 `mode: 'slaughter-all'`，禁用模式卡带 `.mode-card--disabled` | client + e2e | existing | Must |
 | 11 | `tests/client/a11y.test.tsx`：扫描全部 `src/client/styles/*.css` 断言无 `:has(`、无裸 `outline: none`、无 `.night__stage` 与 `#fffdf8` 残留；断言 `PhaseClock.tsx` 已删除且 `VoiceStage.tsx` 无 `console.log` | client + static | existing | Should |
 | 12 | `tests/security/no-hardcoded-terms.test.ts` 全绿；`tests/client/a11y.test.tsx` 静态扫描全部 `src/client/styles/*.css`、`App.tsx`、拆出模块与 `Home.tsx` 单文件均 ≤ 400 行（`STYLE-6`） | security + static | existing | Must |
-| 13 | `pnpm test:perf` 3/3 通过（5 次冷启动合计 850ms ≪ 2000ms，首页零 `/api/` 请求）；`git diff main --name-only -- src/engine` 为空 | perf + static | existing | Must |
-| 14 | 门禁验证：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` / `vitest --project client`（27/27，256/256）/ Chromium + Firefox e2e / `pnpm test:perf` / `node scripts/trace-check.mjs .` 全绿（3 处既有未改文件的 Windows 环境差异如实记入 `RFC-032 ## Implementation Notes`） | regression | existing | Must |
+| 13 | `pnpm test:perf` 3/3 通过（5 次冷启动合计 903ms ≪ 2000ms，首页零 `/api/` 请求）；`git diff main --name-only -- src/engine` 为空 | perf + static | existing | Must |
+| 14 | 门禁验证：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` / `vitest --project client`（27/27，260/260）/ Chromium + Firefox e2e / `pnpm test:perf` / `node scripts/trace-check.mjs .` 全绿（3 处既有未改文件的 Windows 环境差异如实记入 `RFC-032 ## Implementation Notes`） | regression | existing | Must |
 
 **测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。前置：`RFC-012` / `RFC-016` / `RFC-025` / `RFC-026` 均已 `Reviewed`。
 

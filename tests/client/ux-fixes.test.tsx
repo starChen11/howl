@@ -83,14 +83,14 @@ describe('RFC-032 AC-1 · 昼夜主题自动切换', () => {
     const { container, unmount } = render(<App gameId="g" client={nightClient} />);
     await waitFor(() => expect(container.querySelector('.app')).not.toBeNull());
     expect(container.querySelector('.app')?.getAttribute('data-theme')).toBe('night');
-    expect(document.documentElement.dataset.theme).toBe('night');
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('night'));
     unmount();
 
     const { client: dayClient } = makeClient(baseCtx({ phase: 'DAY_SPEECH', day: 2 }));
     const dayView = render(<App gameId="g" client={dayClient} />);
     await waitFor(() => expect(dayView.container.querySelector('.app')).not.toBeNull());
     expect(dayView.container.querySelector('.app')?.getAttribute('data-theme')).toBe('day');
-    expect(document.documentElement.dataset.theme).toBe('day');
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('day'));
   });
 });
 

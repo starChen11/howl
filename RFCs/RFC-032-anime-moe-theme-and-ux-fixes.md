@@ -162,15 +162,20 @@
 - **B2 闭合**：`tests/e2e/game.spec.ts` AC-2 扩展为同局依次覆盖 `DAY_SPEECH` 与 `DAY_VOTE` 两态，计算 `.feed` 与 `.app__main`/视口真实裁剪交集可视高度 `> 60px` 并断言实际滚动偏移 `> 0`。
 - **N1 / N3 / N4 / N5 / N6 顺手清理**：`NightAction` `#wolf-chat` 补齐 `{n}/300 字` 实时计数（N1）；`ux-fixes-home.test.tsx` 补齐 `GameMenu`+`ResultModal` 双开 `Escape` 优先级锁（N3）；桌面 AC-3 补 `bottom <= main.bottom` 与 `elementFromPoint` 命中锁（N4）；同步 `§2.1` 表色值（N5）；修复 `SpeechFeed.tsx` 空态 `effectiveTab` 判断并取消 `game.spec.ts` AC-10 的 `force: true`（N6）。
 
+### Round 2 阻塞修复（2026-12-20，对应 `reviews/REVIEW-RFC-032.md` Round 2）
+
+- **B2-scroll 闭合**：`tests/e2e/game.spec.ts` 的 `measureClippedFeed` 改为先读取 `.app__main` 与 `.feed__list` 的计算 `overflowY`，仅对 `auto`/`scroll` 容器做滚动测量，并在 `DAY_SPEECH` 与 `DAY_VOTE` 两态显式断言 `mainOverflowY` 与 `listOverflowY` 均属于 `['auto', 'scroll']`（锁死 `overflow-y: hidden` 回归）。
+- **N-R2-1 / N-R2-3 / N-R2-4 清理**：`tests/client/ux-fixes.test.tsx` 的 `document.documentElement.dataset.theme` 断言包入 `waitFor` 消除并发竞态；`tests/client/ux-fixes-home.test.tsx` 补齐 `SpeechFeed` `effectiveTab` 空态回落单测；下文验证数字同步至最新实测。
+
 ### 验证记录（2026-12-20，Windows 环境实测）
 
 - `pnpm typecheck`：退出码 0
 - `pnpm lint`：退出码 0
 - `pnpm format:check`：退出码 0
-- `pnpm build`：退出码 0（`dist/client/assets/index-*.css` 27.73 kB / gzip 5.73 kB；`ReplayPage` 与 `App` 独立分块）
-- `pnpm exec vitest run --project client`：27/27 文件、256/256 用例全绿（含 `a11y.test.tsx` 12/12、`ux-fixes.test.tsx` 8/8、`ux-fixes-home.test.tsx` 3/3）
+- `pnpm build`：退出码 0（`dist/client/assets/index-*.css` 27.88 kB / gzip 5.76 kB；`ReplayPage` 与 `App` 独立分块）
+- `pnpm exec vitest run --project client`：27/27 文件、260/260 用例全绿（含 `a11y.test.tsx` 13/13、`ux-fixes.test.tsx` 8/8、`ux-fixes-home.test.tsx` 6/6）
 - `pnpm exec vitest run tests/security/no-hardcoded-terms.test.ts`：3/3 全绿
-- `pnpm test:perf`：3/3 全绿（首屏 5 次冷启动合计 850ms，中位数 ≪ 2000ms，chunk 扫描无泄露）
+- `pnpm test:perf`：3/3 全绿（首屏 5 次冷启动合计 903ms，中位数 ≪ 2000ms，chunk 扫描无泄露）
 - Playwright e2e：
   - Chromium：`browsers.spec.ts`（2/2）、`game.spec.ts`（含 RFC-032 AC-2/3/4/10 新增 3 条，全部通过）、`postmortem.spec.ts`（1/1）、`voice.spec.ts`（1/1）全部通过
   - Firefox：`browsers.spec.ts`（2/2）全部通过

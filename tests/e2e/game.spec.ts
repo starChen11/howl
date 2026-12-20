@@ -552,8 +552,12 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
         const feed = document.querySelector('.feed');
         const list = document.querySelector('.feed__list');
         if (main === null || feed === null || list === null) return null;
-        // 先让 .app__main 滚动到讨论区，检验真实裁剪交集可视高度与滚动能力。
-        main.scrollTop = main.scrollHeight;
+        const mainOverflowY = getComputedStyle(main).overflowY;
+        const listOverflowY = getComputedStyle(list).overflowY;
+        const userScrollable = (ov: string) => ov === 'auto' || ov === 'scroll';
+
+        // 先让用户可滚的 .app__main 滚动到讨论区，检验真实裁剪交集可视高度与滚动能力。
+        if (userScrollable(mainOverflowY)) main.scrollTop = main.scrollHeight;
         const mainRect = main.getBoundingClientRect();
         const feedRect = feed.getBoundingClientRect();
         const visibleTop = Math.max(feedRect.top, mainRect.top, 0);
@@ -561,17 +565,19 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
         const clippedHeight = Math.max(0, visibleBottom - visibleTop);
 
         let scrolledOffset = 0;
-        if (list.scrollHeight > list.clientHeight) {
+        if (userScrollable(listOverflowY) && list.scrollHeight > list.clientHeight) {
           list.scrollTop = 0;
           list.scrollTop = list.scrollHeight;
           scrolledOffset = list.scrollTop;
-        } else if (main.scrollHeight > main.clientHeight) {
+        } else if (userScrollable(mainOverflowY) && main.scrollHeight > main.clientHeight) {
           main.scrollTop = 0;
           main.scrollTop = main.scrollHeight;
           scrolledOffset = main.scrollTop;
         }
         return {
           overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          mainOverflowY,
+          listOverflowY,
           clippedHeight,
           lineCount: list.querySelectorAll('.feed__line').length,
           scrolledOffset,
@@ -586,6 +592,8 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     const speechMetrics = await measureClippedFeed();
     expect(speechMetrics).not.toBeNull();
     expect(speechMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
+    expect(['auto', 'scroll']).toContain(speechMetrics?.mainOverflowY);
+    expect(['auto', 'scroll']).toContain(speechMetrics?.listOverflowY);
     expect(speechMetrics?.clippedHeight ?? 0).toBeGreaterThan(60);
     expect(speechMetrics?.lineCount ?? 0).toBeGreaterThan(0);
     expect(speechMetrics?.scrolledOffset ?? 0).toBeGreaterThan(0);
@@ -616,6 +624,8 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     const voteMetrics = await measureClippedFeed();
     expect(voteMetrics).not.toBeNull();
     expect(voteMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
+    expect(['auto', 'scroll']).toContain(voteMetrics?.mainOverflowY);
+    expect(['auto', 'scroll']).toContain(voteMetrics?.listOverflowY);
     expect(voteMetrics?.clippedHeight ?? 0).toBeGreaterThan(60);
     expect(voteMetrics?.lineCount ?? 0).toBeGreaterThan(0);
     expect(voteMetrics?.scrolledOffset ?? 0).toBeGreaterThan(0);

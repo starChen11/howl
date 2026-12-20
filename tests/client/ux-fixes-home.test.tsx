@@ -6,6 +6,7 @@ import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
 import { NightAction } from '@client/components/NightAction';
 import { PostmortemTurn } from '@client/components/PostmortemTurn';
+import { SpeechFeed } from '@client/components/SpeechFeed';
 import { TermHint } from '@client/components/TermHint';
 import { Home } from '@client/pages/Home';
 import type { ProjectedContext } from '@shared/project';
@@ -199,5 +200,18 @@ describe('RFC-032 N1 / N3 · 狼聊字数提示与双层弹窗 Escape 优先级'
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(screen.getByRole('dialog', { name: '游戏菜单' })).toBeTruthy();
+  });
+
+  it('SpeechFeed 在狼聊 tab 选中后切回空公开态时按 effectiveTab 显示公开发言空提示', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <SpeechFeed lines={[]} wolfActive wolfLines={[{ id: 1, seat: 4, text: '夜聊测试' }]} />,
+    );
+    await user.click(screen.getByRole('tab', { name: /狼队讨论/ }));
+    expect(screen.getByText(/夜聊测试/)).toBeTruthy();
+
+    rerender(<SpeechFeed lines={[]} wolfActive wolfLines={[]} />);
+    expect(screen.getByText('还没有人发言。')).toBeTruthy();
+    expect(screen.queryByText('狼队还没有讨论。')).toBeNull();
   });
 });
