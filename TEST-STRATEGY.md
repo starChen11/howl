@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.51 · 来源 `PRD.md` v0.17 / `FEATURES.md` v1.11 / `RULES.md` v1.19 / `RFCS.md` v2.268 · 最后更新 2026-12-18
+> 版本 v1.52 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.270 · 最后更新 2026-12-20
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -905,3 +905,73 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 14 | 文档/状态核对：`python3 .dsh/skills/manage-changes/scripts/trace-check.py .`（0 FAIL）；PRD v0.17 / FEATURES v1.11 / RULES v1.19 / RFC-031 / RFCS / TEST-STRATEGY v1.51 / CR-026 + CR-027 + CR-028 同一口径；RFC-027 / 029 / 030 / 031 按 CR-028 为 `Implemented`（待复核）；`reviews/` 不改、未启动 reviewer；既有 `postmortem.test.tsx` / `voice-stage.test.tsx` / voice server 测试全绿 | docs | existing | Should |
 
 **测试数据与替身**：`tests/server/voice-postmortem-route.test.ts` 用真实 `buildApp` + 真实 `voice-pack` 的确定性抽样，fake `fetch` 只返回最小 seed-TTS JSONL（`audio` + `final`）；key 用测试假值，不读 `.env`、不发网络；`afterEach` 还原 `vi.stubEnv` / `vi.stubGlobal`。客户端用 fake `Audio` / `URL.createObjectURL` / `speechSynthesis` / `SpeechSynthesisUtterance`；断言成功调用 `voiceAudio` 时 `speak` 0 次，回退时同 text / 同 seat。前置（实现时点）：RFC-023 / 025 / 027 / 029 / 030 均 `Reviewed`；本轮不启动独立评审。2026-12-18 CR-027 后 RFC-029 / 030 / 031 为 `Spec changed`（待复核）；CR-028 本轮实现后 RFC-027 / 029 / 030 / 031 → `Implemented`（待复核）。
+
+
+## RFC-032: 二次元萌系双态视觉体系与核心交互体验修复
+
+> v1.52（按 CR-029 C1 预先制定；计划先于实现）：14 条 AC / 14 行，全部 `proposed`；F66 为 Should，其中 P0 交互与响应式阻塞修复按 Must 级回归门禁把关。零新增运行时依赖与外部字体，不改 `src/engine/`。
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme="night"]` 六位 hex Token（含 `--border`），断言两套主题的 `--text` / `--muted` 在 `--bg` / `--surface` / `--surface-2` 上对比度均 ≥ 4.5:1；`tests/client/ux-fixes.test.tsx` 断言夜晚阶段容器 `data-theme="night"`、白天为 `data-theme="day"` | client + a11y | proposed | Must |
+| 2 | `tests/e2e/game.spec.ts`：360×720 移动端视口进入发言/投票态，断言 `scrollWidth <= clientWidth`、`.feed` 的 `getBoundingClientRect().height > 0` 且可滚动阅读发言、菜单按钮在视口内可点击 | e2e | proposed | Must |
+| 3 | `tests/e2e/game.spec.ts`：1280×800 与 1100×800 桌面视口下进入投票/发言态，断言左侧「菜单（ESC）」按钮的 `bottom <= window.innerHeight` 不被 `.app__footer` 裁切 | e2e | proposed | Must |
+| 4 | `tests/client/ux-fixes.test.tsx` + `tests/e2e/game.spec.ts`：轮到玩家发言时 `.input__hint` 存在且计算样式 `display !== 'none'`、可见且不代填输入框；语音等待提示同样非隐藏 | client + e2e | proposed | Must |
+| 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（带 seat），断言界面渲染含该席位号的思考进度提示；切到 `done` 后提示消失 | client | proposed | Must |
+| 6 | `tests/client/ux-fixes.test.tsx`：`NightAction` 传入 `currentRemaining=18` 断言显示 18 秒而非硬编码 10 秒；点击目标后按钮带 `.button--selected` 且全局 CSS 定义了 `.button--selected` 样式；`#wolf-chat` 具标准输入类；传入服务端 `startedAt` 模拟刷新后准备门槛不再重置回满额 | client | proposed | Must |
+| 7 | `tests/client/ux-fixes.test.tsx`：`SpeechInput` 进入 `listening === true` 后语音按钮 `disabled === false`，再次点击调用 `stop()` 停止录音 | client | proposed | Should |
+| 8 | `tests/client/ux-fixes.test.tsx`：`ResultModal` 打开时派发 `Escape` 只关闭 `ResultModal`、`GameMenu` 保持关闭；焦点在 `VoiceStage` 时派发 `Escape` 推进下一条且不打开 `GameMenu` | client | proposed | Should |
+| 9 | `tests/client/ux-fixes.test.tsx`：`GameMenu` 公开事件点击「跳到发言」后菜单关闭；`PostmortemTurn` 断言提问前缀显示 `pendingQuestion.asker` 而非 `pendingQuestion.target` | client | proposed | Should |
+| 10 | `tests/client/ux-fixes.test.tsx` + `tests/e2e/game.spec.ts`：`Home` 渲染「屠边 / 屠城」切换（默认 `slaughter-side`），选「屠城」后建局请求 body 携带 `mode: 'slaughter-all'` | client + e2e | proposed | Must |
+| 11 | `tests/client/a11y.test.tsx`：递归扫描 `src/client/styles/**/*.css` 断言无 `:has(`、无裸 `outline: none`、无 `.night__stage` 与羊皮纸 `#fffdf8` 残留；静态扫描 `src/client/` 无 `PhaseClock` 与 `VoiceStage` 调试 `console.log` | client + static | proposed | Should |
+| 12 | `tests/security/no-hardcoded-terms.test.ts` 全绿；静态扫描断言 `src/client/styles/*.css`、`App.tsx` 及拆出的子模块均 ≤ 400 行（`STYLE-6`） | security + static | proposed | Must |
+| 13 | `pnpm test:perf` 5 次冷启动中位数 ≤ 2000ms 且首页零 `/api/` 请求；`git diff --name-only` 断言 `src/engine/` 零改动 | perf + static | proposed | Must |
+| 14 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm test` / `pnpm build` / `pnpm test:e2e`（含 `browsers.spec.ts`）/ `node scripts/trace-check.mjs .` 全绿 | regression | proposed | Must |
+
+**测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。前置：`RFC-012` / `RFC-016` / `RFC-025` / `RFC-026` 均已 `Reviewed`。
+
+
+## RFC-033: 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台
+
+> v1.52（按 CR-029 C2 预先制定；计划先于实现）：14 条 AC / 14 行，全部 `proposed`；F67 为 Should。重点锁定角色零泄密、声线包隔离、首屏零预加载、`VoiceGate`/`TurnGate` 门闸不退化与 `RFC-012` AC-9 同步演进。
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/client/characters.test.ts`：`assignCharacters(seed)` 覆盖多组 seed，断言 1..9 席产出 9 个互异角色；同 seed 多次调用深度相等；不接收 `role` / `playerSeat` 参数，对调身份或真人席位映射不变 | unit | proposed | Must |
+| 2 | `tests/security/voice-pack-isolation.test.ts` + `tests/meta/build.test.ts`：扫描 `src/client/` 与 `dist/client/` 零出现 `voice-pack` / `vpack-` / `audio/` 源文件名 | security | proposed | Must |
+| 3 | `tests/client/characters.test.ts`（检查 `public/characters/*.webp` 单张体积：头像 ≤ 15KB、立绘 ≤ 70KB）+ `tests/perf/first-paint.spec.ts`：首页网络请求零 `/characters/` 与 `/api/`，5 次冷启动中位数 ≤ 2000ms | static + perf | proposed | Must |
+| 4 | `tests/e2e/game.spec.ts`：未开 ESC 菜单时，1280×800 与 360×720 下主屏均渲染 9 席头像、座位号、装饰昵称、存活/出局文字、警长/警上/退水标签、本人标记与当前发言高亮，且 360px 无整页横向滚动 | e2e | proposed | Must |
+| 5 | `tests/client/characters.test.ts` + `tests/client/galgame-stage.test.tsx`：名牌与席位卡同时展示 `N号` 与装饰昵称，提交 `POST /actions` 的 payload 与事件文案仍用座位号 | client | proposed | Should |
+| 6 | `tests/client/components.test.tsx`：5 种身份 `IdCard` 使用 `ROLE_LABELS` 且含 SVG 徽章；女巫药水与预言家查验同时含图形与文字；<1024px 可从顶栏展开/收起身份卡 | client | proposed | Should |
+| 7 | `tests/client/galgame-stage.test.tsx`：语音开启且有当前台词时渲染对应立绘、名牌、流式正文、声浪与「静音 / 自动手动 / 下一条 / 快进本轮」；当前 `seq` 不在 `SpeechFeed` 重复渲染；点「快进本轮」清空队列并发 `played` | client | proposed | Must |
+| 8 | `tests/client/voice-stage.test.tsx` + `tests/client/turn-status.test.tsx`：5 秒 `playing` 心跳、15 秒失联、弹窗/语音阻塞 `turnStatus('blocked')` 与放行回归全绿；舞台 DOM 不含外层 `role="dialog"` 且无按钮嵌套 | client | proposed | Must |
+| 9 | `tests/client/target-picker.test.tsx`：投票 / 预言家查验 / 女巫毒药 / 猎人开枪 / 警下投票 / 警徽移交与撕徽，单点候选头像仅高亮（0 次 `onSubmit`），点击确认键才提交；弃权/不用药独立按钮可用 | client | proposed | Must |
+| 10 | `tests/client/sheriff.test.tsx` + `tests/client/components.test.tsx`：警长选序界面显示顺/逆时针前 3 位席位预览；`SelfExposeButton` 为紧凑胶囊并保留两步确认与非狼隐藏 | client | proposed | Should |
+| 11 | `tests/client/truth-modal.test.tsx`：出局后点「打开真相视图」弹出 `role="dialog" aria-modal="true"` 浮层分阵营展示 9 席头像与身份，`Escape` 关闭并恢复公开视图，`.app__footer` 不再渲染长真相列表 | client | proposed | Should |
+| 12 | `tests/client/characters.test.ts`（模拟 `<img onError>` 降级为应援色徽章 + 座位号）+ `tests/security/no-hardcoded-terms.test.ts` + `tests/client/a11y.test.tsx` 双态对比度全绿 | client + security | proposed | Must |
+| 13 | 文档与 e2e 一致性：`RFC-012` AC-9 与 `tests/e2e/game.spec.ts` 同步更新为常驻 9 席位契约，`node scripts/trace-check.mjs .` 0 FAIL | docs + e2e | proposed | Should |
+| 14 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm test` / `pnpm build` / `pnpm test:e2e`（含 `browsers.spec.ts` / `voice.spec.ts` / `voice-tts.spec.ts`）/ `pnpm test:perf` 全绿 | regression | proposed | Must |
+
+**测试数据与替身**：角色映射与 UI 组件用确定性 seed 与 jsdom；e2e 沿用 `HOWL_FAKE_AI=1` 与既有内嵌静音 WAV 夹具；严禁在客户端测试中读取 `voice-pack/`。前置：`RFC-012` / `RFC-013` / `RFC-025` / `RFC-032` 均须 `Reviewed`。
+
+
+## RFC-034: 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效
+
+> v1.52（按 CR-029 C3 预先制定；计划先于实现）：12 条 AC / 12 行，全部 `proposed`；F68 为 Should。重点锁定 `AI-5`（内心 OS 仅取 `reason`）、`RFC-014` AC-10 时间线不变锁、`SEC-5`/`D56` 表情差分零泄密与 Web Audio 无外置音频容错。
+
+| AC | 计划测试 | 层级 | Exists? | 优先级 |
+|---|---|---|---|---|
+| 1 | `tests/client/curtain-call.test.tsx`：进入 `FINISHED` 展示 9 席翻牌谢幕（真实身份、人格标签、存活/出局文字与高光勋章），提供「进入完整复盘」与「再来一局」；`prefers-reduced-motion` 下无阻塞 | client | proposed | Should |
+| 2 | `tests/client/replay.test.tsx`：复盘首屏不打开抽屉即可见 9 席真实身份与「公开台词 + `reason` 内心 OS 气泡」对照；注入 `reasoning_content` 断言不进入主气泡 | client | proposed | Must |
+| 3 | `tests/client/replay.test.tsx`（保留 `RFC-014` AC-10）：切换任意 AI 视角前后，按 `data-replay-seq` 对齐的时间线条目数与每条 `textContent` 完全相等 | client | proposed | Must |
+| 4 | `tests/client/replay.test.tsx`：`PerspectiveFilter` 选中按钮带 `aria-pressed="true"` 且 CSS 存在 `[aria-pressed="true"]` 样式规则；点击某时间线条目按该 `seq` 调 `GET /api/games/:id/replay/seat/:seat?seq=N` 并显示可见正文 | client | proposed | Should |
+| 5 | `tests/client/replay.test.tsx`：复盘 `role="dialog" aria-modal="true"` 抽屉支持打开聚焦、Tab/Shift+Tab 循环、`Escape` 关闭与焦点归还 | client + a11y | proposed | Must |
+| 6 | `tests/client/postmortem.test.tsx` + `tests/client/postmortem-voice.test.tsx` + `tests/e2e/postmortem.spec.ts`：保持唯一 `PostmortemPanel` 实例、责任票条聚合正确、云端克隆声线与回退全绿 | client + e2e | proposed | Must |
+| 7 | `tests/client/expression.test.ts`：`expressionForPublicState` 覆盖普通/警长/遗言/自曝/赛后 4 档返回；静态扫描与类型断言其不接收 `role`/`faction`/`AI_THOUGHT`，未自曝狼人与好人在同阶段返回完全一致；差分图 `onError` 回退 `neutral` | unit + client | proposed | Must |
+| 8 | `tests/client/sfx.test.ts`：mock `AudioContext` 断言 5 类音效调用振荡器/增益节点合成；无 `AudioContext` 或 `resume()` reject 时不抛错；关闭「界面音效」设置后 0 次播放；不影响 `VoiceGate` 心跳 | unit + client | proposed | Should |
+| 9 | `tests/security/voice-pack-isolation.test.ts` + `tests/perf/first-paint.spec.ts`：客户端零 `voice-pack`/`vpack-` 引用；首页零差分图请求，5 次冷启动中位数 ≤ 2000ms | security + perf | proposed | Must |
+| 10 | `tests/e2e/replay.spec.ts` + `tests/client/a11y.test.tsx`：360×720 与 1280×800 复盘与谢幕无横向滚动、无裁切；双态对比度 ≥ 4.5:1 | e2e + a11y | proposed | Must |
+| 11 | 文档同步：`RFC-014` AC-19 与 `tests/client/replay.test.tsx` 对齐新复盘主视图；`reviews/` 既有轮次无篡改；`node scripts/trace-check.mjs .` 0 FAIL | docs | proposed | Should |
+| 12 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm test` / `pnpm build` / `pnpm test:e2e` / `pnpm test:perf` 全绿 | regression | proposed | Must |
+
+**测试数据与替身**：Web Audio 测试使用 mock `AudioContext`（不发真实声音、无音频文件依赖）；表情差分测试用纯公开阶段夹具验证零身份输入；复盘与拷问复用既有 `ReplaySnapshot` 夹具与 fake `Audio` / `speechSynthesis`。前置：`RFC-014` / `RFC-023` / `RFC-031` / `RFC-033` 均须 `Reviewed`。

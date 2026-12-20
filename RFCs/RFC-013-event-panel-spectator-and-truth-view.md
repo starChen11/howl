@@ -232,3 +232,9 @@ $ pnpm test:e2e → 9 passed
 「待决定」的判定由服务端 `canSeeTruth` 负责（接口 403），客户端同时隐藏入口——
 两侧都有回归用例：`tests/server/death-matrix.test.ts` 覆盖服务端相位与真相门禁，
 `tests/client/shoot.test.tsx` 与 `spectator.test.tsx` 覆盖界面能力。
+
+---
+
+## 10. CR-029 演进指针（2026-12-20）
+
+> 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C2）：本 RFC 保持反映现行代码的 `Reviewed` 基线，真相门禁（`canSeeTruth`）与公开视角语义不变；观战真相视图的界面承载位将由 [`RFC-033`](RFC-033-anime-characters-seat-stage-and-galgame-ui.md) 从底部 `.app__footer` 升级为独立浮层抽屉（`role="dialog" aria-modal="true"`）。

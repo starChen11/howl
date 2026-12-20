@@ -487,3 +487,7 @@ $ pnpm exec prettier --check tests/client/turn-status.test.tsx tests/e2e/game.sp
 
 - **C-284 单列断言**：把 `.app__main` 的 `@media (min-width: 1024px)` 改成 1000px（重建）→ 1023px 用例 **1 failed**（`received 2`：`["280px","707px"]`）；还原后 CSS SHA-256 一致。
 - **AC-19 心跳锁**：把 `setInterval(report, 5_000)` 改成 `setInterval(report, 50_000)` → `turn-status.test.tsx` **1 failed / 2 passed**（`expected 1 to be greater than 1`）；还原后 `App.tsx` SHA-256 一致、3 passed。
+
+### 8.25 CR-029 演进指针（2026-12-20）
+
+> 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C1 / C2 / C3）：本 RFC 保持反映现行已审代码的 `Reviewed` 基线；其中样式与交互硬伤修复由 [`RFC-032`](RFC-032-anime-moe-theme-and-ux-fixes.md) 承接，AC-9（席位由 ESC 菜单改回主屏常驻 9 席位萌系头像阵）与 AC-20（`VoiceStage` 升级为立绘台词舞台）将在 [`RFC-033`](RFC-033-anime-characters-seat-stage-and-galgame-ui.md) 落地时同步更新本文件 AC 与 `tests/e2e/game.spec.ts`。

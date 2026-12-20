@@ -1,0 +1,125 @@
+# RFC-032 · 二次元萌系双态视觉体系与核心交互体验修复
+
+**Features**: F66
+**Depends on**: RFC-012, RFC-016, RFC-025, RFC-026
+**Rules**: ARCH-1, ARCH-9, UI-1, UI-2, UI-3, UI-4, UI-5, A11Y-1, A11Y-2, A11Y-3, A11Y-4, OPS-4, TEST-5, TEST-6, STYLE-1, STYLE-2, STYLE-5, STYLE-6, STYLE-7, DOC-2, RUL-14, RUL-15, RUL-17, RUL-20, RUL-22, RUL-23
+**Complexity**: Medium
+
+> 来源：`changes/CHANGE-REQUEST-029.md`（C1，2026-12-20 用户接受）、`PRD.md` v0.18（FR-51 / FR-7 / D12 / D63）、`FEATURES.md` v1.12（F66 / 关联回归 F6, F18, F24, F30, F40, F41, F42, F43）。
+
+---
+
+## 1. 摘要
+
+落地 CR-029 阶段一（C1）：在不引入任何新运行时依赖、不加载外部在线字体、不改动 `src/engine/` 与规则裁决的前提下，一次性完成两件事：
+
+1. **止血修复独立 UI/UX 评审定位的全部 P0/P1 硬伤**（360px 移动端讨论流被压成 0px 且无法滚动、新手发言引导被 CSS 隐藏、AI 思考进度 `thinking` 未渲染、狼票倒计时硬编码 10 秒与选中无高亮、狼聊输入框原生 3D 丑框与准备门槛刷新重置、语音输入录音中无法点击停止、`Escape` 多层冲突、菜单跳转不关菜单、赛后拷问提问者标签错误、首页缺失「屠边 / 屠城」切换开关、违规 CSS `:has()` 与死代码）。
+2. **建立「樱奶柔光（白天）× 星穹黛紫（黑夜）」二次元萌系双态视觉基座并按 `STYLE-6` 拆分超长前端文件**：统一配色、圆润卡片与阴影、实体渐变按钮与轻弹微交互、轻小说章节式 `ResultModal`、首页原创内联 SVG 狼耳弦月徽标，双态全部通过 WCAG AA（≥ 4.5:1）自动对比度检验并尊重 `prefers-reduced-motion`。
+
+---
+
+## 2. 技术方案
+
+### 2.1 二次元萌系双态设计 Token（白天 × 黑夜）
+
+在 `src/client/styles/global.css` 顶层显式定义白天（默认）与黑夜（`[data-theme="night"]`）两套六位 hex CSS 变量（保留顶层 `:root` 六位 hex 声明以兼容 `tests/client/a11y.test.tsx` 的自动化 AA 对比度扫描，同时**新增此前缺失的 `--border`**）：
+
+| Token | 白天 · 樱奶柔光（默认） | 黑夜 · 星穹黛紫（`NIGHT*` 阶段） | 说明 |
+|---|---|---|---|
+| `--bg` | `#fff7fa` | `#1a1730` | 页面底色（配柔和径向光晕，不损对比度） |
+| `--surface` | `#ffffff` | `#252042` | 主卡片底色 |
+| `--surface-2` | `#f7edf4` | `#312a54` | 次级面板 / 输入区 / 胶囊底色 |
+| `--border` | `#ead6e4` | `#463c73` | 补齐缺失边框色 |
+| `--text` | `#2d2238` | `#f7f2ff` | 正文（在三背景上对比度均 > 10:1） |
+| `--muted` | `#655573` | `#c8bee0` | 次要文字（在三背景上对比度均 ≥ 5.5:1，稳过 AA 4.5:1） |
+| `--accent` | `#c4366e` | `#ff8fb8` | 主强调色（樱桃粉 / 浅樱粉，按钮文字与底色 ≥ 4.5:1） |
+| `--accent-2` | `#316ec4` | `#8ec5ff` | 次级强调色（天空蓝 / 星光蓝） |
+| `--ok` | `#1f7a55` | `#6ee7b7` | 成功 / 就绪状态 |
+| `--danger` | `#c4324b` | `#ff879b` | 危险 / 狼人阵营警示 |
+| `--gold` | `#9a6510` | `#f5c76b` | 警长 / 星辉高光 |
+
+- **自动昼夜切换**：`App.tsx` 按投影当前阶段（`phase.startsWith('NIGHT')`）在 `.app` 容器上设置 `data-theme="night"` 或 `data-theme="day"`，通过轻量 `transition` 平滑过渡背景与卡片色；`@media (prefers-reduced-motion: reduce)` 下关闭所有动画与过渡。
+- **零外部字体 / 零新增依赖**：沿用系统圆润无衬线回退栈（`RFC-016 §2.2`）；不使用 CSS `:has()`（`RFC-016 §2.1`），将 `.mode-card:has(input:disabled)` 替换为组件显式输出的 `.mode-card--disabled`。
+
+### 2.2 控件与页面视觉翻新
+
+- **按钮与滚动条**：主按钮改为实心渐变填充 + 微光泽高光边 + `:hover` / `:active` 轻弹反馈；次按钮用带清晰 `--border` 的柔光胶囊；全局支持 `.button--selected` 高亮样式（不再局限于 `.postmortem` 下）；定制细圆角滚动条。
+- **`ResultModal` 统一风格**：淘汰刺眼亮白羊皮纸样式，改为与当前昼夜主题协调的**轻小说章节标题卡**（顶部阵营/昼夜缎带装饰条、`info` 自动关闭弹窗附可视倒计时进度条与淡入淡出过渡）。
+- **首页 `Home.tsx` 翻新 + 「屠边 / 屠城」开关（FR-7 / D12）**：
+  - 顶部加入原创内联 SVG 狼耳弦月徽标与副标，下方 3 枚精简图标特性卡；
+  - 显式提供「胜利规则」双胶囊开关（`屠边（默认）` / `屠城`，文案来自 `TERMS`，不硬编码字面量），透传给 `onStart({ aiMode, mode })`，默认 `slaughter-side` 保持所有既有 e2e 行为兼容；
+  - 禁用态模式卡明确降饱和度，不再把禁用态子标题 `deepseek-flash` 染成刺眼 `--accent`。
+- **排版与基础细节修复**：统一 `IdCard` 的 `.idcard__skills` 与 `.idcard__facts` 列表缩进；给 `.glossary` 增加 flex wrap + 胶囊间距；给 `.app__error` 增加居中告警条样式；`TermHint` 改为定位气泡且支持点击切换开闭（不撑跳文档流）；`正在发牌…` 加载态居中卡片化；删除未使用的 `PhaseClock.tsx`、`.night__stage` 与 `VoiceStage.tsx:91` 调试 `console.log`。
+
+### 2.3 P0 / P1 核心交互缺陷修复
+
+1. **移动端与桌面端布局修复**：
+   - 将 `.app__main { overflow: hidden }` 严格收进 `@media (min-width: 1024px)`；`< 1024px` 取消 `height: 100dvh` 对主体区的死锁，改为紧凑顶部状态条 + 可完整浏览与滚动的发言流 + 粘底但不吞没内容的操作区，保证 360×720 投票/发言态下 `.feed` 有效可视高度 > 0 且可滚动；
+   - 桌面端（≥ 1024px）压缩 `.app__footer` 冗余内边距与空白，确保 1280×800 / 1100×800 下左侧栏「菜单（ESC）」按钮完整可见不被裁切。
+2. **恢复被误藏的新手引导与等待提示**：删除 `.app__footer .input__hint { display: none; }`，让 `SpeechInput` 的新手发言引导（F24 AC-3）与语音等待说明在真机中真实可见。
+3. **补齐 AI 思考中可见进度（UI-5 / F18）**：在 `App.tsx` 消费 `stream.phase === 'thinking'`，于发言流实时渲染「`N 号` 正在思考…」呼吸动画提示条（并保留 `degraded` 提示与错误回退提示）。
+4. **修复狼人夜聊与自由投票（RUL-14 / RUL-15 / RUL-17）**：
+   - `NightAction` 投票倒计时改读服务端权威 `currentRemaining`（去掉硬编码 `10 - elapsed`）；
+   - 选中目标高亮改用全局 `.button--selected`；
+   - `#wolf-chat` 改用标准文本输入样式（带圆角、清晰边框、`placeholder` 与字数提示）；
+   - 狼聊准备门槛倒计时基于服务端 `timer.startedAt` / `totalSeconds - remainingSeconds` 计算，刷新页面不再把已流逝的准备等待清零。
+5. **修复语音输入按钮无法停止**：`SpeechInput.tsx` 在 `listening === true` 时保持按钮可点击（文案切为「停止录音」并带录音脉动状态），再次点击立即停止识别。
+6. **修复 `Escape` 键冲突与菜单/拷问交互错漏**：
+   - 确立清晰优先级：`ResultModal` > `GameMenu` > `VoiceStage`（开启弹窗时按 `Escape` 仅关闭最顶层弹窗并 `stopPropagation`，不再同时触发 `GameMenu`）；
+   - `EventPanel`「跳到发言」点击后自动关闭 `GameMenu` 再平滑滚动高亮目标发言；
+   - 修正 `PostmortemTurn.tsx:39-43` 问题前缀为 `{label(pendingQuestion.asker)}：`（或对应提问者），不再误标成被问者「你：…」。
+
+### 2.4 按 `STYLE-6` 拆分超长前端文件
+
+- 将 1,544 行的 `src/client/styles/global.css` 拆分为职责清晰、单文件 ≤ 400 行的样式模块：
+  - `src/client/styles/global.css`（保留 `:root` 与 `[data-theme="night"]` 六位 hex Token 声明、基础排版与 `@import` 入口）
+  - `src/client/styles/layout.css`（首页、主骨架、顶栏、侧栏、响应式）
+  - `src/client/styles/controls.css`（按钮、输入框、术语气泡、弹窗、菜单）
+  - `src/client/styles/game.css`（身份卡、发言流、思考气泡、夜间/投票/警长/语音舞台）
+  - `src/client/styles/replay.css`（复盘与赛后拷问样式）
+- 将 1,143 行的 `src/client/App.tsx` 按职责抽离为若干 ≤ 400 行的子模块/自定义 hooks（如 `use-game-session.ts`、`use-turn-gate.ts`、`GameFooter.tsx`、`TruthDrawerContent.tsx` 等），保持 `App.tsx` 清晰装配。
+
+---
+
+## 3. 交付物
+
+| 类别 | 文件 |
+|---|---|
+| 样式拆分与萌系主题 | `src/client/styles/{global,layout,controls,game,replay}.css` |
+| 前端组件与页面修复 | `src/client/App.tsx`、拆出的 hooks/子组件、`src/client/pages/Home.tsx`、`src/client/components/{IdCard,OnboardingHints,TermHint,SpeechInput,NightAction,VoiceStage,ResultModal,GameMenu,EventPanel,PostmortemTurn}.tsx`（删除死文件 `PhaseClock.tsx`） |
+| 测试 | `tests/client/a11y.test.tsx`（扩充白天/黑夜双态 AA 对比度）、`tests/client/ux-fixes.test.tsx`（思考态、狼票倒计时/高亮、录音停止、Escape 优先级、跳转关菜单、拷问标签、首页屠边/屠城开关）、`tests/e2e/game.spec.ts`（360×720 `.feed` 可视高度 > 0 与桌面菜单完整可见） |
+
+---
+
+## 4. 边界与非目标
+
+- **不做**：9 人原创角色头像/立绘、主屏常驻 9 席位阵、Galgame 立绘舞台重构与带头像确认点选面板（归 `RFC-033`）；终局翻牌谢幕、首屏身份/内心 OS 复盘、表情差分与 Web Audio 微音效（归 `RFC-034`）。
+- **不改**：`src/engine/`、`src/server/` 规则状态机、`RFC-012` AC-9（本阶段席位仍在 ESC 菜单，保留既有 e2e 契约）、`voice-pack/` 与 `.env` 配置。
+- **不增**：零新增运行时 npm 依赖，不引入外部 Web 字体，不使用 CSS `:has()`。
+
+---
+
+## 5. 验收标准
+
+1. **双态萌系主题与 AA 对比度**：`global.css` 完整定义 `--border` 与白天/黑夜两套六位 hex Token；夜晚阶段（`NIGHT*`）容器带 `data-theme="night"`、白天为 `data-theme="day"`；`tests/client/a11y.test.tsx` 对白天与黑夜两套全部正文/次要文字 × 三个背景组合自动断言 WCAG AA ≥ 4.5:1。
+2. **手机端（360×720）讨论区可见可滚**：Playwright 在 360×720 视口下覆盖发言/投票态，断言无横向滚动、`.feed` 有效可视高度 > 0 且可滚动看到发言内容，菜单入口可点击不被裁出视口。
+3. **桌面端（1280×800 & 1100×800）不裁切菜单**：Playwright 断言 `.app__footer` 不会把左侧栏「菜单（ESC）」按钮裁切出可视区（按钮底部在视口内）。
+4. **新手发言引导与语音等待提示可见**：移除 `.app__footer .input__hint { display: none }` 后，轮到玩家发言时引导提示在 DOM 与计算样式中真实可见（非 `display: none`），且不代填输入框。
+5. **AI 思考进度可见（UI-5）**：当流式状态为 `stream.phase === 'thinking'` 时，界面渲染包含当前思考席位号的可见思考进度提示，结束后消失。
+6. **狼人投票倒计时与选中高亮（RUL-17）**：`NightAction` 狼票倒计时严格跟随传入的 `currentRemaining`（20 秒及自定义值均准确，不写死 10 秒）；选中目标按钮应用全局生效的 `.button--selected` 样式；`#wolf-chat` 使用标准输入样式类；准备门槛按服务端已流逝时间计算，刷新后不重置。
+7. **语音输入可点击停止**：`SpeechInput` 在 `listening === true` 时按钮保持可点击（不 `disabled`），再次点击触发停止录音回调。
+8. **`Escape` 键分层无冲突**：`ResultModal` 打开时按 `Escape` 只关闭 `ResultModal` 且不弹出 `GameMenu`；焦点在 `VoiceStage` 按 `Escape` 推进下一条且不弹出 `GameMenu`。
+9. **菜单跳转与拷问标签修复**：在 `GameMenu` 公开事件点「跳到发言」后自动关闭 `GameMenu` 并定位目标发言；`PostmortemTurn` 提问正文前缀显示提问者而非被问者（`target`）。
+10. **首页「屠边 / 屠城」开关（FR-7 / D12）**：`Home.tsx` 提供「屠边 / 屠城」切换（默认 `slaughter-side`，文案取自 `TERMS`），选择「屠城」后建局请求携带 `mode: 'slaughter-all'`。
+11. **兼容性与样式清洁**：静态扫描全部 CSS 不含 `:has()`、不含无替代 `outline: none`；`ResultModal` 统一使用主题变量，不含硬编码羊皮纸亮白底；`PhaseClock.tsx`、`.night__stage` 与 `VoiceStage` 调试 `console.log` 已清理。
+12. **术语与文件行数合规（UI-2 / STYLE-6）**：`tests/security/no-hardcoded-terms.test.ts` 全绿；拆分后的 `src/client/styles/*.css` 与本次改造的 `App.tsx` 及拆出模块单文件均 ≤ 400 行。
+13. **首屏与引擎边界不退化（OPS-4 / ARCH-1）**：`pnpm test:perf` 首屏中位数 ≤ 2s 且首页零 `/api/` 请求；`src/engine/` 零改动。
+14. **全量门禁**：`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm build`、`pnpm test:e2e`（含 `browsers.spec.ts`）与 `node scripts/trace-check.mjs .` 全部通过。
+
+---
+
+## 6. Open Questions
+
+| ID | 问题 | 假设 |
+|---|---|---|
+| Q-032-1 | 狼聊准备门槛刷新不重置是否需要服务端新增字段？ | **(assumption)** 直接复用 `GET /api/games/:id` 已有的 `timer.startedAt` / `totalSeconds` / `remainingSeconds` 推导已流逝秒数，无需改后端接口。 |

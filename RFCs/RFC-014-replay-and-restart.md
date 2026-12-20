@@ -326,3 +326,7 @@ $ E2E_PORT=4363 pnpm test:e2e → 23 passed (4.7m)
 ```
 
 实现前同一批新测试的定向运行（TDD 红）：4 failed / 46 passed（`spectator` 的 410 重开 + 缺 aiMode alert 两条、AC-16 折算票、狼队 `confirmed` 条目）；实现后该 3 个文件（加入 AC-19 用例后）51 passed。探针用 `/tmp/howl-rfc014-round4fix/backup/` 文件备份恢复（未用 `git checkout` / `git restore`），`ReplayPage.tsx` 与 `snapshot.ts` 的 SHA-256 还原一致。第一次全量 e2e 的第 18 条猎人用例 60s 超时（页面已到遗言阶段）；孤立重跑 1 passed，空载重新全量 23 passed。
+
+### 8.20 CR-029 演进指针（2026-12-20）
+
+> 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C3）：本 RFC 保持反映现行已审代码的 `Reviewed` 基线；终局 9 人翻牌谢幕与 AC-19（复盘首屏升级为全员身份总览 + 嘴上发言/内心 OS 对照主视图，保留 AC-10 时间线不变锁与单实例 `PostmortemPanel`）将在 [`RFC-034`](RFC-034-curtain-call-replay-expressions-and-sfx.md) 落地时同步更新本文件 AC 与 `tests/client/replay.test.tsx`。
