@@ -102,3 +102,7 @@ scripts/            跨平台校验与工具脚本（verify-skills.mjs / trace-c
 ## 状态从哪看
 
 `RFCS.md` 的 Status 列是唯一事实来源。任何时刻想知道进度，按 `workflow-status` 技能检查（跑 `node scripts/trace-check.mjs .` 并核对 `RFCS.md`；DSH 中可跑 `/workflow-status`）。
+
+## 提交与推送
+
+用户明确要求「提交」时，完成 `git commit` 后默认一并 `git push` 到当前分支对应的远端分支（除非用户明确说明只本地提交）；评审 subagent 仍严禁 `git commit` 与 `git push`。

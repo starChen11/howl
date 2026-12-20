@@ -175,6 +175,7 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 - 提交信息用 Conventional Commits：`<type>(<scope>): <subject>`，`type` ∈ `feat|fix|docs|test|refactor|chore|build`，`scope` 用 RFC 号或目录名。
   - `feat(rfc-001): ...`、`docs(process): ...`、`tests(rfc-003): ...`
 - 一个提交只做一件事。改写规格的提交和实现代码的提交分开。
+- **提交与推送**：当用户明确要求「提交」时，完成 `git commit` 后默认一并 `git push` 到当前分支对应的远端分支（除非用户明确说明「只本地提交不推送」）；评审 subagent 仍严格禁止 `git commit` 与 `git push`。
 
 ---
 
