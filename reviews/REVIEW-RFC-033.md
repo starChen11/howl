@@ -206,3 +206,144 @@ MOBILE_360: overflowX=0, theme=night, statusRect.h=139.97, rosterRect.h=56 (maxH
 ### 7. Summary
 
 RFC-033 完整落地了 9 位原创萌系角色 WebP 资源（全部合法 `RIFF/WEBP` 且远低于体积预算）、确定性零泄密洗牌、服务端 `seed` 元数据、主屏常驻 9 席位阵、魔导风 5 身份 `IdCard`、两步防误触 `TargetPicker`、警长定序预览、紧凑自曝胶囊、`TruthModal` 分阵营抽屉与声线包严格隔离，首页冷启动中位数 1.1s 表现优异且 `src/engine/` 零改动。但独立实测与变异探针检出 4 项阻塞：存活席位昵称被 `roster.css` 漏写选择器错误划删除线（B1）、`GalgameStage` 「逐字流式正文」与 `PRD`/`FEATURES`/`RFC-033` 口径冲突且未登记偏离（B2 / C-300）、可点击裸 `<div>` 违反 `A11Y-4`（B3）、以及 `TruthModal` Tab 焦点陷阱测试假绿（B4）。因此本次评审判定为 **`Changes requested`**。
+
+---
+
+## Round 2 -- 2026-12-21
+
+**评审模式**：全新上下文独立窄复核（未参与 RFC-033 实现或 Round 1 修复，仅依据仓库文件与实跑输出）
+**复核范围**：`7255464..453e17e` 修复的 4 项阻塞（B1、B2 / `C-300`、B3、B4）与非阻塞项 N1–N8（Round 1 已通过且未改动之 AC 不重审）
+**Product Type**（依据 `PRD.md`）：`game`（主）+ `web app`（交付形态）。适用检查与显式跳过项同 Round 1（无变化）。
+**总体风险等级**：**Low**
+**评审结论**：**Reviewed**（B1–B4 经双向验证全部 Closed；N1–N8 全部收口；零剩余阻塞，新增 2 项轻微非阻塞观察 `N-R2-1` / `N-R2-2`）
+
+---
+
+### 1. STEP 0 · 实跑输出（干净工作树 & 探针后复跑）
+
+环境：`C:\Users\10713\AppData\Local\Programs\nodejs`，Node `v22.24.0` / pnpm `10.33.0`。
+
+```text
+$ pnpm typecheck → TYPECHECK_EXIT=0
+$ pnpm lint → LINT_EXIT=0
+$ pnpm format:check → All matched files use Prettier code style! / FORMAT_EXIT=0
+$ pnpm build
+  dist/client/index.html                       0.49 kB │ gzip:  0.34 kB
+  dist/client/assets/index-VcBPsyTI.css       44.78 kB │ gzip:  8.70 kB
+  dist/client/assets/ReplayPage-DBSxQAB1.js   20.95 kB │ gzip:  6.87 kB
+  dist/client/assets/App-D66N1SEb.js         196.35 kB │ gzip: 56.70 kB
+  dist/client/assets/index-CCVvsd8i.js       231.97 kB │ gzip: 73.33 kB
+  dist/server/index.js                       358.15 kB │ gzip: 102.71 kB
+  BUILD_EXIT=0
+$ node scripts/verify-skills.mjs → OK：21 个固化技能与 lock 一致，Antigravity 桥接配置完整 (SKILLS_EXIT=0)
+$ node scripts/trace-check.mjs . → 71 requirements, 68 features, 90 rules, 34 RFCs · 0 failure(s), 15 warning(s) (TRACE_EXIT=0)
+$ git diff main --name-only -- src/engine → (empty)
+
+# 探针前全量基准
+$ pnpm exec vitest run --project client → 31 passed (31) · 283 passed (283) · CLIENT_EXIT=0
+$ pnpm exec vitest run --project unit tests/server tests/shared tests/engine tests/security → 110 passed (110) · 1109 passed (1109) · UNIT_FILTERED_EXIT=0
+$ pnpm exec vitest run --project meta tests/meta/build.test.ts → 1 passed (1) · 6 passed (6) · BUILD_META_EXIT=0
+$ pnpm test:perf → 3 passed (4.4s; AC-5 首屏冷启动 5 次中位数 1.1s ≤ 2000ms) · PERF_EXIT=0
+
+# 全部变异探针恢复且 git status --porcelain 为空后复跑
+$ pnpm build → REBUILD_EXIT=0
+$ pnpm exec vitest run --project client → 31 passed (31) · 283 passed (283)
+$ pnpm exec vitest run --project unit tests/server tests/shared tests/engine tests/security → 109/110（tests/server/channels.test.ts:240 并行动态 import 5000ms 超时；立即单跑 22/22 933ms 通过，CHANNELS_EXIT=0）
+$ pnpm exec vitest run --project meta tests/meta/build.test.ts → 1 passed (1) · 6 passed (6) · CLEAN_BUILD_META_EXIT=0
+$ pnpm test:perf → 3 passed (5.2s; AC-5 中位数 1.1s ≤ 2000ms) · CLEAN_PERF_EXIT=0
+$ E2E_PORT=4281 pnpm exec playwright test tests/e2e/game.spec.ts tests/e2e/browsers.spec.ts tests/e2e/voice.spec.ts tests/e2e/postmortem.spec.ts --project=chromium
+  24 passed (5.7m) · E2E_CHROMIUM_EXIT=0
+  含：RFC-033 AC-4 (37.4s)、AC-2 / AC-4 360×720 (37.7s)、AC-3 桌面菜单 (23.2s)、猎人出局 (31.4s)、postmortem (12.0s)、voice (25.0s)
+$ E2E_PORT=4282 pnpm exec playwright test tests/e2e/browsers.spec.ts --project=firefox
+  2 passed (45.5s) · E2E_FIREFOX_EXIT=0
+$ E2E_PORT=4283 pnpm exec playwright test tests/e2e/voice-tts.spec.ts --project=chromium
+  1 failed (19.1s) · E2E_VOICE_TTS_EXIT=1（实查 error-context.md：seqs>0 且第 1 条 50ms 静音 WAV 在 waitForTimeout(1000) 内播完并回到「上警表态」，致 stage 元素卸载超时，属既有 Windows 夹具时序基线，非本轮回归）
+$ git status --porcelain → (empty)
+```
+
+**独立 Chromium DOM / 样式实测探测**（`HOWL_FAKE_AI=1`，`/?seed=13`，首夜全员存活）：
+```text
+DESKTOP_1280: overflowX=0, theme=night, statusH=60.8, rosterH=114.6,
+  aliveCount=9, aliveDecosUnique=["none"], aliveColorsUnique=["rgb(247, 242, 255)"],
+  deadSimulatedDeco="line-through", statusHasMenuBtn=false, menuBtnCount=1,
+  menuBtnTop=437.8, menuBtnH=40.8, sepText="·"
+MOBILE_360: overflowX=0, theme=night, statusH=57.2 (Round 1 为 140.0, ≤84), rosterH=56 (≤72),
+  aliveCount=9, aliveDecosUnique=["none"], aliveColorsUnique=["rgb(247, 242, 255)"],
+  deadSimulatedDeco="line-through", statusHasMenuBtn=false, menuBtnCount=1,
+  menuBtnTop=135.2 (Round 1 为 218.0), menuBtnH=40.8, sepText="·"
+```
+
+**`unverified` 项**（同 Round 1 基线，本 RFC 无改动）：
+- WebKit（`browsers.spec.ts --project=webkit`）：本机未安装 WebKit；
+- 完整 `vitest run --project unit` / `--coverage` 门禁：受既有 Windows NTFS `tests/helpers/source-scan.test.ts:60` 影响（`src/engine/` 零改动）；
+- `tests/meta/voice-pack-import.test.ts`：本机未安装 `py` / `ffmpeg`；
+- `selfplay`：纯 UI/视觉 RFC 且 `src/engine/` 零改动，不适用（N/A）。
+
+---
+
+### 2. Round 1 阻塞项双向验证与非阻塞项复核
+
+| 编号 | 复现路径（正向） | 反向验证（变异探针） | 结论 |
+|---|---|---|---|
+| **B1**（`roster.css:132-135`） | 修复为 `.seat-card--dead .seat-card__nick`；Chromium 实测 9 席存活 `textDecorationLine` 均为 `"none"`、色彩为 `rgb(247, 242, 255)`，模拟添加 `.seat-card--dead` 后变为 `"line-through"`；`game.spec.ts` AC-4 通过 | `P-R2-B1` 还原为 `.seat-card__nick {` → `RFC-033 AC-4` **RED**（9 席存活全部报 `"line-through"`） | **Closed** |
+| **B2 / C-300**（`GalgameStage` 流式） | 按**方案②**正面实现（未降级 PRD/FEATURES 规格）：`App.tsx:267-270` 取 `stream.phase === 'speaking'` 传经 `GameStageColumn` → `VoiceStage` → `GalgameStage`；`GalgameStage.tsx:52-113` 展示立绘、名牌、`实时发言`、`aria-live="polite"` 流式正文与闪烁光标、`自动/手动推进` 与 `静音` 控件；`GameStageColumn.tsx:63-69` 过滤 `LIVE_STREAM_LINE_ID` 防重复且静音回落 `SpeechFeed`；`RFC-033 §6.1 D-6` 已登记 | `P-R2-B2a` / `P-R2-B2b` / `P-R2-B2c` 分别切断舞台分支、去重开关、`App` 接线 → `galgame-stage.test.tsx` **3/3 RED** | **Closed** |
+| **B3**（`GalgameStage.tsx:162-228`） | `.galgame-stage__surface` 改用原生语义 `<button type="button">`（`CharacterPortrait` 同步改为 phrasing `<span>`），`onKeyDown` 对 `Enter`/`Space` 调 `preventDefault()` 防双击、对 `Escape` 调 `stopPropagation()` 保 `RFC-032 AC-8`；零交互控件嵌套（`A11Y-4`） | `P-R2-B3` / `P-R2-B3-full` 还原为 `<div tabIndex={0}>` → `galgame-stage.test.tsx` **RED**（`expected 'DIV' to be 'BUTTON'`） | **Closed** |
+| **B4**（`truth-modal.test.tsx:100-113`） | 补多步 Tab 与 `Shift+Tab` 回绕断言，均锁定焦点停留在 `dialog` 内 `closeBtn` 上 | `P-R2-B4`（同 Round 1 P17：`if (true) return;`）与 `P-R2-B4-shift`（`leavingBackward = false`）→ `truth-modal.test.tsx` **均 RED**（`expected false to be true`） | **Closed** |
+| **N1**（`a11y.test.tsx:189-224`） | 直接解析 `characters.css` 与 `roster.ts` 校验 18 组双态应援色一致性与三层底色 ≥ 4.5:1 | `P-R2-N1`（同 P14：`char-01` 白天改 `#ffffff`）→ `a11y.test.tsx` **RED**（`'#ffffff'` vs `'#b82864'`） | **Closed** |
+| **N2**（`characters.test.tsx:87-102`） | 实读字节校验 `RIFF` + `WEBP` 魔数头 | `P-R2-N2`（同 P15：覆写前 12 字节为 `XXXX...YYYY`）→ `characters.test.tsx` **RED**（`'XXXX'` vs `'RIFF'`） | **Closed** |
+| **N3**（`voice-stage.test.tsx:156-192`） | 假时钟推进两个 5s 周期断言 `playing` 心跳 1 → 2 → 3 | `P-R2-N3`（同 P16：`5_000` → `50_000`）→ `voice-stage.test.tsx` **RED**（`expected 1 to be 2`） | **Closed** |
+| **N4**（`layout.css` 顶栏与死样式） | 清理 `.status__menu-btn`；360×720 实测 `StatusBar` 高 **57.2px**（≤ 84px，较 Round 1 的 140.0px 释放 82.8px），全页仅 1 个「菜单（ESC）」按钮（`D-7`） | `game.spec.ts:155` 直接断言 `statusHeight <= 84`（实跑通过） | **Closed** |
+| **N5**（`game.spec.ts:154`） | `rosterHeight` 阈值收紧为 `<= 72` | 实测 `56px ≤ 72px`，e2e 通过 | **Closed** |
+| **N6**（文档同步） | `RFC-012:27,29` 与 `TEST-STRATEGY.md:940-957`（注明 filtered `unit` 范围）已核对一致 | — | **Closed** |
+| **N7**（昵称细节） | `SeatRoster` 已补字面 `·`（实测 `sepText: "·"`）；`SpeechFeed` 狼聊行已补角色昵称（顺序微瑕见 `N-R2-2`） | — | **Closed** |
+| **N8**（样式与稳定性） | `idcard.css` 改 `.idcard__facts--cards` 移除 `-18px` 负边距；`stage.css` 移除外层留白 `cursor: pointer`；`猎人出局` 放宽至 `90_000` 并在 24 项串行回归中 31.4s 一次通过 | — | **Closed** |
+
+---
+
+### 3. 变异探针汇总（`REVIEW-PROMPT.md` §5）
+
+全部 11 项探针均断言目标文本/字节唯一命中并确认写入；结束后按原始字节还原并校验 SHA-256 一致，`git status --porcelain` 为空。
+
+| ID | 目标文件与变异 | 定向测试 | 结果 |
+|---|---|---|---|
+| `P-R2-B1` | `src/client/styles/roster.css`：`.seat-card--dead .seat-card__nick {` → `.seat-card__nick {` | `game.spec.ts -g "RFC-033 AC-4"` | **RED** (1 failed) |
+| `P-R2-B2a` | `src/client/components/GalgameStage.tsx`：禁用 `liveStream` 分支 | `galgame-stage.test.tsx` | **RED** (1/3 failed) |
+| `P-R2-B2b` | `src/client/components/GameStageColumn.tsx`：`stageHasLiveStream = false` | `galgame-stage.test.tsx` | **RED** (1/3 failed) |
+| `P-R2-B2c` | `src/client/App.tsx`：`liveStream={null}` | `galgame-stage.test.tsx` | **RED** (1/3 failed) |
+| `P-R2-B3` | `src/client/components/GalgameStage.tsx`：`<button type="button"` → `<div`（未改闭合标签） | `galgame-stage.test.tsx` | **RED** (parse fail) |
+| `P-R2-B3-full` | `src/client/components/GalgameStage.tsx`：完整还原为 `<div tabIndex={0}>...</div>` | `galgame-stage.test.tsx` | **RED** (`'DIV'` vs `'BUTTON'`) |
+| `P-R2-B4` | `src/client/components/TruthModal.tsx`：`if (event.key !== 'Tab') return;` → `if (true) return;` | `truth-modal.test.tsx` | **RED** (1/1 failed) |
+| `P-R2-B4-shift` | `src/client/components/TruthModal.tsx`：`leavingBackward = false` | `truth-modal.test.tsx` | **RED** (1/1 failed) |
+| `P-R2-N1` | `src/client/styles/characters.css`：`char-01` 白天应援色 → `#ffffff` | `a11y.test.tsx` | **RED** (1/14 failed) |
+| `P-R2-N2` | `public/characters/avatar-01.webp`：覆写前 12 字节 `XXXX...YYYY` | `characters.test.tsx` | **RED** (1/7 failed) |
+| `P-R2-N3` | `src/client/components/VoiceStage.tsx`：心跳间隔 `5_000` → `50_000` | `voice-stage.test.tsx` | **RED** (1/14 failed) |
+
+---
+
+### 4. 五维度结论（仅覆盖 Round 1 修复范围）
+
+- **1. RFC ADHERENCE**: **PASS** — B1、B2/`C-300`（按方案②完整补齐 SSE 流式舞台与去重并登记 `D-6`）、N4–N7 全部对齐规格。
+- **2. RULES COMPLIANCE**: **PASS** — B3 消除 `A11Y-4` 违规；`D-6` / `D-7` 遵守 `DOC-1`；`howl-caret` 受 `global.css` 的 `prefers-reduced-motion` 全局约束覆盖；`src/engine/` 零改动（`ARCH-1`）。
+- **3. SECURITY**: **N/A**（本轮 diff 未涉及鉴权、密钥、投影、声线包隔离或 `seed` 逻辑，Round 1 已 PASS）。
+- **4. PERFORMANCE**: **PASS** — 干净复跑 `pnpm test:perf` 3/3，首页冷启动中位数 `1.1s ≤ 2.0s`；移动端 `StatusBar` 高度降至 `57.2px`。
+- **5. MAINTAINABILITY**: **PASS** — Round 1 全部 4 处测试盲区（B4 / P14–P16）均补齐有效断言并实证打红，死样式 `.status__menu-btn` 与负外边距已清理；仅剩两处轻微非阻塞观察见下。
+
+---
+
+### 5. Blocking Issues
+
+无。
+
+---
+
+### 6. Improvement Suggestions（非阻塞）
+
+- **N-R2-1 (`tests/e2e/game.spec.ts:144-147`)**：`seed=13` 首夜全员存活时 `deadNickDecorations` 为 `[]`，`.every()` 属空真通过。后续如扩展该测试，可在有出局席位的夹具/单测中直接锁定 `.seat-card--dead .seat-card__nick` 的 `line-through`（当前已由 `roster.css:132-135` 源码及 Chromium 模拟切换 class 验证）。
+- **N-R2-2 (`src/client/components/SpeechFeed.tsx:162-176`)**：狼队讨论 tab 当前将装饰昵称渲染在 `${line.seat} 号：` 之前（呈现为 `桃奈 3 号：…`），与其余位置 `3号 · 桃奈` 语序略有差异，可顺手统一。
+- **文档顺带注记**：`RFC-033 §6.4` 记录 Chromium 23/24（修级联后定跑 3/3）；本轮干净全量实跑为 **24/24（5.7m）** 全绿，无需回改。另 `FEATURES.md` 中 `F67` 状态可由后续流程按需同步。
+
+---
+
+### 7. Summary
+
+`7255464..453e17e` 完整且高质量地修复了 Round 1 的全部 4 项阻塞（B1–B4，含 `C-300` 按方案②正面落地 SSE 逐字流式舞台）及全部 8 项非阻塞建议（N1–N8）。11 个反向变异探针全部按预期打红并按 SHA-256 完整还原；探针后干净工作树复跑 `client`（283/283）、`unit`（过滤 1109/1109 + `channels.test.ts` 单跑 22/22）、`meta/build`（6/6）、`test:perf`（3/3，中位数 1.1s）、Chromium e2e（24/24）与 Firefox e2e（2/2）全绿，`voice-tts.spec.ts` 实查确认仍属既有 Windows 夹具时序基线。判定 RFC-033 为 **`Reviewed`**，`C-300` 关闭。
