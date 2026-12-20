@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// 校验 .dsh/skills/ 下的固化技能是否与 docs/process/SKILLS.lock.json 一致。
+// 校验 .dsh/skills/ 下的固化技能是否与 docs/process/SKILLS.lock.json 一致，
+// 并校验 Antigravity 桥接配置（.agents/skills.json 与 .agents/plugins/howl-workflow/）。
 //
 //   node scripts/verify-skills.mjs            校验，不一致时退出码 1
 //   node scripts/verify-skills.mjs --update   按当前技能内容重写 lock
@@ -108,6 +109,73 @@ if (!existsSync(lockPath)) {
   process.exit(2);
 }
 
+/** 校验 Antigravity 工作区桥接配置（只读，不改动 SKILLS.lock.json）。 */
+function verifyAntigravityBridge() {
+  const issues = [];
+  const skillsJsonPath = join(root, '.agents', 'skills.json');
+  if (!existsSync(skillsJsonPath)) {
+    issues.push('.agents/skills.json: 文件缺失');
+  } else {
+    try {
+      const cfg = JSON.parse(readFileSync(skillsJsonPath, 'utf8'));
+      const entries = Array.isArray(cfg?.entries) ? cfg.entries : [];
+      const mountsDsh = entries.some(
+        (entry) => entry && typeof entry === 'object' && entry.path === '.dsh/skills',
+      );
+      if (!mountsDsh) {
+        issues.push('.agents/skills.json: entries 缺少 path ".dsh/skills"');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      issues.push(`.agents/skills.json: JSON 解析失败（${msg}）`);
+    }
+  }
+
+  const pluginJsonPath = join(root, '.agents', 'plugins', 'howl-workflow', 'plugin.json');
+  if (!existsSync(pluginJsonPath)) {
+    issues.push('.agents/plugins/howl-workflow/plugin.json: 文件缺失');
+  } else {
+    try {
+      const manifest = JSON.parse(readFileSync(pluginJsonPath, 'utf8'));
+      if (manifest?.name !== 'howl-workflow') {
+        issues.push(
+          `.agents/plugins/howl-workflow/plugin.json: name 应为 "howl-workflow"，当前为 ${JSON.stringify(manifest?.name)}`,
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      issues.push(`.agents/plugins/howl-workflow/plugin.json: JSON 解析失败（${msg}）`);
+    }
+  }
+
+  const agentPath = join(root, '.agents', 'plugins', 'howl-workflow', 'agents', 'rfc-reviewer.md');
+  if (!existsSync(agentPath)) {
+    issues.push('.agents/plugins/howl-workflow/agents/rfc-reviewer.md: 文件缺失');
+  } else {
+    const text = readFileSync(agentPath, 'utf8');
+    const fmMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fmMatch) {
+      issues.push('.agents/plugins/howl-workflow/agents/rfc-reviewer.md: 缺少 YAML frontmatter');
+    } else {
+      const fm = fmMatch[1];
+      if (!/^name:\s*rfc-reviewer\s*$/m.test(fm)) {
+        issues.push('rfc-reviewer.md: frontmatter 缺少 name: rfc-reviewer');
+      }
+      if (!/^subagent:\s*true\s*$/m.test(fm)) {
+        issues.push('rfc-reviewer.md: frontmatter 缺少 subagent: true');
+      }
+      if (!/^mainAgent:\s*false\s*$/m.test(fm)) {
+        issues.push('rfc-reviewer.md: frontmatter 缺少 mainAgent: false');
+      }
+      if (!/^tools:\s*\[.+\]\s*$/m.test(fm)) {
+        issues.push('rfc-reviewer.md: frontmatter 缺少 tools 列表');
+      }
+    }
+  }
+
+  return issues;
+}
+
 const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
 const findings = [...problems];
 
@@ -136,11 +204,14 @@ for (const name of Object.keys(lock.skills ?? {})) {
   if (!(name in skills)) findings.push(`${name}: lock 中有，但 .dsh/skills/ 下不存在`);
 }
 
+const bridgeFindings = verifyAntigravityBridge();
+findings.push(...bridgeFindings);
+
 if (findings.length) {
-  console.error(`固化技能与 lock 不一致（${findings.length} 项）：`);
+  console.error(`固化技能或 Antigravity 桥接校验失败（${findings.length} 项）：`);
   for (const f of findings) console.error('  - ' + f);
   console.error('\n技能正文不许在项目里改。确需升级：改完运行 --update 并在同一个提交里说明来源。');
   process.exit(1);
 }
 
-console.log(`OK：${count} 个固化技能与 lock 一致`);
+console.log(`OK：${count} 个固化技能与 lock 一致，Antigravity 桥接配置完整`);

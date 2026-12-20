@@ -8,7 +8,7 @@
 
 ## 1. 适用对象
 
-所有在本仓库工作的 agent 和成员——不论用什么模型、在 macOS 还是 Windows 上。目标是**换个人、换个会话、换台机器，产出同样的东西**。
+所有在本仓库工作的 agent 和成员——不论用 **Antigravity** 还是 **DSH**、不论用什么模型、在 macOS 还是 Windows 上。目标是**换个人、换个工具、换个会话、换台机器，产出同样的东西**。
 
 不追求：让流程跑得更快、允许"这次先跳过"。
 
@@ -22,19 +22,21 @@
 |------|------|
 | 用户（人） | 提供需求、拍板取舍、批准计划、接收评审结论 |
 | 实现会话 | 跑阶段 1–7，写文档与代码 |
-| 评审会话 | 只跑阶段 8，**必须是没写过该 RFC 代码的新上下文**：实现会话起的 `subagent`（全新上下文，**不是** `fork`）。用户不再手动开新会话 |
+| 评审会话 | 只跑阶段 8，**必须是没写过该 RFC 代码的新上下文**：实现会话起的评审 subagent（全新上下文，**不是** `fork`）。**Antigravity** 用 `invoke_subagent`（`TypeName: "rfc-reviewer"` 或执行阶段的 `"self"`，禁止 `research`）；**DSH** 用 `subagent`（`reasoning_effort: max`）。用户不再手动开新会话 |
 
 没有人可以既实现又评审同一个 RFC。这一条是流程里唯一无法用文档状态自动兜底的约束。
 
-**为什么是 subagent**：它能自己开、且不继承实现者的对话——「干净上下文」这个目的达到了，人也不用每轮手开一次会话。代价是它与实现者同模型（当前仓库只有一个可用模型），所以评审固定跑 `reasoning_effort: max`，并靠「双向验证」这种机械证据补上判断力的缺口。详见 [`REVIEW-PROMPT.md`](REVIEW-PROMPT.md) §8。
+**为什么是 subagent**：它能自己开、且不继承实现者的对话——「干净上下文」这个目的达到了，人也不用每轮手开一次会话。**Antigravity** 可在调用时显式选用更强或与实现者不同的模型档（如 `Model: "pro"` 或用户指定模型）；**DSH** 当前仅单模型时固定跑 `reasoning_effort: max`。无论是否同模型，都靠「双向验证」这种机械证据补上判断力的缺口。详见 [`REVIEW-PROMPT.md`](REVIEW-PROMPT.md) §8。
 
-**怎么起、要等多久、拿到结论后怎么验证**：见 [`SUBAGENT-REVIEW.md`](SUBAGENT-REVIEW.md)。提示词只需两行（斜杠命令 + 项目约定），不要去复述技能正文——subagent 能看到技能目录与 `AGENTS.md`。
+**怎么起、怎么等、拿到结论后怎么验证**：见 [`SUBAGENT-REVIEW.md`](SUBAGENT-REVIEW.md)。提示词只需两行（技能指针 + 项目约定），不要去复述技能正文——subagent 能看到技能目录与 `AGENTS.md`。
 
 ---
 
 ## 3. 阶段总表
 
-| # | 阶段 | 命令 | 产物 | 进入条件 | 退出条件 |
+> 下表「命令 / 技能」列的 `/xxx` 是流程标识：在 **DSH** 中可直接作为斜杠命令调用；在 **Antigravity** 中请从 `<skills>` 按裸名匹配，并用 `read_file` 加载对应 `SKILL.md`。
+
+| # | 阶段 | 命令 / 技能 | 产物 | 进入条件 | 退出条件 |
 |---|------|------|------|----------|----------|
 | 1 | 产品需求 | `/create-prd` | `PRD.md` | 无 | 用户确认 PRD 内容与 Open Questions |
 | 2 | 需求校验 | `/verify-prd` | `PRD.md`(改) + `PRD-REVIEW.md` | `PRD.md` | 所有 High-impact 缺口已关闭或标 `(assumption)` |
@@ -104,7 +106,7 @@ RFC 文件命名 `RFCs/RFC-001-Short-Title.md`，标题下四行固定格式（�
 
 两个阶段，中间有一道用户批准：
 
-1. **计划**（不写代码）：核对前置状态 → 分析影响面 → 列出要改的文件、决策与取舍 → **把该 RFC 里所有 `(assumption)`、依赖的 PRD 未决问题、`## Open conflicts` 里相关条目逐条请用户确认** → 等批准。
+1. **计划**（不写代码）：核对前置状态 → 分析影响面 → 列出要改的文件、决策与取舍 → **把该 RFC 里所有 `(assumption)`、依赖的 PRD 未决问题、`## Open conflicts` 里相关条目逐条请用户确认** → 等批准。**在 Antigravity Plan Mode 下，直接向用户展示计划并停下来等待批准，不得在未获批准前调用 `exit_plan_mode`。**
 2. **实现**：开始写代码时把状态置 `In progress`；按批准的方案做；所有偏离 RFC 或计划的地方写进 RFC 末尾的 `## Implementation Notes`（改了什么、为什么、用户是否同意）；结束时给出 Files changed 与提交列表。
 
 约束：
@@ -114,7 +116,7 @@ RFC 文件命名 `RFCs/RFC-001-Short-Title.md`，标题下四行固定格式（�
 
 ### 阶段 8 · `/review-rfc <id>`
 
-- **新上下文**，只凭仓库文件：实现会话起一个 `subagent`（`subagent`，非 `fork`；`reasoning_effort: max`）。当前会话写过这个 RFC 的代码就必须停下。
+- **新上下文**，只凭仓库文件：实现会话起一个**全新上下文**的评审 subagent（**不是** `fork`）。**Antigravity** 用 `invoke_subagent`（`TypeName: "rfc-reviewer"` 或执行阶段的 `"self"`，禁止 `research`，响应式唤醒，禁止轮询）；**DSH** 用 `subagent`（`reasoning_effort: max`）。当前会话写过这个 RFC 的代码就必须停下。
 - 评审输入是 [`REVIEW-PROMPT.md`](REVIEW-PROMPT.md)——它只写流程要求，不含技术线索。
 - 先跑构建、类型检查、测试，贴真实输出。必须执行的命令在阶段 4 的 `RULES.md` 里定义（脚本名、包管理器），评审照抄。
 - 逐条验收标准判断"有没有一个测试会在行为退化时失败"，而不是"测试全绿"。
@@ -123,7 +125,7 @@ RFC 文件命名 `RFCs/RFC-001-Short-Title.md`，标题下四行固定格式（�
 
 ### 阶段 9 · `/manage-changes`
 
-- 先**只写评估**，每条变更标 `Decision: pending`，等用户逐条接受/拒绝。评估前不动任何其他产物。
+- 先**只写评估**，每条变更标 `Decision: pending`，等用户逐条接受/拒绝。评估前不动任何其他产物。在 **Antigravity** 中写完评估后直接停下来等用户拍板，禁止自动进入修改阶段。
 - 评估要查：是否违反 `RULES.md`（引规则 ID）、是否推翻 PRD 的 Decisions 或历史 change request。
 - 接受后，**在同一个提交里**改完所有受影响产物：PRD、FEATURES、RULES、RFCS、相关 RFC、TEST-STRATEGY、代码。
 - 验收标准变了的 RFC，若已 `Implemented`/`Reviewed`，状态改 `Spec changed` 并在 `## Implementation Notes` 说明改了什么——否则 RFCS.md 会显示"已评审的代码对应一个已不存在的规格"。
@@ -161,7 +163,7 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 2. 该阶段的"退出条件"由文档本身可验证（不是"我问过了"）。
 3. `RFCS.md` 状态与实际一致。
 4. 引用的 ID（F / ARCH / SEC / RFC）都存在且指向正确的东西——**引用一个有效但错误的 ID 是最危险的情况**，不会报错，只会误导。
-5. 改了 `.dsh/skills/` 或流程文档时，`node scripts/verify-skills.mjs` 通过。
+5. 改了 `.dsh/skills/`、`.agents/` 或流程文档时，`node scripts/verify-skills.mjs` 通过。
 6. 没有在聊天里做决定却忘了写进文件——评审者只看文件。
 
 ---
@@ -180,16 +182,16 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 
 | | macOS | Windows |
 |---|---|---|
-| Shell 工具 | `bash` | `pwsh` |
-| Python | `python3` | `py -3`（无则 `python`） |
+| Shell 工具 | `bash` | **Windows PowerShell 5.1**（Antigravity `run_command`：禁用 `&&`/`||`，用 `;` + `$LASTEXITCODE`）/ `pwsh`（DSH） |
+| 追踪校验 | `node scripts/trace-check.mjs .` | `node scripts/trace-check.mjs .`（优先，零 Python 依赖；原 `.py` 仍可用 `python3` / `py -3`） |
 | Node | `node` | `node` |
 | 换行 | LF | LF（`.gitattributes` 强制） |
 
 规则：
 
 1. **流程门禁不依赖脚本。** 允许写代码、允许合并这类判断只由文档状态决定。
-2. 技能自带的 `.sh` 帮助脚本（`executing-plans/scripts/*`、`subagent-driven-development/scripts/*`、`brainstorming/scripts/*`、`systematic-debugging/find-polluter.sh`）是 POSIX bash。Windows 上用 Git for Windows 的 `bash` 跑；没有就按对应 `SKILL.md` 手工等价执行。
-3. Python 脚本（各技能自带的 `trace-check.py`）在 Windows 上用 `py -3` 调用。
+2. 技能自带的 `.sh` 帮助脚本（`executing-plans/scripts/*`、`subagent-driven-development/scripts/*`、`brainstorming/scripts/*`、`systematic-debugging/find-polluter.sh`）是 POSIX bash。Windows 上用 `& "C:\Program Files\Git\bin\bash.exe" <script>` 跑；没有就按对应 `SKILL.md` 手工等价执行。
+3. 可追踪性校验优先用 `node scripts/trace-check.mjs .`（macOS / Windows 同一条命令，无需 Python）；若直接跑各技能自带的 `trace-check.py`，在 Windows 上用 `py -3`（无则 `python`）调用。
 4. 新增工具优先 Node：`node scripts/xxx.mjs`，两平台命令完全相同。
 5. 别提交 CRLF 文件；也别在无提示的情况下改 `.gitattributes`。
 
@@ -199,7 +201,7 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 
 ### 固化清单
 
-21 个技能已 vendor 到 `.dsh/skills/`，DSH 以项目级（rank 100）加载，压过个人安装的同名技能。
+21 个技能已 vendor 到 `.dsh/skills/`（唯一只读源）：DSH 以项目级（rank 100）加载，压过个人安装的同名技能；**Antigravity** 通过 [`.agents/skills.json`](../../.agents/skills.json) 自动发现并挂载同一目录（零重复拷贝），并在 [`.agents/plugins/howl-workflow/`](../../.agents/plugins/howl-workflow/plugin.json) 注册专用的 `rfc-reviewer` 评审 subagent。
 
 | 域 | 技能 |
 |----|------|
@@ -224,11 +226,11 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 ### 校验
 
 ```
-node scripts/verify-skills.mjs          # 不一致时退出码 1，逐条列出被改/缺失/多余的文件
-node scripts/verify-skills.mjs --update # 有意变更后重写 lock
+node scripts/verify-skills.mjs          # 校验 SKILLS.lock.json 与 .agents/ 桥接配置，不一致时退出码 1
+node scripts/verify-skills.mjs --update # 有意变更 .dsh/skills/ 后重写 lock
 ```
 
-建议在每个改动了 `.dsh/skills/` 或 `docs/process/` 的提交前跑一次。
+建议在每个改动了 `.dsh/skills/`、`.agents/` 或 `docs/process/` 的提交前跑一次。
 
 ---
 

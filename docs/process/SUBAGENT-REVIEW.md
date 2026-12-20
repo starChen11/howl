@@ -1,81 +1,76 @@
 # 用 subagent 跑评审：调用方式与等待策略
 
-> 本文件记录**怎么起一次评审**、**要等多久**、**拿到结论后怎么验证**。
+> 本文件记录**怎么起一次评审**、**怎么等待**、**拿到结论后怎么验证**（Antigravity 优先，兼容 DSH）。
 > 评审的**输入规范**在 [`REVIEW-PROMPT.md`](REVIEW-PROMPT.md)；本文件只管**调用**。
-> 实测数据来自 2026-11-18 的第一次真实使用（RFC-004 Round 1）。
+> 实测基线数据来自 2026-11-18 的第一次真实使用（RFC-004 Round 1）。
 
 ---
 
 ## 1. 提示词：两行就够
 
-subagent **不是**空白上下文：它能看到技能目录（`.dsh/skills/`，含 `review-rfc`）与
-`AGENTS.md`（自动注入）。所以不需要在提示词里复述流程、约束或交付物——那是**重复**，
-而且一旦与 `SKILL.md` 不一致，评审者就不知道该听谁的。
+subagent **不是**空白上下文：它能看到项目技能（Antigravity 经 `.agents/skills.json` 挂载、DSH 原生加载 `.dsh/skills/`，均含 `review-rfc`）与 `AGENTS.md`（自动注入）。所以不需要在提示词里复述流程、约束或交付物——那是**重复**，而且一旦与 `SKILL.md` 不一致，评审者就不知道该听谁的。
 
-**标准写法**（实测有效）：
+**标准写法**（Antigravity 与 DSH 通用）：
 
-```
-按 /review-rfc 004 执行（Round N）。
+```text
+按 review-rfc 技能评审 RFC-004（Round N），先读 .dsh/skills/review-rfc/SKILL.md 与 docs/process/REVIEW-PROMPT.md。
 不要 git commit；变异探针改过的代码必须恢复。
 ```
 
-- 第一行：**指针**。斜杠命令 = 技能名 + 参数，subagent 会自己加载对应 `SKILL.md`。
+- 第一行：**指针**。指明目标 RFC、轮次以及入口文件（兼容不识别 `/review-rfc` 斜杠命令的运行时）。
 - 第二行：**项目约定**，技能正文里没有的两条（评审者不提交、探针必须回滚）。
 
 ### 只有这些情况才加内容
 
 | 情况 | 加什么 | 为什么 |
 |---|---|---|
-| 要指定模型/推理强度 | 见 §5 的参数写法 | 不是提示词能表达的 |
+| 要指定模型/推理强度 | 见 §2（Antigravity）或 §5（DSH）的参数写法 | 不是提示词能表达的 |
 | 上一轮有**未关闭的阻塞项** | 一行：「Round N-1 的 B1/B2 必须复核，不要重查已关闭项」 | 技能是按单轮写的，跨轮次的重点需要点名 |
 | 目标不是标准评审（例如只查某个面向） | 一句话说明范围 | 技能默认全覆盖 |
 
-**不要**把 `REVIEW-PROMPT.md` 的内容抄进提示词——评审者会自己读它（技能正文指向它）。
+**不要**把 `REVIEW-PROMPT.md` 的内容抄进提示词——评审者会自己读它（技能正文与 `rfc-reviewer.md` 都指向它）。
 
-### 反例（我第一版就是这么写的，不要学）
+### 反例（不要学）
 
-- ❌ 「先读 docs/process/REVIEW-PROMPT.md …再读 AGENTS.md …」→ 技能自己会做
 - ❌ 逐条列出「必须做的四件事」→ 与技能正文重复，且容易漂移
-- ❌ 复述「只改文档、不改 src」→ 技能与 AGENTS.md 都有
+- ❌ 复述「只改文档、不改 src」→ 技能与 `AGENTS.md` 都有
 
 ---
 
-## 2. 等待：**不要用 10 分钟当上限**
+## 2. Antigravity 调用与等待（推荐）
 
-| 任务 | 实测耗时 |
-|---|---|
-| 完整评审（六条门禁 + 10 条变异探针 + fuzz + 读代码） | **约 20 分钟** |
-| 只读小探针（读几个文件、回答两三个问题） | **1–3 分钟** |
+本仓库通过 [`.agents/plugins/howl-workflow/agents/rfc-reviewer.md`](../../.agents/plugins/howl-workflow/agents/rfc-reviewer.md) 提供了专用评审 subagent（具备读写与命令执行权限，禁止 `git commit`）。
 
-我第一次按 10 分钟等，超时了——**超时不等于失败**，只是"还在跑"。
-
-### 推荐节奏
-
-```
-起 subagent
-  → wait_agent(900000)          # 15 分钟，覆盖绝大多数完整评审
-     ├─ timedOut: false → 拿结果
-     └─ timedOut: true  → 再 wait_agent(900000)，最多三轮
+```text
+invoke_subagent({
+  TypeName: "rfc-reviewer",       // 插件不可用时，仅在执行阶段退回 "self"；禁止使用只读 "research"
+  Role: "RFC-004 Round 2 Reviewer",
+  Model: "pro",                   // 有条件时优先选更强或不同模型；否则用 "inherit" 或用户指定模型
+  Workspace: "inherit",
+  Prompt: "按 review-rfc 技能评审 RFC-004（Round 2），先读 .dsh/skills/review-rfc/SKILL.md 与 docs/process/REVIEW-PROMPT.md。\n不要 git commit；变异探针改过的代码必须恢复。"
+})
 ```
 
-- **不要** kill 掉重开：kill 会丢弃已完成的探针，而且新起的 subagent 不知道前一个做到哪。
-- 想在等待期间判断它是否还活着，用**只读**信号：`git status --porcelain`（探针期间会有改动）、
-  `reviews/REVIEW-RFC-<id>.md` 是否出现。**不要**为了"看看进度"去改文件——会与它冲突。
+### 响应式等待（禁止轮询）
+
+- 调用 `invoke_subagent` 后，**结束本轮工具调用，等待系统自动唤醒**。
+- **不要**循环轮询状态，**不要**调 `wait_agent`（那是 DSH 专属工具），**不要**用 shell `sleep` 等待。
+- **不要**在评审中途 kill 重开：kill 会丢弃已完成的探针，而且新起的 subagent 不知道前一个做到哪。
+- 收到评审结论后，如果某条 finding 缺少证据，用 `send_message` 发给同一个评审 `conversationId` 追问，不要另起新评审。
+- 仅在需要确认存活状态时调 `manage_subagents(Action="list")`，或用只读命令 `git status --porcelain` 查看是否在跑探针。
 
 ---
 
 ## 3. 拿到结论后：先验证据，再动手
 
-评审者的结论是**待核实的输入**，不是终审。按 §4 的顺序抽查：
+评审者的结论是**待核实的输入**，不是终审。按顺序抽查：
 
 1. **门禁输出**是不是它自己跑的（贴了真实输出 vs 只说"全绿"）；
 2. **阻塞项能不能复现**：自己跑一遍它给的复现路径（RFC-004 的 C-31 我就是这么确认的）；
 3. **探针结果是否双向**：它说"改回去会红"，至少挑一条自己试；
 4. **它自己承认的"没验证"部分**——那些地方要当作未验证，而不是"应该没问题"。
 
-第一次使用（RFC-004 Round 1）的实际表现，可作参考基线：六条门禁实跑、10 条探针
-（其中 3 条**不红**并如实报告）、200 种子 fuzz、两个只读探针；找到 2 个不在 AC 覆盖面
-上的阻塞项，其中一个是实现者自己漏掉的信息泄漏。
+第一次使用（RFC-004 Round 1）的实际表现，可作参考基线：六条门禁实跑、10 条探针（其中 3 条**不红**并如实报告）、200 种子 fuzz、两个只读探针；找到 2 个不在 AC 覆盖面上的阻塞项，其中一个是实现者自己漏掉的信息泄漏。
 
 ---
 
@@ -83,14 +78,18 @@ subagent **不是**空白上下文：它能看到技能目录（`.dsh/skills/`�
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 直接传 `reasoning_effort` 报错「requires both `provider` and `model`」 | 该字段不能单独使用 | 三个一起传：`provider` + `model` + `reasoning_effort`（见 §5） |
-| 评审者不加载技能，自己发明评审流程 | 提示词没给指针 | 用 §1 的标准写法；它看到斜杠命令会去找技能 |
+| Antigravity 里评审者无法跑测试或改探针 | 误用了只读的 `TypeName: "research"`，或在未退出 Plan Mode 时误用 `"self"` | 改用 `TypeName: "rfc-reviewer"`（插件 `.agents/plugins/howl-workflow/`），或确保处于可执行阶段再用 `"self"` |
+| Antigravity 里卡在轮询或提前 kill 掉评审 | 沿用了 DSH 的 `wait_agent` 思维或 10 分钟超时强杀 | 改为响应式唤醒（完整评审实测约 20 分钟），结束后再校验 |
+| DSH 里直接传 `reasoning_effort` 报错「requires both `provider` and `model`」 | 该字段不能单独使用 | 三个一起传：`provider` + `model` + `reasoning_effort`（见 §5） |
+| 评审者不加载技能，自己发明评审流程 | 提示词没给明确入口 | 用 §1 的标准写法，显式写出 `.dsh/skills/review-rfc/SKILL.md` 与 `docs/process/REVIEW-PROMPT.md` |
 | 它在 `git status` 里留下探针改动 | 忘了回滚 | 提示词第二行就是这条约定；拿到结论后先看 `git status` |
 | 结论全是"通过"，没有一条 finding | 可能没做探针 | 追问「你改了哪几处代码、哪条测试变红」；答不出就重跑 |
 
 ---
 
-## 5. 参数写法（本仓库当前只有一种模型）
+## 5. DSH 兼容写法（仅 DSH 环境）
+
+在 DSH 成员环境下，沿用原 `subagent` 调用与 `wait_agent` 等待节奏（完整评审实测约 20 分钟，单轮 `wait_agent(900000)` 最多三轮，超时不等于失败，不要 kill 重开）：
 
 ```ts
 subagent({
@@ -102,8 +101,7 @@ subagent({
 })
 ```
 
-`reasoning_effort` 与实现会话不同档，是这条流程**唯一**的独立性来源（同模型，见
-`REVIEW-PROMPT.md` §8.1 的已知局限）。将来接入第二个模型时，改用与实现者不同的那个。
+`reasoning_effort` 与实现会话不同档，是 DSH 单模型下这条流程的独立性来源（见 `REVIEW-PROMPT.md` §8.1）。
 
 ---
 

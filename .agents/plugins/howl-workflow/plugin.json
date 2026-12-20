@@ -1,0 +1,6 @@
+{
+  "name": "howl-workflow",
+  "displayName": "Howl Workflow",
+  "version": "1.0.0",
+  "description": "Independent fresh-context RFC reviewer subagent for the Howl development workflow."
+}

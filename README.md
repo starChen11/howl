@@ -31,8 +31,8 @@ pnpm test:e2e   # Playwright 端到端
 
 | 模式 | 启动方式 | 用的是什么 |
 |---|---|---|
-| **真实模型**（默认） | `cp .env.example .env`，填入 `DEEPSEEK_API_KEY`，再 `pnpm dev` | DeepSeek API，每个 AI 都在真推理；会产生费用 |
-| **脚本替身** | `HOWL_FAKE_AI=1 pnpm dev` | 固定台词与规则动作，不花钱，适合先看界面 |
+| **真实模型**（默认） | macOS/Linux：`cp .env.example .env`；Windows PowerShell：`Copy-Item .env.example .env`，填入 `DEEPSEEK_API_KEY`，再 `pnpm dev` | DeepSeek API，每个 AI 都在真推理；会产生费用 |
+| **脚本替身** | macOS/Linux：`HOWL_FAKE_AI=1 pnpm dev`；Windows PowerShell：`$env:HOWL_FAKE_AI='1'; pnpm dev` | 固定台词与规则动作，不花钱，适合先看界面 |
 
 `.env` 会在启动时自动读取（`dev` 与 `start` 都带 `--env-file-if-exists`）。
 没有 key 且没有开替身时，服务端会**直接退出并给出上面两种启动方式**，而不是起来后卡在对局中。
@@ -87,19 +87,35 @@ ls -lt logs/games | head
 tail -n 20 logs/games/<gameId>.jsonl
 ```
 
+Windows PowerShell 等价命令：
+
+```powershell
+Get-ChildItem logs/games | Sort-Object LastWriteTime -Descending | Select-Object -First 10
+Get-Content logs/games/<gameId>.jsonl -Tail 20
+```
+
 用 `HOWL_DIAGNOSTICS=0` 关闭，`HOWL_DIAGNOSTICS=1` 在测试环境强制开启。日志只落本地，不发送到网络，也不包含 API key。
 
 ## 怎么参与开发
 
-本项目由人和 AI agent 在 DeepSeek Harness（DSH）里协作完成，流程与工具已固定在仓库内，不依赖个人环境。
+本项目由人和 AI agent 协作完成，**同时兼容 Antigravity 与 DeepSeek Harness（DSH）**，流程与工具已固定在仓库内，不依赖个人环境。
 
 | 先读 | 内容 |
 |------|------|
 | [`AGENTS.md`](AGENTS.md) | 硬规则：阶段门禁、技能来源、跨平台约定（每个会话自动加载） |
 | [`docs/process/WORKFLOW.md`](docs/process/WORKFLOW.md) | 完整流程：9 个阶段、RFC 状态机、完成定义、技能治理 |
 | [`docs/process/SKILLS.lock.json`](docs/process/SKILLS.lock.json) | 21 个固化技能的版本与校验和 |
+| [`.agents/skills.json`](.agents/skills.json) | Antigravity 技能挂载配置（直接引用 `.dsh/skills/`，零重复拷贝） |
+| [`.agents/plugins/howl-workflow/plugin.json`](.agents/plugins/howl-workflow/plugin.json) | Antigravity 专用评审 subagent（`rfc-reviewer`） |
 
-用 DSH 打开本仓库后，`.dsh/skills/` 下的技能会自动生效并覆盖个人安装的同名技能，因此每个人跑的是同一套流程。
+用 **DSH** 打开本仓库后，`.dsh/skills/` 会自动生效并覆盖个人同名技能；用 **Antigravity** 打开本仓库后，`.agents/skills.json` 与 `.agents/plugins/howl-workflow/` 会自动挂载同一套 21 个技能与 `rfc-reviewer` 评审 subagent。
 
-随时查看全局进度：`/workflow-status`。
+常用校验与进度命令（macOS / Windows 通用，零 Python 依赖）：
+
+```bash
+node scripts/verify-skills.mjs     # 校验 21 个固化技能 lock 与 .agents/ 桥接配置
+node scripts/trace-check.mjs .     # 检查 PRD/FEATURES/RULES/RFC/review 可追踪性
+```
+
+随时查看全局进度：按 `workflow-status` 技能检查（DSH 中可跑 `/workflow-status`）。
 
