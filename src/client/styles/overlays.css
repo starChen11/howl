@@ -167,7 +167,7 @@
 .menu__tab--active {
   border-color: var(--accent);
   background-color: var(--accent-soft);
-  color: var(--accent);
+  color: var(--selected-fg);
 }
 
 .menu__body {

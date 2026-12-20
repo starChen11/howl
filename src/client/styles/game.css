@@ -178,7 +178,7 @@
 .feed__tab--active {
   border-color: var(--accent);
   background-color: var(--accent-soft);
-  color: var(--accent);
+  color: var(--selected-fg);
 }
 
 .feed__list {
@@ -259,7 +259,7 @@
   border-radius: 999px;
   background-color: var(--accent-soft);
   border: 1px solid var(--border);
-  color: var(--accent);
+  color: var(--selected-fg);
   font-size: 0.88rem;
   font-weight: 600;
   align-self: flex-start;
@@ -298,7 +298,7 @@
   border: 1px solid var(--accent);
   border-radius: 999px;
   background-color: var(--accent-soft);
-  color: var(--accent);
+  color: var(--selected-fg);
   font: inherit;
   font-size: 0.88rem;
   font-weight: 600;
@@ -352,7 +352,7 @@
 
 .voice-stage__idle-label {
   flex: none;
-  color: var(--accent);
+  color: var(--selected-fg);
   background-color: var(--accent-soft);
   border: 1px solid var(--border);
   border-radius: 999px;

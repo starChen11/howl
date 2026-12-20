@@ -141,7 +141,9 @@ export function SpeechFeed({
           </li>
         ))}
         {shown.length === 0 ? (
-          <li className="feed__empty">{tab === 'wolf' ? '狼队还没有讨论。' : '还没有人发言。'}</li>
+          <li className="feed__empty">
+            {effectiveTab === 'wolf' ? '狼队还没有讨论。' : '还没有人发言。'}
+          </li>
         ) : null}
       </ol>
       {thinkingSeat === null ? null : (

@@ -165,7 +165,7 @@
 .perspective__buttons [aria-pressed='true'] {
   border-color: var(--accent);
   background-color: var(--accent-soft);
-  color: var(--accent);
+  color: var(--selected-fg);
 }
 
 .thought {

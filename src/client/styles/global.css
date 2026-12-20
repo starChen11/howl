@@ -31,8 +31,9 @@
   --gold: #8c5a0c;
 
   /* 派生装饰变量 */
-  --accent-soft: rgb(188 47 103 / 12%);
-  --accent-soft-hover: rgb(188 47 103 / 18%);
+  --selected-fg: #9c1f52;
+  --accent-soft: rgb(188 47 103 / 10%);
+  --accent-soft-hover: rgb(188 47 103 / 15%);
   --accent-grad: linear-gradient(135deg, #cc3875, #b0255d);
   --btn-primary-fg: #ffffff;
   --bg-glow-1: rgb(255 182 213 / 36%);
@@ -60,8 +61,9 @@
   --danger: #ff879b;
   --gold: #f5c76b;
 
-  --accent-soft: rgb(255 143 184 / 16%);
-  --accent-soft-hover: rgb(255 143 184 / 24%);
+  --selected-fg: #ffd0e2;
+  --accent-soft: rgb(255 143 184 / 12%);
+  --accent-soft-hover: rgb(255 143 184 / 18%);
   --accent-grad: linear-gradient(135deg, #ffa1c5, #f076a6);
   --btn-primary-fg: #1a1730;
   --bg-glow-1: rgb(155 123 255 / 22%);

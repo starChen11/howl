@@ -1,10 +1,14 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { App } from '@client/App';
+import type { ApiClient } from '@client/api';
+import { NightAction } from '@client/components/NightAction';
 import { PostmortemTurn } from '@client/components/PostmortemTurn';
 import { TermHint } from '@client/components/TermHint';
 import { Home } from '@client/pages/Home';
+import type { ProjectedContext } from '@shared/project';
 import { TERMS } from '@shared/terms';
 
 /**
@@ -124,5 +128,76 @@ describe('RFC-032 · TermHint 点击可交替开闭', () => {
 
     await user.click(trigger);
     expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+});
+
+describe('RFC-032 N1 / N3 · 狼聊字数提示与双层弹窗 Escape 优先级', () => {
+  it('#wolf-chat 实时显示字数提示，提交后清空', async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    render(
+      <NightAction
+        pending="chat"
+        targets={[]}
+        potions={{ heal: 'available', poison: 'available' }}
+        killTarget={null}
+        wolfVotes={[]}
+        chatSeconds={100}
+        readyAfterSeconds={30}
+        onChat={(text) => sent.push(text)}
+        onTarget={() => undefined}
+        onWitch={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText('0/300 字')).toBeTruthy();
+    await user.type(screen.getByLabelText('狼队讨论'), '今晚刀二号');
+    expect(screen.getByText('5/300 字')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '说' }));
+    expect(sent).toEqual(['今晚刀二号']);
+    expect(screen.getByText('0/300 字')).toBeTruthy();
+  });
+
+  it('GameMenu 与 ResultModal 同时打开时，按 Escape 只关 ResultModal，GameMenu 保持打开', async () => {
+    const user = userEvent.setup();
+    const ctx = {
+      self: { seat: 1, role: 'villager', alive: true, personaId: null },
+      phase: 'NIGHT',
+      day: 1,
+      aliveSeats: [1, 2, 3],
+      deadSeats: [],
+      publicEvents: [],
+      privateEvents: [],
+      knowledge: {
+        teammates: [],
+        checks: [],
+        potions: { heal: 'used', poison: 'used' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+      legalTargets: [],
+      pending: null,
+    } as ProjectedContext;
+    const client = {
+      game: async () => ({ version: 1, view: ctx }),
+      openStream: () => () => undefined,
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      truth: async () => null,
+      replay: async () => null,
+      voiceStatus: async () => undefined,
+      turnStatus: async () => undefined,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+    expect(await screen.findByRole('alertdialog')).toBeTruthy();
+    // 强制同时打开 GameMenu 按钮（模拟弹窗弹出前菜单已开）
+    await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+    expect(screen.getByRole('dialog', { name: '游戏菜单' })).toBeTruthy();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('dialog', { name: '游戏菜单' })).toBeTruthy();
   });
 });

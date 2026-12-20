@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
 /**
@@ -70,6 +71,7 @@ export function NightAction({
   onWitch: (choice: 'none' | `heal:${number}` | `poison:${number}`) => void;
 }) {
   const [elapsed, setElapsed] = useState(0);
+  const [chatDraft, setChatDraft] = useState('');
   useEffect(() => {
     setElapsed(0);
     const timer = setInterval(() => setElapsed((value) => value + 1), 1_000);
@@ -111,9 +113,8 @@ export function NightAction({
           className="night__chat"
           onSubmit={(event) => {
             event.preventDefault();
-            const text = new FormData(event.currentTarget).get('wolf-chat');
-            if (typeof text === 'string' && text.trim() !== '') onChat(text);
-            event.currentTarget.reset();
+            if (chatDraft.trim() !== '') onChat(chatDraft);
+            setChatDraft('');
           }}
         >
           <label className="sr-only" htmlFor="wolf-chat">
@@ -125,7 +126,13 @@ export function NightAction({
             className="night__input"
             placeholder="和队友商量今晚的计划…"
             autoComplete="off"
+            maxLength={SPEECH_MAX_CHARS}
+            value={chatDraft}
+            onChange={(event) => setChatDraft(event.target.value)}
           />
+          <span className="input__meta" aria-live="off">
+            {charCount(chatDraft)}/{SPEECH_MAX_CHARS} 字
+          </span>
           <button type="submit" className="button button--primary">
             说
           </button>

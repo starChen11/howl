@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.53 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.271 · 最后更新 2026-12-20
+> 版本 v1.54 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.273 · 最后更新 2026-12-20
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -584,6 +584,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | v1.54 | RFC-032 Round 1 阻塞修复同步：AC-1 补半透明 `--accent-soft*` 合成对比度与 `--accent-grad` 起止色断言（B1/N2）；AC-2 扩为 360×720 发言+投票两态真实裁剪交集高 > 60px 与滚动偏移锁（B2）；AC-3 补 `bottom <= main.bottom` 与 `elementFromPoint` 命中（N4）；AC-6/AC-8/AC-11 补字数提示、双开 `Escape` 与 `overlays.css` 零硬编码 hex 锁（N1/N2/N3）；引用 `RFCS.md` v2.273 |
 | 2026-12-20 | v1.53 | RFC-032 实现完成回填：`## RFC-032` 14 条测试行全部改为 `existing`，指向 `tests/client/a11y.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/ux-fixes-home.test.tsx`、`tests/e2e/game.spec.ts`、`tests/security/no-hardcoded-terms.test.ts` 与 `tests/perf/first-paint.spec.ts`；引用 `RFCS.md` v2.271 |
 | 2026-12-20 | v1.52 | 按 CR-029 新增 `## RFC-032`（14 行）、`## RFC-033`（14 行）、`## RFC-034`（12 行）共 40 条计划测试；引用 PRD v0.18 / FEATURES v1.12 / RFCS v2.270 |
 | 2026-12-18 | v1.51 | 按 CR-028 重写 RFC-027 / 029 / 030 / 031 小节的测试行：本地 sidecar / CosyVoice / 20 抽 8 / 人格声线删除，新增删除锁、坏包 503 fail-safe、云端 10 抽 8、内嵌静音 WAV e2e 夹具；AC 410 / 计划行 332 / 人工 6；引用 PRD v0.17 / FEATURES v1.11 / RULES v1.19 |
@@ -915,9 +916,9 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme='night']` 六位 hex Token（含 `--border`），断言两套主题的 `--text` / `--muted` / 语义色在 `--bg` / `--surface` / `--surface-2` 上对比度与主按钮前景色对比度均 ≥ 4.5:1；`tests/client/ux-fixes.test.tsx` 断言夜晚阶段容器及 `documentElement` 为 `data-theme="night"`、白天为 `data-theme="day"` | client + a11y | existing | Must |
-| 2 | `tests/e2e/game.spec.ts`（`AC-2 / AC-4 · 360×720 手机端发言态`）：断言 `scrollWidth <= clientWidth`、`.feed` 高度 > 100px 且可滚动阅读发言、菜单按钮可滚动到视口内并点击打开 | e2e | existing | Must |
-| 3 | `tests/e2e/game.spec.ts`（`AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口内不被裁切`）：断言两个视口下「菜单（ESC）」按钮 `bottom <= viewport.height` | e2e | existing | Must |
+| 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme='night']` 六位 hex Token（含 `--border`、`--selected-fg`）、`--accent-grad` 两端与半透明 `--accent-soft*` 合成背景，断言实色/渐变/合成选中与悬停态对比度均 ≥ 4.5:1 且无 `--accent-soft`+`--accent` 配对；`tests/client/ux-fixes.test.tsx` 断言昼夜 `data-theme` 切换 | client + a11y | existing | Must |
+| 2 | `tests/e2e/game.spec.ts`（`AC-2 / AC-4 · 360×720 手机端发言与投票态`）：同局覆盖 `DAY_SPEECH` 与 `DAY_VOTE`，断言 `scrollWidth <= clientWidth`、`.feed` 与 `.app__main`/视口真实裁剪交集高 > 60px、实际滚动偏移 > 0、菜单按钮可点 | e2e | existing | Must |
+| 3 | `tests/e2e/game.spec.ts`（`AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口与侧栏内不被裁切`）：断言两个视口下「菜单（ESC）」按钮 `bottom <= viewport.height`、`bottom <= main.bottom` 且 `elementFromPoint` 直接命中 | e2e | existing | Must |
 | 4 | `tests/client/a11y.test.tsx`（无隐藏 `.input__hint` 规则）+ `tests/e2e/game.spec.ts`（`AC-2 / AC-4`）：轮到玩家发言时 `#speech-hint` 可见且计算样式 `display !== 'none'`、输入框不代填 | client + e2e | existing | Must |
 | 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（`seat: 4`），断言渲染「4 号正在思考…」；切到 `done` 后提示消失 | client | existing | Must |
 | 6 | `tests/client/ux-fixes.test.tsx`：`NightAction` 传入 `currentRemaining=18` 断言显示 18 秒而非 10 秒；选中目标带 `.button--selected` 且 `controls.css` 全局定义 `.button--selected`；`#wolf-chat` 具 `.night__input` 类；传入 `currentRemaining=75` / `timerStartedAt` 模拟刷新后准备门槛保留已流逝进度 | client | existing | Must |

@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.271 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
+> 版本 v2.273 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-20
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -2049,10 +2049,16 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 > - **RFC-034（C3 · F68，Medium，`Not started`）**：终局 9 人翻牌谢幕、复盘首屏「全员身份 + 嘴上发言 vs 内心 OS（仅取 `reason`）」双栏对照（落地时同步改写 `RFC-014` AC-19，保留 AC-10 不变锁与单实例赛后拷问）、仅基于公开阶段的 3–4 档立绘表情差分与 Web Audio 零资源微音效。前置：`RFC-014, RFC-023, RFC-031, RFC-033`。
 > - **文档同步**：PRD v0.18（FR-51~53 / D63）、FEATURES v1.12（F66~68，全部摘要表重算对齐 68 项）、TEST-STRATEGY v1.52（新增 RFC-032 / 033 / 034 测试计划小节，40 条计划行）、`RFC-012` / `RFC-013` / `RFC-014` 备注登记演进指针（保持现行代码对应的 `Reviewed` 以免触发前置死锁）；未改 `RULES.md`、`src/`、`tests/` 与 `reviews/`。
 
+### 8.149 RFC-032 Round 1 首次评审（2026-12-20）
+
+> 独立全新上下文评审（分支 `rfc/032-anime-moe-theme-and-ux-fixes`，HEAD `e941578`）；完整证据见 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) Round 1。门禁实跑：`typecheck` / `lint` / `format:check` / `build` / `trace-check`（0 FAIL / 16 WARN）/ `test:perf`（3/3，5 次合计 863ms）/ `client`（27/27，256/256）全绿；`unit+client` 139/140 文件（1386/1387；其中 `client` 27/27、256/256）、`meta` 5/8 文件与 `e2e` 25/26 仅余 3 处既有未改文件的 Windows 环境/夹具差异（`source-scan.test.ts:60` 致本机 `coverage` 门禁 `unverified`、`voice-pack-import.test.ts` 缺 `py`/`ffmpeg`、`voice-tts.spec.ts:63` 50ms 静音 WAV 竞态）。26 个变异探针中 22 个打红（`P10`/`P10b`/`P10c` 验证 `ResultModal` 捕获双防），恢复校验 `RESTORE_OK=true`；独立 Playwright 探测实证 360×720（`警下投票`）与 1280/1100×800 几何均正常。**2 项阻塞 → Status = `Changes requested`**：**B1**（AC-1 / `A11Y-3`：半透明 `--accent-soft` / `--accent-soft-hover` 叠加态对比度低于 4.5:1——`.postmortem__turn .button--selected` 白天 4.13:1，`.button--selected:hover` 白天 4.27:1、黑夜 4.46:1 / `surface-2` 上 3.93:1，且 `a11y.test.tsx` 未测合成背景）；**B2**（AC-2 / `TEST-1`：`tests/e2e/game.spec.ts` 仅测发言态、缺 `DAY_VOTE` 且只断言布局 `boundingBox().height > 100` 未锁裁剪后可视高与滚动）。非阻塞 N1–N7（`#wolf-chat` 字数提示未登记、渐变/硬编码色扫描盲区、`ResultModal`+`GameMenu` 双开用例、桌面 `elementFromPoint`、§2.1 旧色表、`SpeechFeed` 既有 `tab` 与文件行数余量、既有 Windows 基线）。工作树 `src/` / `tests/` 干净、无 commit。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-20 | v2.273 | RFC-032 Round 1 阻塞修复（Status → `Implemented`，待 Round 2 窄复核）：闭合 B1（新增 `--selected-fg` 并收紧 `--accent-soft*` 透明度使半透明选中/悬停合成对比度全员 5.43–10.32:1，`a11y.test.tsx` 补齐合成对比度与禁止 `--accent-soft`+`--accent` 配对扫描）、闭合 B2（`game.spec.ts` AC-2 同局覆盖 `DAY_SPEECH` + `DAY_VOTE`，断言 `.feed` 与 `.app__main`/视口真实裁剪交集高 > 60px 且实测滚动偏移 > 0），顺手关闭 N1–N6（`#wolf-chat` 字数提示、`--accent-grad` 与 `overlays.css` 扫描、`GameMenu`+`ResultModal` 双开 `Escape` 锁、桌面 AC-3 `elementFromPoint` 命中、§2.1 色表同步与 `SpeechFeed` `effectiveTab`） |
+| 2026-12-20 | v2.272 | RFC-032 Round 1 首次评审（Status → `Changes requested`）：B1 半透明 `--accent-soft` / `--accent-soft-hover` 叠加态对比度 < 4.5:1（4.13 / 4.27 / 4.46 / 3.93）、B2 AC-2 e2e 仅测发言态且缺裁剪可视高/滚动断言；其余 12 条 AC 与 `test:perf` / `client` / 零引擎改动通过，22 个探针打红；非阻塞 N1–N7；详见 §8.149 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |
 | 2026-12-20 | v2.271 | RFC-032 实现完成（Status → `Implemented`，待独立评审；分支 `rfc/032-anime-moe-theme-and-ux-fixes`）：樱奶柔光/星穹黛紫双态萌系视觉体系（双态全过 WCAG AA ≥ 4.62:1）、9 份 CSS 模块与 `App.tsx` 5 模块拆分（全员 ≤ 400 行）、全部 P0/P1 交互缺陷修复（360×720 讨论区可见可滚、桌面端不裁切菜单、新手引导恢复、AI 思考气泡、狼票权威计时/全局高亮/准备门槛刷新恢复、语音停止录音、`Escape` 优先级、菜单跳转关菜单、拷问提问者标签、首页屠边/屠城开关与 SVG 徽标、清理死文件与 `:has()`）；同步 `TEST-STRATEGY.md` v1.53 |
 | 2026-12-20 | v2.270 | 按 `changes/CHANGE-REQUEST-029.md`（用户接受 C1 / C2 / C3）新增 `RFC-032`（F66，Medium）、`RFC-033`（F67，High）、`RFC-034`（F68，Medium），状态均 `Not started`；同步 PRD v0.18（FR-51~53 / D63）、FEATURES v1.12（F66~68，合计 68）、TEST-STRATEGY v1.52（新增 3 节）及 `RFC-012/013/014` 演进备注；未改代码与 `reviews/`；详见 §8.148 |
 | 2026-12-18 | v2.269 | CR-028 窄复核（RFC-027 Round 10 / RFC-029 Round 4 / RFC-030 Round 4 / RFC-031 Round 3，Status → `Reviewed`）：只复核 `2fa6857..38cb559`；门禁 typecheck / lint / format:check / build exit 0，unit+client 138 / 1373、meta 8 / 43、定向 7 files 61、e2e 3 passed（35.1s）、trace-check 0 FAIL / 15 WARN；`services/voice` 32KiB，`audio/`+`voice-pack/` 摘要未变；8 个探针打红，P9 显示 postmortem 坏包 503 分支无测试（非阻塞 N-CR028-1）、RFC-029 §3.2 旧 CosyVoice 表述残留（N-CR028-2）；详见 §8.147 |

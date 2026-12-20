@@ -32,11 +32,12 @@
 | `--border` | `#ead6e4` | `#463c73` | 补齐缺失边框色 |
 | `--text` | `#2d2238` | `#f7f2ff` | 正文（在三背景上对比度均 > 10:1） |
 | `--muted` | `#655573` | `#c8bee0` | 次要文字（在三背景上对比度均 ≥ 5.5:1，稳过 AA 4.5:1） |
-| `--accent` | `#c4366e` | `#ff8fb8` | 主强调色（樱桃粉 / 浅樱粉，按钮文字与底色 ≥ 4.5:1） |
-| `--accent-2` | `#316ec4` | `#8ec5ff` | 次级强调色（天空蓝 / 星光蓝） |
+| `--accent` | `#bc2f67` | `#ff8fb8` | 主强调色（樱桃粉 / 浅樱粉，三背景与按钮前景均 ≥ 4.5:1） |
+| `--selected-fg` | `#9c1f52` | `#ffd0e2` | 半透明选中/悬停胶囊前景（在 `--accent-soft*` 合成底色上均 ≥ 5.4:1） |
+| `--accent-2` | `#2b65b8` | `#8ec5ff` | 次级强调色（天空蓝 / 星光蓝） |
 | `--ok` | `#1f7a55` | `#6ee7b7` | 成功 / 就绪状态 |
 | `--danger` | `#c4324b` | `#ff879b` | 危险 / 狼人阵营警示 |
-| `--gold` | `#9a6510` | `#f5c76b` | 警长 / 星辉高光 |
+| `--gold` | `#8c5a0c` | `#f5c76b` | 警长 / 星辉高光 |
 
 - **自动昼夜切换**：`App.tsx` 按投影当前阶段（`phase.startsWith('NIGHT')`）在 `.app` 容器上设置 `data-theme="night"` 或 `data-theme="day"`，通过轻量 `transition` 平滑过渡背景与卡片色；`@media (prefers-reduced-motion: reduce)` 下关闭所有动画与过渡。
 - **零外部字体 / 零新增依赖**：沿用系统圆润无衬线回退栈（`RFC-016 §2.2`）；不使用 CSS `:has()`（`RFC-016 §2.1`），将 `.mode-card:has(input:disabled)` 替换为组件显式输出的 `.mode-card--disabled`。
@@ -154,6 +155,12 @@
 - **删除**：
   - `src/client/components/PhaseClock.tsx`
 - **零改动核实**：`src/engine/`、`src/server/`、`src/shared/`、`reviews/`、`.dsh/skills/` 均无改动。
+
+### Round 1 阻塞修复（2026-12-20，对应 `reviews/REVIEW-RFC-032.md` Round 1）
+
+- **B1 闭合**：新增高对比度选中态前景 Token `--selected-fg`（白天 `#9c1f52` / 黑夜 `#ffd0e2`）并将 `--accent-soft` / `--accent-soft-hover` 调至 `10%/15%`（白天）与 `12%/18%`（黑夜）；将全部 `--accent-soft` 背景规则前景切至 `--selected-fg`（实测合成对比度白天 `5.43–6.60:1`、黑夜 `6.88–10.32:1`）。`tests/client/a11y.test.tsx` 补齐半透明合成对比度断言、禁用 `--accent-soft`+`--accent` 配对扫描、`--accent-grad` 起止色对比度与 `overlays.css` 零硬编码 hex 锁（N2 一并闭合）。
+- **B2 闭合**：`tests/e2e/game.spec.ts` AC-2 扩展为同局依次覆盖 `DAY_SPEECH` 与 `DAY_VOTE` 两态，计算 `.feed` 与 `.app__main`/视口真实裁剪交集可视高度 `> 60px` 并断言实际滚动偏移 `> 0`。
+- **N1 / N3 / N4 / N5 / N6 顺手清理**：`NightAction` `#wolf-chat` 补齐 `{n}/300 字` 实时计数（N1）；`ux-fixes-home.test.tsx` 补齐 `GameMenu`+`ResultModal` 双开 `Escape` 优先级锁（N3）；桌面 AC-3 补 `bottom <= main.bottom` 与 `elementFromPoint` 命中锁（N4）；同步 `§2.1` 表色值（N5）；修复 `SpeechFeed.tsx` 空态 `effectiveTab` 判断并取消 `game.spec.ts` AC-10 的 `force: true`（N6）。
 
 ### 验证记录（2026-12-20，Windows 环境实测）
 

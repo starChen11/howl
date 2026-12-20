@@ -82,21 +82,64 @@ describe('AC-12 · 焦点可见', () => {
 
 describe('AC-13 / RFC-032 AC-1 · 白天与黑夜双态对比度（WCAG AA）', () => {
   /** 相对亮度（WCAG 2.1 定义）。 */
-  function luminance(hex: string): number {
+  function rgbOf(hex: string): [number, number, number] {
     const value = hex.replace('#', '');
-    const rgb = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16) / 255);
-    const linear = rgb.map((channel) =>
-      channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-    );
+    return [
+      parseInt(value.slice(0, 2), 16),
+      parseInt(value.slice(2, 4), 16),
+      parseInt(value.slice(4, 6), 16),
+    ];
+  }
+
+  function luminanceRgb([r, g, b]: [number, number, number]): number {
+    const linear = [r, g, b].map((channel) => {
+      const scaled = channel / 255;
+      return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+    });
     return 0.2126 * (linear[0] ?? 0) + 0.7152 * (linear[1] ?? 0) + 0.0722 * (linear[2] ?? 0);
   }
 
-  function contrast(a: string, b: string): number {
-    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  function contrastRgb(a: [number, number, number], b: [number, number, number]): number {
+    const [light, dark] = [luminanceRgb(a), luminanceRgb(b)].sort((x, y) => y - x);
     return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
   }
 
-  it('白天 :root 与黑夜 [data-theme="night"] 均定义 --border，且文字与语义色在三背景上 ≥ 4.5:1', () => {
+  function contrast(a: string, b: string): number {
+    return contrastRgb(rgbOf(a), rgbOf(b));
+  }
+
+  function alphaVar(block: string, name: string): { rgb: [number, number, number]; alpha: number } {
+    const match = new RegExp(
+      `--${name}:\\s*rgb\\((\\d+)\\s+(\\d+)\\s+(\\d+)\\s*/\\s*(\\d+)%\\)`,
+    ).exec(block);
+    if (match === null) throw new Error(`找不到半透明变量 --${name}`);
+    return {
+      rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
+      alpha: Number(match[4]) / 100,
+    };
+  }
+
+  function composite(
+    fg: [number, number, number],
+    alpha: number,
+    bg: [number, number, number],
+  ): [number, number, number] {
+    return [
+      Math.round(fg[0] * alpha + bg[0] * (1 - alpha)),
+      Math.round(fg[1] * alpha + bg[1] * (1 - alpha)),
+      Math.round(fg[2] * alpha + bg[2] * (1 - alpha)),
+    ];
+  }
+
+  function gradientHexes(block: string, name: string): string[] {
+    const match = new RegExp(`--${name}:\\s*([^;]+);`).exec(block);
+    if (match?.[1] === undefined) throw new Error(`找不到渐变变量 --${name}`);
+    const hexes = match[1].match(/#[0-9a-fA-F]{6}/g) ?? [];
+    if (hexes.length < 2) throw new Error(`--${name} 缺少两端 hex 色值`);
+    return hexes;
+  }
+
+  it('白天 :root 与黑夜 [data-theme="night"] 均定义 --border，且文字、语义色、渐变与半透明选中/悬停态均 ≥ 4.5:1', () => {
     const themes = [
       { name: 'day', block: blockOf(CSS, /:root/) },
       { name: 'night', block: blockOf(CSS, /\[data-theme=['"]night['"]\]/) },
@@ -112,10 +155,47 @@ describe('AC-13 / RFC-032 AC-1 · 白天与黑夜双态对比度（WCAG AA）', 
           ).toBeGreaterThanOrEqual(4.5);
         }
       }
+      const btnFg = hexVar(theme.block, 'btn-primary-fg');
       expect(
-        contrast(hexVar(theme.block, 'btn-primary-fg'), hexVar(theme.block, 'accent')),
+        contrast(btnFg, hexVar(theme.block, 'accent')),
         `${theme.name}: primary button fg on accent`,
       ).toBeGreaterThanOrEqual(4.5);
+      for (const stop of gradientHexes(theme.block, 'accent-grad')) {
+        expect(
+          contrast(btnFg, stop),
+          `${theme.name}: primary button fg on --accent-grad stop ${stop}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      const selectedFg = rgbOf(hexVar(theme.block, 'selected-fg'));
+      const textFg = rgbOf(hexVar(theme.block, 'text'));
+      for (const softName of ['accent-soft', 'accent-soft-hover'] as const) {
+        const tint = alphaVar(theme.block, softName);
+        for (const bgName of ['bg', 'surface', 'surface-2'] as const) {
+          const blended = composite(tint.rgb, tint.alpha, rgbOf(hexVar(theme.block, bgName)));
+          expect(
+            contrastRgb(selectedFg, blended),
+            `${theme.name}: --selected-fg on --${softName} over --${bgName}`,
+          ).toBeGreaterThanOrEqual(4.5);
+          expect(
+            contrastRgb(textFg, blended),
+            `${theme.name}: --text on --${softName} over --${bgName}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('任何使用 --accent-soft* 背景的 CSS 规则都不把前景色设为 --accent（防半透明跌破 AA）', () => {
+    for (const file of allCssFiles()) {
+      const blocks = file.content.match(/[^{}]+\{[^{}]+\}/g) ?? [];
+      for (const rule of blocks) {
+        if (!/background(?:-color)?\s*:\s*var\(--accent-soft/.test(rule)) continue;
+        expect(
+          rule,
+          `${file.name} 存在 --accent-soft 背景搭配 color: var(--accent)，请改用 --selected-fg 或 --text`,
+        ).not.toMatch(/(?:^|[;\s])color\s*:\s*var\(--accent\)/);
+      }
     }
   });
 });
@@ -133,6 +213,12 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
       expect(file.content, `${file.name} 不得隐藏 .input__hint`).not.toMatch(
         /\.input__hint\s*\{[^}]*display\s*:\s*none/,
       );
+      if (file.name === 'overlays.css') {
+        expect(
+          file.content,
+          'overlays.css 必须全部使用主题变量，不得硬编码十六进制色值',
+        ).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      }
     }
   });
 
