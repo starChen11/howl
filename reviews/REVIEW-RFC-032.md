@@ -181,3 +181,110 @@
 - **N5（文档漂移）**：同步 `RFC-032 §2.1` 表格中的三枚白天色值为校准后的 `#bc2f67` / `#2b65b8` / `#8c5a0c`（与 `global.css` 及 `Implementation Notes` §1 一致）。
 - **N6（小细节）**：`SpeechFeed.tsx:144` 建议 `tab === 'wolf'` 改 `effectiveTab === 'wolf'`（既有问题）；`game.spec.ts:520` 的 `.check({ force: true })` 可改为点击可见 `<label>` 文本更贴近真实用户操作；`App.tsx`（380 行）与 `ux-fixes.test.tsx`（388 行）接近 `STYLE-6` 上限。
 - **N7（既有 Windows 环境基线，独立跟进，不捆绑本 RFC）**：① `tests/helpers/source-scan.test.ts:60` 建议加 `.sort()`，消除 NTFS 顺序导致的 `commands.test.ts` 与 `coverage.test.ts` 级联失败，恢复 Windows 本机覆盖率门禁可验证性；② `tests/meta/voice-pack-import.test.ts` 在缺少 `py`/`ffmpeg` 环境考虑清晰提示或文档说明；③ `tests/e2e/voice-tts.spec.ts:63` 因 `38cb559` 将静音 WAV 缩至 50ms 导致竞态超时，需加长静音样本或调整断言方式。
+
+
+---
+
+## Round 2 -- 2026-12-20
+
+> 复核范围：提交 `9105511..b4b47aa`（Round 1 阻塞项 B1/B2 双向复核 + N1–N6 修复核查）；分支 `rfc/032-anime-moe-theme-and-ux-fixes`，HEAD `b4b47aa`。
+> 执行方式：独立全新上下文 subagent（未参与实现，未修改 `src/` / `tests/`，无 `git commit`）。未重查 Round 1 已关闭的其余 AC。
+
+### 1. STEP 0 · 实跑输出
+
+环境说明：前置 `C:\Users\10713\AppData\Local\Programs\nodejs` 后为 **`Node v22.24.0` / `pnpm 10.33.0`**。
+
+| 命令 | 退出码 | 实测结果 |
+|---|---|---|
+| `pnpm typecheck` | `0` | `tsc` 三份配置（root / server / client）全部通过 |
+| `pnpm lint` | `0` | `eslint .` 通过 |
+| `pnpm format:check` | `0` | `All matched files use Prettier code style!` |
+| `pnpm build` | `0` | `dist/client/assets/index-BP4R6C3E.css 27.88 kB (gzip 5.76 kB)`、`ReplayPage-CJwljUuY.js 20.95 kB`、`App-4SYWO_1o.js 170.16 kB`、`index-B7CaTdLT.js 231.97 kB`；服务端 `dist/server/index.js 358.13 kB` |
+| `node scripts/trace-check.mjs .` | `0` | `71 requirements, 68 features, 90 rules, 34 RFCs` · `0 failure(s), 15 warning(s)` |
+| `pnpm test:perf` | `0` | `3 passed (3.7s)`；`AC-5` 冷启动 5 次合计 `927ms`（单次中位数 ≪ `2000ms`）；`AC-6/AC-7` 零泄漏 |
+| `pnpm test`（首次 `unit + client`） | `1` | `138 passed / 2 failed (140 files)` · `1388 passed / 2 failed (1390 tests)`：① 既有 `tests/helpers/source-scan.test.ts:60`（NTFS 顺序）；② 并发时机抖动 `tests/client/ux-fixes.test.tsx:86`（`expected 'day' to be 'night'`，见非阻塞项 N-R2-1，单独复跑 `8/8` 通过） |
+| `pnpm exec vitest run --project meta` | `1` | `5 passed / 3 failed (8 files)` · `33 passed / 10 failed (43 tests)`：`commands.test.ts` (1) 与 `coverage.test.ts` (2) 均因 `source-scan.test.ts:60` 级联失败（本机 Windows **引擎覆盖率门禁标记 `unverified`**，`src/engine/` 零改动）；`voice-pack-import.test.ts` (7/7) 缺 `py` / `ffmpeg` |
+| `pnpm test:e2e`（Chromium + Firefox） | `1` | `25 passed / 1 failed (5.9m)`：Chromium `browsers.spec.ts` (2/2)、`game.spec.ts` (**19/19**，含 AC-2 `36.5s` / AC-3 `32.9s` / AC-10 `295ms`)、`postmortem.spec.ts` (1/1)、`voice.spec.ts` (1/1) 与 Firefox `browsers.spec.ts` (2/2) 全过；唯一失败为既有 `tests/e2e/voice-tts.spec.ts:63`（50ms 静音 WAV 竞态） |
+| 探针恢复后复跑 `unit + client` | `1` | `139 passed / 1 failed (140 files)` · `1389 passed / 1 failed (1390 tests)`；其中 **`client` 27/27 文件、259/259 用例全绿**（`a11y.test.tsx` 13/13、`ux-fixes.test.tsx` 8/8、`ux-fixes-home.test.tsx` 5/5），仅余既有 `source-scan.test.ts:60` |
+| `pnpm selfplay` | N/A | `git diff 9a9373d..b4b47aa --name-only -- src/engine src/server src/shared` 为空 |
+| WebKit e2e | `unverified` | 默认 `pnpm test:e2e` 仅覆盖 Chromium + Firefox |
+
+#### 独立 WCAG 2.1 合成对比度核算与构建产物扫描
+
+- **独立计算**（`scratch/contrast.mjs`）：
+  - **白天 `--selected-fg` `#9c1f52`**：`--accent-soft`（10%）over `--bg` = **`6.29:1`** / `--surface` = **`6.60:1`** / `--surface-2` = **`5.83:1`**；`--accent-soft-hover`（15%）over `--bg` = **`5.83:1`** / `--surface` = **`6.12:1`** / `--surface-2` = **`5.43:1`**（全员 ≥ 4.5:1）。
+  - **黑夜 `--selected-fg` `#ffd0e2`**：`--accent-soft`（12%）over `--bg` = **`10.32:1`** / `--surface` = **`9.03:1`** / `--surface-2` = **`7.73:1`**；`--accent-soft-hover`（18%）over `--bg` = **`9.00:1`** / `--surface` = **`7.94:1`** / `--surface-2` = **`6.88:1`**（全员 ≥ 4.5:1）。
+  - **`--accent-grad` × `--btn-primary-fg`**：白天 `4.78` / `6.42:1`；黑夜 `9.23` / `6.49:1`（全员 ≥ 4.5:1）。
+  - **`--text` on `--accent-soft*`**：白天 `10.61–12.89:1`；黑夜 `8.55–12.82:1`。
+  - **核查 `.seat--speaking .seat__button` 子元素**：父容器 `.seats` 底色为 `--surface`（`#ffffff`），`--accent-soft` 覆盖原 `--surface-2`，故 `.seat__you`（`--accent`）= **`4.82:1`**、`.seat__badge`（`--gold`）= **`5.03:1`**，当前均通过 AA。
+- **构建产物 `dist/client/assets/index-BP4R6C3E.css`（27,882 B）**：`has@import=False`、`hasHas=False`、`hasSelectedFg=True`、`hasFFFDF8=False`。
+
+---
+
+### 2. Round 1 阻塞项双向复核与 N1–N6 核查
+
+| 编号 | Round 1 问题 | 正向复现验证 | 反向变异验证 | 判定 |
+|---|---|---|---|---|
+| **B1** | 半透明 `--accent-soft` / `--accent-soft-hover` 叠加态对比度 < 4.5:1，`a11y.test.tsx` 未测合成背景 | 独立核算 `--selected-fg` 与 `--text` 全部 12 组合成组合为 **5.43–12.89:1**（`PostmortemTurn` 白天选态 `5.83:1`、悬停 `5.43:1`）；全部 8 处 `--accent-soft` 规则与 `.mode-card--selected .mode-card__detail` 已切 `--selected-fg` | `B1-1` / `B1-2` / `B1-3` / `B1-4` **均 RED**（复现 Round 1 失败值 `4.13` / `3.93` 必红）；`B1-5`（跨规则子选择器）为 GREEN（记非阻塞 N-R2-2） | **CLOSED** |
+| **B2** | AC-2 e2e 仅测发言态、`boundingBox().height > 100` 假绿、缺滚动断言 | 同局覆盖 `DAY_SPEECH` 与 `DAY_VOTE` 两态（`game.spec.ts:530-622`），真实 Chromium 均通过 `overflowX <= 0`、`clippedHeight > 60`、`lineCount > 0`、`scrolledOffset > 0` | `B2-1`（底栏 `min-height: 620px` 压扁主区）**RED**（`Received: 0`）；`B2-4`（`.app__main max-height: 40px; overflow: hidden`）**RED**（`Received: 39.9375`）；**但 `B2-2` 与 `B2-3`（把 `.app__main` 与 `.feed__list` 同时改回 `overflow-y: hidden`）仍为 GREEN！** 原因：CSS `overflow-y: hidden` 仍允许 JS 程序化赋值 `scrollTop` | **未完全闭合（仅余 B2-scroll）** |
+| **N1** | `#wolf-chat` 缺字数提示（`DOC-1`） | `NightAction.tsx:129-135` 使用受控 `chatDraft` + `SPEECH_MAX_CHARS` + `charCount` 实时显示 `{n}/300 字`，提交清空 | `N1-1` 删除字数提示 → **RED** | **CLOSED** |
+| **N2** | `a11y.test.tsx` 未测 `--accent-grad` 与 `overlays.css` 硬编码 hex（P20/P21） | 已补 `--accent-grad` 起止色对比度与 `overlays.css` 零 hex 扫描 | `N2-1`（P20 `#ff99cc`）**RED**；`N2-2`（P21 `#ffffff`）**RED** | **CLOSED** |
+| **N3** | 缺 `GameMenu` + `ResultModal` 双开按 `Escape` 用例 | `ux-fixes-home.test.tsx:161-202` 已覆盖双开按 `Escape` 仅关 `ResultModal` | `N3-1` 移除 `ResultModal` `stopImmediatePropagation()` → **RED** | **CLOSED** |
+| **N4** | 桌面端 AC-3 缺 `bottom <= main.bottom` 与 `elementFromPoint` 命中 | `game.spec.ts:639-660` 已补齐三项断言，1280×800 与 1100×800 全过 | `N4-1` `.app__side padding-top: 760px` → **RED**（`Received: 1064.703125`） | **CLOSED** |
+| **N5** | `RFC-032 §2.1` 色表保留旧色值 | 已同步 `--accent #bc2f67`、`--selected-fg #9c1f52 / #ffd0e2`、`--accent-2 #2b65b8`、`--gold #8c5a0c` | 文档核对一致 | **CLOSED** |
+| **N6** | `SpeechFeed.tsx` 空态 `tab` 与 `game.spec.ts` AC-10 `force: true` | `SpeechFeed.tsx:145` 已改 `effectiveTab === 'wolf'`；`game.spec.ts:520` 已改点击 `.mode-pill` 且 e2e 通过 | `N6-1`（改回 `tab === 'wolf'`）→ GREEN（无空态专项单测，非阻塞） | **CLOSED**（注 `N6-1` 无回归锁） |
+
+---
+
+### 3. 变异探针清单与结果（15 个，SHA-256 还原校验 `RESTORE_OK=true`）
+
+所有探针修改前均做字节备份 + 注入断言（无 silent no-op），结束后按 SHA-256 字节级还原；探针后 `git status --porcelain` 与 `git diff --stat` 为空（仅后续文档写入本评审报告与 `RFCS.md`）。
+
+| ID | 文件与变异内容 | 定向测试 | 结果 |
+|---|---|---|---|
+| B1-1 | `controls.css` `.button--selected` `color: var(--selected-fg)` → `var(--accent)` | `a11y.test.tsx` | **RED** |
+| B1-2 | `global.css` 白天 `--selected-fg: #bc2f67` 且 `--accent-soft` 改回 `12%` | `a11y.test.tsx` | **RED** |
+| B1-3 | `global.css` 黑夜 `--selected-fg: #ff8fb8` 且 `--accent-soft-hover` 改回 `24%` | `a11y.test.tsx` | **RED** |
+| B1-4 | `global.css` 白天 `--accent-soft-hover` 改至 `35%` | `a11y.test.tsx` | **RED** |
+| B1-5 | `home.css` `.mode-card--selected .mode-card__detail` → `color: var(--accent)` | `a11y.test.tsx` | GREEN（跨规则子选择器盲区，见 N-R2-2） |
+| N2-1 | `global.css` 白天 `--accent-grad` 起色改 `#ff99cc`（Round 1 P20） | `a11y.test.tsx` | **RED** |
+| N2-2 | `overlays.css` `.result-modal` 背景改 `#ffffff`（Round 1 P21） | `a11y.test.tsx` | **RED** |
+| N1-1 | `NightAction.tsx` 删除 `#wolf-chat` 字数提示 `<span>` | `ux-fixes-home.test.tsx` | **RED** |
+| N3-1 | `ResultModal.tsx` 删除 `event.stopImmediatePropagation()` | `ux-fixes-home.test.tsx` | **RED** |
+| N6-1 | `SpeechFeed.tsx` 空态 `effectiveTab === 'wolf'` 改回 `tab === 'wolf'` | `components` + `playtest-ui` | GREEN（无专项空态单测） |
+| B2-1 | `layout.css` `.app__footer` 注入 `min-height: 620px` | `game.spec.ts -g "AC-2 / AC-4"` | **RED**（`clippedHeight` Received `0`） |
+| B2-2 | `layout.css` 移动端 `.app__main` `overflow-y: auto` → `hidden` | `game.spec.ts -g "AC-2 / AC-4"` | **GREEN**（程序化 `scrollTop` 假绿） |
+| B2-3 | `layout.css` `.app__main` 与 `game.css` `.feed__list` **双双** `overflow-y: hidden` | `game.spec.ts -g "AC-2 / AC-4"` | **GREEN**（用户完全无法滚动仍绿，见 **B2-scroll**） |
+| B2-4 | `layout.css` 移动端 `.app__main` 注入 `max-height: 40px; overflow: hidden` | `game.spec.ts -g "AC-2 / AC-4"` | **RED**（`clippedHeight` Received `39.9375`） |
+| N4-1 | `layout.css` 桌面端 `.app__side` 注入 `padding-top: 760px` | `game.spec.ts -g "AC-3 ·"` | **RED**（`Received: 1064.703125`） |
+
+---
+
+### 4. 分维度结论（窄复核）
+
+- **RFC ADHERENCE**：**NEEDS WORK** — B1 与 N1–N6 全部符合规范；仅 `AC-2` 的「可滚动看到发言内容」断言在 `B2-3`（双容器 `overflow-y: hidden`）下未打红（见 B2-scroll）。
+- **RULES COMPLIANCE**：**NEEDS WORK** — `A11Y-3` / `DOC-1` / `STYLE-6`（全部改动文件 150–386 行 ≤ 400）/ `ARCH-1` / `DOC-2` 均合规；仅 `TEST-1`（`B2-scroll`）尚余 1 处测试盲点。
+- **SECURITY / PERFORMANCE / MAINTAINABILITY**：**PASS**（沿用 Round 1；`9105511..b4b47aa` 零改 `src/engine/`、`src/server/`、`src/shared/`，`test:perf` 3/3 冷启动 5 次合计 `927ms`）。
+
+---
+
+### 5. 总结与结论
+
+- **Overall Risk Level**: **Low**（生产代码已无功能/无障碍缺陷；仅余 1 处 2 行可修的 e2e 滚动属性断言缺口，直接关系紧随其后的 `RFC-033` 布局重构防回归）
+- **Summary**: Round 1 阻塞项 **B1** 及非阻塞项 **N1–N6** 均已双向验证闭合（独立对比度核算 `--selected-fg` 5.43–10.32:1，`B1-1/2/3/4`、`N1-1`、`N2-1/2`、`N3-1`、`N4-1` 全部打红）；**B2** 的裁剪可视高度（`B2-1`/`B2-4` 打红）与 `DAY_VOTE` 覆盖已闭合，但 `B2-2`/`B2-3` 实证把 `.app__main` 与 `.feed__list` 双双改回 `overflow-y: hidden`（完全丧失用户滚动能力——正是 RFC-032 §2.3 #1 修复的原 bug）时，`el.scrollTop = el.scrollHeight` 仍可程序化生效导致 AC-2 假绿。按 `REVIEW-PROMPT.md` §3「两条都成立才算关闭」，暂置 **`Changes requested`**。
+- **Artifact conflicts**: 无跨权威文件冲突。
+
+#### Blocking Issues（1 项，仅改测试文件 2–4 行）
+
+1. **B2-scroll（AC-2 / `TEST-1` · `measureClippedFeed` 程序化 `scrollTop` 绕过 `overflow-y: hidden`）**
+   - 位置：`tests/e2e/game.spec.ts:563-572`。
+   - 证据：变异探针 `B2-3` 将 `src/client/styles/layout.css:97`（`.app__main`）与 `src/client/styles/game.css:190`（`.feed__list`）同时改为 `overflow-y: hidden` 后，真实用户无法通过触屏/滚轮滚动讨论区，但 AC-2 e2e 仍 exit 0（因为在 Chromium 中 `overflow-y: hidden` 仍允许 JS `el.scrollTop = el.scrollHeight` 写入非零偏移）。
+   - 要求：在 `measureClippedFeed` 判定可滚动容器前，校验对应容器 `['auto', 'scroll'].includes(getComputedStyle(el).overflowY)`（且建议确认移动端 `.app__main` 自身 `getComputedStyle(main).overflowY` 不为 `'hidden'`，防范 `B2-2` 退化）。只需改测试，无需动 `src/`；复核标准：`B2-2` / `B2-3` 均打红。
+
+#### Improvement Suggestions（非阻塞）
+
+- **N-R2-1（flaky 测试时机）**：`tests/client/ux-fixes.test.tsx:86` 的 `expect(document.documentElement.dataset.theme).toBe('night')` 建议移入 `waitFor`，消除并发全量测试下与 `App.tsx:87-92` passive `useEffect` 的偶发竞态（本次首次全量失败，单独复跑 8/8 通过，探针恢复后复跑全量 `client` 27/27 通过）。
+- **N-R2-2（扫描器跨规则边界）**：`B1-5` 显示 `tests/client/a11y.test.tsx:189-200` 只检测同一规则块内的 `--accent-soft*` + `color: var(--accent)`（当前 `.mode-card--selected` 与 `.seat--speaking` 均位于 `--surface` `#ffffff` 上，实测对比度 `4.82:1` 过 AA，无实害；供后续 `RFC-033` 调整底色时留意）。
+- **N-R2-3（空态文案回归锁）**：`N6-1` 显示 `SpeechFeed.tsx:145` 空态 `effectiveTab === 'wolf'` 无专项单测锁。
+- **N-R2-4（文档数字同步）**：`RFC-032 ## Implementation Notes` 验证记录与 `TEST-STRATEGY.md:915,931,932` 仍保留旧统计（`27.73 kB / gzip 5.73 kB` → 实测 `27.88 kB / gzip 5.76 kB`；`client 256` → 实测 `259`；`a11y 12/12` → `13/13`；`ux-fixes-home 3/3` → `5/5`；`test:perf 850ms` → 本次 `927ms`；`TEST-STRATEGY.md:915` 仍写 `v1.53`）。
+- **N7（继承 Round 1，独立跟进）**：`tests/helpers/source-scan.test.ts:60`（NTFS 排序）、`tests/meta/voice-pack-import.test.ts`（缺 `py`/`ffmpeg`）、`tests/e2e/voice-tts.spec.ts:63`（50ms 静音 WAV 竞态）。
