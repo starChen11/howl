@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.57 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.279 · 最后更新 2026-12-21
+> 版本 v1.58 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.281 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -584,6 +584,8 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.58 | RFC-034 实现完成回填：`## RFC-034` 12 条测试行全部改为 `existing`，指向 `tests/client/curtain-call.test.tsx`、`tests/client/replay.test.tsx`、`tests/client/expression.test.tsx`、`tests/client/sfx.test.tsx`、`tests/client/a11y.test.tsx`、`tests/client/postmortem*.test.tsx`、`tests/e2e/replay.spec.ts`、`tests/e2e/postmortem.spec.ts` 与 `tests/perf/first-paint.spec.ts`；补记客户端 34/34（292/292）与 Chromium 25/25 / Firefox 2/2 实测结果；引用 `RFCS.md` v2.281 |
+| 2026-12-21 | v1.57 | RFC-033 Round 1 阻塞修复回填：`## RFC-033` 14 条测试行同步流式舞台、语义按钮、多步 Tab 回绕、对比度解析与 5s 心跳假时钟；引用 `RFCS.md` v2.279 |
 | 2026-12-20 | v1.55 | RFC-032 Round 2 阻塞修复同步：AC-2 补 `.app__main` 与 `.feed__list` 计算样式 `overflowY ∈ ['auto','scroll']` 断言锁死 `B2-scroll`；同步 `client`（27/27，260/260）与 `test:perf`（5 次合计 903ms）实测数字；引用 `RFCS.md` v2.275 |
 | 2026-12-20 | v1.54 | RFC-032 Round 1 阻塞修复同步：AC-1 补半透明 `--accent-soft*` 合成对比度与 `--accent-grad` 起止色断言（B1/N2）；AC-2 扩为 360×720 发言+投票两态真实裁剪交集高 > 60px 与滚动偏移锁（B2）；AC-3 补 `bottom <= main.bottom` 与 `elementFromPoint` 命中（N4）；AC-6/AC-8/AC-11 补字数提示、双开 `Escape` 与 `overlays.css` 零硬编码 hex 锁（N1/N2/N3）；引用 `RFCS.md` v2.273 |
 | 2026-12-20 | v1.53 | RFC-032 实现完成回填：`## RFC-032` 14 条测试行全部改为 `existing`，指向 `tests/client/a11y.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/ux-fixes-home.test.tsx`、`tests/e2e/game.spec.ts`、`tests/security/no-hardcoded-terms.test.ts` 与 `tests/perf/first-paint.spec.ts`；引用 `RFCS.md` v2.271 |
@@ -961,21 +963,21 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-034: 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效
 
-> v1.52（按 CR-029 C3 预先制定；计划先于实现）：12 条 AC / 12 行，全部 `proposed`；F68 为 Should。重点锁定 `AI-5`（内心 OS 仅取 `reason`）、`RFC-014` AC-10 时间线不变锁、`SEC-5`/`D56` 表情差分零泄密与 Web Audio 无外置音频容错。
+> v1.58（RFC-034 实现完成回填）：12 条 AC / 12 行，全部 `existing`；F68 为 Should。重点锁定 `AI-5`（内心 OS 仅取 `reason`）、`RFC-014` AC-10 时间线不变锁、`SEC-5`/`D56` 表情差分零泄密与 Web Audio 无外置音频容错。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/curtain-call.test.tsx`：进入 `FINISHED` 展示 9 席翻牌谢幕（真实身份、人格标签、存活/出局文字与高光勋章），提供「进入完整复盘」与「再来一局」；`prefers-reduced-motion` 下无阻塞 | client | proposed | Should |
-| 2 | `tests/client/replay.test.tsx`：复盘首屏不打开抽屉即可见 9 席真实身份与「公开台词 + `reason` 内心 OS 气泡」对照；注入 `reasoning_content` 断言不进入主气泡 | client | proposed | Must |
-| 3 | `tests/client/replay.test.tsx`（保留 `RFC-014` AC-10）：切换任意 AI 视角前后，按 `data-replay-seq` 对齐的时间线条目数与每条 `textContent` 完全相等 | client | proposed | Must |
-| 4 | `tests/client/replay.test.tsx`：`PerspectiveFilter` 选中按钮带 `aria-pressed="true"` 且 CSS 存在 `[aria-pressed="true"]` 样式规则；点击某时间线条目按该 `seq` 调 `GET /api/games/:id/replay/seat/:seat?seq=N` 并显示可见正文 | client | proposed | Should |
-| 5 | `tests/client/replay.test.tsx`：复盘 `role="dialog" aria-modal="true"` 抽屉支持打开聚焦、Tab/Shift+Tab 循环、`Escape` 关闭与焦点归还 | client + a11y | proposed | Must |
-| 6 | `tests/client/postmortem.test.tsx` + `tests/client/postmortem-voice.test.tsx` + `tests/e2e/postmortem.spec.ts`：保持唯一 `PostmortemPanel` 实例、责任票条聚合正确、云端克隆声线与回退全绿 | client + e2e | proposed | Must |
-| 7 | `tests/client/expression.test.ts`：`expressionForPublicState` 覆盖普通/警长/遗言/自曝/赛后 4 档返回；静态扫描与类型断言其不接收 `role`/`faction`/`AI_THOUGHT`，未自曝狼人与好人在同阶段返回完全一致；差分图 `onError` 回退 `neutral` | unit + client | proposed | Must |
-| 8 | `tests/client/sfx.test.ts`：mock `AudioContext` 断言 5 类音效调用振荡器/增益节点合成；无 `AudioContext` 或 `resume()` reject 时不抛错；关闭「界面音效」设置后 0 次播放；不影响 `VoiceGate` 心跳 | unit + client | proposed | Should |
-| 9 | `tests/security/voice-pack-isolation.test.ts` + `tests/perf/first-paint.spec.ts`：客户端零 `voice-pack`/`vpack-` 引用；首页零差分图请求，5 次冷启动中位数 ≤ 2000ms | security + perf | proposed | Must |
-| 10 | `tests/e2e/replay.spec.ts` + `tests/client/a11y.test.tsx`：360×720 与 1280×800 复盘与谢幕无横向滚动、无裁切；双态对比度 ≥ 4.5:1 | e2e + a11y | proposed | Must |
-| 11 | 文档同步：`RFC-014` AC-19 与 `tests/client/replay.test.tsx` 对齐新复盘主视图；`reviews/` 既有轮次无篡改；`node scripts/trace-check.mjs .` 0 FAIL | docs | proposed | Should |
-| 12 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm test` / `pnpm build` / `pnpm test:e2e` / `pnpm test:perf` 全绿 | regression | proposed | Must |
+| 1 | `tests/client/curtain-call.test.tsx` + `tests/e2e/replay.spec.ts`：进入 `FINISHED` 展示 9 席翻牌谢幕（真实身份、人格标签、存活/出局文字与高光勋章），提供「进入完整复盘」「重看谢幕」与「再来一局」；`curtain.css` `@media (prefers-reduced-motion: reduce)` 关闭翻牌动画无阻塞 | client + e2e | existing | Should |
+| 2 | `tests/client/replay.test.tsx` + `tests/e2e/replay.spec.ts`：复盘首屏不打开抽屉即可见全员身份总览、聚合票条与「公开台词 + `reason` 内心 OS 气泡」对照；注入 `reasoning_content` 断言不进入主气泡 | client + e2e | existing | Must |
+| 3 | `tests/client/replay.test.tsx` + `tests/e2e/replay.spec.ts`（保留 `RFC-014` AC-10）：切换任意 AI 视角前后，按 `data-replay-seq` 对齐的时间线条目数与每条 `textContent` 完全相等 | client + e2e | existing | Must |
+| 4 | `tests/client/replay.test.tsx`：`PerspectiveFilter` 选中按钮带 `aria-pressed="true"` 且 `replay-drawer.css` 存在 `[aria-pressed='true']` 样式规则；点击某时间线条目（`seq=2`）按该 `seq` 调 `loadPerspective(seat, seq)` 并显示中文化可见正文 | client | existing | Should |
+| 5 | `tests/client/replay.test.tsx`：复盘多按钮「视角」`role="dialog" aria-modal="true"` 抽屉支持打开聚焦、4 按钮逐步 `Tab` 末尾回绕、`Shift+Tab` 首位回绕、`Escape` 关闭与焦点归还触发按钮 | client + a11y | existing | Must |
+| 6 | `tests/client/postmortem.test.tsx`（11/11）+ `tests/client/replay.test.tsx`（`PostmortemResult` 降序责任票条汇总）+ `tests/client/postmortem-voice.test.tsx`（13/13）+ `tests/client/postmortem-voice-app.test.tsx`（2/2）+ `tests/e2e/postmortem.spec.ts`（1/1）：保持唯一 `PostmortemPanel` 实例、责任票条聚合正确、云端克隆声线与回退全绿 | client + e2e | existing | Must |
+| 7 | `tests/client/expression.test.tsx`（5/5）：`expressionForPublicState` 覆盖普通/警长/遗言/自曝/赛后 4 档返回；静态扫描与行为断言不接收 `role`/`faction`/`AI_THOUGHT`，未自曝狼人与好人在同阶段返回完全一致；`<CharacterPortrait>` 两段 `onError` 回退（`variant → neutral → badge`）；`<GalgameStage>` 接线切换；全部 27 张 WebP RIFF/WEBP 头与 ≤ 70 KB 体积锁 | unit + client | existing | Must |
+| 8 | `tests/client/sfx.test.tsx`（5/5）+ `tests/client/voice-stage.test.tsx`（14/14）+ `tests/client/turn-status.test.tsx`（3/3）：mock `AudioContext` 断言 5 类音效用振荡器+增益节点合成；无 `AudioContext` 或 `resume()` reject 静默不抛错；`GameMenu` 开关与 `useGameSfx` 关闭/静音后 0 次播放；不影响 `VoiceGate` 心跳 | unit + client | existing | Should |
+| 9 | `tests/security/voice-pack-isolation.test.ts`（8/8）+ `tests/security/no-hardcoded-terms.test.ts`（3/3）+ `tests/perf/first-paint.spec.ts`（3/3）：客户端零 `voice-pack`/`vpack-` 引用；首页零差分图请求，5 次冷启动合计 1.1s ≤ 2000ms | security + perf | existing | Must |
+| 10 | `tests/e2e/replay.spec.ts` + `tests/client/a11y.test.tsx`（14/14）：360×720 与 1280×800 谢幕与复盘无横向滚动、无裁切；双态对比度 ≥ 4.5:1、`--accent-soft` 选态守卫与全模块 `STYLE-6` ≤ 400 行 | e2e + a11y | existing | Must |
+| 11 | 文档同步：`RFC-014`（§3 / AC-19 / §8.21）、`RFC-034`（§6）、`TEST-STRATEGY.md`（v1.58）、`RFCS.md`（v2.281）与 `tests/client/replay.test.tsx` 对齐新复盘主视图；`reviews/` 既有轮次无篡改；`node scripts/trace-check.mjs .` 0 FAIL | docs | existing | Should |
+| 12 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `vitest --project client`（34/34，292/292）/ `vitest --project unit tests/server tests/shared tests/engine tests/security`（110/110，1109/1109；排除既有 Windows NTFS 基线 `tests/helpers/source-scan.test.ts:60`）/ `tests/meta/build.test.ts`（6/6）/ `pnpm build` / `pnpm test:perf`（3/3）/ Chromium（25/25）+ Firefox（2/2）e2e / `trace-check`（0 FAIL）全绿（Windows 既有基线如实记入 `RFC-034 §6.4`） | regression | existing | Must |
 
 **测试数据与替身**：Web Audio 测试使用 mock `AudioContext`（不发真实声音、无音频文件依赖）；表情差分测试用纯公开阶段夹具验证零身份输入；复盘与拷问复用既有 `ReplaySnapshot` 夹具与 fake `Audio` / `speechSynthesis`。前置：`RFC-014` / `RFC-023` / `RFC-031` / `RFC-033` 均须 `Reviewed`。

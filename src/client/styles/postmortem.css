@@ -71,6 +71,39 @@
   background-color: var(--surface);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   overflow-wrap: anywhere;
+  flex: 1;
+}
+
+.postmortem__speaker-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.postmortem__speaker-head h3,
+.postmortem__speaker-head h4 {
+  margin: 0;
+}
+
+.postmortem__banter {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.postmortem__banter-portrait .char-portrait {
+  width: 74px;
+  height: 98px;
+}
+
+.postmortem__dialog-line,
+.postmortem__dialog-reply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .postmortem__directed strong {

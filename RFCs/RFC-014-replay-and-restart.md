@@ -100,7 +100,7 @@ interface ThoughtEntry {
 | `src/server/replay/snapshot.ts` | 生成 `ReplaySnapshot`；`buildTimeline` / `buildThoughts` |
 | `src/server/store/game-registry.ts` | 终局生成 / 追加事件后重建快照，复制 `aiMode` / `playerSeat` |
 | `src/server/routes/games.ts` | `GET /api/games/:id/replay`、`GET /api/games/:id/replay/seat/:seat` 与 `ReplaySnapshotSchema.parse` |
-| `src/client/pages/ReplayPage.tsx` | 复盘主视图：消息记录 + 底部台词卡 + 复盘菜单抽屉 + 赛后拷问入口 |
+| `src/client/pages/ReplayPage.tsx` | 复盘主视图：终局 9 人翻牌谢幕（`CurtainCall`）+ 首屏全员身份条 + 双栏聚合时间线与「嘴上发言 vs 内心 OS（仅取 `reason`）」对照 + 节点视角 + 无障碍抽屉（`ReplayDrawer`）+ 唯一赛后拷问宿主（RFC-034 演进） |
 | `src/client/components/{Timeline,ThoughtCard,PerspectiveFilter,PostmortemPanel}.tsx` | 时间线、单条推理、视角筛选、嵌入的赛后拷问 |
 | `src/client/replay-labels.ts` | 事件类型中文标签与方向词本地化 |
 | `src/client/App.tsx` | 终局切入复盘、410 回落复盘、重开（含已释放局）与视角 / 拷问接线 |
@@ -144,7 +144,7 @@ interface ThoughtEntry {
 16. `VOTE_REVEALED` 时间线读取 `countedVotes` 与 `sheriffSeat`：逐票显示票权（警长 1.5 票即半票 3、普通 1 票即半票 2）与折算合计，同时保留原始票数审计；原始票 4:4、警长 1.5 票时折算后警长一侧 4.5:4 胜。旧事件无这两个字段时回退原始票等权文本
 17. 首夜与放逐遗言（`LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`）进入复盘时间线（RFC-024 AC-10）
 18. 狼队票型进入复盘时间线：`WOLF_VOTE_CAST` 的 `confirmed:false` 与 `true` 可区分（未确认 / 已确认），`WOLF_VOTE_CONFIRMED` 与 `WOLF_READY_MARKED` 各有条目，`WOLF_VOTE_REVEALED` 显示票型、平票重投与中文弃权（RUL-13 / RUL-15）
-19. 复盘页现行为「消息记录 + 底部台词卡 + 页头摘要 + 复盘菜单抽屉（身份 / 视角 / 时间线 / 推理 / 赛后拷问）」：事件类型名与方向词中文化、未知事件有中文兜底；复盘页的赛后拷问是唯一面板实例，问答历史进入消息记录（与 RFC-023 对齐）
+19. 复盘页现行为「终局 9 人翻牌谢幕（`CurtainCall`）+ 首屏全员身份总览 + 双栏主视图（左栏聚合时间线含票型条与高光标签、右栏『嘴上发言 vs 内心 OS』对照与节点视角）+ 底部唯一赛后拷问宿主 + 无障碍复盘抽屉（`ReplayDrawer`）」（由 RFC-034 演进）：事件类型名与方向词中文化、未知事件有中文兜底；复盘页的赛后拷问保持唯一面板实例，问答历史进入消息记录（与 RFC-023 / RFC-031 / RFC-034 对齐），时间线筛选不变锁（AC-10）与 `AI-5`（仅取 `reason`）严格保留
 
 ## 6. 边界与测试
 
@@ -330,3 +330,10 @@ $ E2E_PORT=4363 pnpm test:e2e → 23 passed (4.7m)
 ### 8.20 CR-029 演进指针（2026-12-20）
 
 > 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C3）：本 RFC 保持反映现行已审代码的 `Reviewed` 基线；终局 9 人翻牌谢幕与 AC-19（复盘首屏升级为全员身份总览 + 嘴上发言/内心 OS 对照主视图，保留 AC-10 时间线不变锁与单实例 `PostmortemPanel`）将在 [`RFC-034`](RFC-034-curtain-call-replay-expressions-and-sfx.md) 落地时同步更新本文件 AC 与 `tests/client/replay.test.tsx`。
+
+### 8.21 RFC-034 落地同步（2026-12-21）
+
+- 已按 [`RFC-034`](RFC-034-curtain-call-replay-expressions-and-sfx.md) 同步更新本文件 §3 交付物与 AC-19：
+  - 终局先呈现 9 人翻牌谢幕（`CurtainCall`），点击「进入完整复盘」进入双栏主视图（首屏全员身份总览条 + 左栏聚合时间线/票型条 + 右栏「嘴上发言 vs 内心 OS」对照与按节点 `seq` 查询的席位视角正文）；
+  - 严格保留 AC-10（切换任意 AI 视角前后 `[data-replay-seq]` 数量与逐条 `textContent` 完全不变）、AC-16（警长 `1.5 票` 折算与原始票审计）、`AI-5`（内心 OS 仅取结构化 `reason` 字段，绝不展示隐藏思维链）以及 `RFC-023` B5 / `RFC-031` 唯一 `PostmortemPanel` 实例与云端克隆声线回退链；
+  - `tests/client/replay.test.tsx` 与 `tests/e2e/game.spec.ts` / `tests/e2e/replay.spec.ts` 已同步覆盖演进后的主视图契约，既有 `reviews/REVIEW-RFC-014.md` 保持未改。

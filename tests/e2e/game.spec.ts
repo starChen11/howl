@@ -551,16 +551,18 @@ test.describe('复盘（RFC-014）', () => {
     await page.goto(`/?game=${gameId}`);
 
     await expect(page.getByRole('heading', { name: '复盘' })).toBeVisible({ timeout: 30_000 });
+    // RFC-034 AC-1 / AC-2 / 演进 RFC-014 AC-19：首屏可见 9 人翻牌谢幕、全员身份总览与聚合时间线
+    await expect(page.getByRole('region', { name: '终局翻牌谢幕' })).toBeVisible();
+    await page.getByRole('button', { name: '进入完整复盘' }).click();
+    await expect(page.getByRole('region', { name: '全员身份总览' })).toBeVisible();
     await page.getByRole('button', { name: '身份', exact: true }).click();
     for (const seat of [1, 5, 9]) {
       await expect(page.getByText(new RegExp(`${seat} 号：`)).first()).toBeVisible();
     }
     await page.getByRole('button', { name: '关闭' }).click();
-    await page.getByRole('button', { name: '时间线' }).click();
     await expect(
       page.getByRole('region', { name: '复盘时间线' }).getByRole('heading', { name: '时间线' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: '关闭' }).click();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

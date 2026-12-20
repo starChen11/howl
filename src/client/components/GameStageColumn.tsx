@@ -69,6 +69,11 @@ export function GameStageColumn({
         : lines;
   const visibleWolfLines =
     voiceCurrent === null ? wolfLines : wolfLines.filter((line) => line.id < voiceCurrent.seq);
+  const lastExpose = [...display.publicEvents]
+    .reverse()
+    .find((event) => event.type === 'SELF_EXPOSE');
+  const selfExposedSeat =
+    lastExpose === undefined ? null : ((lastExpose.payload as { seat?: number }).seat ?? null);
 
   return (
     <div className="app__stage-col">
@@ -77,12 +82,14 @@ export function GameStageColumn({
           gameId={gameId}
           api={api}
           announcements={announcementsFrom(display, display.self.seat)}
+          phase={display.phase}
           phaseHint={phaseHintOf(display, board)}
           autoAdvance={autoAdvance}
           ttsEnabled={view.voiceTts === true}
           characters={characters}
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
+          selfExposedSeat={selfExposedSeat}
           onMuteToggle={() => onVoiceOnChange(false)}
           onAutoAdvanceToggle={() => onAutoAdvanceChange(!autoAdvance)}
           onActiveChange={onVoiceActiveChange}

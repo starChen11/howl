@@ -41,12 +41,14 @@ export function VoiceStage({
   gameId,
   api,
   announcements,
+  phase,
   phaseHint,
   autoAdvance = true,
   ttsEnabled = false,
   characters,
   thinkingSeat = null,
   liveStream = null,
+  selfExposedSeat = null,
   onMuteToggle,
   onAutoAdvanceToggle,
   onActiveChange,
@@ -55,6 +57,8 @@ export function VoiceStage({
   gameId: string;
   api: ApiClient;
   announcements: Announcement[];
+  /** 当前公开阶段（仅用于公开表情差分映射）。 */
+  phase?: string;
   phaseHint?: string;
   /** 默认播完自动去下一条；设置或舞台工具栏可以切换。 */
   autoAdvance?: boolean;
@@ -66,6 +70,8 @@ export function VoiceStage({
   thinkingSeat?: number | null;
   /** 尚未提交的实时 SSE 流式发言，用于在舞台直接逐字呈现（UI-3 / AC-7）。 */
   liveStream?: LiveStreamLine | null;
+  /** 最近公开自曝的席位号。 */
+  selfExposedSeat?: number | null;
   onMuteToggle?: () => void;
   onAutoAdvanceToggle?: () => void;
   onActiveChange: (active: boolean) => void;
@@ -305,10 +311,12 @@ export function VoiceStage({
       preparing={preparing}
       audioBlocked={audioBlocked}
       autoAdvance={autoAdvance}
+      {...(phase === undefined ? {} : { phase })}
       {...(phaseHint === undefined ? {} : { phaseHint })}
       {...(characters === undefined ? {} : { characters })}
       thinkingSeat={thinkingSeat}
       liveStream={liveStream}
+      selfExposedSeat={selfExposedSeat}
       onAdvance={advance}
       onSkipRound={skipRound}
       onResumeBlocked={resumeBlockedAudio}

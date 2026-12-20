@@ -272,7 +272,17 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
       'src/client/app-helpers.ts',
       'src/client/use-game-session.ts',
       'src/client/characters/roster.ts',
+      'src/client/characters/expression.ts',
+      'src/client/audio/sfx.ts',
+      'src/client/use-game-sfx.ts',
+      'src/client/replay-helpers.ts',
       'src/client/components/CharacterAvatar.tsx',
+      'src/client/components/CurtainCall.tsx',
+      'src/client/components/ReplayDrawer.tsx',
+      'src/client/components/ReplayInspector.tsx',
+      'src/client/components/ReplayPostmortemBar.tsx',
+      'src/client/components/ThoughtCompareCard.tsx',
+      'src/client/components/VoteBarSummary.tsx',
       'src/client/components/RoleArtSvg.tsx',
       'src/client/components/SeatRoster.tsx',
       'src/client/components/GalgameStage.tsx',
@@ -283,6 +293,7 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
       'src/client/components/GameFooter.tsx',
       'src/client/components/TruthViewPanel.tsx',
       'src/client/pages/Home.tsx',
+      'src/client/pages/ReplayPage.tsx',
     ];
     for (const filePath of targets) {
       const lines = readFileSync(filePath, 'utf8').split('\n').length;

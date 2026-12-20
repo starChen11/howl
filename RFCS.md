@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.280 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
+> 版本 v2.281 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -72,7 +72,7 @@
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
-| [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Not started |
+| [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Implemented |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 033）、Medium 18、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 34 个 RFC。
 
@@ -2073,6 +2073,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.281 | RFC-034（CR-029 C3）实现完成（Status → `Implemented`，待无上下文独立评审）：落地终局 9 人翻牌谢幕 `CurtainCall`（真实身份、人格标签、存活/出局印章、高光勋章与 `prefers-reduced-motion` 无阻塞）、复盘首屏全员身份总览 + 双栏时间线/票型条 +「嘴上发言 vs 内心 OS」对照（`AI-5` 仅取 `reason`，保留 `RFC-014` AC-10 时间线不变锁与唯一 `PostmortemPanel` 实例）、`PerspectiveFilter` 高亮与按节点 `seq` 拉取中文视角正文、无障碍模态抽屉 `ReplayDrawer`（多步 Tab/Shift+Tab 回绕 + `Escape` 还焦点）、27 张公开阶段透明 WebP 表情差分（17.1–32.0 KB，`SEC-5`/`D56` 零泄密 + 两段破图降级）与 Web Audio 原生零外置资源 5 类微音效（容错 + 设置开关 + 总静音联动）；同步更新 `RFC-014` AC-19/§8.21、`RFC-034` §6、`TEST-STRATEGY.md` v1.58；client 34/34（292/292）、unit 110/110（1109/1109）、build 6/6、perf 3/3（1.1s）、Chromium 25/25、Firefox 2/2、`trace-check` 0 FAIL 全绿 |
 | 2026-12-21 | v2.280 | RFC-033 Round 2 独立窄复核通过（Status → `Reviewed`，`C-300` Closed）：仅复核 `7255464..453e17e` 修复之 B1–B4 与 N1–N8；11 个变异探针（`P-R2-B1`、`P-R2-B2a/b/c`、`P-R2-B3/full`、`P-R2-B4/shift`、`P-R2-N1/N2/N3`）全部打红并按 SHA-256 还原；干净复跑 `client`（283/283）、`unit`（过滤 1109/1109，`channels.test.ts` 单跑 22/22）、`meta/build`（6/6）、`test:perf`（3/3，中位数 1.1s）、Chromium e2e（24/24）、Firefox e2e（2/2）全绿；`voice-tts.spec.ts` 实查仍属既有 Windows 时序基线；新增轻微非阻塞 `N-R2-1` / `N-R2-2`；详见 [`reviews/REVIEW-RFC-033.md`](reviews/REVIEW-RFC-033.md) Round 2 |
 | 2026-12-21 | v2.279 | RFC-033 Round 1 阻塞项 B1–B4 与非阻塞项 N1–N8 修复完成（Status → `Implemented`，待 Round 2 窄复核）：B1 修复 `roster.css` 选择器并加 AC-4 存活/出局删除线 e2e 断言；B2/C-300 按方案②将实时 SSE `liveStream` 接入 `GalgameStage` 逐字呈现与 `SpeechFeed` 去重并补 App 级回归锁；B3 将 `.galgame-stage__surface` 升级为原生语义 `<button type="button">`（A11Y-4）；B4 强化 `truth-modal.test.tsx` 多步 Tab/Shift+Tab 回绕断言（P17 实测打红）；N1–N8 同步收口（`characters.css` 对比度解析、RIFF/WEBP 魔数、5s 心跳假时钟、移动端顶栏 ≤ 84px 与清理 `.status__menu-btn`、`rosterHeight <= 72`、`RFC-012`/`TEST-STRATEGY` 同步、昵称统一与猎人超时放宽）；client 31/31（283/283）、unit 110/110（1109/1109）、build 6/6、perf 3/3、Chromium 响应式 3/3 + Firefox 2/2 全绿 |
 | 2026-12-21 | v2.278 | RFC-033 Round 1 首次评审（Status → `Changes requested`）：检出 4 项阻塞（B1 `roster.css:127-134` 全体存活昵称误划删除线、B2/C-300 舞台「逐字流式正文」与 `PRD`/`FEATURES`/`RFC-033` 冲突且未登记偏离、B3 `GalgameStage.tsx:89-114` 裸可点击 `<div>` 违背 `A11Y-4`、B4 `truth-modal.test.tsx` Tab 陷阱未真实锁住）及非阻塞 N1–N8；17 个有效变异探针中 13 个打红，`P14–P17` 暴露测试盲区，探针后复跑干净；详见 §8.152 与 [`reviews/REVIEW-RFC-033.md`](reviews/REVIEW-RFC-033.md) |

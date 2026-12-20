@@ -1,20 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import type { ProjectedContext } from '@shared/project';
-
-import { ROLE_LABELS } from '@shared/terms';
-import type { ReplaySnapshot } from '@shared/replay';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
-import { dayLabel } from '@shared/phase-labels';
+import type { ProjectedContext } from '@shared/project';
+import type { ReplaySnapshot } from '@shared/replay';
+import { ROLE_LABELS } from '@shared/terms';
 
+import { assignCharacters, characterForSeat } from '../characters/roster';
+import { CharacterAvatar } from '../components/CharacterAvatar';
+import { CurtainCall } from '../components/CurtainCall';
 import { PerspectiveFilter } from '../components/PerspectiveFilter';
+import type { PostmortemEntry } from '../components/PostmortemPanel';
+import type { PostmortemVoiceAudio } from '../components/postmortem-voice';
+import { ReplayDrawer } from '../components/ReplayDrawer';
+import { ReplayInspector } from '../components/ReplayInspector';
+import { ReplayPostmortemBar } from '../components/ReplayPostmortemBar';
 import { ThoughtCard } from '../components/ThoughtCard';
 import { Timeline } from '../components/Timeline';
-import { PostmortemPanel, type PostmortemEntry } from '../components/PostmortemPanel';
-import type { PostmortemVoiceAudio } from '../components/postmortem-voice';
-import { eventTypeLabel } from '../replay-labels';
+import { formatPerspectiveEvent, whenLabel } from '../replay-helpers';
 
-type Panel = 'seats' | 'perspective' | 'timeline' | 'thoughts' | null;
+type Panel = 'seats' | 'perspective' | 'thoughts' | null;
 
 export interface ReplayPageProps {
   snapshot: ReplaySnapshot;
@@ -28,21 +32,18 @@ export interface ReplayPageProps {
   playerSeat?: number;
   voiceEnabled?: boolean;
   voicePostmortemAudio?: PostmortemVoiceAudio;
-}
-
-function whenLabel(seq: number, timeline: ReplaySnapshot['timeline']): string {
-  let latest = timeline[0];
-  for (const entry of timeline) {
-    if (entry.seq <= seq) latest = entry;
-    else break;
-  }
-  if (latest === undefined) return '开局';
-  return latest.day === 0 ? '开局' : dayLabel(latest.day, latest.phase);
+  /** 是否默认展开终局 9 人翻牌谢幕（默认 true）。 */
+  initialCurtainOpen?: boolean;
 }
 
 /**
- * 复盘主视图：和局内一样以「消息记录 + 底部台词卡」为主。
- * 身份、时间线、推理等低频内容收进左上角按钮，按需弹窗展开。
+ * 复盘主视图（RFC-014 AC-19 演进 / RFC-034 §2.1 & §2.2）：
+ *
+ * - 进入终局先展示 9 人翻牌谢幕板（`CurtainCall`），点击「进入完整复盘」收起并随时可重看；
+ * - 首屏直接呈现全员身份条 + 左栏聚合时间线（含票型条与高光标签，严格守住 AC-10 不变锁）
+ *   + 右栏「嘴上发言 vs 内心 OS（仅取 reason，AI-5）」双气泡对照与节点视角；
+ * - 底部保持全页唯一 `PostmortemPanel` 实例与 `RFC-031` 云端克隆声线链；
+ * - 附加复盘抽屉使用无障碍 `ReplayDrawer`（`Escape` + Tab 焦点陷阱 + 归还焦点）。
  */
 export function ReplayPage({
   snapshot,
@@ -53,8 +54,12 @@ export function ReplayPage({
   playerSeat,
   voiceEnabled = false,
   voicePostmortemAudio,
+  initialCurtainOpen = true,
 }: ReplayPageProps) {
+  const [curtainOpen, setCurtainOpen] = useState(initialCurtainOpen);
   const [panel, setPanel] = useState<Panel>(null);
+  const [mobileTab, setMobileTab] = useState<'timeline' | 'compare'>('timeline');
+  const [seedCopied, setSeedCopied] = useState(false);
   const [postmortemStarted, setPostmortemStarted] = useState(false);
   const [postmortemVisible, setPostmortemVisible] = useState(false);
   const [postmortemEntries, setPostmortemEntries] = useState<PostmortemEntry[]>([]);
@@ -67,20 +72,23 @@ export function ReplayPage({
     view: ProjectedContext;
   } | null>(null);
 
+  const characters = useMemo(() => assignCharacters(snapshot.seed), [snapshot.seed]);
+  const current = snapshot.timeline[cursor] ?? snapshot.timeline[snapshot.timeline.length - 1];
+  const activeSeq = current?.seq ?? snapshot.timeline[snapshot.timeline.length - 1]?.seq ?? 0;
+
   useEffect(() => {
     if (selected === null || loadPerspective === undefined) {
       setPerspective(null);
       return;
     }
-    const seq = snapshot.timeline[snapshot.timeline.length - 1]?.seq ?? 0;
     let cancelled = false;
-    void loadPerspective(selected, seq).then((value) => {
+    void loadPerspective(selected, activeSeq).then((value) => {
       if (!cancelled) setPerspective(value);
     });
     return () => {
       cancelled = true;
     };
-  }, [loadPerspective, selected, snapshot.timeline]);
+  }, [activeSeq, loadPerspective, selected]);
 
   const thoughts = useMemo(
     () =>
@@ -90,21 +98,40 @@ export function ReplayPage({
     [snapshot.thoughts, selected],
   );
 
-  const current = snapshot.timeline[cursor] ?? snapshot.timeline[snapshot.timeline.length - 1];
+  const selectBySeq = (seq: number) => {
+    setHighlight(seq);
+    const index = snapshot.timeline.findIndex((entry) => entry.seq === seq);
+    if (index >= 0) setCursor(index);
+  };
+
+  const copySeed = () => {
+    const text = String(snapshot.seed);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText !== undefined) {
+      void navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+    setSeedCopied(true);
+    window.setTimeout(() => setSeedCopied(false), 1_500);
+  };
+
+  const drawerTitle = panel === 'seats' ? '身份' : panel === 'perspective' ? '视角' : '推理';
 
   return (
     <div className="replay replay--galgame">
       <header className="replay__top">
         <h1 className="replay__title">复盘</h1>
         <nav className="replay__menu" aria-label="复盘菜单">
+          <button
+            type="button"
+            className={`button${curtainOpen ? ' button--selected' : ''}`}
+            onClick={() => setCurtainOpen((open) => !open)}
+          >
+            {curtainOpen ? '收起谢幕' : '重看谢幕'}
+          </button>
           <button type="button" className="button" onClick={() => setPanel('seats')}>
             身份
           </button>
           <button type="button" className="button" onClick={() => setPanel('perspective')}>
             视角
-          </button>
-          <button type="button" className="button" onClick={() => setPanel('timeline')}>
-            时间线
           </button>
           <button type="button" className="button" onClick={() => setPanel('thoughts')}>
             推理
@@ -127,6 +154,9 @@ export function ReplayPage({
             {snapshot.result === 'wolf' ? `${ROLE_LABELS.wolf}阵营胜利` : '好人阵营胜利'}
           </strong>
           <span>{snapshot.winCondition}</span>
+          <button type="button" className="button replay__seed-btn" onClick={copySeed}>
+            {seedCopied ? '已复制种子' : `种子 ${snapshot.seed}`}
+          </button>
           <span>
             共 {snapshot.timeline.length} 条记录 · 降级 {snapshot.degraded.length} 次
           </span>
@@ -136,233 +166,228 @@ export function ReplayPage({
               {snapshot.usage.outputTokens} tokens
             </span>
           )}
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={onRestart}
-            disabled={restarting}
-          >
-            {restarting ? '正在开新局…' : '再来一局'}
-          </button>
+          {curtainOpen ? null : (
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={onRestart}
+              disabled={restarting}
+            >
+              {restarting ? '正在开新局…' : '再来一局'}
+            </button>
+          )}
         </div>
       </header>
 
-      <main className="replay__main">
-        <section className="feed replay-feed" aria-label="复盘消息记录">
-          <h2>消息记录</h2>
-          <ol className="feed__list">
-            {snapshot.timeline.map((entry, index) => (
-              <li
-                key={entry.seq}
-                className={`feed__line${index === cursor ? ' feed__line--highlight' : ''}`}
-              >
-                <span className="feed__tag">
-                  {entry.day === 0 ? '开局' : dayLabel(entry.day, entry.phase)}
-                </span>
-                <button type="button" className="replay-entry" onClick={() => setCursor(index)}>
-                  {entry.text}
-                </button>
-              </li>
-            ))}
-            {postmortemEntries.map((entry, index) => (
-              <li key={`pm-${index}`} className="feed__line">
-                <span className="feed__tag">赛后拷问</span>
-                <span className="feed__seat">
-                  {entry.seat} 号问 {entry.target} 号
-                </span>
-                <span className="feed__text">
-                  {entry.question}（答：{entry.answer}）
-                </span>
-              </li>
-            ))}
-          </ol>
-        </section>
+      {curtainOpen ? (
+        <CurtainCall
+          snapshot={snapshot}
+          characters={characters}
+          restarting={restarting}
+          onEnterReplay={() => setCurtainOpen(false)}
+          onRestart={onRestart}
+        />
+      ) : null}
 
-        <section
-          className={`voice-stage replay-voice${postmortemStarted ? ' replay-voice--flow' : ''}`}
-          aria-label="当前复盘台词"
-        >
-          {postmortemStarted && postmortem !== undefined && playerSeat !== undefined ? (
-            <>
-              {postmortemVisible ? (
-                <div className="postmortem__actions">
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => setPostmortemVisible(false)}
-                  >
-                    收起赛后拷问
-                  </button>
-                </div>
-              ) : (
-                <div className="replay-voice__ask">
-                  <span className="voice-stage__speaker">赛后拷问</span>
-                  <p className="voice-stage__text">赛后拷问已开始，历史仍保留在页面上。</p>
-                  <div className="postmortem__actions">
-                    <button
-                      type="button"
-                      className="button button--primary"
-                      onClick={() => setPostmortemVisible(true)}
-                    >
-                      继续拷问
-                    </button>
-                  </div>
-                </div>
-              )}
-              <div hidden={!postmortemVisible}>
-                <PostmortemPanel
-                  snapshot={snapshot}
-                  playerSeat={playerSeat}
-                  ask={postmortem}
-                  voiceEnabled={voiceEnabled}
-                  {...(voicePostmortemAudio === undefined
-                    ? {}
-                    : { voiceAudio: voicePostmortemAudio })}
-                  embedded
-                  onEntries={(entries) =>
-                    setPostmortemEntries((previous) => [...previous, ...entries])
-                  }
-                />
-              </div>
-            </>
-          ) : postmortem !== undefined && playerSeat !== undefined ? (
-            <div className="replay-voice__ask">
-              <span className="voice-stage__speaker">赛后拷问</span>
-              <p className="voice-stage__text">身份已经公开。是否开始赛后拷问环节？</p>
-              <div className="postmortem__actions">
+      <section className="replay__roster" aria-label="全员身份总览">
+        <ul className="replay__roster-list">
+          {snapshot.seats.map((seat) => {
+            const profile = characterForSeat(characters, seat.seat);
+            const active = selected === seat.seat;
+            return (
+              <li key={seat.seat} className="replay__roster-item" data-char={profile.id}>
                 <button
                   type="button"
-                  className="button button--primary"
-                  onClick={() => {
-                    setPostmortemStarted(true);
-                    setPostmortemVisible(true);
-                  }}
+                  className={`replay__seat-chip${active ? ' replay__seat-chip--active' : ''}${
+                    seat.alive ? '' : ' replay__seat-chip--dead'
+                  }`}
+                  aria-pressed={active}
+                  aria-label={`筛选 ${seat.seat}号 · ${profile.name}（${seat.roleLabel}）`}
+                  onClick={() => setSelected(active ? null : seat.seat)}
                 >
-                  开始拷问
+                  <CharacterAvatar
+                    seat={seat.seat}
+                    character={profile}
+                    size="xs"
+                    dead={!seat.alive}
+                  />
+                  <span className="replay__seat-chip-text">
+                    <strong>
+                      {seat.seat}号 · {profile.name}
+                    </strong>
+                    <span className="replay__seat-chip-sub">
+                      {seat.roleLabel}
+                      {seat.personaLabel === null ? '' : `（${seat.personaLabel}）`} ·{' '}
+                      {seat.alive ? '存活' : '已出局'}
+                    </span>
+                  </span>
                 </button>
-              </div>
-            </div>
-          ) : current === undefined ? null : (
-            <>
-              <button
-                type="button"
-                className="button"
-                onClick={() => setCursor((v) => Math.max(0, v - 1))}
-              >
-                上一条
-              </button>
-              <div className="voice-stage__line">
-                <span className="voice-stage__speaker">
-                  {current.day === 0 ? '开局' : dayLabel(current.day, current.phase)}
-                </span>
-                <p className="voice-stage__text">{current.text}</p>
-              </div>
-              <button
-                type="button"
-                className="button"
-                onClick={() => setCursor((v) => Math.min(snapshot.timeline.length - 1, v + 1))}
-              >
-                下一条
-              </button>
-            </>
-          )}
-        </section>
-      </main>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
-      {panel === null ? null : (
-        <div className="replay__drawer-backdrop" onClick={() => setPanel(null)} role="presentation">
-          <section
-            className="replay__drawer"
-            role="dialog"
-            aria-modal="true"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="replay__drawer-head">
-              <h2>
-                {panel === 'seats'
-                  ? '身份'
-                  : panel === 'perspective'
-                    ? '视角'
-                    : panel === 'timeline'
-                      ? '时间线'
-                      : '推理'}
-              </h2>
-              <button type="button" className="button" onClick={() => setPanel(null)}>
-                关闭
-              </button>
-            </header>
-            <div className="replay__drawer-body">
-              {panel === 'seats' ? (
-                <ul>
-                  {snapshot.seats.map((seat) => (
-                    <li key={seat.seat}>
-                      {seat.seat} 号：{seat.roleLabel}
-                      {seat.personaLabel === null ? '' : `（${seat.personaLabel}）`}
-                      {seat.alive ? '' : '（已出局）'}
+      <div className="replay__mobile-tabs" role="tablist" aria-label="复盘栏目切换">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'timeline'}
+          className={`button${mobileTab === 'timeline' ? ' button--selected' : ''}`}
+          onClick={() => setMobileTab('timeline')}
+        >
+          时间线与票型
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'compare'}
+          className={`button${mobileTab === 'compare' ? ' button--selected' : ''}`}
+          onClick={() => setMobileTab('compare')}
+        >
+          发言与内心 OS
+        </button>
+      </div>
+
+      <main className="replay__main">
+        <div className={`replay__workspace replay__workspace--${mobileTab}`}>
+          <section className="replay__col replay__col--timeline" aria-label="复盘消息记录">
+            <Timeline
+              entries={snapshot.timeline}
+              degraded={snapshot.degraded}
+              highlightSeq={highlight}
+              selectedSeq={activeSeq}
+              onSelectEntry={selectBySeq}
+              characters={characters}
+              snapshot={snapshot}
+            />
+            {postmortemEntries.length === 0 ? null : (
+              <div className="replay__pm-log">
+                <h3>赛后拷问记录</h3>
+                <ol className="feed__list">
+                  {postmortemEntries.map((entry, index) => (
+                    <li key={`pm-${index}`} className="feed__line">
+                      <span className="feed__tag">赛后拷问</span>
+                      <span className="feed__seat">
+                        {entry.seat} 号问 {entry.target} 号
+                      </span>
+                      <span className="feed__text">
+                        {entry.question}（答：{entry.answer}）
+                      </span>
                     </li>
                   ))}
-                </ul>
-              ) : null}
-              {panel === 'perspective' ? (
-                <>
-                  <PerspectiveFilter
-                    seats={snapshot.seats}
-                    selected={selected}
-                    onSelect={setSelected}
-                  />
-                  {perspective === null ? null : (
-                    <section aria-label="席位视角">
-                      <h3>{perspective.seat} 号当时知道什么</h3>
-                      <ul>
-                        {perspective.view.publicEvents.map((event) => (
-                          <li key={`pub-${event.seq}`}>公开：{eventTypeLabel(event.type)}</li>
-                        ))}
-                        {perspective.view.privateEvents.map((event) => (
-                          <li key={`priv-${event.seq}`}>私有：{eventTypeLabel(event.type)}</li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
-                </>
-              ) : null}
-              {panel === 'timeline' ? (
-                <Timeline
-                  entries={snapshot.timeline}
-                  degraded={snapshot.degraded}
-                  highlightSeq={highlight}
-                />
-              ) : null}
-              {panel === 'thoughts' ? (
-                <section aria-label="推理">
-                  {thoughts.length === 0 ? <p>这一局没有记录到推理。</p> : null}
-                  {thoughts.map((thought) => (
-                    <button
-                      key={`${thought.seq}-${thought.seat}`}
-                      type="button"
-                      className="thought__jump"
-                      onClick={() => {
-                        setHighlight(thought.seq);
-                        setPanel(null);
-                        setCursor(
-                          Math.max(
-                            0,
-                            snapshot.timeline.findIndex((entry) => entry.seq === thought.seq),
-                          ),
-                        );
-                      }}
-                    >
-                      <ThoughtCard
-                        thought={thought}
-                        when={whenLabel(thought.seq, snapshot.timeline)}
-                      />
-                    </button>
-                  ))}
-                </section>
-              ) : null}
-            </div>
+                </ol>
+              </div>
+            )}
           </section>
+
+          <div className="replay__col replay__col--compare">
+            <ReplayInspector
+              snapshot={snapshot}
+              characters={characters}
+              selectedSeat={selected}
+              selectedEntry={current}
+              activeSeq={activeSeq}
+              thoughts={thoughts}
+              perspective={perspective}
+              hidePerspective={panel === 'perspective'}
+              hideThoughts={panel === 'thoughts'}
+              onSelectSeat={setSelected}
+              onJumpSeq={(seq) => {
+                selectBySeq(seq);
+                setMobileTab('timeline');
+              }}
+            />
+          </div>
         </div>
-      )}
+
+        <ReplayPostmortemBar
+          snapshot={snapshot}
+          current={current}
+          {...(postmortem === undefined ? {} : { postmortem })}
+          {...(playerSeat === undefined ? {} : { playerSeat })}
+          voiceEnabled={voiceEnabled}
+          {...(voicePostmortemAudio === undefined ? {} : { voicePostmortemAudio })}
+          postmortemStarted={postmortemStarted}
+          postmortemVisible={postmortemVisible}
+          onStartPostmortem={() => {
+            setPostmortemStarted(true);
+            setPostmortemVisible(true);
+          }}
+          onTogglePostmortem={setPostmortemVisible}
+          onEntries={(entries) => setPostmortemEntries((previous) => [...previous, ...entries])}
+          onPrev={() => setCursor((value) => Math.max(0, value - 1))}
+          onNext={() => setCursor((value) => Math.min(snapshot.timeline.length - 1, value + 1))}
+        />
+      </main>
+
+      <ReplayDrawer open={panel !== null} title={drawerTitle} onClose={() => setPanel(null)}>
+        {panel === 'seats' ? (
+          <ul className="replay__drawer-seats">
+            {snapshot.seats.map((seat) => {
+              const profile = characterForSeat(characters, seat.seat);
+              return (
+                <li key={seat.seat} className="replay__drawer-seat-row">
+                  <CharacterAvatar
+                    seat={seat.seat}
+                    character={profile}
+                    size="xs"
+                    dead={!seat.alive}
+                  />
+                  <span>
+                    {seat.seat} 号：{seat.roleLabel}
+                    {seat.personaLabel === null ? '' : `（${seat.personaLabel}）`}
+                    {seat.alive ? '' : '（已出局）'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {panel === 'perspective' ? (
+          <>
+            <PerspectiveFilter
+              seats={snapshot.seats}
+              selected={selected}
+              characters={characters}
+              onSelect={setSelected}
+            />
+            {perspective === null ? null : (
+              <section aria-label="抽屉席位视角">
+                <h3>
+                  {perspective.seat} 号在节点 #{perspective.seq} 当时知道什么
+                </h3>
+                <ul>
+                  {perspective.view.publicEvents.map((event) => (
+                    <li key={`pub-${event.seq}`}>公开：{formatPerspectiveEvent(event)}</li>
+                  ))}
+                  {perspective.view.privateEvents.map((event) => (
+                    <li key={`priv-${event.seq}`}>私有：{formatPerspectiveEvent(event)}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        ) : null}
+        {panel === 'thoughts' ? (
+          <section aria-label="推理">
+            {thoughts.length === 0 ? <p>这一局没有记录到推理。</p> : null}
+            {thoughts.map((thought) => (
+              <button
+                key={`${thought.seq}-${thought.seat}`}
+                type="button"
+                className="thought__jump"
+                onClick={() => {
+                  selectBySeq(thought.seq);
+                  setPanel(null);
+                }}
+              >
+                <ThoughtCard thought={thought} when={whenLabel(thought.seq, snapshot.timeline)} />
+              </button>
+            ))}
+          </section>
+        ) : null}
+      </ReplayDrawer>
     </div>
   );
 }

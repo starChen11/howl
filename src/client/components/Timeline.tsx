@@ -1,19 +1,32 @@
 import { dayLabel } from '@shared/phase-labels';
-import type { TimelineEntry } from '@shared/replay';
+import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
+
+import type { CharacterAssignment } from '../characters/roster';
+import { detectMilestoneTag, parseVoteSummary } from '../replay-helpers';
+import { VoteBarSummary } from './VoteBarSummary';
 
 /**
- * 复盘时间线（RFC-014 §2.2）。
+ * 复盘聚合时间线（RFC-014 §2.2 / RFC-034 §2.2）。
  *
- * 按 `seq` 升序渲染；每条带天数与阶段，降级轮次有标注。
+ * 按 `seq` 升序渲染；严格保持 `RFC-014` AC-10 不变锁：
+ * 每条 `[data-replay-seq]` 的文本与数量绝不随外部视角筛选而变化。
  */
 export function Timeline({
   entries,
   degraded,
   highlightSeq,
+  selectedSeq,
+  onSelectEntry,
+  characters,
+  snapshot,
 }: {
   entries: TimelineEntry[];
   degraded?: number[];
   highlightSeq?: number | null;
+  selectedSeq?: number | null;
+  onSelectEntry?: (seq: number) => void;
+  characters?: CharacterAssignment;
+  snapshot?: ReplaySnapshot;
 }) {
   const degradedSet = new Set(degraded ?? []);
 
@@ -21,31 +34,64 @@ export function Timeline({
     <section className="replay-timeline" aria-label="复盘时间线">
       <h2>时间线</h2>
       <ol className="replay-timeline__list">
-        {entries.map((entry) => (
-          <li
-            key={entry.seq}
-            className={`replay-timeline__item${
-              entry.seq === highlightSeq ? ' replay-timeline__item--highlight' : ''
-            }`}
-            data-replay-seq={entry.seq}
-          >
-            <span className="replay-timeline__day">
-              {entry.day === 0 ? '开局' : dayLabel(entry.day, entry.phase)}
-            </span>
-            {degradedSet.has(entry.seq) ? (
-              <span className="replay-timeline__degraded">降级</span>
-            ) : null}
-            <span className="replay-timeline__text">{entry.text}</span>
-            {degradedSet.has(entry.seq) ? (
-              <details className="replay-timeline__explain">
-                <summary>为什么降级？</summary>
-                <p>
-                  模型超时或调用失败，系统用一句短话补位；不是 AI 的原话。对局继续，结果不受影响。
-                </p>
-              </details>
-            ) : null}
-          </li>
-        ))}
+        {entries.map((entry) => {
+          const milestone = snapshot === undefined ? null : detectMilestoneTag(entry, snapshot);
+          const voteBars = characters === undefined ? null : parseVoteSummary(entry.text);
+          const isSelected = selectedSeq === entry.seq;
+          const isHighlight = entry.seq === highlightSeq;
+          return (
+            <li
+              key={entry.seq}
+              className={`replay-timeline__item${
+                isHighlight ? ' replay-timeline__item--highlight' : ''
+              }${isSelected ? ' replay-timeline__item--selected' : ''}`}
+              data-replay-seq={entry.seq}
+            >
+              <div className="replay-timeline__row">
+                <span className="replay-timeline__day">
+                  {entry.day === 0 ? '开局' : dayLabel(entry.day, entry.phase)}
+                </span>
+                {degradedSet.has(entry.seq) ? (
+                  <span className="replay-timeline__degraded">降级</span>
+                ) : null}
+                {milestone === null ? null : (
+                  <span
+                    className={`replay-timeline__badge replay-timeline__badge--${milestone.tone}`}
+                  >
+                    {milestone.label}
+                  </span>
+                )}
+                {onSelectEntry === undefined ? (
+                  <span className="replay-timeline__text">{entry.text}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="replay-entry replay-timeline__text"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectEntry(entry.seq)}
+                  >
+                    {entry.text}
+                  </button>
+                )}
+                {degradedSet.has(entry.seq) ? (
+                  <details className="replay-timeline__explain">
+                    <summary>为什么降级？</summary>
+                    <p>
+                      模型超时或调用失败，系统用一句短话补位；不是 AI
+                      的原话。对局继续，结果不受影响。
+                    </p>
+                  </details>
+                ) : null}
+              </div>
+              {voteBars === null ? null : (
+                <VoteBarSummary
+                  items={voteBars}
+                  {...(characters === undefined ? {} : { characters })}
+                />
+              )}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

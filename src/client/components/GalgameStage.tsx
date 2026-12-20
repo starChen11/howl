@@ -1,3 +1,4 @@
+import { expressionForPublicState } from '../characters/expression';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { Announcement } from '../voice';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
@@ -23,10 +24,12 @@ export function GalgameStage({
   preparing,
   audioBlocked,
   autoAdvance,
+  phase,
   phaseHint,
   characters,
   thinkingSeat = null,
   liveStream = null,
+  selfExposedSeat = null,
   onAdvance,
   onSkipRound,
   onResumeBlocked,
@@ -38,10 +41,14 @@ export function GalgameStage({
   preparing: boolean;
   audioBlocked: boolean;
   autoAdvance: boolean;
+  /** 当前公开阶段（仅用于公开表情差分映射，SEC-5）。 */
+  phase?: string;
   phaseHint?: string;
   characters?: CharacterAssignment;
   thinkingSeat?: number | null;
   liveStream?: LiveStreamLine | null;
+  /** 最近公开自曝的席位号（仅来自公开 SELF_EXPOSE 事件）。 */
+  selfExposedSeat?: number | null;
   onAdvance: () => void;
   onSkipRound: () => void;
   onResumeBlocked: () => void;
@@ -51,6 +58,10 @@ export function GalgameStage({
   if (current === null) {
     if (liveStream !== null && liveStream.text.length > 0) {
       const liveProfile = characterForSeat(characters, liveStream.seat);
+      const liveExpression = expressionForPublicState({
+        phase: phase ?? 'DAY_SPEECH',
+        isSelfExpose: selfExposedSeat === liveStream.seat,
+      });
       return (
         <section
           className="galgame-stage galgame-stage--streaming voice-stage"
@@ -60,7 +71,11 @@ export function GalgameStage({
         >
           <div className="galgame-stage__body">
             <span className="galgame-stage__portrait-slot" key={liveStream.seat}>
-              <CharacterPortrait seat={liveStream.seat} character={liveProfile} />
+              <CharacterPortrait
+                seat={liveStream.seat}
+                character={liveProfile}
+                expression={liveExpression}
+              />
             </span>
             <span className="galgame-stage__textbox">
               <span className="galgame-stage__header">
@@ -151,6 +166,13 @@ export function GalgameStage({
       : current.kind === 'wolf-chat'
         ? '狼队讨论'
         : '公开发言');
+  const expression = expressionForPublicState({
+    phase: phase ?? 'DAY_SPEECH',
+    isLastWords: current.kind === 'last-words',
+    isSheriffSpeech:
+      stageBadge === '竞选发言' || stageBadge === '警长归票发言' || stageBadge === 'PK 发言',
+    isSelfExpose: selfExposedSeat === current.seat,
+  });
 
   return (
     <section
@@ -190,7 +212,7 @@ export function GalgameStage({
         }}
       >
         <span className="galgame-stage__portrait-slot" key={current.seat}>
-          <CharacterPortrait seat={current.seat} character={profile} />
+          <CharacterPortrait seat={current.seat} character={profile} expression={expression} />
         </span>
         <span className="galgame-stage__textbox">
           <span className="galgame-stage__header">
