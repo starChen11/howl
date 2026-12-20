@@ -264,6 +264,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const electionActive = isSheriffElectionPhase(ctx.phase);
   const selfCharacter = characterForSeat(characters, display.self.seat);
   const thinkingSeat = stream.phase === 'thinking' ? stream.seat : null;
+  const liveStream =
+    stream.phase === 'speaking' && stream.seat !== null && stream.text.length > 0
+      ? { seat: stream.seat, text: stream.text }
+      : null;
 
   return (
     <div className="app" data-theme={theme}>
@@ -325,6 +329,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           wolfActive={ctx.phase === 'NIGHT' && ctx.pending === 'chat'}
           highlightSeq={highlight}
           thinkingSeat={thinkingSeat}
+          liveStream={liveStream}
           streamError={stream.phase === 'error'}
           voiceOn={voiceOn}
           autoAdvance={autoAdvance}

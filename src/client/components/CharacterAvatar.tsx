@@ -73,12 +73,12 @@ export function CharacterPortrait({
   }, [character.portrait]);
 
   return (
-    <div className="char-portrait" data-char={character.id}>
+    <span className="char-portrait" data-char={character.id}>
       {failed ? (
-        <div className="char-portrait__fallback" aria-hidden="true">
+        <span className="char-portrait__fallback" aria-hidden="true">
           <span className="char-portrait__fallback-seat">{seat}号</span>
           <span className="char-portrait__fallback-name">{character.name}</span>
-        </div>
+        </span>
       ) : (
         <img
           className="char-portrait__img"
@@ -88,6 +88,6 @@ export function CharacterPortrait({
           onError={() => setFailed(true)}
         />
       )}
-    </div>
+    </span>
   );
 }

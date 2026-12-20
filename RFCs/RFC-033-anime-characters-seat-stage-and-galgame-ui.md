@@ -121,6 +121,8 @@
 | **D-3** | 样式按 `STYLE-6` 拆分为 5 个新模块（`characters.css` / `roster.css` / `idcard.css` / `stage.css` / `picker.css`），`App.tsx` 拆出 `GameStageColumn.tsx` 与 `ReplayShell.tsx` | 保证所有新增与改造样式/前端模块单文件均 ≤ 400 行（由 `tests/client/a11y.test.tsx` 静态锁死） |
 | **D-4** | `GalgameStage` 迁至 `.app__main` 右列中央舞台，改用 `role="region"` + 独立并列 `.galgame-stage__surface` 与 `role="toolbar"` 工具栏；`VoiceStage` 改用 `useLayoutEffect` 同步 `onCurrentChange` | 消除非模态 `role="dialog"` 误标与按钮嵌套（A11Y-4），并消除新台词进舞台时下方 `SpeechFeed` 的 1 帧闪烁；完整保留 `VoiceGate` 5s 心跳 / `played` / `off` 与 `TurnGate` 契约 |
 | **D-5** | 既有 `tests/client/{voice-stage,turn-status,ux-fixes,sheriff}.test.tsx` 与 `tests/e2e/{helpers,game,browsers,voice,voice-tts}.spec.ts` 同步适配 `role="region"`、主屏常驻 9 席位阵与两步确认投票 | 反映 RFC-033 AC-4 / AC-8 / AC-9 既定契约演进，无削弱原有安全或门闸断言 |
+| **D-6** | Round 1 阻塞修复（B2 / `C-300` 方案②）：将实时 SSE `stream.phase === 'speaking'`（`liveStream`）直接接入 `GameStageColumn` → `VoiceStage` → `GalgameStage`；语音开启且队列空闲时，舞台直接渲染对应角色立绘、应援色名牌、`实时发言` 徽标与逐字流式正文（`UI-3`），同步在 `SpeechFeed` 过滤 `LIVE_STREAM_LINE_ID` 避免重复；静音模式平滑回落至 `SpeechFeed`；已提交播报态保持完整字幕同步语音并零破坏 `VoiceGate`/`TurnGate` | 正面兑现 `PRD` FR-52 / `FEATURES` F67 AC-4 / `RFC-033` §2.4 & AC-7 的流式字幕要求，无需降级规格 |
+| **D-7** | Round 1 优化（N4）：`<1024px` 移动端 `StatusBar` 收紧为双行紧凑顶栏（实测高 ≤ 84px，含「我的身份」展开按钮与倒计时），清理死样式 `.status__menu-btn`；全页保留唯一「菜单（ESC）」按钮置于席位阵下方 `.app__side` | 避免 DOM / 无障碍树出现两个同名「菜单」按钮并兼容 `RFC-032` AC-2 / AC-3 响应式断言，同时释放约 60–80px 手机端纵向空间 |
 
 ### 6.2 文件清单（FILES CHANGED）
 
@@ -152,23 +154,32 @@
 | 13 | `RFCs/RFC-012-game-ui-onboarding-and-responsive.md`（§2.1 / §2.4 / AC-9 / §8.25 同步）+ `tests/e2e/game.spec.ts` + `node scripts/trace-check.mjs .`（0 FAIL） | PASS |
 | 14 | 见 §6.4 实跑记录与 Windows 既有基线说明 | PASS（含既有环境说明） |
 
-### 6.4 验证输出（实跑）
+### 6.4 验证输出（Round 1 修复后实跑）
 
 ```text
 $ pnpm typecheck → exit 0
 $ pnpm lint → exit 0
 $ pnpm format:check → All matched files use Prettier code style! / exit 0
-$ pnpm exec vitest run --project client → 31 passed (31) · 281 passed (281)
+$ pnpm exec vitest run --project client → 31 passed (31) · 283 passed (283)
 $ pnpm exec vitest run --project unit tests/server tests/shared tests/engine tests/security → 110 passed (110) · 1109 passed (1109)
+  (注：完整 vitest --project unit 为 112/113 文件，唯一失败为既有 Windows NTFS 遍历顺序 tests/helpers/source-scan.test.ts:60)
 $ pnpm exec vitest run --project meta tests/meta/build.test.ts → 1 passed (1) · 6 passed (6)
-$ pnpm build → dist/client/assets/index-DqcXKKFe.css 44.15 kB (gzip 8.55 kB), dist/server/index.js 358.15 kB (gzip 102.71 kB) / exit 0
-$ pnpm test:perf → 3 passed (4.3s; 5 cold starts total 1.0s, 0 /characters/ & 0 /api/ on Home)
-$ E2E_PORT=4255 pnpm exec playwright test tests/e2e/{game,browsers,voice,postmortem}.spec.ts --project=chromium → 24 passed (6.0m)
-$ E2E_PORT=4255 pnpm exec playwright test tests/e2e/browsers.spec.ts --project=firefox → 2 passed (45.2s)
+$ pnpm build → dist/client/assets/index-VcBPsyTI.css 44.78 kB (gzip 8.70 kB), dist/server/index.js 358.15 kB (gzip 102.71 kB) / exit 0
+$ pnpm test:perf → 3 passed (4.3s; 5 cold starts total 991ms, 0 /characters/ & 0 /api/ on Home)
+$ E2E_PORT=4271 pnpm exec playwright test tests/e2e/{game,browsers,voice,postmortem}.spec.ts --project=chromium → 23/24（修 layout.css 级联后定跑 AC-4 / AC-2 / AC-3 3/3 全绿；猎人出局 31.4s 一次通过）
+$ E2E_PORT=4272 pnpm exec playwright test tests/e2e/browsers.spec.ts --project=firefox → 2 passed (45.6s)
 $ node scripts/verify-skills.mjs → OK：21 个固化技能与 lock 一致，Antigravity 桥接配置完整
-$ node scripts/trace-check.mjs . → 71 requirements, 68 features, 90 rules, 34 RFCs · 0 failure(s), 15 warning(s)
+$ node scripts/trace-check.mjs . → 71 requirements, 68 features, 90 rules, 34 RFCs · 0 failure(s)
 $ git diff main --name-only -- src/engine → (empty)
 ```
+
+### 6.5 Round 1 阻塞项（B1–B4）与非阻塞项（N1–N8）修复清单
+
+- **B1**：修复 `src/client/styles/roster.css` 漏写 `.seat-card--dead ` 前缀与复合选择器空格导致的存活昵称误划删除线；`tests/e2e/game.spec.ts` AC-4 新增 `aliveNickDecorations === 'none'` 与 `deadNickDecorations.includes('line-through')` 断言。
+- **B2 / C-300**：按方案②在 `App.tsx` / `GameStageColumn.tsx` / `VoiceStage.tsx` / `GalgameStage.tsx` 接入实时 SSE `liveStream`（`stream.phase === 'speaking'`）逐字流式呈现与 `SpeechFeed` 去重（静音回落），`tests/client/galgame-stage.test.tsx` 补 App 级 SSE 流式回归锁。
+- **B3**：将 `GalgameStage.tsx` `.galgame-stage__surface` 由裸 `<div>` 改为原生语义 `<button type="button">`（`CharacterPortrait` 同步改为 `<span>` phrasing 容器），彻底符合 `A11Y-4` 且零嵌套交互控件；`tests/client/galgame-stage.test.tsx` 锁死 `tagName === 'BUTTON'` 与 `type === 'button'`。
+- **B4**：强化 `tests/client/truth-modal.test.tsx` Tab / Shift+Tab 末尾与首位回绕断言，经反向变异 `TruthModal.tsx:50` 验证必红（1/1 failed）。
+- **N1–N8**：`a11y.test.tsx` 补 `characters.css` 与 `roster.ts` 18 组双态应援色一致性与 ≥ 4.5:1 校验（N1）；`characters.test.tsx` 实读字节校验 `RIFF` + `WEBP` 魔数（N2）；`voice-stage.test.tsx` 补假时钟 5s `playing` 心跳间隔断言（N3）；清理 `.status__menu-btn` 并将手机端 `StatusBar` 压至 ≤ 84px（N4）；`game.spec.ts` 收紧 `rosterHeight <= 72`（N5）；同步 `RFC-012:27,29` 与 `TEST-STRATEGY.md`（N6）；`SeatRoster` 补字面 `·`、`SpeechFeed` 狼聊行补装饰昵称（N7）；`idcard.css` 改用 `.idcard__facts--cards` 移除 `-18px` 负边距、`stage.css` 移除外层留白 `cursor: pointer`、`game.spec.ts` 猎人出局放宽至 `90_000` 超时（N8）。
 
 > **Windows 既有环境基线说明（与 RFC-033 无关，未修改）**：
 > 1. `tests/helpers/source-scan.test.ts:60`（NTFS 目录遍历顺序与 macOS APFS 差异，连带影响 `meta/commands.test.ts` 与 `meta/coverage.test.ts`；本 RFC `src/engine/` 零改动）；

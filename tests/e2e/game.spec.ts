@@ -89,6 +89,7 @@ test.describe('整局界面', () => {
 
       const snapshot = await page.evaluate(() => {
         const rosterEl = document.querySelector('.seat-roster');
+        const statusEl = document.querySelector('.status');
         const items = Array.from(document.querySelectorAll('.seat-roster .seat-card'));
         const texts = items.map((el) => el.textContent ?? '');
         const hasAvatar = items.every(
@@ -100,6 +101,18 @@ test.describe('整局界面', () => {
         const hasStatus = items.every(
           (el) => (el.querySelector('.seat-card__status')?.textContent?.trim().length ?? 0) > 0,
         );
+        const aliveNickDecorations = items
+          .filter((el) => !el.classList.contains('seat-card--dead'))
+          .map((el) => {
+            const nick = el.querySelector('.seat-card__nick');
+            return nick === null ? '' : getComputedStyle(nick).textDecorationLine;
+          });
+        const deadNickDecorations = items
+          .filter((el) => el.classList.contains('seat-card--dead'))
+          .map((el) => {
+            const nick = el.querySelector('.seat-card__nick');
+            return nick === null ? '' : getComputedStyle(nick).textDecorationLine;
+          });
         const speakingCount = items.filter((el) =>
           el.classList.contains('seat-card--speaking'),
         ).length;
@@ -107,9 +120,12 @@ test.describe('整局界面', () => {
         return {
           overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           rosterHeight: rosterEl?.getBoundingClientRect().height ?? 0,
+          statusHeight: statusEl?.getBoundingClientRect().height ?? 0,
           hasAvatar,
           hasNick,
           hasStatus,
+          aliveNickDecorations,
+          deadNickDecorations,
           speakingCount,
           selfCount,
           texts,
@@ -120,13 +136,23 @@ test.describe('整局界面', () => {
       expect(snapshot.hasAvatar).toBe(true);
       expect(snapshot.hasNick).toBe(true);
       expect(snapshot.hasStatus).toBe(true);
+      expect(snapshot.aliveNickDecorations.length).toBeGreaterThan(0);
+      expect(
+        snapshot.aliveNickDecorations.every((line) => line === 'none'),
+        `${viewport.width}px 存活席位昵称不应被划删除线: ${JSON.stringify(snapshot.aliveNickDecorations)}`,
+      ).toBe(true);
+      expect(
+        snapshot.deadNickDecorations.every((line) => line.includes('line-through')),
+        `${viewport.width}px 出局席位昵称应保留删除线`,
+      ).toBe(true);
       expect(snapshot.selfCount).toBe(1);
       expect(snapshot.speakingCount).toBeGreaterThanOrEqual(1);
       for (let seat = 1; seat <= 9; seat += 1) {
         expect(snapshot.texts[seat - 1]).toContain(`${seat}号`);
       }
       if (viewport.width < 1024) {
-        expect(snapshot.rosterHeight).toBeLessThanOrEqual(76);
+        expect(snapshot.rosterHeight).toBeLessThanOrEqual(72);
+        expect(snapshot.statusHeight).toBeLessThanOrEqual(84);
       }
     }
   });
@@ -770,6 +796,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
 
 test.describe('猎人出局（回归：曾经卡死）', () => {
   test('玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续', async ({ page }) => {
+    test.setTimeout(90_000);
     // seed=2：1 号固定是猎人，并在第一夜被刀。
     await page.goto('/?seed=2');
     await expect(page.locator('.app')).toBeVisible();

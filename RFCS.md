@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.278 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
+> 版本 v2.279 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -71,7 +71,7 @@
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
-| [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Changes requested |
+| [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Implemented |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Not started |
 
 **复杂度分布**：High 7（002 / 006 / 007 / 009 / 010 / 014 / 033）、Medium 18、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021）；共 34 个 RFC。
@@ -2067,12 +2067,13 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 冲突 # | 冲突内容 | 权威顺序与处理建议 | 状态与痕迹 |
 |---|---|---|---|
-| **C-300** | `PRD.md`（FR-52 / D63）、`FEATURES.md`（F67 AC-4）、`CR-029` 与 `RFC-033` §2.4 / AC-7 均要求 `GalgameStage` 呈现「逐字流式字幕（`UI-3`）/ 流式正文」；实际 `GalgameStage.tsx:137` 仅渲染 `announcementsFrom` 取出的已提交整段事件文本，未接 `stream`（且 `GameStageColumn.tsx:60` 在播报中隐藏 `id >= voiceCurrent.seq` 的实时流），`RFC-033 §6.1` 未记录该偏离 | 按 `PRD > FEATURES > RULES > RFC`，不可静默裁决。建议二选一：①（推荐，延续 `RFC-025`）同步更新 `PRD`/`FEATURES`/`RFC-033` 明确「舞台展示当前播报队列的已提交台词，实时流式（`UI-3`）继续由 `SpeechFeed` 承担」；② 让 `GalgameStage` 接入流式/打字机呈现并补测 | **Open（阻塞 RFC-033 B2）** · `GalgameStage.tsx:137`、`voice.ts:13-37`、`GameStageColumn.tsx:60`、`reviews/REVIEW-RFC-033.md` Round 1 |
+| **C-300** | `PRD.md`（FR-52 / D63）、`FEATURES.md`（F67 AC-4）、`CR-029` 与 `RFC-033` §2.4 / AC-7 均要求 `GalgameStage` 呈现「逐字流式字幕（`UI-3`）/ 流式正文」；实际 `GalgameStage.tsx:137` 仅渲染 `announcementsFrom` 取出的已提交整段事件文本，未接 `stream`（且 `GameStageColumn.tsx:60` 在播报中隐藏 `id >= voiceCurrent.seq` 的实时流），`RFC-033 §6.1` 未记录该偏离 | 按 `PRD > FEATURES > RULES > RFC`，不可静默裁决。建议二选一：①（推荐，延续 `RFC-025`）同步更新 `PRD`/`FEATURES`/`RFC-033` 明确「舞台展示当前播报队列的已提交台词，实时流式（`UI-3`）继续由 `SpeechFeed` 承担」；② 让 `GalgameStage` 接入流式/打字机呈现并补测 | **已按方案②修复，待 Round 2 复核** · `App.tsx` / `GameStageColumn.tsx` / `VoiceStage.tsx` / `GalgameStage.tsx` 已接入实时 SSE `liveStream`（`stream.phase === 'speaking'`）逐字流式呈现与 `SpeechFeed` 去重（静音回落），`galgame-stage.test.tsx` 补 App 级流式锁、`RFC-033 §6.1 D-6` 已登记 |
 
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.279 | RFC-033 Round 1 阻塞项 B1–B4 与非阻塞项 N1–N8 修复完成（Status → `Implemented`，待 Round 2 窄复核）：B1 修复 `roster.css` 选择器并加 AC-4 存活/出局删除线 e2e 断言；B2/C-300 按方案②将实时 SSE `liveStream` 接入 `GalgameStage` 逐字呈现与 `SpeechFeed` 去重并补 App 级回归锁；B3 将 `.galgame-stage__surface` 升级为原生语义 `<button type="button">`（A11Y-4）；B4 强化 `truth-modal.test.tsx` 多步 Tab/Shift+Tab 回绕断言（P17 实测打红）；N1–N8 同步收口（`characters.css` 对比度解析、RIFF/WEBP 魔数、5s 心跳假时钟、移动端顶栏 ≤ 84px 与清理 `.status__menu-btn`、`rosterHeight <= 72`、`RFC-012`/`TEST-STRATEGY` 同步、昵称统一与猎人超时放宽）；client 31/31（283/283）、unit 110/110（1109/1109）、build 6/6、perf 3/3、Chromium 响应式 3/3 + Firefox 2/2 全绿 |
 | 2026-12-21 | v2.278 | RFC-033 Round 1 首次评审（Status → `Changes requested`）：检出 4 项阻塞（B1 `roster.css:127-134` 全体存活昵称误划删除线、B2/C-300 舞台「逐字流式正文」与 `PRD`/`FEATURES`/`RFC-033` 冲突且未登记偏离、B3 `GalgameStage.tsx:89-114` 裸可点击 `<div>` 违背 `A11Y-4`、B4 `truth-modal.test.tsx` Tab 陷阱未真实锁住）及非阻塞 N1–N8；17 个有效变异探针中 13 个打红，`P14–P17` 暴露测试盲区，探针后复跑干净；详见 §8.152 与 [`reviews/REVIEW-RFC-033.md`](reviews/REVIEW-RFC-033.md) |
 | 2026-12-21 | v2.277 | RFC-033（CR-029 C2）实现完成（Status → `Implemented`，待无上下文独立评审）：落地 9 位原创萌系少女 WebP 头像（4.9–7.6KB）与半身立绘（19.4–33.8KB）、`assignCharacters(seed)` 确定性纯视觉洗牌与 `GET /api/games/:id` 1 行 `seed` 元数据、主屏常驻 9 席位阵 `SeatRoster`（同步演进 `RFC-012` AC-9）、魔导风 5 身份 SVG `IdCard` 与移动端顶栏展开、中央真 Galgame 立绘舞台 `GalgameStage`（去重 + 快进本轮 + `role="region"` 零控件嵌套，保留 `VoiceGate`/`TurnGate` 契约）、统一带头像两步防误触 `TargetPicker`、警长定序前 3 位预览、紧凑自曝胶囊与 `TruthModal` 分阵营抽屉；客户端 31/31（281/281）、unit 110/110（1109/1109）、build 6/6、perf 3/3、Chromium 24/24、Firefox 2/2、`trace-check` 0 FAIL 全绿 |
 | 2026-12-20 | v2.276 | RFC-032 Round 3 窄复核（Status → `Reviewed`）：`B2-scroll`（4 个探针 `P-R3-B2-2`/`list`/`3`/`clip` 全红）与 `N-R2-1/3/4`（`P-R3-NR23` 打红）全部双向验证 Closed；无剩余阻塞项；新增非阻塞 `N-R3-1`（`ux-fixes.test.tsx:241` 同源 `useEffect` 竞态）与 `N-R3-2`（`RFC-032:135` 括注 `5.73 kB gzip`）；详见 §8.151 与 [`reviews/REVIEW-RFC-032.md`](reviews/REVIEW-RFC-032.md) |

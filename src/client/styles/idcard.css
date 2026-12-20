@@ -85,13 +85,17 @@
   color: var(--char-accent, var(--accent));
 }
 
+.idcard__facts--cards {
+  padding-left: 0;
+  list-style: none;
+}
+
 .idcard__potion-row,
 .idcard__star-note {
   list-style: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-left: -18px;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   background-color: var(--surface-2);

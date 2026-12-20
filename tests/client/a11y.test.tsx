@@ -186,19 +186,38 @@ describe('AC-13 / RFC-032 AC-1 · 白天与黑夜双态对比度（WCAG AA）', 
     }
   });
 
-  it('RFC-033 AC-12：9 位原创角色的白天/黑夜应援色在三层底色上均 ≥ 4.5:1', async () => {
+  it('RFC-033 AC-12：9 位原创角色的白天/黑夜应援色在 roster.ts 与 characters.css 中一致且三层底色均 ≥ 4.5:1', async () => {
     const { CHARACTER_ROSTER } = await import('@client/characters/roster');
+    const charCss = readFileSync(join(STYLES_DIR, 'characters.css'), 'utf8');
     const dayBlock = blockOf(CSS, /:root/);
     const nightBlock = blockOf(CSS, /\[data-theme=['"]night['"]\]/);
     for (const profile of CHARACTER_ROSTER) {
+      const cssDay = hexVar(
+        blockOf(charCss, new RegExp(`(?<!night['"]\\]\\s)\\[data-char=['"]${profile.id}['"]\\]`)),
+        'char-accent',
+      );
+      const cssNight = hexVar(
+        blockOf(
+          charCss,
+          new RegExp(`\\[data-theme=['"]night['"]\\]\\s+\\[data-char=['"]${profile.id}['"]\\]`),
+        ),
+        'char-accent',
+      );
+      expect(cssDay.toLowerCase(), `characters.css 白天 ${profile.id}`).toBe(
+        profile.accentDay.toLowerCase(),
+      );
+      expect(cssNight.toLowerCase(), `characters.css 黑夜 ${profile.id}`).toBe(
+        profile.accentNight.toLowerCase(),
+      );
+
       for (const bg of ['bg', 'surface', 'surface-2']) {
         expect(
-          contrast(profile.accentDay, hexVar(dayBlock, bg)),
-          `day ${profile.id} (${profile.accentDay}) on --${bg}`,
+          contrast(cssDay, hexVar(dayBlock, bg)),
+          `day ${profile.id} (${cssDay}) on --${bg}`,
         ).toBeGreaterThanOrEqual(4.5);
         expect(
-          contrast(profile.accentNight, hexVar(nightBlock, bg)),
-          `night ${profile.id} (${profile.accentNight}) on --${bg}`,
+          contrast(cssNight, hexVar(nightBlock, bg)),
+          `night ${profile.id} (${cssNight}) on --${bg}`,
         ).toBeGreaterThanOrEqual(4.5);
       }
     }

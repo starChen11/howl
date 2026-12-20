@@ -23,7 +23,6 @@
   border: 1px solid var(--char-accent, var(--accent));
   background: linear-gradient(150deg, var(--surface) 0%, var(--surface-2) 100%);
   box-shadow: var(--shadow-card);
-  cursor: pointer;
   overflow: hidden;
   transition: var(--transition-theme);
 }
@@ -33,6 +32,18 @@
   grid-template-columns: 112px minmax(0, 1fr);
   gap: 12px;
   align-items: end;
+}
+
+.galgame-stage__surface {
+  appearance: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .galgame-stage__portrait-slot {
@@ -188,6 +199,23 @@
   margin-left: 6px;
   color: var(--accent);
   animation: howl-bob 1s ease-in-out infinite;
+}
+
+.galgame-stage__stream-caret {
+  display: inline-block;
+  margin-left: 3px;
+  color: var(--char-accent, var(--accent));
+  animation: howl-caret 0.85s steps(2, start) infinite;
+}
+
+@keyframes howl-caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
 }
 
 @keyframes howl-bob {

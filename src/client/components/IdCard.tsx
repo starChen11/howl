@@ -81,7 +81,9 @@ export function IdCard({
             .join('，')}
         </p>
       ) : null}
-      <ul className="idcard__facts">
+      <ul
+        className={`idcard__facts${role === 'seer' || role === 'witch' ? ' idcard__facts--cards' : ''}`}
+      >
         {role === 'seer'
           ? ctx.knowledge.checks.map((check) => (
               <li

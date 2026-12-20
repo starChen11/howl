@@ -159,7 +159,11 @@ export function SpeechFeed({
                       {line.tag}
                     </span>
                   )}
-                  {effectiveTab === 'wolf' ? null : (
+                  {effectiveTab === 'wolf' ? (
+                    character === undefined ? null : (
+                      <span className="feed__nick">{character.name}</span>
+                    )
+                  ) : (
                     <span className="feed__seat">
                       {line.seat} 号
                       {character === undefined ? null : (

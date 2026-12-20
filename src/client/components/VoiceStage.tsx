@@ -4,7 +4,7 @@ import type { ApiClient } from '../api';
 import type { CharacterAssignment } from '../characters/roster';
 import type { Announcement } from '../voice';
 import { speakAnnouncement } from '../voice';
-import { GalgameStage } from './GalgameStage';
+import { GalgameStage, type LiveStreamLine } from './GalgameStage';
 
 function isAutoplayBlocked(error: unknown): boolean {
   return (
@@ -46,6 +46,7 @@ export function VoiceStage({
   ttsEnabled = false,
   characters,
   thinkingSeat = null,
+  liveStream = null,
   onMuteToggle,
   onAutoAdvanceToggle,
   onActiveChange,
@@ -63,6 +64,8 @@ export function VoiceStage({
   characters?: CharacterAssignment;
   /** 当前正在思考的席位号，用于舞台空闲态展示萌系思考气泡。 */
   thinkingSeat?: number | null;
+  /** 尚未提交的实时 SSE 流式发言，用于在舞台直接逐字呈现（UI-3 / AC-7）。 */
+  liveStream?: LiveStreamLine | null;
   onMuteToggle?: () => void;
   onAutoAdvanceToggle?: () => void;
   onActiveChange: (active: boolean) => void;
@@ -305,6 +308,7 @@ export function VoiceStage({
       {...(phaseHint === undefined ? {} : { phaseHint })}
       {...(characters === undefined ? {} : { characters })}
       thinkingSeat={thinkingSeat}
+      liveStream={liveStream}
       onAdvance={advance}
       onSkipRound={skipRound}
       onResumeBlocked={resumeBlockedAudio}

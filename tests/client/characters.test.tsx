@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -76,14 +76,29 @@ describe('RFC-033 AC-3 · 角色 WebP 静态资源存在且严守体积预算', 
       const avatarPath = join('public', profile.avatar.replace(/^\//, ''));
       const portraitPath = join('public', profile.portrait.replace(/^\//, ''));
 
-      const avatarSize = statSync(avatarPath).size;
-      const portraitSize = statSync(portraitPath).size;
+      const avatarBuf = readFileSync(avatarPath);
+      const portraitBuf = readFileSync(portraitPath);
 
-      expect(avatarSize, `${avatarPath} 体积过小`).toBeGreaterThan(500);
-      expect(avatarSize, `${avatarPath} 超过 15KB (${avatarSize}B)`).toBeLessThanOrEqual(15 * 1024);
-      expect(portraitSize, `${portraitPath} 体积过小`).toBeGreaterThan(1000);
-      expect(portraitSize, `${portraitPath} 超过 70KB (${portraitSize}B)`).toBeLessThanOrEqual(
-        70 * 1024,
+      expect(avatarBuf.length, `${avatarPath} 体积过小`).toBeGreaterThan(500);
+      expect(
+        avatarBuf.length,
+        `${avatarPath} 超过 15KB (${avatarBuf.length}B)`,
+      ).toBeLessThanOrEqual(15 * 1024);
+      expect(avatarBuf.subarray(0, 4).toString('ascii'), `${avatarPath} 缺少 RIFF 头`).toBe('RIFF');
+      expect(avatarBuf.subarray(8, 12).toString('ascii'), `${avatarPath} 缺少 WEBP 标识`).toBe(
+        'WEBP',
+      );
+
+      expect(portraitBuf.length, `${portraitPath} 体积过小`).toBeGreaterThan(1000);
+      expect(
+        portraitBuf.length,
+        `${portraitPath} 超过 70KB (${portraitBuf.length}B)`,
+      ).toBeLessThanOrEqual(70 * 1024);
+      expect(portraitBuf.subarray(0, 4).toString('ascii'), `${portraitPath} 缺少 RIFF 头`).toBe(
+        'RIFF',
+      );
+      expect(portraitBuf.subarray(8, 12).toString('ascii'), `${portraitPath} 缺少 WEBP 标识`).toBe(
+        'WEBP',
       );
     }
   });

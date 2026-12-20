@@ -103,6 +103,9 @@ export function SeatRoster({
               <div className="seat-card__meta">
                 <span className="seat-card__name">
                   <strong className="seat-card__num">{seat.seat}号</strong>
+                  <span className="seat-card__sep" aria-hidden="true">
+                    ·
+                  </span>
                   <span className="seat-card__nick">{character.name}</span>
                 </span>
                 <span className="seat-card__status">

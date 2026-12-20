@@ -24,9 +24,9 @@
 |---|---|
 | 顶部状态条 `StatusBar` + 常驻 9 席位阵 `SeatRoster` | 第 N 天 / 第 N 夜、阶段、存活人数、当前发言者（遗言时为「N 号遗言」）、警长 / 警徽（1.5 票）、AI 模式、移动端「我的身份」展开键与 `role="timer"` 倒计时；下方常驻 9 人原创萌系角色席位阵（≥1024px 单排 9 卡片，<1024px 紧凑横滑头像条，RFC-033 演进） |
 | 主区 `app__main`（≥1024px 两栏） | 左列 `app__side`：魔导风 `IdCard` + 「菜单（ESC）」按钮；右列 `GameStageColumn`：中央 Galgame 立绘舞台（`VoiceStage` / `GalgameStage`）+ `SpeechFeed` 讨论记录 |
-| 主区（<1024px） | 单列：顶栏可展开身份卡 + 菜单入口，下方是中央舞台与发言流；9 席位阵常驻顶栏下方，ESC 菜单的「席位」tab 同步保留只读 `SeatGrid` |
+| 主区（<1024px） | 单列：顶栏紧缩展示并可展开身份卡，下方常驻 9 席位阵、菜单入口、中央舞台（`VoiceStage` / `GalgameStage`）与发言流；ESC 菜单的「席位」tab 同步保留只读 `SeatGrid` |
 | ESC 菜单 `GameMenu` | `role="dialog" aria-modal="true"`：帮助（`OnboardingHints`）、席位、公开事件、记事板、设置；打开后初始焦点在对话框内，Tab / Shift+Tab 焦点陷阱，Escape 关闭并还焦点给打开按钮 |
-| 底部 `app__footer` | `VoiceStage`（当前台词 / 阶段提示）、`SpeechInput` / `VoteInput` / `NightAction` / `ShootInput` / `SheriffPanel` / `SelfExposeButton` 等玩家操作区，以及 RUL-22 的结算状态 |
+| 底部 `app__footer` | `SpeechInput` / `VoteInput` / `NightAction` / `ShootInput` / `SheriffPanel` / `SelfExposeButton` / 观战真相视图按钮等玩家操作区，以及 RUL-22 的结算状态 |
 | 弹窗 | `ResultModal`（`role="alertdialog"`，只读公开结果）、`GameMenu` |
 
 ### 2.2 新手引导（F24）

@@ -1,10 +1,11 @@
 import type { ProjectedContext } from '@shared/project';
 
 import type { ApiClient, GameViewResponse } from '../api';
-import { phaseHintOf } from '../app-helpers';
+import { LIVE_STREAM_LINE_ID, phaseHintOf } from '../app-helpers';
 import type { CharacterAssignment } from '../characters/roster';
 import type { buildBoard } from '../game-state';
 import { announcementsFrom, type Announcement } from '../voice';
+import type { LiveStreamLine } from './GalgameStage';
 import { SpeechFeed, type SpeechLine } from './SpeechFeed';
 import { VoiceStage } from './VoiceStage';
 
@@ -26,6 +27,7 @@ export function GameStageColumn({
   wolfActive,
   highlightSeq,
   thinkingSeat,
+  liveStream = null,
   streamError,
   voiceOn,
   autoAdvance,
@@ -46,6 +48,7 @@ export function GameStageColumn({
   wolfActive: boolean;
   highlightSeq: number | null;
   thinkingSeat: number | null;
+  liveStream?: LiveStreamLine | null;
   streamError: boolean;
   voiceOn: boolean;
   autoAdvance: boolean;
@@ -55,9 +58,15 @@ export function GameStageColumn({
   onVoiceOnChange: (enabled: boolean) => void;
   onAutoAdvanceChange: (enabled: boolean) => void;
 }) {
-  // AC-7：正在舞台播报的当前 seq 不在下方历史记录区重复渲染，播完/跳过后平滑入 Log。
+  // AC-7：正在舞台播报（已提交或实时流式）的当前发言不在下方历史记录区重复渲染，
+  // 播完/跳过后平滑入 Log；静音模式下由 SpeechFeed 直接呈现流式正文。
+  const stageHasLiveStream = voiceOn && voiceCurrent === null && liveStream !== null;
   const visibleLines =
-    voiceCurrent === null ? lines : lines.filter((line) => line.id < voiceCurrent.seq);
+    voiceCurrent !== null
+      ? lines.filter((line) => line.id < voiceCurrent.seq)
+      : stageHasLiveStream
+        ? lines.filter((line) => line.id !== LIVE_STREAM_LINE_ID)
+        : lines;
   const visibleWolfLines =
     voiceCurrent === null ? wolfLines : wolfLines.filter((line) => line.id < voiceCurrent.seq);
 
@@ -73,6 +82,7 @@ export function GameStageColumn({
           ttsEnabled={view.voiceTts === true}
           characters={characters}
           thinkingSeat={thinkingSeat}
+          liveStream={liveStream}
           onMuteToggle={() => onVoiceOnChange(false)}
           onAutoAdvanceToggle={() => onAutoAdvanceChange(!autoAdvance)}
           onActiveChange={onVoiceActiveChange}

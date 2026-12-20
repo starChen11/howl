@@ -2,11 +2,19 @@ import { characterForSeat, type CharacterAssignment } from '../characters/roster
 import type { Announcement } from '../voice';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
 
+/** 实时 SSE 流式台词（AI 正在逐字生成但尚未提交为正式事件，UI-3）。 */
+export interface LiveStreamLine {
+  seat: number;
+  text: string;
+}
+
 /**
  * 真 Galgame 立绘舞台呈现层（RFC-033 §2.4 / AC-7 / AC-8）。
  *
  * - 绝不误标 `role="dialog"`，使用语义 `role="region"`（A11Y-4）；
- * - 推进交互面与快捷工具栏按钮保持兄弟并列，绝不嵌套交互控件（A11Y-4）；
+ * - 推进交互面使用原生语义 `<button type="button">`（内部仅含 phrasing 元素）且与快捷工具栏并列，
+ *   绝不嵌套交互控件（A11Y-4）；
+ * - 空闲且收到 SSE `speaking` 增量时直接渲染角色立绘 + 名牌 + 逐字流式正文（UI-3）；
  * - 遵守 `prefers-reduced-motion`，立绘与头像失败时平滑降级。
  */
 export function GalgameStage({
@@ -18,6 +26,7 @@ export function GalgameStage({
   phaseHint,
   characters,
   thinkingSeat = null,
+  liveStream = null,
   onAdvance,
   onSkipRound,
   onResumeBlocked,
@@ -32,6 +41,7 @@ export function GalgameStage({
   phaseHint?: string;
   characters?: CharacterAssignment;
   thinkingSeat?: number | null;
+  liveStream?: LiveStreamLine | null;
   onAdvance: () => void;
   onSkipRound: () => void;
   onResumeBlocked: () => void;
@@ -39,6 +49,69 @@ export function GalgameStage({
   onAutoAdvanceToggle?: () => void;
 }) {
   if (current === null) {
+    if (liveStream !== null && liveStream.text.length > 0) {
+      const liveProfile = characterForSeat(characters, liveStream.seat);
+      return (
+        <section
+          className="galgame-stage galgame-stage--streaming voice-stage"
+          role="region"
+          aria-label="当前发言"
+          data-char={liveProfile.id}
+        >
+          <div className="galgame-stage__body">
+            <span className="galgame-stage__portrait-slot" key={liveStream.seat}>
+              <CharacterPortrait seat={liveStream.seat} character={liveProfile} />
+            </span>
+            <span className="galgame-stage__textbox">
+              <span className="galgame-stage__header">
+                <span
+                  className="galgame-stage__nameplate voice-stage__speaker"
+                  data-char={liveProfile.id}
+                >
+                  <strong>{liveStream.seat}号</strong>
+                  <span aria-hidden="true"> · </span>
+                  <span>{liveProfile.name}</span>
+                </span>
+                <span className="galgame-stage__kind">实时发言</span>
+                <span className="galgame-stage__wave" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </span>
+              <span className="galgame-stage__text voice-stage__text" aria-live="polite">
+                {liveStream.text}
+                <span className="galgame-stage__stream-caret" aria-hidden="true">
+                  ▍
+                </span>
+              </span>
+              <span className="galgame-stage__hint voice-stage__hint">AI 正在逐字生成发言…</span>
+            </span>
+          </div>
+          {onAutoAdvanceToggle === undefined && onMuteToggle === undefined ? null : (
+            <div className="galgame-stage__toolbar" role="toolbar" aria-label="播报控制">
+              {onAutoAdvanceToggle === undefined ? null : (
+                <button
+                  type="button"
+                  className={`button${autoAdvance ? ' button--selected' : ''}`}
+                  aria-pressed={autoAdvance}
+                  onClick={onAutoAdvanceToggle}
+                >
+                  {autoAdvance ? '自动推进' : '手动推进'}
+                </button>
+              )}
+              {onMuteToggle === undefined ? null : (
+                <button type="button" className="button" onClick={onMuteToggle}>
+                  静音
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      );
+    }
+
     const thinkingProfile =
       thinkingSeat === null ? null : characterForSeat(characters, thinkingSeat);
     if (thinkingProfile !== null && thinkingSeat !== null) {
@@ -86,10 +159,14 @@ export function GalgameStage({
       aria-label="当前发言"
       data-char={profile.id}
     >
-      <div
+      <button
+        type="button"
         className="galgame-stage__body galgame-stage__surface"
-        tabIndex={0}
-        aria-label="当前发言台词，点击或按 Enter 继续"
+        aria-label={
+          audioBlocked
+            ? '当前发言台词，点击或按 Enter 开启声音'
+            : '当前发言台词，点击或按 Enter 继续'
+        }
         onClick={() => {
           if (audioBlocked) {
             onResumeBlocked();
@@ -112,11 +189,11 @@ export function GalgameStage({
           }
         }}
       >
-        <div className="galgame-stage__portrait-slot" key={current.seat}>
+        <span className="galgame-stage__portrait-slot" key={current.seat}>
           <CharacterPortrait seat={current.seat} character={profile} />
-        </div>
-        <div className="galgame-stage__textbox">
-          <div className="galgame-stage__header">
+        </span>
+        <span className="galgame-stage__textbox">
+          <span className="galgame-stage__header">
             <span className="galgame-stage__nameplate voice-stage__speaker" data-char={profile.id}>
               <strong>{current.seat}号</strong>
               <span aria-hidden="true"> · </span>
@@ -132,23 +209,23 @@ export function GalgameStage({
               <i />
               <i />
             </span>
-          </div>
-          <p className="galgame-stage__text voice-stage__text" aria-live="polite">
+          </span>
+          <span className="galgame-stage__text voice-stage__text" aria-live="polite">
             {current.text}
             <span className="galgame-stage__cursor" aria-hidden="true">
               ▾
             </span>
-          </p>
-          <p className="galgame-stage__hint voice-stage__hint">
+          </span>
+          <span className="galgame-stage__hint voice-stage__hint">
             {audioBlocked
               ? '浏览器拦截了自动播放 · 点击 / Enter 开启声音 · '
               : preparing
                 ? '正在准备声音… · '
                 : '播放中 · '}
             还有 {queueLength} 条 · 点击 / Enter 继续
-          </p>
-        </div>
-      </div>
+          </span>
+        </span>
+      </button>
 
       <div className="galgame-stage__toolbar" role="toolbar" aria-label="播报控制">
         {audioBlocked ? (

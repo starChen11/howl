@@ -7,6 +7,7 @@ import type { ApiClient } from '@client/api';
 import { assignCharacters } from '@client/characters/roster';
 import { VoiceStage } from '@client/components/VoiceStage';
 import type { ProjectedContext } from '@shared/project';
+import type { StreamMessage } from '@shared/stream';
 
 /**
  * RFC-033 AC-5 / AC-7 / AC-8：
@@ -127,9 +128,11 @@ describe('RFC-033 AC-7 / AC-8 · Galgame 立绘舞台与快进/静音/语义合�
     expect(within(toolbar).getByRole('button', { name: '自动推进' })).toBeTruthy();
     expect(within(toolbar).getByRole('button', { name: '静音' })).toBeTruthy();
 
-    // AC-8：无交互控件嵌套——工具栏按钮不在可点击的台词面（.galgame-stage__surface）内部
+    // AC-8 / A11Y-4：推进交互面必须是原生语义 <button type="button">，且零交互控件嵌套
     const surface = stage.querySelector('.galgame-stage__surface');
     expect(surface).not.toBeNull();
+    expect(surface?.tagName).toBe('BUTTON');
+    expect((surface as HTMLButtonElement).type).toBe('button');
     expect(surface?.querySelectorAll('button').length).toBe(0);
     for (const button of stage.querySelectorAll('button')) {
       expect(button.parentElement?.closest('button')).toBeNull();
@@ -223,5 +226,86 @@ describe('RFC-033 AC-7 / AC-8 · Galgame 立绘舞台与快进/静音/语义合�
     await user.click(within(stage).getByRole('button', { name: '快进本轮' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: '当前发言' })).toBeNull());
     expect(within(feed).getByText('独一无二的舞台台词。')).toBeTruthy();
+  });
+
+  it('AC-7 / UI-3：SSE 流式增量在 GalgameStage 逐字呈现且不在 SpeechFeed 重复，静音后回落记录流', async () => {
+    installFakeSpeech();
+    const user = userEvent.setup();
+    const baseCtx: ProjectedContext = {
+      self: { seat: 1, role: 'villager', alive: true, personaId: null },
+      phase: 'DAY_SPEECH',
+      day: 2,
+      aliveSeats: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      deadSeats: [],
+      publicEvents: [
+        {
+          gameId: 'g',
+          seq: 1,
+          ts: 0,
+          type: 'DAY_STARTED',
+          visibleTo: 'public',
+          payload: { day: 2, diedLastNight: [], speechStartSeat: 2 },
+        } as never,
+      ],
+      privateEvents: [],
+      knowledge: {
+        teammates: [],
+        checks: [],
+        potions: { heal: 'used', poison: 'used' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+      legalTargets: [],
+      pending: null,
+    };
+
+    let pushStream: ((message: StreamMessage) => void) | undefined;
+    const client = {
+      game: async () => ({ version: 10, seed: 13, view: baseCtx }),
+      openStream: (_gameId: string, onMessage: (message: StreamMessage) => void) => {
+        pushStream = onMessage;
+        return () => undefined;
+      },
+      draft: async () => undefined,
+      submit: async () => ({ ok: true as const }),
+      voiceStatus: vi.fn(async () => undefined),
+      turnStatus: vi.fn(async () => undefined),
+      truth: async () => null,
+      replay: async () => null,
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    await user.click(screen.getByRole('button', { name: '知道了' }));
+
+    // 1. 思考态：舞台展示 2 号思考云朵
+    act(() => {
+      pushStream?.({ type: 'thinking', id: 2, seat: 2 });
+    });
+    expect(screen.getByRole('region', { name: '当前思考' })).toBeTruthy();
+
+    // 2. 首个 delta 到达：舞台切入流式立绘台词框，SpeechFeed 不重复展示
+    act(() => {
+      pushStream?.({ type: 'delta', id: 2, seat: 2, text: '先听' });
+    });
+    const stage = screen.getByRole('region', { name: '当前发言' });
+    const expectedName = assignCharacters(13)[2].name;
+    expect(within(stage).getByRole('img', { name: `2号 ${expectedName} 立绘` })).toBeTruthy();
+    expect(within(stage).getByText('实时发言')).toBeTruthy();
+    expect(within(stage).getByText('先听')).toBeTruthy();
+    const feed = screen.getByRole('region', { name: '讨论内容' });
+    expect(within(feed).queryByText('先听')).toBeNull();
+
+    // 3. 后续 delta 追加：正文逐字增长
+    act(() => {
+      pushStream?.({ type: 'delta', id: 2, seat: 2, text: '我盘逻辑。' });
+    });
+    expect(within(stage).getByText('先听我盘逻辑。')).toBeTruthy();
+    expect(within(feed).queryByText('先听我盘逻辑。')).toBeNull();
+
+    // 4. 静音后切回纯文字模式，流式正文平滑由 SpeechFeed 承接
+    await user.click(within(stage).getByRole('button', { name: '静音' }));
+    expect(screen.queryByRole('region', { name: '当前发言' })).toBeNull();
+    expect(within(feed).getByText('先听我盘逻辑。')).toBeTruthy();
   });
 });

@@ -153,6 +153,44 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
+  it('RFC-025 / RFC-033 AC-8：播报期间每 5 秒续报一次 playing 心跳', () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = setup();
+      Object.defineProperty(window.speechSynthesis, 'speaking', {
+        configurable: true,
+        value: true,
+      });
+      const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
+      const props = {
+        gameId: 'g',
+        api,
+        onCurrentChange: () => undefined,
+        onActiveChange: () => undefined,
+      };
+      const view = render(<VoiceStage {...props} announcements={[]} />);
+      (api.voiceStatus as ReturnType<typeof vi.fn>).mockClear();
+      view.rerender(<VoiceStage {...props} announcements={[first]} />);
+
+      const playingCalls = () =>
+        (api.voiceStatus as ReturnType<typeof vi.fn>).mock.calls.filter(
+          ([, status, seq]) => status === 'playing' && seq === 1,
+        ).length;
+
+      expect(playingCalls()).toBe(1);
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(playingCalls()).toBe(2);
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(playingCalls()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('RFC-025：没有语音能力且关闭自动推进时仍会 off，并退出语音舞台', () => {
     const { api } = setup();
     const originalSynth = window.speechSynthesis;

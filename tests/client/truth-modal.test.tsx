@@ -96,10 +96,21 @@ describe('RFC-033 AC-11 · 观战真相浮层抽屉', () => {
     const footer = container.querySelector('.app__footer');
     expect(footer?.querySelector('.truth')).toBeNull();
 
-    // 初始焦点进入模态抽屉内部，且 Tab 不逃逸
+    // 初始焦点进入模态抽屉内部，且 Tab / Shift+Tab 在末尾与首项处均回绕不逃逸（B4 回归锁）
     expect(dialog.contains(document.activeElement)).toBe(true);
+    const closeBtn = within(dialog).getByRole('button', { name: '关闭' });
+    await user.keyboard('{Tab}');
+    expect(document.activeElement).toBe(closeBtn);
+    // 已在抽屉末尾可聚焦元素上继续 Tab：若陷阱失效，焦点会逃出 dialog 落到页面按钮或 body
     await user.keyboard('{Tab}');
     expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(closeBtn);
+    await user.keyboard('{Tab}');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    // 在抽屉首位可聚焦元素上 Shift+Tab：若陷阱失效，焦点会向后逃出 dialog
+    await user.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(closeBtn);
 
     // Escape 只关闭真相抽屉、不打开 GameMenu，并将焦点还给触发按钮
     await user.keyboard('{Escape}');

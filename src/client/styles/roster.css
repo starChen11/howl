@@ -124,11 +124,12 @@
   text-overflow: ellipsis;
 }
 
-.seat-card--dead .seat-card--speaking .seat-card__num {
-  color: var(--selected-fg);
+.seat-card__sep {
+  color: var(--muted);
+  font-weight: 500;
 }
 
-.seat-card__nick {
+.seat-card--dead .seat-card__nick {
   text-decoration: line-through;
   color: var(--muted);
 }
