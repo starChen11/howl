@@ -1,8 +1,7 @@
 /**
  * 端到端测试用的服务端（RFC-012）。
  *
- * 与生产入口的差别只有两点：脚本化 AI（`HOWL_FAKE_AI=1`）与不注册静态资源托管
- * （测试用 `page.goto` 访问的是同一个进程的 `/`，由 Vite 产物提供）。
+ * 使用脚本化 AI 与内存存储，按局提供自曝观战检查，托管 Vite 构建产物。
  */
 import { ChannelRegistry } from '../src/server/channels/session';
 import { buildApp } from '../src/server/app';
@@ -20,13 +19,48 @@ const store = new InMemoryMetaStore();
 const bus = new StreamBus();
 const channels = new ChannelRegistry(bus);
 const registry = new GameRegistry(store);
+// 自曝后所有人都由脚本控制，可能在下一次读取前打完。只让指定局的第 2 夜
+// 决策等浏览器读到观战画面。时限、真实事件与投影路径仍由原来的牌局处理。
+const secondNight = new Map<string, { ready: Promise<void>; release: () => void }>();
 const loop = new GameLoop({
   registry,
   channels,
-  makeDecider: (gameId) => agentFor('scripted', { gameId, seq: () => 0, mode: 'slaughter-side' }),
+  makeDecider(gameId) {
+    const decide = agentFor('scripted', { gameId, seq: () => 0, mode: 'slaughter-side' });
+    return async (input) => {
+      if (input.ctx.day === 2 && input.phase.startsWith('NIGHT_')) {
+        const observation = secondNight.get(gameId);
+        if (observation) await observation.ready;
+      }
+      return decide(input);
+    };
+  },
 });
 
 const app = buildApp({ store, bus, channels, loop });
+
+const observation = '/__e2e/games/:id/second-night';
+app.put<{ Params: { id: string } }>(observation, async ({ params: { id } }, reply) => {
+  if (!(await registry.getGame(id))) return reply.code(404).send();
+  if (secondNight.has(id)) return reply.code(409).send();
+  let proceed: () => void;
+  const ready = new Promise<void>((resolve) => {
+    proceed = resolve;
+  });
+  const release = () => {
+    clearTimeout(expiry);
+    secondNight.delete(id);
+    proceed();
+  };
+  // 测试被中断时也要收尾。正常情况下由浏览器在断言后立即放行。
+  const expiry = setTimeout(release, 15_000);
+  secondNight.set(id, { ready, release });
+  return reply.code(204).send();
+});
+app.delete<{ Params: { id: string } }>(observation, async ({ params: { id } }, reply) => {
+  secondNight.get(id)?.release();
+  return reply.code(204).send();
+});
 
 // 托管构建产物（与生产入口同一路径）。端到端前先 `pnpm build`。
 const { existsSync } = await import('node:fs');

@@ -207,19 +207,27 @@ test('RFC-026 · 手机到投票时仍有发言，快进只放行，改选并确
 test('RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有代投', async ({ page }) => {
   const { votes } = await reachVoteWithSpeech(page);
   await page.getByRole('button', { name: /自曝身份/ }).click();
-  const submitted = page.waitForResponse(
-    (res) => res.url().endsWith('/actions') && res.request().method() === 'POST',
-  );
-  await page.getByRole('button', { name: '确认自曝' }).click();
-  const result = await submitted;
-  expect(result.status()).toBe(200);
-  expect((await result.json()).events).toContainEqual(
-    expect.objectContaining({ type: 'SELF_EXPOSE', payload: { seat: 1 } }),
-  );
-  await expect(page.locator('header.status')).toContainText('第 2 夜');
-  await expect(page.getByText(/你已出局，正在观战/)).toBeVisible();
-  await expect(page.getByRole('region', { name: '投票' })).toHaveCount(0);
-  expect(votes).toEqual([]);
+  const gameId = new URL(page.url()).searchParams.get('game');
+  if (!gameId) throw Error('缺少待观战的局号');
+  const observation = '/__e2e/games/' + encodeURIComponent(gameId) + '/second-night';
+  await page.request.put(observation, { failOnStatusCode: true });
+  try {
+    const submitted = page.waitForResponse(
+      (res) => res.url().endsWith('/actions') && res.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '确认自曝' }).click();
+    const result = await submitted;
+    expect(result.status()).toBe(200);
+    expect((await result.json()).events).toContainEqual(
+      expect.objectContaining({ type: 'SELF_EXPOSE', payload: { seat: 1 } }),
+    );
+    await expect(page.locator('header.status')).toContainText('第 2 夜');
+    await expect(page.getByText(/你已出局，正在观战/)).toBeVisible();
+    await expect(page.getByRole('region', { name: '投票' })).toHaveCount(0);
+    expect(votes).toEqual([]);
+  } finally {
+    await page.request.delete(observation, { failOnStatusCode: true });
+  }
 });
 
 test('RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可以选刀口', async ({ page }) => {
