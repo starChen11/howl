@@ -705,3 +705,48 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 70.1 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
+
+### 8.30 第十三轮复核后的按键修正（2026-12-22，Windows）
+
+分支 `codex/rfc-012-stage-and-focus`。沿用上一轮获批的换行、选字、按键连发和跨焦点检查（AC-11、24 至 26，C-348）。第十二轮拦住了焦点仍在文字框和从菜单返回的情况，漏掉了原生按钮的默认点击。此次仅在发言表单的按钮处理 Enter、空格的连发与选字事件。保留编辑区本身、初次键盘激活、鼠标点击以及松键后另一次有意操作。没有加等待或改动接口、游戏时限、语音队列与服务器。
+
+#### 操作与反例
+
+- 已在评审版本 `75661eb` 的独立副本重现。Chrome 首夜猎人（种子 2）写了遗言，Shift+Enter 换行后先松 Shift，用 Tab 移焦。回车仍按住，发表与跳过分别收到 200。直接在两按钮按住回车时，等候约 700 毫秒才送出请求，原实现各产生两笔版本 60 的动作，分别收到 200、409，页面提示“该动作已经应用过”。服务端没有写入两次。留在输入框的对照仅 200。移除原有输入框的重复键保护也会使空稿和有稿两个组件检查失败，还原后恢复。
+- 新增跨焦点断言，旧代码两个组件场景和三引擎浏览器用例均失败。修正后，种子 2 的发表与跳过按钮在松键前没有提交、保留草稿，松开再按分别只提交一次，均为 200。直接长按两按钮和文字框的慢请求复验各只有一次，均无报错。另用鼠标在按钮按下、拖回文字框再松开鼠标，分别测种子 2 遗言和种子 13 普通发言的两个按钮。原先四次均在松键前误发，修复后四次都只在松开回车重新按下后收到单次 200。
+- 在 360×720 与 1280×800 各用 Chrome、Firefox、WebKit，覆盖空稿、有稿和两个按钮。旧版换行与空格两组共 48 次出现按钮点击，另 24 次模拟选字后的重复键没有被阻止。只移焦不连发的 48 次对照没有动作。修复后 72 次均只留下有意输入的内容、无误点或误发。模拟输入法事件不等于实体输入法验证。
+- 三引擎的手势用例同时检查原生点击和动作请求。真实普通发言沿用原有键盘开局路径，移焦到发表和跳过按钮后返回文本框，删去换行并主动提交，在响应里按版本与座号核对新增公开发言只有一条且正文吻合。原有按键、发言框隐藏和猎人的鼠标提交检查保留。
+- AC-2、3 增强术语检查（第十三轮 N1）。遍历词头和解释，先按 `TERMS` 比对齐全且非空，再逐字检查是否在菜单可见区域。原有连续点击、悬停、按键与读屏关联检查保留。其余验收同 §8.26 至 §8.29。N2 的对比度自动采样范围仍有限，昼夜实色检查与本轮评审的真实文字抽样详见评审记录。
+
+比对独立工作树中 727 个受版本控制的文件，均与待交付代码一致。在隔离副本中逐次撤销连发、空格、跳过按钮、合成态、键值 229 的保护，另测连首次激活也拦截、取消真实普通发言的按键保护、只删垫飞释义保留词头。8 次均在目标断言失败。逐次恢复原始字节，前后各过 19 项组件测试和 3 项 Chrome 检查。与上次 55 项对照只增加三引擎各一次的按钮用例，执行结果与 58 项清单逐条一致。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/components/SpeechInput.tsx`
+- `tests/client/last-words.test.tsx`、`tests/e2e/browsers.spec.ts`、`tests/e2e/menu-interactions.ts`、`tests/e2e/game-keyboard.ts`
+- `RFCS.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-012.md`
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1613 passed (1613)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 321ms
+✓ built in 129ms
+pnpm test:perf   3 passed (4.7s)
+pnpm test:e2e tests/e2e/browsers.spec.ts tests/e2e/game.spec.ts --grep '长按回车或空格移焦|Tab 能到发言区|八个术语'   7 passed (31.3s)
+pnpm test:e2e --list   Total: 58 tests in 9 files
+pnpm test:e2e   58 passed (6.2m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 73.4 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。

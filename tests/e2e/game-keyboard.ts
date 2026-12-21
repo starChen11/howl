@@ -99,8 +99,40 @@ export async function speakByKeyboard({ page }: { page: Page }) {
   }
   expect(reached, 'Tab 到不了发言框').toBe(true);
 
+  const actions: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/actions') && request.method() === 'POST')
+      actions.push(request.postDataJSON().action.type);
+  });
   await page.keyboard.type('我觉得 2 号像狼。');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Shift');
+  for (const name of ['发言', '过']) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
+    await page.keyboard.down('Enter');
+  }
+  await page.keyboard.up('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('我觉得 2 号像狼。\n');
+  expect(actions).toEqual([]);
+
+  // 删掉换行，再次主动回车。服务器回执中必须恰有本轮这句发言。
+  await page.keyboard.press('Backspace');
+  const received = page.waitForResponse((r) => r.url().endsWith('/actions'));
   await page.keyboard.press('Enter');
-  // 提交后这条发言会出现在记录里（或输入框消失表示该轮结束）
+  const response = await received;
+  expect(response.status()).toBe(200);
+  const { expectedVersion } = response.request().postDataJSON() as { expectedVersion: number };
+  const { events } = (await response.json()) as {
+    events: { seq: number; type: string; payload: { seat?: number } }[];
+  };
+  expect(
+    events.filter((e) => e.seq > expectedVersion && e.type === 'SPEECH' && e.payload.seat === 1),
+  ).toMatchObject([{ payload: { text: '我觉得 2 号像狼。' } }]);
   await expect(box).toBeHidden({ timeout: 10_000 });
+  expect(actions).toEqual(['SPEECH']);
 }

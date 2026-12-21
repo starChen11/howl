@@ -274,6 +274,13 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
       fireEvent.keyUp(words, { key: 'Enter' });
       for (const candidate of [{ isComposing: true }, { keyCode: 229 }]) {
         expect(fireEvent.keyDown(words, { key: 'Enter', ...candidate })).toBe(true);
+        for (const name of ['发表遗言', '跳过']) {
+          const button = screen.getByRole('button', { name });
+          button.focus();
+          expect(fireEvent.keyDown(button, { key: 'Enter', ...candidate })).toBe(false);
+          expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+        }
+        words.focus();
         fireEvent.keyUp(words, { key: 'Enter' });
       }
       expect(submitted).toEqual([]);

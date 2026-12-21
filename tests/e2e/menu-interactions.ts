@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { TERMS } from '../../src/shared/terms';
 
 import { openLastWords } from './dialog-gestures';
 
@@ -48,6 +49,61 @@ export async function checkEditing({ page }: { page: Page }) {
   await expect.poll(() => actions).toEqual(['SPEECH']);
 }
 
+/** 输入框里开始的长按不能在 Tab 之后变成一次原生按钮点击。 */
+export async function checkSpeechButtons({ page }: { page: Page }) {
+  const { confirm, actions } = await openLastWords(page);
+  await confirm.click();
+  const words = page.getByRole('textbox', { name: '遗言' });
+  const buttons = [
+    page.getByRole('button', { name: '发表遗言', exact: true }),
+    page.getByRole('button', { name: '跳过', exact: true }),
+  ];
+  // 同步记录原生点击，避免最后一次请求还在路上就开始下一次主动操作。
+  const clicks = await page.evaluateHandle(() => {
+    const names: string[] = [];
+    document
+      .querySelectorAll<HTMLButtonElement>('.input__actions button')
+      .forEach((button) => button.addEventListener('click', () => names.push(button.innerText)));
+    return names;
+  });
+  for (const draft of ['', '这句话还没写完']) {
+    for (const key of ['Enter', 'Space']) {
+      for (const [index, button] of buttons.entries()) {
+        await words.fill(draft);
+        await words.focus();
+        if (key === 'Enter') await page.keyboard.down('Shift');
+        await page.keyboard.down(key);
+        if (key === 'Enter') await page.keyboard.up('Shift');
+        for (let i = 0; i <= index; i++) await page.keyboard.press('Tab');
+        await expect(button).toBeFocused();
+        await page.keyboard.down(key);
+        await page.keyboard.down(key);
+        expect(await clicks.jsonValue()).toEqual([]);
+        await page.keyboard.up(key);
+        await expect(words).toHaveValue(draft + (key === 'Enter' ? '\n' : ' '));
+        expect(await clicks.jsonValue()).toEqual([]);
+        expect(actions).toEqual([]);
+      }
+    }
+  }
+
+  // 快照不换轮，模拟首个请求还没有刷新界面。一次长按只允许一次主动提交。
+  const expectedClicks: string[] = [];
+  const expectedActions: string[] = [];
+  for (const [index, button] of buttons.entries()) {
+    for (const key of ['Enter', 'Space']) {
+      await button.focus();
+      await page.keyboard.down(key);
+      await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      expectedClicks.push(index === 0 ? '发表遗言' : '跳过');
+      expectedActions.push(index === 0 ? 'SPEECH' : 'SPEECH_SKIP');
+      expect(await clicks.jsonValue()).toEqual(expectedClicks);
+      await expect.poll(() => actions).toEqual(expectedActions);
+    }
+  }
+}
+
 export async function checkGlossary({ page }: { page: Page }) {
   const { confirm } = await openLastWords(page);
   await confirm.click();
@@ -56,6 +112,25 @@ export async function checkGlossary({ page }: { page: Page }) {
   const triggers = menu.locator('.term__trigger');
   await expect(triggers).toHaveCount(8);
   const hint = menu.getByRole('tooltip');
+  const expected = [
+    TERMS.knife,
+    TERMS.check,
+    TERMS.banish,
+    TERMS.fakeSeerClaim,
+    TERMS.selfExpose,
+    TERMS.slaughterSide,
+    TERMS.slaughterAll,
+    TERMS.bait,
+  ];
+  expect((await triggers.allInnerTexts()).sort()).toEqual(
+    expected.map((term) => term.label).sort(),
+  );
+  const checkDefinition = async (trigger: Locator) => {
+    const label = await trigger.innerText();
+    const item = expected.find((term) => term.label === label);
+    if (!item?.definition.trim()) throw Error('缺少释义：' + label);
+    await expect(hint).toHaveText(label + '：' + item.definition);
+  };
   for (const mode of ['键盘', '点按', '悬停']) {
     await menu.getByRole('tab', { name: '设置' }).focus();
     for (const term of await triggers.all()) {
@@ -66,7 +141,7 @@ export async function checkGlossary({ page }: { page: Page }) {
       } else if (mode === '点按') await term.tap();
       else await term.hover();
       await expect(hint).toBeVisible();
-      await expect(hint).toContainText((await term.innerText()) + '：');
+      await checkDefinition(term);
       expect(await term.boundingBox()).toEqual(before);
       await expect(term).toHaveAttribute('aria-describedby', (await hint.getAttribute('id')) ?? '');
       const missing = await hint.evaluate((el) => {
@@ -101,7 +176,7 @@ export async function checkGlossary({ page }: { page: Page }) {
   for (const term of await triggers.all()) {
     await term.tap();
     await expect(hint).toHaveCount(1);
-    await expect(hint).toContainText((await term.innerText()) + '：');
+    await checkDefinition(term);
     await expect(menu.locator('.term__trigger[aria-expanded="true"]')).toHaveCount(1);
     await expect(term).toHaveAttribute('aria-describedby', (await hint.getAttribute('id')) ?? '');
   }
@@ -110,5 +185,5 @@ export async function checkGlossary({ page }: { page: Page }) {
   await triggers.last().tap();
   await triggers.first().hover();
   await expect(hint).toHaveCount(1);
-  await expect(hint).toContainText((await triggers.first().innerText()) + '：');
+  await checkDefinition(triggers.first());
 }

@@ -66,6 +66,15 @@ export function SpeechInput({
     <form
       className="input"
       aria-label="发言区"
+      onKeyDown={(event) => {
+        // Tab 或鼠标移焦后，浏览器会把仍按住的键当成按钮点击。保留首次按键和原位编辑。
+        if (
+          event.target instanceof HTMLButtonElement &&
+          (event.key === 'Enter' || event.key === ' ') &&
+          (event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+        )
+          event.preventDefault();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         submitDraft();
