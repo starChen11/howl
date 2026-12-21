@@ -2,7 +2,7 @@ import type { SheriffBadgeState } from '@shared/domain';
 import type { AiMode } from '@shared/api';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
 
-import { countdownText } from '../game-state';
+import { countdownText, isSheriffElectionPhase } from '../game-state';
 
 /**
  * 顶部状态条（RFC-012 §2.1 / AC-1 / AC-14；RFC-022 警长；RFC-033 移动端身份快速展开）。
@@ -16,6 +16,8 @@ export function StatusBar({
   aliveCount,
   remaining,
   speakingSeat,
+  playback,
+  electionFailed,
   sheriffSeat,
   badge,
   aiMode,
@@ -29,7 +31,9 @@ export function StatusBar({
   aliveCount: number;
   remaining: number | null;
   speakingSeat: number | null;
-  /** `number` = 当前警长；`null` = 本局无警长；`undefined` = 还没产生（旧投影）。 */
+  playback?: string | undefined;
+  electionFailed?: boolean;
+  /** 竞选结束前和流选后都可能为 null，需结合当前阶段和公开事件。 */
   sheriffSeat?: number | null | undefined;
   badge?: SheriffBadgeState | undefined;
   aiMode?: AiMode | undefined;
@@ -59,18 +63,19 @@ export function StatusBar({
         <div>
           <dt>轮次</dt>
           <dd>
-            {speakingSeat === null
-              ? '等待'
-              : phase === 'DAY_LAST_WORDS'
-                ? `${speakingSeat} 号遗言`
-                : `${speakingSeat} 号发言`}
+            {playback ??
+              (speakingSeat === null
+                ? '等待'
+                : phase === 'DAY_LAST_WORDS'
+                  ? `${speakingSeat} 号遗言`
+                  : `${speakingSeat} 号发言`)}
           </dd>
         </div>
-        <div className="status__fact--desktop">
+        <div className="status__badge">
           <dt>警长</dt>
-          <dd>{sheriffText(sheriffSeat, badge)}</dd>
+          <dd>{sheriffText(sheriffSeat, badge, day, phase, electionFailed)}</dd>
         </div>
-        <div className="status__fact--desktop">
+        <div className="status__mode">
           <dt>模式</dt>
           <dd>{aiModeText(aiMode, aiModel)}</dd>
         </div>
@@ -108,9 +113,17 @@ export function aiModeText(aiMode: AiMode | undefined, aiModel: string | null | 
 export function sheriffText(
   sheriffSeat: number | null | undefined,
   badge: SheriffBadgeState | undefined,
+  day?: number,
+  phase = '',
+  failed = false,
 ): string {
-  if (typeof sheriffSeat === 'number') return `${sheriffSeat} 号（1.5 票）`;
   if (badge === 'destroyed') return '警徽已撕';
-  if (sheriffSeat === null) return '本局无警长';
-  return '尚未产生';
+  if (phase === 'DAY_BADGE_TRANSFER') {
+    return typeof sheriffSeat === 'number' ? `${sheriffSeat} 号移交中` : '警徽移交中';
+  }
+  if (typeof sheriffSeat === 'number') return `${sheriffSeat} 号（1.5 票）`;
+  if (failed) return '本局无警长';
+  if (isSheriffElectionPhase(phase)) return '竞选中';
+  if (day === 1 && phase.startsWith('NIGHT')) return '尚未产生';
+  return sheriffSeat === null ? '本局无警长' : '尚未产生';
 }

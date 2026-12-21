@@ -497,3 +497,38 @@ $ pnpm exec prettier --check tests/client/turn-status.test.tsx tests/e2e/game.sp
 > 用户于 2026-12-20 接受 `changes/CHANGE-REQUEST-029.md`（C1 / C2 / C3）：
 > - C1（[`RFC-032`](RFC-032-anime-moe-theme-and-ux-fixes.md)，`Reviewed`）：落地樱奶柔光 / 星穹黛紫双态配色与 P0/P1 交互修复；
 > - C2（[`RFC-033`](RFC-033-anime-characters-seat-stage-and-galgame-ui.md)）：已同步更新本文件 §2.1、§2.4、AC-9 与 `tests/e2e/game.spec.ts`——主屏常驻 9 席位萌系角色阵（`SeatRoster`）取代 C-281 菜单隐藏口径（ESC 菜单「席位」tab 保留），`VoiceStage` 升级为中央立绘台词舞台（`GalgameStage`，去 `role="dialog"` 误标与按钮嵌套）。
+
+### 8.26 CR-030 对局轮次、手机状态和结果键盘操作（2026-12-21）
+
+D64、D65 和 C-307、C-308。产品负责人批准在 RFC-026 通过复核后处理。基线为 `fbbc3a5`，012 直接前置 011 已 Reviewed，026 第五轮已 Reviewed。没有改变玩法、时限、服务端、术语触发方式、引导存储或昼夜主题。M-3 的真人听感仍需人工核对。
+
+#### 验收对照
+
+| AC | 实测 |
+|---|---|
+| 1、14 | 顶栏保留真实阶段、天数、存活、身份、模式和适用的计时器。首夜尚未产生警长，竞选中不提前宣布流选。当选、移交、撕徽、流选和旧投影分别测试。360×720 和 1280×800 由本地对局响应提供长模型名和离线标识，逐行取文字范围，断言首尾未被裁切或遮盖。 |
+| 2 至 5 | 组件、身份字面量扫描、提示开关与本地持久化回归通过。新手发言提示不代填。 |
+| 6、7、15 | 牌桌展示取舞台的当前台词，操作仍读原有投影。实际播放 5 号时仅 5 号高亮，保留警徽，主桌和菜单都显示本人待接手。读屏公告含发声者与接手动作，计时变化不改公告，切到真人后不再说播报中。无语音、遗言、跨日和竞选独立检查。 |
+| 8 至 10 | 360、1023、1024、1100、1280 像素断点实测。桌面九列，小屏横滑逐席验证头像、昵称、座号和状态文字，最窄屏席位条不超过 72 像素。另点开菜单核对九个只读按钮的名称和禁用态。保留输入区、计时器几何与点击回归。讨论记录正文和短屏展开归 032。 |
+| 11 至 13 | 真实 Tab / Enter 发言、改选与确认，焦点可见、昼夜基本色与实际色对比、术语和样式检查通过。 |
+| 16 至 24 | 既有整局推进、不双写、计时器、5 秒心跳、语音等待、并行狼聊与狼票、警长及遗言继续跑。先关闭结果才输入的用例已调整准备步骤，提交内容、次数、时限和错误断言保留。 |
+| 25、26 | 结果框通过 Portal 与 inert 隔离牌桌，正反 Tab、Escape、点击、底层对话框及焦点恢复独立断言。真实种子 2 在天亮连续 Shift+Tab 两次再回车后，遗言得到焦点且没有额外动作，手动发表只提交 SPEECH 一次，随后开枪、观战及终局。入夜自动收起及私密事件不弹继续覆盖。 |
+| 27 至 29 | 结算与刷新、实时和已提交降级、27 阶段 / 18 动作 / 39 类事件及原交互回归随全量通过。 |
+
+#### 文件清单（FILES CHANGED）
+
+分支 `codex/rfc-012-stage-and-focus`。按 STYLE-6 把警长派生、客户端夹具、狼聊和狼票、浏览器布局和键盘操作拆开。复盘和拷问共用原有 API 推进循环，各自保留建局参数。比对了原 20 个整局标题的顺序、移出的 11 段操作、API 动作序列、18 组行动和 11 组观战测试正文。浏览器原有三引擎和语音路径不变。
+
+- `src/client/App.tsx`、`src/client/board-presentation.ts`、`src/client/components/ResultModal.tsx`、`src/client/components/SeatGrid.tsx`、`src/client/components/SeatRoster.tsx`、`src/client/components/SpectatorBar.tsx`、`src/client/components/StatusBar.tsx`、`src/client/components/TruthModal.tsx`、`src/client/game-state.ts`、`src/client/sheriff-state.ts`、`src/client/styles/layout.css`
+- `tests/client/app.test.tsx`、`tests/client/key-result.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/shoot.test.tsx`、`tests/client/spectator.test.tsx`、`tests/client/status-handoff.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/wolf-chat.test.tsx`、`tests/client/wolf-vote.test.tsx`
+- `tests/e2e/game-keyboard.ts`、`tests/e2e/game-layout.ts`、`tests/e2e/game.spec.ts`、`tests/e2e/helpers.ts`、`tests/e2e/status.spec.ts`
+- `tests/fixtures/player-views.ts`
+- `RFCS.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`TEST-STRATEGY.md`
+
+#### 验证输出
+
+- 先写交接与顶栏测试，旧实现失败 9 项。加结果框的焦点与键盘测试后原实现失败 6 项。真实 WebKit 在关闭底层菜单时把焦点留在页面根部，再补 2 项失败回归。修复后 Chromium、Firefox、WebKit 的 360 和 1280 两档共六组交接与焦点路径通过。单跑猎人、状态栏浏览器回归分别通过（3.9 秒、4.8 秒）。
+- 在 709 个受控文件逐一匹配的独立工作树，16 文件 180 项通过。逐个引入错误高亮、菜单误标、过早显示警长、错误读屏内容、漏隔离背景、Escape 穿透、隐藏模式七处故障，各有回归失败。每次按原字节恢复。复测 180 项、两条浏览器回归、全量 1,558 + 70 项通过。
+- 工作分支 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm build` 均通过。客户端和服务端构建分别为 245 和 114 毫秒。`pnpm test` 的 161 文件 1,558 项、9 文件 70 项分别用时 65.69 和 88.38 秒。引擎行覆盖 1125 / 1165，分支覆盖 884 / 996。`pnpm test:perf` 三项通过（4.0 秒）。
+- `pnpm test:e2e` 的 Chromium、Firefox、WebKit 共 35 项通过（4.1 分钟）。按浏览器、文件、标题和顺序比对保留 34 项，新增 1 项。加速准备的原八条路径合计 60.3 秒。未运行付费模型、实体手机或系统读屏器。
+- 登记后复跑格式、`git diff --cached --check`、`node scripts/verify-skills.mjs`（21 项）均通过。`node scripts/trace-check.mjs .` 为 0 失败、16 警告（原有 15 条及 RFC-037 待评审）。012 已有历史报告，仍需对本轮实现独立评审。

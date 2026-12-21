@@ -110,10 +110,27 @@ async function renderApp(ctx: ProjectedContext) {
   const { client, submitted } = fakeClient(ctx);
   render(<App gameId="g" client={client} />);
   await screen.findByRole('heading', { name: '你的身份' });
+  const confirm = screen.queryByRole('button', { name: '知道了' });
+  if (confirm) await userEvent.setup().click(confirm);
   return { submitted };
 }
 
 describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
+  it('首夜死讯下连按两次反向 Tab 再回车只确认结果，焦点回到遗言且零动作', async () => {
+    const user = userEvent.setup();
+    const { client, submitted } = fakeClient(view());
+    render(<App gameId="g" client={client} />);
+    const confirm = await screen.findByRole('button', { name: '知道了' });
+    for (let i = 0; i < 2; i++) {
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(confirm);
+    }
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '遗言' }));
+    expect(submitted).toEqual([]);
+  });
+
   it('死者轮到自己时显示「遗言」输入框，提交 SPEECH', async () => {
     const user = userEvent.setup();
     const { submitted } = await renderApp(view());

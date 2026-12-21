@@ -68,6 +68,7 @@ describe('AC-15 · 身份卡与读屏区在整页里真的存在', () => {
     render(<App gameId="g" client={client} />);
 
     expect(await screen.findByRole('heading', { name: '你的身份' })).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '知道了' }));
     // 公告在 effect 里写入，等它出现
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('你是 1 号'));
     const status = screen.getByRole('status');
@@ -110,6 +111,7 @@ describe('AC-11 · 草稿同步真的接上', () => {
     );
     render(<App gameId="g" client={client} />);
 
+    await user.click(await screen.findByRole('button', { name: '知道了' }));
     const box = await screen.findByLabelText('你的发言');
     await user.click(box);
     await user.paste('我怀疑 2 号。');

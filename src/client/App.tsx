@@ -5,6 +5,7 @@ import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
 import type { ApiClient } from './api';
+import { presentTurn } from './board-presentation';
 import {
   buildEventTimes,
   buildSpeechLines,
@@ -195,13 +196,10 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     return () => window.removeEventListener('keydown', onKey);
   }, [blockingOpen, truthModalOpen, menuOpen]);
 
+  const stage = board && safeView ? presentTurn(board, safeView, voice) : null;
+  const notice = safeView && !blockingOpen ? boardAnnouncement(safeView, stage?.notice) : '';
   const [announcement, setAnnouncement] = useState('');
-  const announcementKey =
-    safeView === null ? '' : `${safeView.phase}|${safeView.day}|${board?.speakingSeat ?? 'x'}`;
-  useEffect(() => {
-    if (safeView === null) return;
-    setAnnouncement(boardAnnouncement(safeView));
-  }, [announcementKey]);
+  useEffect(() => setAnnouncement(notice), [notice]);
 
   const eventTimes = useMemo(() => buildEventTimes(safeView), [safeView]);
   const lines = useMemo(
@@ -239,7 +237,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     );
   }
 
-  if (view === null || board === null) {
+  if (view === null || board === null || stage === null) {
     return (
       <main className="loading-card">
         <p role="status">正在发牌…</p>
@@ -265,7 +263,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
       : null;
 
   return (
-    <div className="app" data-theme={theme}>
+    <div className="app" data-theme={theme} inert={blockingOpen}>
       <div className="app__top">
         <StatusBar
           day={board.day}
@@ -273,7 +271,9 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           aliveCount={board.aliveCount}
           remaining={remaining}
           speakingSeat={board.speakingSeat}
-          sheriffSeat={sheriffSeat ?? null}
+          playback={stage.caption}
+          sheriffSeat={sheriffSeat}
+          electionFailed={display.publicEvents.some((e) => e.type === 'SHERIFF_ELECTION_FAILED')}
           badge={badge}
           aiMode={view.ai?.mode}
           aiModel={view.ai?.model}
@@ -281,7 +281,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           idCardOpen={mobileIdCardOpen}
           onToggleIdCard={() => setMobileIdCardOpen((open) => !open)}
         />
-        <SeatRoster seats={board.seats} characters={characters} thinkingSeat={thinkingSeat} />
+        <SeatRoster seats={stage.seats} characters={characters} thinkingSeat={thinkingSeat} />
         {remaining === 0 && ctx.phase !== 'FINISHED' ? (
           <p className="settlement" role="status">
             时间到，正在
@@ -308,7 +308,14 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             mobileOpen={mobileIdCardOpen}
             onCloseMobile={() => setMobileIdCardOpen(false)}
           />
-          <button type="button" className="button app__menu-btn" onClick={() => setMenuOpen(true)}>
+          <button
+            type="button"
+            className="button app__menu-btn"
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              setMenuOpen(true);
+            }}
+          >
             菜单（ESC）
           </button>
         </div>
@@ -366,7 +373,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         onAutoAdvanceChange={setAutoAdvance}
         sfxOn={sfxOn}
         onSfxChange={setSfxOn}
-        seatsPanel={<SeatGrid seats={board.seats} characters={characters} />}
+        seatsPanel={<SeatGrid seats={stage.seats} characters={characters} />}
         eventsPanel={<EventPanel entries={panelEntries} onJump={jumpTo} />}
         notesPanel={<Notepad gameId={gameId} />}
       />

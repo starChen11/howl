@@ -83,6 +83,8 @@
 }
 
 .status__facts {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
@@ -96,7 +98,15 @@
   gap: 4px;
 }
 
+.status__facts .status__mode {
+  min-width: 0;
+  max-width: 100%;
+}
+.status__mode dd {
+  overflow-wrap: anywhere;
+}
 .status__facts dt {
+  flex: none;
   color: var(--muted);
 }
 
@@ -126,6 +136,7 @@
   }
   .status__facts {
     order: 3;
+    flex: 1 0 100%;
     width: 100%;
     gap: 2px 8px;
     font-size: 0.78rem;
@@ -143,8 +154,11 @@
     padding: 1px 7px;
     font-size: 0.78rem;
   }
-  .status__facts .status__fact--desktop {
-    display: none;
+  .status__facts .status__badge dt {
+    display: inline;
+  }
+  .status__mode dd {
+    color: var(--accent);
   }
 }
 

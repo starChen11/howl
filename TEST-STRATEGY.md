@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.66 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.296 · 最后更新 2026-12-21
+> 版本 v1.67 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.297 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -460,29 +460,29 @@ pnpm test:e2e
 
 ## RFC-012: 对局界面、新手引导与响应式
 
-> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。同一行新增要求分别标为 `proposed`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
+> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。新增回归在 §8.26 回填。浏览器用例在 `game.spec.ts` 统一登记，布局和键盘操作详见 `tests/e2e/game-layout.ts` 及 `tests/e2e/game-keyboard.ts`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、14 | 保留阶段、本人、记录、菜单及计时器语义。新增 360×720 和 1280×800 真实长模型名与离线局，竞选中、4 号当选有 1.5 票、警徽移交及无警长，逐帧验证实际可见且不会提前宣布结果 | component + e2e | existing `tests/client/components.test.tsx`、`tests/client/app.test.tsx`、`tests/client/a11y.test.tsx`、`tests/e2e/game.spec.ts`，同文件增量 proposed | Must |
+| 1、14 | 保留阶段、本人、记录、菜单及计时器语义。新增 360×720 和 1280×800 真实长模型名与离线局，竞选中、4 号当选有 1.5 票、警徽移交及无警长，逐帧验证实际可见且不会提前宣布结果 | component + e2e | existing `tests/client/components.test.tsx`、`tests/client/app.test.tsx`、`tests/client/a11y.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/status-handoff.test.tsx`、`tests/e2e/status.spec.ts` | Must |
 | 2、3 | `tests/client/components.test.tsx`：hover / focus / click 显示解释并有 `aria-describedby`；`tests/client/a11y.test.tsx`：八个术语都在引导里；`tests/security/no-hardcoded-terms.test.ts`：扫描 `src/client/` 无术语字面量 | component + static | existing: tests/client/components.test.tsx, tests/client/a11y.test.tsx, tests/security/no-hardcoded-terms.test.ts | Must |
 | 4、5 | `tests/client/components.test.tsx`：`SpeechInput` 的提示语是独立段落、不代填；`OnboardingHints` 关闭写 `localStorage`，重挂载不再出现 | component | existing: tests/client/components.test.tsx | Must |
-| 6、7 | 保留跨日、席位状态、键盘和遗言。构造牌局轮到本人但 5 号正播、交接完成和无语音三种投影，只有实际发声席位高亮，本人等待与可行动不混淆，警长及竞选标记不消失 | unit + component | existing `tests/client/game-state.test.ts`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`，增量 proposed 于前两者与 `tests/client/app.test.tsx` | Should（F26），键盘 Must（F30） |
+| 6、7 | 保留跨日、席位状态、键盘和遗言。构造牌局轮到本人但 5 号正播、交接完成和无语音三种投影，只有实际发声席位高亮，本人等待与可行动不混淆，警长及竞选标记不消失 | unit + component | existing `tests/client/game-state.test.ts`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/app.test.tsx` | Should（F26），键盘 Must（F30） |
 | 8、10 | `tests/e2e/game.spec.ts`：360px `scrollWidth - clientWidth <= 0`；390px 输入区与状态条 / 计时器几何不重叠、`elementFromPoint` 真可点；`waitForMyTurn` 走完夜间 / 弹窗 | e2e | existing: tests/e2e/game.spec.ts | Must |
-| 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性 | e2e | existing `tests/e2e/game.spec.ts`，同文件增量 proposed | Must |
+| 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/status.spec.ts` | Must |
 | 11 | `tests/e2e/game.spec.ts`：真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts`：VoiceStage 的 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/components.test.tsx | Must |
 | 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、正文 / 次要文字真实 computed 对比度 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts | Must |
-| 15 | 已有 `role=status` 公告本人、阶段和轮次，`role=timer` 不逐秒播报，席位保留列表语义。补听时检查发声者、下一步与切换后的文字。计时单独变化不能重复播整条公告，听感见 M-3 | component | existing `tests/client/a11y.test.tsx`、`tests/client/app.test.tsx`、`tests/client/components.test.tsx`，同文件增量 proposed | Must |
+| 15 | 已有 `role=status` 公告本人、阶段和轮次，`role=timer` 不逐秒播报，席位保留列表语义。补听时检查发声者、下一步与切换后的文字。计时单独变化不能重复播整条公告，听感见 M-3 | component | existing `tests/client/a11y.test.tsx`、`tests/client/app.test.tsx`、`tests/client/components.test.tsx`、`tests/client/turn-status.test.tsx` | Must |
 | 16 | `tests/server/game-loop.test.ts`：`POST /play` 后一局推进到 `FINISHED`、`seq` 连续、重复 `/play` 不开双循环；`tests/server/release-and-entry.test.ts`：真实路由入口 | integration | existing: tests/server/game-loop.test.ts, tests/server/release-and-entry.test.ts | Must |
 | 17 | `tests/server/channels.test.ts`：路由先写入时编排层重读后跳过，整局无 `REJECTED`；`tests/server/game-loop.test.ts`：整局事件流无重复提交 / 无 `REJECTED` | integration | existing: tests/server/channels.test.ts, tests/server/game-loop.test.ts | Must |
 | 18 | `tests/server/phase-timer.test.ts`：默认狼聊 100 / 狼队投票 20 / 其余 27 phase 中限时相位 120 秒、`HOWL_*_MS` 覆盖、自动相位无 timer；`tests/server/speech.test.ts`：`/timer` 与主视图同口径、410；`tests/server/turn-gate.test.ts`：`startedAtFor` 覆盖主视图与 `/timer` | unit + integration | existing: tests/server/phase-timer.test.ts, tests/server/speech.test.ts, tests/server/turn-gate.test.ts | Must |
 | 19 | `tests/client/turn-status.test.tsx`（C-283 新增）：关键结果弹窗挡着时 `api.turnStatus` 报 `blocked`、点「知道了」报 `ready`；语音舞台播放时 `blocked`、点「下一条」队列清空后 `ready`，断言 `blocked → ready → blocked → ready`；blocked 期间 5 秒重报心跳、转 ready 后停止（C-284 顺带补锁）；`tests/server/turn-gate.test.ts`：blocked 不 `read` / ready 才放行 / 放行点即起点 / pause → resume / 15 秒心跳 / 刷新不回满 | client + integration | existing: tests/client/turn-status.test.tsx, tests/server/turn-gate.test.ts | Must |
 | 20 | `tests/server/voice-gate.test.ts` + `voice-wait-placement.test.ts` + `voice-visibility.test.ts`：只拦真人、心跳 / 15 秒放行 / 可见性；`tests/client/voice-stage.test.tsx`：Galgame 队列、Enter / 空格、队列空发 `played`、错误立即 `off`、自动推进开关、TTS 回退；`tests/e2e/voice.spec.ts`、`voice-tts.spec.ts`：舞台不露输入区 / TTS 路由 | server + client + e2e | existing: tests/server/voice-gate.test.ts, tests/server/voice-wait-placement.test.ts, tests/server/voice-visibility.test.ts, tests/client/voice-stage.test.tsx, tests/e2e/voice.spec.ts, tests/e2e/voice-tts.spec.ts | Must |
-| 21 | `tests/server/wolf-chat-room.test.ts`：100 秒聊天室 / 多条聊 / 准备门槛；`tests/server/strengthen.test.ts`：空 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不推进；`tests/client/shoot.test.tsx`：30 秒门槛 / 脚本局 5 秒 / 多条聊天 / 空消息不触发 onChat / 只算本夜 | server + client | existing: tests/server/wolf-chat-room.test.ts, tests/server/strengthen.test.ts, tests/client/shoot.test.tsx | Must |
-| 22 | `tests/client/shoot.test.tsx`：RUL-15 自由选目标 / 待确认 / 确认 `confirmed:true` / 锁定 / 无弃权 / 实时票型；`tests/server/wolf-vote-visibility.test.ts` + `tests/engine/wolf-vote.test.ts`：只统计已确认票、重投不能弃权 | client + server + unit | existing: tests/client/shoot.test.tsx, tests/server/wolf-vote-visibility.test.ts, tests/engine/wolf-vote.test.ts | Must |
+| 21 | `tests/server/wolf-chat-room.test.ts`：100 秒聊天室 / 多条聊 / 准备门槛；`tests/server/strengthen.test.ts`：空 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不推进；`tests/client/wolf-chat.test.tsx`：30 秒门槛 / 脚本局 5 秒 / 多条聊天 / 空消息不触发 onChat / 只算本夜 | server + client | existing: tests/server/wolf-chat-room.test.ts, tests/server/strengthen.test.ts, tests/client/wolf-chat.test.tsx | Must |
+| 22 | `tests/client/wolf-vote.test.tsx`：RUL-15 自由选目标 / 待确认 / 确认 `confirmed:true` / 锁定 / 无弃权 / 实时票型；`tests/server/wolf-vote-visibility.test.ts` + `tests/engine/wolf-vote.test.ts`：只统计已确认票、重投不能弃权 | client + server + unit | existing: tests/client/wolf-vote.test.tsx, tests/server/wolf-vote-visibility.test.ts, tests/engine/wolf-vote.test.ts | Must |
 | 23 | `tests/client/sheriff.test.tsx`：上警 / 退水 / 竞选投票 / 1.5 票 / 归票 / 警徽移交与撕徽 / 首日标签；`tests/server/sheriff-integration.test.ts`：整条警长流程 | client + integration | existing: tests/client/sheriff.test.tsx, tests/server/sheriff-integration.test.ts | Must |
 | 24 | `tests/client/last-words.test.tsx`：死者本人输入 / 跳过 / 已发言三态；`tests/server/last-words.test.ts`：首夜 / 放逐遗言归属；`tests/engine/last-words.test.ts`：先遗言再开枪 | client + server + unit | existing: tests/client/last-words.test.tsx, tests/server/last-words.test.ts, tests/engine/last-words.test.ts | Must |
-| 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后 Enter，检查背景零跳过、零动作。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready | component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`，同文件增量 proposed | Must |
+| 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后 Enter，检查背景零跳过、零动作。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready | component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx` | Must |
 | 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点；`tests/client/playtest-ui.test.tsx`：设置开关 | component + e2e | existing: tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx | Must |
 | 27 | `tests/server/playtest-regressions.test.ts`：AI 决策永不返回时到点合法默认结算；`tests/client/settlement.test.tsx`（新增）：计时 0 → 「时间到，正在…」，3 秒宽限 → 「刷新状态」 | integration + client | existing: tests/server/playtest-regressions.test.ts, tests/client/settlement.test.tsx | Must |
 | 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned` | component | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts | Must |
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.67 | RFC-012 补交接、状态可见性及键盘验证，更新拆分后的狼队回归路径。 |
 | 2026-12-21 | v1.66 | RFC-037 回填八条验收的日期、署名、唱票权重、动机配对、视角释放和双端返回测试 |
 | 2026-12-21 | v1.65 | RFC-026 按第四轮评审补真实路由到界面的跨天回执、自曝拒绝，以及先后收到播报时的过期回合测试 |
 | 2026-12-21 | v1.64 | RFC-026 补齐 AC-2 的候选、播报与投票交接回归，补测独立狼队时限和 AC-3 在补听时自曝进入夜晚的路径 |
@@ -685,7 +686,7 @@ pnpm test:e2e
 | 5 | 同上：未确认可改、确认锁定；`WOLF_VOTE_LOCKED` / `NO_WOLF_VOTE` / `WOLF_KILL_WOLF` / `NOT_YOUR_TURN`；未确认票不计票 | unit | existing | Must |
 | 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-vote-visibility.test.ts`：票型事件仅狼可见（含 `WOLF_VOTE_CONFIRMED` 的狼 / 民 / 死者投影矩阵） | unit + integration | existing | Must |
 | 7 | `tests/server/wolf-chat-room.test.ts`：玩家是狼时随时选择/确认；等待开始后才提交的未确认票，超时自动确认当前选择（普通轮 / 重投） | integration | existing | Must |
-| 8 | `tests/client/shoot.test.tsx`：投票界面显示实时票型并区分未确认/已确认；重投只有并列者；投完显示等待态 | unit(jsdom) | existing | Must |
+| 8 | `tests/client/wolf-vote.test.tsx`：投票界面显示实时票型并区分未确认/已确认；重投只有并列者；投完显示等待态 | unit(jsdom) | existing | Must |
 | 10 | `tests/server/llm/to-action.test.ts`：`kill` 在 `NIGHT_WOLVES` 与 `NIGHT_WOLF_RUNOFF` 都翻译成 `WOLF_VOTE` | unit | existing | Must |
 | 11 | `tests/server/orchestrator.test.ts`：LLM 形状的决策在重投也能推进，不停住 | integration | existing | Must |
 | 9 | `tests/engine/wolf-vote.test.ts`：旧 `WOLF_KILL` 仍能推进（兼容） | unit | existing | Should |
@@ -704,7 +705,7 @@ pnpm test:e2e
 | 1 | `tests/engine/wolf-chat.test.ts`：同一狼连发两条，相位仍为 NIGHT_WOLF_CHAT | unit | existing | Must |
 | 2 | 同上：部分狼准备不推进；全员准备 → NIGHT_WOLVES | unit | existing | Must |
 | 3 | `tests/server/wolf-chat-room.test.ts`：短时限下自动准备并推进 | integration | existing | Must |
-| 4 | `tests/client/shoot.test.tsx`：倒计时、`已准备 x/y`、30 秒前按钮禁用 | unit(jsdom) | existing | Must |
+| 4 | `tests/client/wolf-chat.test.tsx`：倒计时、`已准备 x/y`、30 秒前按钮禁用 | unit(jsdom) | existing | Must |
 | 5 | 同上：30 秒前不可点；App 脚本局传 5（C-248，`HOWL_WOLF_READY_MS=0` 仅 e2e 压时） | unit(jsdom) | existing | Must |
 | 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-chat-room.test.ts`：弃权票不计；全员弃权不产生刀口 | unit | existing | Must |
 | 7 | `tests/engine/wolf-vote.test.ts`：重投阶段弃权被拒 | unit | existing | Must |
@@ -719,8 +720,8 @@ pnpm test:e2e
 | 3 | `tests/engine/wolf-vote.test.ts`：`confirmed:false` 的未确认票不计票，全员确认才结算 | unit | existing | Must |
 | 4 | `tests/server/wolf-chat-room.test.ts`：到点自动确认当前选择（普通轮 / 重投，含等待开始后才写入的选择；P-TIMEOUT） | integration | existing | Must |
 | 5 | `tests/engine/wolf-vote.test.ts`：重投不能弃权；平票继承并列者的未确认选择（`confirmed:false`、可改），确认后才计票 | unit | existing | Must |
-| 6 | `tests/client/shoot.test.tsx`：`pending:null` 且 `wolfVoteOpen` 时点选发 `WOLF_VOTE`；选目标 → 改选 → 确认提交 `confirmed:true` → 确认后不再询问；`tests/server/orchestrator.test.ts`：玩家确认后同一投票阶段不再被询问 | unit(jsdom) + integration | existing | Must |
-| 7 | `tests/client/shoot.test.tsx` + `tests/server/game-loop.test.ts`：脚本局准备门槛 5 秒（`HOWL_WOLF_READY_MS` 可压时）；脚本狼随机选择并确认 | unit(jsdom) + integration | existing | Must |
+| 6 | `tests/client/wolf-vote.test.tsx`：`pending:null` 且 `wolfVoteOpen` 时点选发 `WOLF_VOTE`；选目标 → 改选 → 确认提交 `confirmed:true` → 确认后不再询问；`tests/server/orchestrator.test.ts`：玩家确认后同一投票阶段不再被询问 | unit(jsdom) + integration | existing | Must |
+| 7 | `tests/client/wolf-chat.test.tsx` + `tests/server/game-loop.test.ts`：脚本局准备门槛 5 秒（`HOWL_WOLF_READY_MS` 可压时）；脚本狼随机选择并确认 | unit(jsdom) + integration | existing | Must |
 | 8 | `tests/server/wolf-chat-room.test.ts`：固定 `decide` 返回同文不重复；每句不同时每 AI 每夜最多 3 条（开场计入，玩家发言不能绕过） | integration | existing | Must |
 
 ## RFC-020: 放逐平票的 PK 发言
@@ -748,7 +749,7 @@ pnpm test:e2e
 | 7 | `tests/server/phase-timer.test.ts`：「单个环境变量会同时改变倒计时上限」`HOWL_LAST_WORDS_MS`、「非法值明确报错」、「遗言按…重新计时」 | unit | existing | Must |
 | 8 | `tests/server/playtest-regressions.test.ts`「CR-020 · 限时阶段到点必须结算」（白天投票 AI 永不返回 → 合法默认票）；`tests/server/timeout-action.test.ts`：`timeoutActionFor` 8 个旧相位 + sheriff 默认 + 重投缺候选不猜 | unit + integration | existing | Must |
 | 9 | `tests/server/turn-gate.test.ts`：未 ready 的 `/timer` 与主视图返回整轮 120，ready 后按 env override 从门闸放行点起算 37 并带同一 `startedAt`；既有 ready → 120 用例 | integration | existing | Must |
-| 10 | `tests/client/app.test.tsx`：服务端 `totalSeconds=120 / remainingSeconds=90` 时 status timer 显示 90；`tests/client/shoot.test.tsx`：`currentRemaining=42` 覆盖本地 `chatSeconds=100` | client | existing | Must |
+| 10 | `tests/client/app.test.tsx`：服务端 `totalSeconds=120 / remainingSeconds=90` 时 status timer 显示 90；`tests/client/wolf-chat.test.tsx`：`currentRemaining=42` 覆盖本地 `chatSeconds=100` | client | existing | Must |
 
 ## RFC-022: 完整警长竞选与警徽
 
@@ -1057,7 +1058,7 @@ F69 · CR-030。沿用 `tests/client/voice-stage.test.tsx`、`tests/client/turn-
 | 3 | `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 控制结束回调、手动下一条、快进、静音、合成拒绝和浏览器出错。互换弹窗关闭顺序，检查队列换句无瞬时 ready，最后一次阻塞消失才交接。重开声音、刷新及迟到回调不重放旧句 | component | proposed | Must |
 | 4 | `tests/client/playtest-ui.test.tsx`、`tests/client/sheriff.test.tsx` 先选 2 改 8，再按住回车及重复点击。比对两类动作数组和本人票据。首轮弃权独立提交，重投、失效候选和点击穿透零误发 | component | proposed | Must |
 | 5 | `tests/client/api.test.ts`、`tests/client/app.test.tsx` 排列提交前轮询、提交后读、丢响应、两种 409、200 带拒绝、网络中断和 410。模拟首投切重投、换日和换局，核实旧响应不能解锁，查票无写入，明确未收才恢复，未公开他人票不得渲染 | integration | proposed | Must |
-| 6 | `tests/client/shoot.test.tsx`、`tests/server/turn-gate.test.ts`、`tests/server/wolf-chat-room.test.ts` 用假时钟推进至 5 秒心跳、失联 15 秒前后和原截止点，检查自曝二次确认、狼票改选及超时。结果弹窗盖住时键鼠不能穿透，单有语音时不拖延狼队时限 | integration | proposed | Must |
+| 6 | `tests/client/shoot.test.tsx`、`tests/client/wolf-vote.test.tsx`、`tests/client/wolf-chat.test.tsx`、`tests/server/turn-gate.test.ts`、`tests/server/wolf-chat-room.test.ts` 用假时钟推进至 5 秒心跳、失联 15 秒前后和原截止点，检查自曝二次确认、狼票改选及超时。结果弹窗盖住时键鼠不能穿透，单有语音时不拖延狼队时限 | integration | proposed | Must |
 | 7 | `tests/e2e/game.spec.ts` 在双端折叠、静音、重开声音并向上阅读，插入两条新记录。检查新增数、最新锚点、首尾可达，比较页面偏移、笔记选择区与草稿，拒绝外层滚动 | e2e | proposed | Must |
 | 8 | `tests/client/app.test.tsx`、`tests/e2e/game.spec.ts` 注入本人查验及两次刷新、超高身份卡、狼聊转投票、狼出局默认观战。本人可主动找回，公开记录、播报及非狼视图不含私密文本，出局后私聊停播且不进余数 | component + e2e | proposed | Must |
 | 9 | `tests/e2e/game.spec.ts` 以可重演首夜猎人局走键盘和触屏。记录死讯、遗言、开枪、观战的先后与焦点。另跑存活局至复盘，对照动作日志，按键重复、提前开枪、跳过或锁票两次都失败 | e2e | proposed | Must |

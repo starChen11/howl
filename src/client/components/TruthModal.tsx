@@ -41,6 +41,7 @@ export function TruthModal({
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
+      if (dialogRef.current?.closest('[inert]')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();

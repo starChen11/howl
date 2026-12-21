@@ -13,7 +13,15 @@ export function SpectatorBar({
   return (
     <section className="spectator" aria-label="观战">
       <p className="spectator__notice">你已出局，正在观战。不能再发言或投票。</p>
-      <button type="button" className="button" aria-pressed={truthEnabled} onClick={onToggleTruth}>
+      <button
+        type="button"
+        className="button"
+        aria-pressed={truthEnabled}
+        onClick={(event) => {
+          event.currentTarget.focus({ preventScroll: true });
+          onToggleTruth();
+        }}
+      >
         {truthEnabled ? '关闭真相视图' : '打开真相视图'}
       </button>
     </section>

@@ -207,6 +207,11 @@ export async function finishGameByApi(page: Page, seed = 13): Promise<string> {
   const { gameId } = (await created.json()) as { gameId: string };
   await page.request.post(`/api/games/${gameId}/play`);
 
+  return playUntilFinished(page, gameId);
+}
+
+/** 沿用建局页的会话。每轮通过同一套合法动作推进，明确收到终局才返回。 */
+export async function playUntilFinished(page: Page, gameId: string): Promise<string> {
   const act = async (version: number, action: unknown) => {
     await page.request.post(`/api/games/${gameId}/actions`, {
       data: { action, expectedVersion: version },

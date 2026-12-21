@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
-import type { SeatView } from '../game-state';
+import { seatStatus, type PresentedSeat } from '../board-presentation';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
@@ -17,7 +17,7 @@ export function SeatRoster({
   characters,
   thinkingSeat = null,
 }: {
-  seats: SeatView[];
+  seats: PresentedSeat[];
   characters: CharacterAssignment;
   thinkingSeat?: number | null;
 }) {
@@ -44,16 +44,11 @@ export function SeatRoster({
       <ul className="seat-roster__list">
         {seats.map((seat) => {
           const character = characterForSeat(characters, seat.seat);
-          const thinking = thinkingSeat === seat.seat && seat.alive;
-          const status = seat.speaking
-            ? seat.alive
-              ? '正在发言'
-              : '发表遗言'
-            : seat.hasSpoken
-              ? '已发言'
-              : !seat.alive
-                ? '已出局'
-                : '未发言';
+          const thinking = thinkingSeat === seat.seat && seat.alive && !seat.cue;
+          const status =
+            !seat.alive && seat.hasSpoken && !seat.cue && !seat.speaking
+              ? '已发言 · 已出局'
+              : seatStatus(seat);
 
           const tags = [
             seat.sheriff === true ? '警长 · 1.5 票' : null,

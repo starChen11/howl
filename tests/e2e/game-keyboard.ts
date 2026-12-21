@@ -1,0 +1,106 @@
+import { expect, test, type Page } from '@playwright/test';
+import { passSheriffElection, waitForMyTurn } from './helpers';
+import { openWithShortNarration } from './short-narration';
+
+/** 首夜死讯公布前先过警长竞选。早到的提示可以关闭，天亮卡要留给键盘确认。 */
+export async function waitForDawn(page: Page) {
+  const dawn = page.getByRole('alertdialog', { name: '天亮了' });
+  const earlier = page
+    .getByRole('alertdialog')
+    .filter({ hasNot: page.getByRole('heading', { name: '天亮了' }) });
+  for (let guard = 0; guard < 300; guard += 1) {
+    if (await dawn.isVisible()) break;
+    if (await earlier.isVisible()) {
+      await earlier
+        .getByRole('button', { name: '知道了' })
+        .click({ timeout: 800 })
+        .catch(() => undefined);
+      continue;
+    }
+    if (await passSheriffElection(page)) continue;
+    await page.waitForTimeout(100);
+  }
+  await expect(dawn).toBeVisible();
+  return dawn;
+}
+
+export async function voteByKeyboard({ page }: { page: Page }) {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openWithShortNarration(page, '/?seed=13');
+  await expect(page.locator('.app')).toBeVisible();
+
+  // 先发言，推进到投票阶段
+  await waitForMyTurn(page);
+  const box = page.getByLabel('你的发言');
+  await box.fill('我来说一句。');
+  await box.press('Enter');
+
+  // 投票按钮出现后，**真的按 Tab** 走过去并按 Enter 选中，再 Tab 到确认按钮提交（RFC-033 AC-9 两步确认）
+  const voteButton = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
+  await expect(voteButton).toBeVisible({ timeout: 25_000 });
+
+  let reached = false;
+  for (let hop = 0; hop < 45 && !reached; hop += 1) {
+    await page.keyboard.press('Tab');
+    reached = await voteButton.evaluate((element) => element === document.activeElement);
+  }
+  expect(reached, 'Tab 到不了投票按钮').toBe(true);
+
+  // 第一次按 Enter 仅选中候选头像，不提交 POST /actions
+  let submittedEarly = false;
+  const onReq = (req: { url: () => string; method: () => string }) => {
+    if (req.url().includes('/actions') && req.method() === 'POST') submittedEarly = true;
+  };
+  page.on('request', onReq);
+  await page.keyboard.press('Enter');
+  await expect(voteButton).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(200);
+  page.off('request', onReq);
+  expect(submittedEarly, '单点投票候选不应直接提交动作').toBe(false);
+
+  // 继续 Tab 走到确认按钮并按 Enter 提交
+  const confirmButton = page.getByRole('button', { name: /^确认投给 \d+ 号$/ });
+  await expect(confirmButton).toBeEnabled();
+  let reachedConfirm = false;
+  for (let hop = 0; hop < 20 && !reachedConfirm; hop += 1) {
+    await page.keyboard.press('Tab');
+    reachedConfirm = await confirmButton.evaluate((element) => element === document.activeElement);
+  }
+  expect(reachedConfirm, 'Tab 到不了投票确认按钮').toBe(true);
+
+  // 核对本人选中的目标，不能仅凭其他动作返回 200 判定成功（评审 C-143）。
+  const target = Number((await voteButton.getAttribute('aria-label'))?.match(/\d+/)?.[0]);
+  const submitted = page.waitForResponse(
+    (response) =>
+      response.url().includes('/actions') &&
+      response.request().method() === 'POST' &&
+      response.status() === 200,
+    { timeout: 25_000 },
+  );
+  await page.keyboard.press('Enter');
+  const request = (await submitted).request();
+  expect(request.postDataJSON().action).toMatchObject({ type: 'VOTE', target });
+}
+
+export async function speakByKeyboard({ page }: { page: Page }) {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openWithShortNarration(page, '/?seed=13');
+
+  // 等到轮到玩家（脚本 AI 会很快说完前面几位；夜间行动也点掉）
+  await waitForMyTurn(page, 90_000);
+  const box = page.getByLabel('你的发言');
+
+  // 真的用 Tab 走到输入框，而不是 focus()（评审 C-119 的同一条要求）
+  let reached = false;
+  for (let hop = 0; hop < 40 && !reached; hop += 1) {
+    await page.keyboard.press('Tab');
+    reached = await box.evaluate((element) => element === document.activeElement);
+  }
+  expect(reached, 'Tab 到不了发言框').toBe(true);
+
+  await page.keyboard.type('我觉得 2 号像狼。');
+  await page.keyboard.press('Enter');
+  // 提交后这条发言会出现在记录里（或输入框消失表示该轮结束）
+  await expect(box).toBeHidden({ timeout: 10_000 });
+}
