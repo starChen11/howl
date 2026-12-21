@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -278,6 +278,12 @@ describe('C-116 · 词汇表里的术语悬停/聚焦可见', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     trigger.focus();
     await waitFor(() => expect(screen.getAllByRole('tooltip').length).toBeGreaterThan(0));
+    // 短屏上 Tab 引起菜单滚动，静止指针正好落到相邻术语时也不能盖过当前焦点。
+    const other = screen.getByRole('button', { name: '刀' });
+    fireEvent.pointerOver(other, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip').textContent).toContain('白天投票出局');
+    await user.hover(other);
+    expect(screen.getByRole('tooltip').textContent).toContain('狼人夜间击杀');
   });
 });
 

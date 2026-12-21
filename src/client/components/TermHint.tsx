@@ -2,6 +2,11 @@ import { useId, useState } from 'react';
 
 import { TERMS } from '@shared/terms';
 
+/** 同一组术语一次只显示一条解释。触摸新按钮未必触发旧按钮的 blur。 */
+export function useTermHints() {
+  return useState<{ id: string; source: 'hover' | 'focus' | 'click' | 'closed' } | null>(null);
+}
+
 /**
  * 术语解释（RFC-012 §2.2 / RFC-032）。
  *
@@ -10,16 +15,17 @@ import { TERMS } from '@shared/terms';
  */
 export function TermHint({
   termKey,
+  group,
   children,
 }: {
   termKey: keyof typeof TERMS;
+  group?: ReturnType<typeof useTermHints>;
   children: React.ReactNode;
 }) {
   const id = useId();
-  const [hoverOpen, setHoverOpen] = useState(false);
-  const [clickOpen, setClickOpen] = useState(false);
-  const [suppressed, setSuppressed] = useState(false);
-  const open = clickOpen || (hoverOpen && !suppressed);
+  const standalone = useTermHints();
+  const [active, select] = group ?? standalone;
+  const open = active?.id === id && active.source !== 'closed';
   const term = TERMS[termKey];
 
   return (
@@ -29,31 +35,31 @@ export function TermHint({
         className="term__trigger"
         aria-describedby={open ? id : undefined}
         aria-expanded={open}
-        onMouseEnter={() => {
-          setSuppressed(false);
-          setHoverOpen(true);
+        // 仅移动指针才切换悬停项。触屏的合成鼠标事件、Tab 自动滚动都可能让静止指针移入别的词。
+        onPointerMove={(event) => {
+          if (event.pointerType === 'touch') return;
+          select((prev) => (prev?.id === id ? prev : { id, source: 'hover' }));
         }}
-        onMouseLeave={() => {
-          setHoverOpen(false);
-          setSuppressed(false);
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'touch') return;
+          select((prev) =>
+            prev?.id === id && (prev.source === 'hover' || prev.source === 'closed') ? null : prev,
+          );
         }}
         onFocus={() => {
-          setSuppressed(false);
-          setHoverOpen(true);
+          select((prev) =>
+            prev?.id === id && prev.source === 'click' ? prev : { id, source: 'focus' },
+          );
         }}
         onBlur={() => {
-          setHoverOpen(false);
-          setClickOpen(false);
-          setSuppressed(false);
+          select((prev) => (prev?.id === id ? null : prev));
         }}
         onClick={() => {
-          if (clickOpen) {
-            setClickOpen(false);
-            setSuppressed(true);
-          } else {
-            setClickOpen(true);
-            setSuppressed(false);
-          }
+          select((prev) =>
+            prev?.id === id && prev.source === 'click'
+              ? { id, source: 'closed' }
+              : { id, source: 'click' },
+          );
         }}
       >
         {children}

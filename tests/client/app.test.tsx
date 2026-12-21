@@ -206,6 +206,28 @@ describe('C-269 · 单次降级在 App 就有可见标注', () => {
     expect(screen.queryByText(/连续 3 次/)).toBeNull();
   });
 
+  it('前三次连续降级仅在第三次出现全局补位说明', async () => {
+    const { client, push } = streamClient(view());
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    for (const consecutive of [1, 2, 3]) {
+      act(() => {
+        push({
+          type: 'degraded',
+          id: 36 + consecutive,
+          seat: 3,
+          reason: 'timeout',
+          phase: 'DAY_SPEECH',
+          fallbackText: '我先过。',
+          consecutive,
+        });
+      });
+      const notice = screen.queryByText(/连续 3 次.*短句补位/);
+      if (consecutive < 3) expect(notice).toBeNull();
+      else expect(notice?.getAttribute('role')).toBe('status');
+    }
+  });
+
   it('刷新后视图里的 committed DEGRADED 仍给对应发言标「模型降级」', async () => {
     const ctx = view({
       publicEvents: [

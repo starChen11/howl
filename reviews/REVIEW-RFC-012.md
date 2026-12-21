@@ -3569,3 +3569,217 @@ Windows、Node v22.24.0、pnpm 10.33.0。按 README 在验证进程指定 Python
 **未验证。** Windows 无法执行 M-3 要求的 macOS VoiceOver 从首夜到首投听感，AC-15 只完成自动化。真实移动设备、输入法及 M-6 人工体验未跑。脚本 AI、可控模型名和本地浏览器结果不涵盖付费模型、真实网络延迟和真人音频听感。N2 只确认视图回退，未推断实际提交或计时丢失。
 
 **结论。** 维持 C-307 的跨层隔离要求，关闭 C-324 至 C-328 的原复现项。B1、B2 需要返工。下一轮分别复跑短按与长按、空框与草稿、单击与双击、松开后的主动操作，并单独撤回每项修复确认相应测试能失败。原件仅更新本报告和索引。
+
+## Round 12 -- 2026-12-21
+
+**结论为 Changes requested，风险 High。** C-332、C-333 原路径完成正反验证，C-334 的终局说明已对齐。另有两项影响玩家的阻塞问题，记事板长按换行后关菜单会跳过或公开草稿（B1），手机帮助页需要横向滚动才能读全解释（B2）。浏览器全量还出现可复现的自曝转场失败（B3）。
+
+### 阻塞项
+
+#### B1 · C-338　记事板换行后未松回车就会代发遗言
+
+**影响。** 首夜猎人会直接丢掉遗言，或公开尚未写完的遗言草稿。实局 HTTP 响应表明服务器已接受动作，玩家无法撤回。提交的是原遗言框中的草稿，没有观察到记事板文字被带入。
+
+**实局重现。** P1 使用下述本地服务和 Chrome 1280×800。种子 2，1 号猎人首夜死亡。等“天亮了”获焦，两次 Shift+Tab 后短按 Enter，焦点回到 `#speech`。保留空框，或填“还没轮到这句话”。Escape 开菜单，Tab 到“记事板”，Enter 进入，再 Tab 到“记事板内容”。按下 Enter，450 ms 后再发同键的自动重复。保持 Enter 未松开，按 Escape 退回遗言框，40 ms 后再发一次重复，最后松 Enter。用 Playwright `keyboard.down` 连续发出浏览器的 `keydown`，在捕获阶段记录 `repeat` 和实际目标。
+
+```text
+空框     actions:[{"type":"SPEECH_SKIP"}]                             200 v60 ["LAST_WORDS_SKIPPED"]
+有草稿   actions:[{"type":"SPEECH","text":"还没轮到这句话"}]          200 v60 ["LAST_WORDS"]
+有草稿   625 Enter ↓ false 记事板内容   1078 Enter ↓ true 记事板内容
+         1080 Escape ↓   1084 Escape ↑ speech   1139 Enter ↓ true speech   1157 Enter ↑ speech
+```
+
+- 纯键盘两组都没有在遗言框新按下 Enter。换成鼠标关闭按钮，两组也都返回 200。在菜单外侧点击，有草稿时同样进入 LAST_WORDS。Chrome、Firefox 和 WebKit 在 360×720 投影上，鼠标关菜单后均观察到一条 `SPEECH`，正文为“保留这句草稿”。移动投影只检查请求，不据其判断服务端写入。
+- 先松 Enter 再关菜单或始终留在记事板，均 `actions:[]`，原稿还在。先松再关闭，再独立按 Enter 才是一次有效的原稿提交。另一路径无需开菜单，遗言框按住 Shift+Enter 换行，先松 Shift，下一次 Enter 重复也发出带两处换行的原稿，`200 v60 LAST_WORDS`。
+- `src/client/use-dialog-input.ts:18–29` 为允许文本编辑，把在记事板按下的 Enter 从跟踪集合移除。`components/GameMenu.tsx:41–53,58–64,93,105` 关菜单时恢复原焦点。`components/SpeechInput.tsx:57–62,95–100` 在 Shift 未按下时直接按空白与否提交，`GameFooter.tsx:183–186` 分别送出两种动作。`tests/client/last-words.test.tsx:242–263` 在关闭前对每个编辑键执行了 keyUp，:150 只在关闭按钮按住 Enter。两组之间的组合遗漏了。
+- 按 FR-54、F30、UI-6、A11Y-5 和 012 §8.28，建议把发言区提交限制为独立激活。保留原处长按换行、空格、短按还焦点及松键后的主动输入。补空白与已有草稿、Escape 和指针关闭、Shift 先松的组合，断言松 Enter 前后无动作，下一次新按才跳过或按原稿提交一次。同步覆盖普通发言及遗言。
+
+#### B2 · C-339　窄屏帮助气泡截断“垫飞”的核心解释
+
+**实局和跨浏览器重现。** P2 在 360×720 打开帮助，把焦点依次 Tab 到最后一个术语“垫飞”，另开一局直接触摸该按钮。对每个字符建立 `Range`，以其中心做 `elementFromPoint`，要求命中 `role=tooltip` 或其子节点。下表两种激活方式结果相同。Chrome 另用种子 2 真实 HTTP 局重复，结果一致。
+
+| 浏览器 | 整页宽差 | 菜单宽差 | 第一次显示时落在裁切区域之外的文字 |
+|---|---:|---:|---|
+| Chrome、Firefox | 0 | 147px | 出可疑行为，为真预 |
+| WebKit | 0 | 154px | 做出可疑行为，为真预 |
+
+原文为“垫飞：好人故意做出可疑行为，为真预言家挡刀”。此时 Chrome 用户看到第一行末尾“好人故意做”和下一行“言家挡刀”。向右按五次方向键后，菜单横移约 147 或 154px，逐字复查才全部命中。另在 Chrome 360px 依次悬停八个词，悍跳、屠边、屠城、垫飞均有文字行末端被挡住，390px 仍有悍跳和垫飞。
+
+`src/client/styles/controls.css:220–259` 让换行后的每个词各自定位，气泡从当前按钮左侧向右伸展。`styles/overlays.css:127–137` 的菜单形成裁切和滚动容器。`components/TermHint.tsx:23–57` 语义关联仍在。`tests/client/components.test.tsx:86,265` 验证了打开、文本及关联 ID，未测裁切。AC-8 的根节点公式确实通过。上位 PRD FR-14、FR-18，F24、F40 与 UI-7 还要求无需横滚就能读内容并核对裁切祖先，故 AC-2 不能据 DOM 存在判通过。建议让气泡在菜单可见宽度内换行并按可用空间左右调整。保留点击与键盘开关，在 360、390px 逐一验证八词的文本行和实际命中。
+
+#### B3 · C-340　浏览器全量在自曝转场上出现可复现失败
+
+`tests/e2e/voice.spec.ts:207–222` 在播报中确认自曝，已通过 200 及本人 SELF_EXPOSE 断言，在 :219 等“第 2 夜”失败。原样全量 42 通过、1 失败。相同源码、相同 5 秒超时另跑三次，第 2 次失败。这是 RULES §7 的必跑项，不能以单次重跑通过抵销。该文件不在本次 16 个改动中，无证据将它归因于本轮的输入保护。
+
+P3 在同配置的本地服务复用原测试的 `installSpeech` 和 `reachVoteWithSpeech`，加上只读请求观察与 `MutationObserver`，从点击“自曝身份”起记录视图和对话框。三次 `votes:[]`，均为 200 且事件含 SELF_EXPOSE 和 PLAYER_DIED。一例失败和两例通过。下列时间为各自观察器的毫秒数。
+
+```text
+失败 GET v66 DAY_VOTE → 141ms POST 200 → 157ms GET v129 day=3 FINISHED
+DOM  0 第 1 天 → 149 第 3 天 / 对局结束 → 169 无顶栏 → 501 谢幕
+通过 46ms POST 200 → 50ms GET v69 day=2 NIGHT → 221ms GET v129 FINISHED
+DOM  59 第 2 夜 / 狼人自曝 → 234 第 3 天 / 对局结束 → 592 谢幕
+通过 52ms POST 200 → 56ms GET v69 day=2 NIGHT → 245ms GET v129 FINISHED
+```
+
+`src/client/use-game-session.ts:62–106,171–195` 提交后立即取视图并每 150 ms 刷新。失败样本中确实没有取到或渲染第 2 夜，单纯增加等待时间无法捕捉已结束的状态。按 FR-15、026 AC-3、RUL-20 与 C-334，建议选用能稳定驻留次夜的测试局面，或用测试端控制 AI 推进，保留本人事件、进入夜晚观战、投票区消失和零代投断言。另用能快速终局的样本核对已确认动作及谢幕。不应为断言延长生产时限。该发现限定为测试门禁不稳定，无证据证明引擎跳夜、代投或公开私有事件。
+
+### 上轮复核
+
+| Round 11 | 原样正向复现与对照 | 反向与恢复 |
+|---|---|---|
+| B1 / C-332 | P1 的种子 2 实局。确认天亮后从遗言框按 Escape、Tab，焦点在“关闭”。短按回车，或按住等 450ms，在还焦点后重复回车再松开。空框与“这句话还没写完”均回到 speech、`actions:[]`，原稿不变。独立再按一次，分别得到一条 SPEECH_SKIP 或原文 SPEECH，HTTP 200，v60 后的事件分别为 LAST_WORDS_SKIPPED 和 LAST_WORDS。天亮按钮长按也无提交 | M01、M02、M22 报错，M22 在 game.spec:368 直接多出 SPEECH_SKIP。恢复后 85 项、4 项通过。**关闭从关闭按钮开始按键的原路径**。从记事板开始按键另见本轮 B1 |
+| B2 / C-333 | P1 取底层“跳过”中心坐标 (162.62, 750.59)，先确认命中 result-modal__backdrop。单击或 45ms 延迟双击后，均 `dawn:true, inert:true, focus:"知道了", actions:[], turns:[]`。同位置双击菜单外侧，第二击的目标确为跳过，动作仍为 0。360×720 三浏览器对死讯双击、两次触摸均保持焦点和阻塞。菜单同一位置四连触，间隔约 95ms，草稿未丢、无提交 | M04、M23 放开死讯遮罩后，强制确认层消失，原按钮失焦。M05、M24 去鼠标保护后出现误提交。M06、M25 去触摸保护后动作或焦点错误。分开撤销两道保护，未把焦点失败算作真实 HTTP 写入。恢复后两组定向通过。**关闭原项** |
+| N1 / C-334 | P4 用 `finishedGame()`、`project()` 与 `buildReplaySnapshot`，同局 /replay 延迟 900ms。先见“8 号被放逐。好人阵营胜利：狼人全部出局。”，不确认也能在快照到达后得到 `dialogs:0,cards:9` | §2.8 第 82 行已按 FR-53、F68、034 AC-1 说明终局快照接管。局中仍要求确认。**关闭文档项** |
+
+Round 11 N2 的旧响应覆盖新视图按索引 §9.2 和 035 §2 留给 035，本轮未重验。B3 记录的版本单向递增，与该项分别处理。
+
+### 范围与隔离
+
+- 待审分支 `codex/rfc-012-stage-and-focus`，`git rev-parse HEAD` 为 `f7c1d8caa74cb9b3cdac2a819d2ca02aa3b1b4c3`。原仓库 `C:\Users\10713\OneDrive\Desktop\antigravity-project\howl`，`git status --short --branch --untracked-files=all` 仅有分支跟踪行，暂存、未暂存、删除及未跟踪文件均为空。独立评审上下文未参与实现。
+- 索引 §2 评审前 012 为 `Implemented`，§3 和 RFC 抬头都只依赖 011，状态 `Reviewed`。依次核对 PRD、FEATURES、RULES、012 §2 / §5 / §8.28、测试计划及 C-307、C-324 至 C-328、C-332 至 C-334。最新 Files changed 与 `git diff --stat HEAD^ HEAD` 一致，`16 files changed, 592 insertions(+), 46 deletions(-)`。含六个客户端文件、六个测试或测试辅助文件和四个文档。沿调用关系追到发言、遗言、菜单、状态投影、计时、语音与复盘。未见新增依赖、事件名、接口或引擎规则。
+- PRD Product Type 为浏览器游戏与 Web 应用。覆盖回合推进、响应式、引导、键盘、触屏模拟、浏览器、首屏及投影。N/A 包括商店认证、原生客户端、实时帧预算、手柄、存档格式、数据库迁移、登录和跨用户授权矩阵、SEO、多端离线同步。产品为单人浏览器回合制，无上述交付或数据模型。
+- `git worktree add --detach` 在 `C:\Users\10713\AppData\Local\Temp\howl-r12v012-d563` 创建独占副本。`git worktree list --porcelain` 确认 detached 且 HEAD 相同，无补丁或额外文件。以 `git ls-files -z` 的 725 项核对，跳过环境文件模板内容，对其余 724 项按路径和文件字节计算 SHA-256 后汇总，副本与原件同为 `e67435a20b50983060fef1d71d0096a201fc22280ceec73062cdecf9a0f6afd5`。不含本轮两份评审文档的摘要 `1cc7a36a6e2ea69819023c681c8a61b6d8ac9dcf771fa4c70412ac2cc123a459`。
+
+### 实跑及复跑
+
+Windows、Node 22.24.0、pnpm 10.33.0、Python 3.12.16、ffmpeg / ffprobe 9.0.2。副本从锁文件安装，浏览器用端口 56123、性能用 56124。Playwright 项目为本机 Chrome 与随附 Firefox、WebKit，完整命令不带项目过滤。下表保留首次失败和恢复后的各次结果，时间取实际输出。Node 的 UNDICI-EHPA 实验特性和终端颜色警告省略。
+
+```text
+定向命令
+pnpm exec vitest run --project client --project unit tests/client/last-words.test.tsx tests/client/result-batches.test.tsx tests/client/truth-modal.test.tsx tests/client/game-menu.test.tsx tests/client/key-result.test.tsx tests/client/turn-status.test.tsx tests/client/status-handoff.test.tsx tests/client/app.test.tsx tests/client/settlement.test.tsx tests/server/visible-results.test.ts tests/server/game-loop.test.ts
+pnpm test:e2e tests/e2e/game.spec.ts tests/e2e/browsers.spec.ts --grep '玩家是猎人|手机连击死讯'
+失败复跑
+pnpm test:e2e tests/e2e/voice.spec.ts --project=chromium --grep '等待播报时狼人' --repeat-each=3
+```
+
+| 命令 | 变异前的退出码与输出摘录 | 恢复后的退出码与输出摘录 |
+|---|---|---|
+| `pnpm install --frozen-lockfile` | 0，`resolved 281, reused 281, downloaded 0, added 281, done` | 沿用独占副本依赖 |
+| 定向 Vitest | 0，`11 passed (11)`，`85 passed (85)`，6.78s | 0，`11 passed (11)`，`85 passed (85)`，4.97s |
+| 定向浏览器 | 初次在全量核对四条的独立结果，Chrome 猎人 1 项、三引擎首夜操作保护 3 项均 ok。全量退出 1 见下 | 0，`4 passed (17.0s)` |
+| `pnpm typecheck` | 0，`tsc -p tsconfig.json --noEmit`，server 和 client 配置同样无报错 | 0，三份配置均无诊断 |
+| `pnpm lint` | 0，`eslint .` | 0，`eslint .` |
+| `pnpm format:check` | 0，`All matched files use Prettier code style!` | 0，同前 |
+| `pnpm test` | 0，`166 passed (166)`、`1605 passed (1605)` 94.63s，meta `9 passed (9)`、`70 passed (70)` 105.97s | **1**，`1605 passed (1605)` 103.70s，meta `2 failed \| 68 passed (70)` 117.35s，见下方相同时限下的复跑 |
+| `coverage/coverage-summary.json` 的 total | 行 1129/1165（96.9%），分支 890/996（89.35%），满足 TEST-2 | 首次复跑尚未写报告，见下方复跑数值 |
+| `pnpm build` | 0，`198 modules transformed.`、`built in 398ms`，服务端 `92 modules transformed.`、`built in 128ms`。App 212.89 kB，gzip 62.81 kB | 0，198 / 92 个模块，`built in 320ms`、`built in 126ms`，App 体积相同 |
+| `pnpm test:perf` | 0，`3 passed (4.3s)` | 0，`3 passed (4.8s)` |
+| `pnpm test:e2e` | **1**，`1 failed`、`42 passed (5.4m)`。Chrome 34/35，Firefox 4/4，WebKit 4/4 | 0，`43 passed (5.1m)`。Chrome 35/35，Firefox 4/4，WebKit 4/4，原失败例 9.4s 通过 |
+| 失败复跑 | **1**，`1 failed`、`2 passed (46.0s)`，第 2 次仍为 voice.spec:219 | 完整复跑如上 |
+| `git diff --check HEAD^ HEAD` | 0，无输出 | 0，无输出 |
+| `node scripts/verify-skills.mjs` | 0，`OK：21 个固化技能与 lock 一致` | 0，`OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过` |
+| `node scripts/trace-check.mjs .` | 0，`74 requirements, 71 features, 94 rules, 37 RFCs`、`0 failure(s), 15 warning(s)`，14 处分拆及 F45 延后 | 0，`0 failure(s), 15 warning(s)` |
+| `$env:HOWL_FAKE_AI='1'` 后 `pnpm selfplay --games=3 --seed=2 --out=node_modules/.r12-tmp/r12-check` | 全量含 server/selfplay 的命令行回归 | 0，`跑完 3 局：成 3 / 败 0`，平均 153.0 条事件、0.2 秒 |
+
+```text
+[chromium] › tests\e2e\voice.spec.ts:207:1 › RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有代投
+Error: expect(locator).toContainText(expected) failed
+Expected substring: "第 2 夜"
+Timeout: 5000ms
+Error: element(s) not found
+> 219 |   await expect(page.locator('header.status')).toContainText('第 2 夜');
+```
+
+恢复后的首次 `pnpm test` 在 meta 的 `tests/meta/coverage.test.ts:36,40` 失败。其覆盖率子进程只有 `tests/server/selfplay.test.ts:330–338` 未通过，原始信息为 `30 局的堆增长在合理范围内 5147ms`、`Error: Test timed out in 5000ms.`，随后为 `ENOENT ... coverage/coverage-summary.json`。这一次没有可用覆盖率数字，未见 96 MiB 上限断言报错。未调整超时、用例、源码或配置，按下列命令重跑。
+
+```text
+pnpm exec vitest run --project unit tests/server/selfplay.test.ts -t '30 局的堆增长'
+exit 1   1 failed | 18 skipped (19)   5206ms   Test timed out in 5000ms.
+pnpm exec vitest run --project unit --coverage
+exit 1   1 failed | 1199 passed (1200)   5576ms   Test timed out in 5000ms.
+pnpm test
+exit 0   166 passed (166)   1605 passed (1605)   110.35s
+         9 passed (9)       70 passed (70)       123.19s
+```
+
+完整重跑的 meta 重新生成报告，23:56:01 的 `coverage-summary.json` 为行 1129/1165（96.9%）、分支 890/996（89.35%）。原门槛本次通过，C-186 仍有计时波动，建议独立记录耗时和堆增长。该项属于现有 015 测试，无证据指向 012 的实现。
+
+P1 至 P5 用 PowerShell 将本地检查脚本送入 `node --import tsx --input-type=module -`，分别检查实局按键与指针、术语、转场、终局和降级。各脚本退出 0 表示已收集观测，B1 至 B3 实测失败记录在下文。沿用 `scripts/e2e-server.ts` 的 GameLoop、脚本代理、内存会话和 `dist/client`，监听随机本机端口。狼聊与狼票各 3000ms，准备和延迟均 0。P1 指针局与 P2 实局保留 120 秒遗言，P1 纯键盘与 P3 使用仓库浏览器配置的 3000ms 遗言。移动投影使用 `sheriffSignupTrace`、`skipSheriffElection` 与 `project`，拦截动作计数。实局从页面进入，直接观察 `POST /actions` 和响应中超过 expectedVersion 的事件。
+
+### 反向探针
+
+仅在独占副本执行。Node 驱动逐次核对 HEAD、真实路径和目标文件原字节，要求替换串唯一。每次写入后核对新字节和 SHA-256，再在 `finally` 比对现场、按备份恢复、复核字节与摘要。25 次均 `restored:true`。下表为原件与变异的 SHA-256 前 12 位。恢复后 `git diff --exit-code HEAD` 为 0，`DIFF []`，724 份摘要与基线完全一致。
+
+- M01 至 M21 用 `node node_modules/vitest/vitest.mjs run --project client <文件…> [-t 过滤词]`。每个字母对应一个 `tests/client/<名>.test.tsx`，L 为 last-words，R 为 result-batches，K 为 key-result，T 为 truth-modal，U 为 turn-status，S 为 status-handoff，A 为 app。未指定过滤词时执行所列文件全部用例。
+- M22 至 M25 用 `node node_modules/@playwright/test/cli.js test tests/e2e/<名>.spec.ts --project=<项目> -g <过滤词>`，每次重建后实跑。结果列为失败数 / 本次入选的测试数，排除过滤跳过的条目。除 M19 退出 0，其他 24 次均因对应断言失败退出 1。驱动自身退出 0。
+
+| 编号与位置 | 单点退化 | 预期检出的用例范围 | 原值 → 注入 | 实际 |
+|---|---|---|---|---|
+| M01 GameMenu.tsx:93 | 移除菜单层标记 | `L -t 关菜单时按住回车` | `d1257c029daa → 83b5c0cae571` | 2/2，空框与草稿均应零动作请求，实际有动作 |
+| M02 use-dialog-input.ts:24 | 不记住已关闭层的按键 | `LRKT` | `20865e979cb2 → f4ff68178ee6` | 7/42，长按 Enter 或 Escape 触及下层 |
+| M03 TruthModal.tsx:83 | 移除真相层标记 | `T` | `0a31cd29be5e → f7f4d57d6553` | 1/2，关后立即重开 |
+| M04 ResultModal.tsx:84 | 允许死讯遮罩确认 | `L -t 死讯遮罩` | `06409a78a01a → ce310649f5b5` | 1/1，原对话框变 null |
+| M05 use-dialog-input.ts:53 | 取消鼠标连击判断 | `LR` | `20865e979cb2 → 5b9cf69b5c71` | 3/26，误关下层或提交遗言 |
+| M06 use-dialog-input.ts:35 | 把触屏误认成笔 | `L -t 触屏邻近` | `20865e979cb2 → 20fd7244f87f` | 2/2，本应零动作却有动作 |
+| M07 use-dialog-input.ts:46 | 用合成鼠标坐标代替触点 | `L -t 触屏邻近` | `20865e979cb2 → adec4e175322` | 2/2，邻近连点穿透 |
+| M08 use-dialog-input.ts:56 | 拦下连点后不更新时间 | `L -t 触屏邻近` | `20865e979cb2 → 742caf18e770` | 2/2，连续轻触最终穿透 |
+| M09 use-dialog-input.ts:52 | 不限制两次触摸的距离 | `L -t 触屏邻近` | `20865e979cb2 → 69c4b29c2165` | 1/2，移至别处主动点仍是 0 次 |
+| M10 use-dialog-input.ts:51 | 把 350 ms 延至 1700 ms | `L -t 触屏邻近` | `20865e979cb2 → 489662c7d54d` | 1/2，稍后重按仍是 0 次 |
+| M11 use-dialog-input.ts:23 | 删掉编辑例外 | `L -t 记事板` | `20865e979cb2 → ca6c90bb8e58` | 1/1，记事板原地连按被拦 |
+| M12 ResultModal.tsx:79 | 所有结果共用层标记 | `R` | `06409a78a01a → 7109edec20ae` | 1/9，后续 alertdialog 消失 |
+| M13 ResultModal.tsx:79 | 移除结果层标记 | `LRK` | `06409a78a01a → 76788de6f9d1` | 5/40，重复确认触发遗言动作等 |
+| M14 App.tsx:255 | 背景永不 inert | `K` | `7d8940d70fa6 → 5dab7a3bcb60` | 5/14，inert 属性为 null 等 |
+| M15 App.tsx:112 | 忽略公开结果阻塞 | `RU` | `7d8940d70fa6 → 53583e785023` | 4/16，应报 blocked 却报 ready |
+| M16 board-presentation.ts:39 | 补听时点亮本人 | `U -t 补听 5 号` | `2f3787f4b040 → 5d6abd3875ee` | 1/1，应为 5 号却为 1 号 |
+| M17 StatusBar.tsx:126 | 竞选中提前称无警长 | `S` | `9f707e3a4690 → 5c4f4f7d67c3` | 6/9，上警等状态出现“本局无警长” |
+| M18 App.tsx:189 | 阶段公告去掉补听内容 | `U -t 补听 5 号` | `7d8940d70fa6 → d945ca2f1640` | 1/1，漏“5 号播报中” |
+| M19 App.tsx:286 | 隐藏连续降级提示 | `A` | `7d8940d70fa6 → 1514e602c41f` | **0/15，exit 0**。N1，实际 15 passed |
+| M20 key-result.ts:100 | 同批先呈现入夜 | `R` | `20babcfe958b → 6e669fcfb08d` | 3/9，期望猎人带走 2 号，仅得“天黑请闭眼” |
+| M21 SeatGrid.tsx:27 | 删菜单“已出局”文字 | `L -t 两名死者` | `3e4c85a7b4d5 → 370ab492c61c` | 1/1，查不到本人“已发言 · 已出局”名称 |
+| M22 GameMenu.tsx:93 | 同 M01 | `game chromium -g 玩家是猎人` | `d1257c029daa → 83b5c0cae571` | 1/1，game.spec:368 多出 SPEECH_SKIP |
+| M23 ResultModal.tsx:84 | 同 M04 | `browsers chromium -g 手机连击死讯` | `06409a78a01a → ce310649f5b5` | 1/1，dialog-gestures:78，确认按钮已不存在 |
+| M24 use-dialog-input.ts:53 | 同 M05 | `browsers chromium -g 手机连击死讯` | `20865e979cb2 → 5b9cf69b5c71` | 1/1，dialog-gestures:94 多出 SPEECH_SKIP |
+| M25 use-dialog-input.ts:35 | 同 M06 | `browsers firefox -g 手机连击死讯` | `20865e979cb2 → 20fd7244f87f` | 1/1，dialog-gestures:110 遗言框失焦 |
+
+### 验收与回归断言
+
+按 012 §5 的 29 项和测试计划第 461 至 491 行逐项核对。路径从 `tests/` 起，组件与单元省略 `.test.ts(x)` 后缀。表中“通过”限所列自动化和本机检查，人工环境另述。
+
+| AC | 结论 | 对应测试及退化时会失败的条件 |
+|---|---|---|
+| 1 | 通过 | client/status-handoff:16–50 拦截首夜及竞选期过早显示无警长，检查 4 号当选、移交到 6 号、撕徽和流选。e2e/status.spec:73–163 用长模型名和离线模式逐行测视口、裁切与命中。M17 |
+| 2 | 失败 | client/components:86、265 检查点击、悬停、离开和聚焦切换，解释含对应文字，`aria-describedby` 指向气泡。B2 实测 360px 时文字被裁，测试只验内容与语义。 |
+| 3 | 通过 | security/no-hardcoded-terms:34–80 扫描五个身份、独立术语字符串和 JSX 文本，client/a11y:450 起校验八项引导均来自 TERMS。该扫描不等于任意句子的分词检查 |
+| 4 | 通过 | client/result-batches:108–122 验证发言、遗言两种输入初始为空且提示独立，client/a11y:438 起查提示关联 |
+| 5 | 通过 | client/components:111 断言关闭后写入本地值 `1`，重挂载后不再显示新手标题 |
+| 6 | 通过 | client/turn-status:155–236 在 5 号发声时只点亮 5 号，两处席位均显示本人待接手，结束后才回 1 号。client/last-words:302–324 与 e2e/result-batches.spec:56–77 检查进度和出局文字、名称。M16、M21 |
+| 7 | 通过 | client/game-state:52–92、137、168 校验席序、最近天亮之后的发言、跨日清空和并列 PK。client/sheriff:270、332、452 检查竞选、定序与归票 |
+| 8 | 根宽差通过，局部裁切见 B2 | e2e/game-layout:5–16 等主界面挂载后要求 360px 的根元素宽差 ≤ 0。e2e/game.spec:187 起在手机发言、投票态再次核对 |
+| 9 | 通过 | e2e/status.spec:40–70、138–163 验证 360、1023、1024、1100、1280 像素上的单双栏、身份和记录入口、逐席头像与文字，桌面九列、手机一行高度 ≤ 72px，菜单九个具名只读席。e2e/game-layout:18、48、136 同验 |
+| 10 | 通过 | e2e/game-layout:183–245 在 390×700 比较顶部、主区、发言区与倒计时矩形，要求中心点击命中输入框 |
+| 11 | 失败 | e2e/game-keyboard:27–106 实际 Tab 到输入和投票，首次 Enter 只选中，确认才产生所选目标请求。client/components:70、voice-stage:278 分别约束席位和舞台按键。e2e/game.spec:333 起覆盖遗言短按与重复按键。B1 的编辑键跨层误提交未被覆盖。 |
+| 12 | 通过 | client/a11y:62、76 校验焦点轮廓，e2e/game-layout:255–281 在实际 Tab 之后检查可见 outline 宽度与样式 |
+| 13 | 通过 | client/a11y:142–269 核对昼夜文字、强调色和三类背景至少 4.5∶1。e2e/game-layout:282–320 验证命中样本的实际样式。浏览器允许缺席的采样元素，建议补齐指定样本 |
+| 14 | 通过 | client/components:22、39、55、225、285 与 client/a11y:391 检查文字、计时语义、身份和出局。M21 |
+| 15 | 自动化通过，听感未验证 | client/app:66、79 和 client/turn-status:206–236 检查本人席号、日、阶段、播报席和下一步，观察计时单独变化时公告不变。角色由 IdCard 与手机身份按钮另行给出，沿用 Round 4 §2.6。本轮 360、390、1024、1280px 观测“你是 1 号，第 1 天，遗言，轮到 1 号发表遗言。”，另有“猎人”身份。M18 |
+| 16 | 通过 | server/game-loop:52、173–178 要求真实 /play 走到 FINISHED、事件序号连续、重复调用不另起循环。server/release-and-entry:217 核对本人投影 |
+| 17 | 通过 | server/channels:758、971–975 断言路由先写后仅一条原话，server/game-loop:173 附近检查整局无 REJECTED |
+| 18 | 通过 | server/phase-timer:33–73、127、168、282 检查 21 个计时和 6 个自动相位、100/20/120 秒与环境配置。server/speech:115、205、server/turn-gate:267 查两处起点、剩余时间和释放后 410 |
+| 19 | 通过 | client/turn-status:239、253、299 查遮挡、放行及 5 秒心跳。client/result-batches:74–107 查层间无 ready。server/turn-gate:18–95、136、216 校验未放行不读输入、暂停续时、失联和刷新。M15 |
+| 20 | 核心断言通过，关联门禁失败 | server/voice-gate:10–46、voice-wait-placement:12、voice-visibility:13–37 验证仅真人等待、心跳、15 秒失联和可见范围。client/voice-stage:85、194、259、278、477 断言自动开关、推进、played/off 和回退。e2e/voice 与 voice-tts 实跑构建产物。B3 自曝转场间歇失败，不能将该文件整体记为通过。 |
+| 21 | 通过 | client/wolf-chat:13、58、89、114、151 验证 30/5 秒准备、连续发言、空消息和本夜统计。server/game-loop:47、wolf-chat-room:68、90 与 strengthen:453 要求到时推进、消息可见、空消息 400 EMPTY_WOLF_CHAT 且不代准备 |
+| 22 | 通过 | client/wolf-vote:59、87、151、252 约束改选与 confirmed 锁定，engine/wolf-vote:96、322、375、425 只计确认票。server/wolf-chat-room:265、328、403 验证重投、超时，wolf-vote-visibility:18、48、75 校验可见范围与目标 |
+| 23 | 通过 | client/sheriff:92–270、332–452、480–521 与 server/sheriff-integration:226、420、466 验证参选、退水、PK、重投、保密、移交、撕徽、定序、归票和 1.5 票 |
+| 24 | 失败 | engine/last-words:145、171、240、252、server/last-words:173、234、295、317 检查顺序、死亡归属、遗言后开枪和观战权限。client/last-words:119–289 验证短按、长按与草稿。B1 的编辑键跨层误提交未被覆盖。 |
+| 25 | 受控公开结果通过，快速终局见 B3 | client/key-result:72–214 查四类结果、正反 Tab、背景 inert、关闭后焦点及私有事件不弹。client/result-batches:33–107 查同批事实、1999/2000 ms 和重渲染。e2e/dialog-gestures:21、43 与 result-batches.spec:5 查遮罩、长按及同批确认顺序。M02、M04、M05、M12–M15、M20、M23 |
+| 26 | 失败 | client/game-menu:44、67、96、playtest-ui:310、e2e/game-layout:151–181 覆盖菜单语义、切页、焦点循环、Escape 及设置。client/truth-modal:69、94 与 client/last-words:150–263 锁长按与连击。B1 的编辑键跨层误提交未被覆盖。 |
+| 27 | 通过 | server/playtest-regressions:122 检查模型不返回仍按截止点结算。client/settlement:58、74 要求归零可见、2999 ms 无刷新、3000 ms 有刷新，并保留实时时钟路径 |
+| 28 | 行为通过，界面断言缺口 | client/app:174、209 校验实时与刷新后行标记。client/use-stream:157、server/orchestrator-streaming:273 校验第三次 warned 与后续调用。沿用 010 AC-9、12，刷新保留行标记，连续告警限当前流。P5、M19 见 N1。 |
+| 29 | 通过 | shared/domain:45、actions:41、events:143 约束 27/18/39。client/playtest-ui:15、143、170、205、266、310 约束回执、滚动、标签、自救与自动推进，server/ai-mode:33、67 和 e2e/game.spec:114–185 核对模式与发牌占位。公开死因和补位另见 AC-25、28 |
+
+### 其他发现及五维判断
+
+- **N1 · AC-28 的可见告警缺少正向界面断言。** P5 向受控 EventSource 依次传入 `consecutive=1,2,3`，记录 `[降级行数,连续三次警告数]` 为 `[[1,0],[1,0],[1,1]]`。行为成立。M19 让 `src/client/App.tsx:286–290` 永不显示警告，`tests/client/app.test.tsx` 仍全绿。:206 只查第一次不出现提示，`use-stream.test.ts:157–171` 止于 reducer，建议补前两次无警告、第三次页面上恰有一条的断言。依 010:196 和计划第 488 行，刷新后保留的是已提交的行标记，连续告警只覆盖本次流。
+- **N2 · 对比度的浏览器抽样仍可能缺项。** `tests/e2e/game-layout.ts:282–320` 对已匹配样本计算对比度，建议单列每一指定正文和次要文字样本的非空断言。未观察到颜色值违反阈值。
+
+| 维度 | Verdict | 依据与建议 |
+|---|---|---|
+| RFC 符合度 | FAIL | §8.28 记录的菜单按钮、死讯遮罩与谢幕顺序成立。B1 另有编辑键穿透，B2 的文字被截。建议连同普通发言、遗言和八个术语修齐。不需改动作协议或引入新的规则分支 |
+| RULES | FAIL | A11Y-5、UI-6、UI-7 及 §7 见 B1 至 B3。六个改动的源文件最高 385 行，六个测试文件最高 397 行，符合 STYLE-6。未加依赖，未改 ARCH-1、ARCH-11 的引擎边界。建议保留按键重复、实际裁切和同局推进的回归 |
+| 安全与可见性 | NEEDS WORK | B1 使本人的未完成原稿进入公开遗言，须在触发提交前拦截。未见记事板内容写入、扩展观察权限、密钥或全局状态输出。结果取 `use-key-result.ts:6–21` 的 publicEvents，`voice-visibility`、`visible-results`、投影及复盘测试继续约束私有结果与结构化 reason。保留 SEC-1、SEC-5、SEC-8、AI-5 原边界 |
+| 性能 | PASS（本地首屏） | `tests/perf/first-paint.spec.ts:15,35,45` 的入口、模型隔离与五次冷启中值 ≤ 2 秒均通过。`use-dialog-input.ts:63–82` 成对移除事件监听器，不增加轮询。C-186 的超时另记，不能据此推断堆增长超限。建议保留冷启和自动对局分开测量 |
+| 可维护性 | NEEDS WORK | `use-dialog-input.ts:13–30` 对输入中的原地重复与恢复焦点后的重复缺乏区分。建议在实际提交入口验证独立按键，按原地编辑、跨层、松开后再按分别测试。B3 应固定能观测的次夜局面。N1、N2 补界面层断言 |
+
+**未验证。** Windows 无法执行测试计划第 491 行、M-3 所需的 macOS VoiceOver 首夜到首次投票听感。AC-15 仅核实自动化及浏览器语义。未在真机和真实输入法上执行 M-6，WebKit 项目不能替代实体 Safari。未运行付费模型、云端真人配音或真实网络 p95。未复测前述 035 的旧响应路径。
+
+**交接。** 请先修 B1、B2，稳定 B3 的可观测局面，再按同样时限跑定向与完整门禁。下轮分别撤回每项修复，确认能因同一退化失败，恢复后再测。独立评审仅追加此轮并维护索引，未改实现、测试、规格、固化技能、暂存区或任务分支。

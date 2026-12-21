@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { checkEditing, checkGlossary } from './menu-interactions';
 import { checkLastWordsGestures } from './dialog-gestures';
 import { inspectReplayEntry } from './replay-readability';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
@@ -79,5 +80,7 @@ test(
 
 test.describe('RFC-012 · 首夜遗言的操作保护', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test('记事板换行后关菜单或松开 Shift，按住的回车不代发遗言', checkEditing);
+  test('360px 帮助里的八个术语可以通过键盘和点按完整阅读', checkGlossary);
   test('手机连击死讯、按住回车关菜单、双击菜单外侧均不能代发遗言', checkLastWordsGestures);
 });

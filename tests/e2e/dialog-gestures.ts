@@ -40,7 +40,7 @@ export async function holdMenuClose(page: Page) {
   await expect(words).toBeFocused();
 }
 
-export async function checkLastWordsGestures({ page }: { page: Page }) {
+export async function openLastWords(page: Page) {
   const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
   const { project } = await import('../../src/server/project');
   const trace = sheriffSignupTrace({ seed: 2, killTarget: 1 });
@@ -72,6 +72,11 @@ export async function checkLastWordsGestures({ page }: { page: Page }) {
   await page.goto('/?game=gestures');
   const confirm = page.getByRole('button', { name: '知道了', exact: true });
   await expect(confirm).toBeFocused();
+  return { confirm, actions };
+}
+
+export async function checkLastWordsGestures({ page }: { page: Page }) {
+  const { confirm, actions } = await openLastWords(page);
   const { x, y } = await coveredSkip(page, '.result-modal__backdrop');
   await page.touchscreen.tap(x, y);
   await page.touchscreen.tap(x, y);

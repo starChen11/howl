@@ -218,15 +218,14 @@
 
 /* 术语解释：定位浮层气泡，不撑跳文档流 */
 .glossary {
-  display: inline-flex;
+  position: relative;
+  display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
-  vertical-align: middle;
 }
 
 .term {
-  position: relative;
   display: inline-block;
 }
 
@@ -250,7 +249,7 @@
   bottom: calc(100% + 6px);
   z-index: 40;
   width: max-content;
-  max-width: min(260px, 76vw);
+  max-width: min(260px, 100%);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);

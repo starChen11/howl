@@ -262,6 +262,27 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     expect(submitted).toEqual([]);
   });
 
+  it.each(['', '这句话还没写完'])(
+    '换行、松 Shift 和输入法选字都不能代交遗言「%s」',
+    async (draft) => {
+      const { submitted } = await renderApp(view());
+      const words = screen.getByRole('textbox', { name: '遗言' });
+      fireEvent.change(words, { target: { value: draft } });
+      expect(fireEvent.keyDown(words, { key: 'Enter', shiftKey: true })).toBe(true);
+      fireEvent.keyUp(words, { key: 'Shift' });
+      expect(fireEvent.keyDown(words, { key: 'Enter', repeat: true })).toBe(false);
+      fireEvent.keyUp(words, { key: 'Enter' });
+      for (const candidate of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(fireEvent.keyDown(words, { key: 'Enter', ...candidate })).toBe(true);
+        fireEvent.keyUp(words, { key: 'Enter' });
+      }
+      expect(submitted).toEqual([]);
+      fireEvent.keyDown(words, { key: 'Enter' });
+      await waitFor(() => expect(submitted).toHaveLength(1));
+      expect(submitted[0]?.action.type).toBe(draft ? 'SPEECH' : 'SPEECH_SKIP');
+    },
+  );
+
   it('死者轮到自己时显示「遗言」输入框，提交 SPEECH', async () => {
     const user = userEvent.setup();
     const { submitted } = await renderApp(view());

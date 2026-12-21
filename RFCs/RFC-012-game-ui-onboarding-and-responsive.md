@@ -641,3 +641,67 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 76.5 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
+
+### 8.29 第十二轮返工（2026-12-22，Windows）
+
+分支 `codex/rfc-012-stage-and-focus`。按已批准的 C-338 至 C-340 与 N1 处理。沿用术语来源、新手提示开关、公开结果顺序和原有时限。测试服务改动先在 `docs/process/TOOLING-TESTS.md` 记录验证计划，同一轮交付。没有变更玩法、可见范围、提交协议、生产服务或语音引擎。
+
+| 验收 | 修复和复查 |
+|---|---|
+| 2、3、5、8 | 八个术语共用词表上方的空间和当前解释，保留键盘、悬停、点按、第二次点按关闭和描述关联。只在指针真的移动时切换悬停项。检查每个字符中心命中、按钮位置、菜单横向溢出和连续切换后的唯一解释。 |
+| 11、24 至 26 | 记住按键开始时的编辑区，同一编辑区允许连续换行与空格。离开后拦截还没松开的键。发言框保留 Shift+Enter，忽略重复提交，输入法的 isComposing 和 229 交回浏览器。三引擎分别以空稿、有稿在记事板长按，用 Escape、关闭、遮罩离开，查焦点、原稿、请求和重新按键。 |
+| 19、25、29 | 播报中自曝只让测试服务指定局的次夜脚本等到浏览器确认。复用原始语音准备、提交、观战、投票撤下和无代投断言。检查放行、意外中断及平行局，保留原有终局处理。 |
+| 28 | 在 App 输入连续三条降级，前两次没有全局说明，第三次出现唯一的状态提示。既有回放、刷新后逐条标记的检查保留。 |
+| 1、4、6、7、9、10、12 至 18、20 至 23、27 | 保留 §8.26 至 §8.28 的验收路径，复跑布局、朗读交接、议程、警长、计时、键盘、会话与权限。对比度自动化仍为抽样，见第十二轮 N2。 |
+
+旧版在 Chrome、Firefox 和 WebKit 都会发出 SPEECH_SKIP，菜单分别多出 4、4、11px，六项新增浏览器检查全失败。两项组件检查也失败。真实种子 2 的单独诊断中，修复后 8 种关菜单与 5 种编辑序列松键前均为零请求。包含切换焦点、失焦、原位编辑、按键顺序与合成选字。实机输入法仍需人工复核。
+
+初次修复后全量通过 1613 + 70，性能 3，浏览器 49（5.7 分钟）。额外检查连续切词时，WebKit 最多叠出八条解释。改为共用一条后，混用鼠标和触摸仍有 4/6 失败。Chrome 的触摸结束后给原鼠标位置补发 mouseover。另在 360×540 按 Tab 自动滚动让静止指针移入「刀」，抢走了「自曝」的解释，组件反例也失败。现在以指针移动、按键聚焦和点击分开处理。Chrome 从 320×568 到 1280×800 额外八档逐字检查通过。短屏按菜单内容坐标核对位置，保留系统滚到焦点的行为。
+
+隔离副本分别撤回按键重复保护、两个选字分支、跨编辑区空格拦截、连续提示、气泡定位、观战文字和次夜等候。八项均检出并按原字节还原。35 项定向组件检查和 3 项 Chrome 检查在破坏前后均通过。另一次在三引擎术语检查间撤回共用解释、改回鼠标进入切换、改回单个词定位，三项也都检出。最后单独在本轮成品上改回 pointerenter，19 项组件检查中的 C-116 如期失败，还原后 19 项重回全绿。
+
+第十二轮 N2 补测使用构建产物的真实脚本局，1280×800，按最邻近的不透明背景取值。首夜只有状态栏样本，日间发言后有 9 条正文，进席位页后有 9 个状态，再切到帮助查看解释。各类首个样本中，日间正文 13.15∶1、次要文字 5.93∶1、席位状态 5.82∶1、术语按钮 4.91∶1、解释 15.03∶1。已有首屏抽样未改，仍需单独检查进入席位和发言后的场景。
+
+本轮曾在同一工作区把测试与浏览器检查并行执行。它们都会构建，按 WORKFLOW §6 只计探索记录。初稿 49/49，更新版 48/49。失败为 `voice.spec.ts:142` 的发言区互斥检查，原样单独 6 次通过。失败那一局未录逐帧数据，无法确认当时是否真的同现。保留原有语音路径与断言。
+
+补查同一版本，页内每次 DOM 更新记录播报和输入，另用包含两个条件的同一次浏览器查询作对照。6 次逐帧诊断都未发现同现。仅在诊断中给原两次独立读取之间加 280ms，复现一次误报，10,270ms 只有舞台，10,769ms 只有输入框。在隔离副本故意去掉发言区保护，原检查也检测到重叠，同一时刻查询命中 22 次，逐次 DOM 记录命中 5 次。还原两局均为 0。分两次读取仍有跨越交接的可能，后续 035 的交接测试应同时取样，保持提前出现输入即失败。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/components/OnboardingHints.tsx`、`src/client/components/SpeechInput.tsx`、`src/client/components/TermHint.tsx`、`src/client/styles/controls.css`、`src/client/use-dialog-input.ts`
+- `tests/client/app.test.tsx`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`
+- `tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts`、`tests/e2e/menu-interactions.ts`、`tests/e2e/voice.spec.ts`
+- `RFCS.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`TEST-STRATEGY.md`、`docs/process/TOOLING-TESTS.md`、`reviews/REVIEW-RFC-012.md`、`scripts/e2e-server.ts`
+
+以下是按 WORKFLOW §6 串行核对的最终记录。隔离副本逐字节核对 726 个文件。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1613 passed (1613)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 221ms
+✓ built in 141ms
+pnpm test:perf   3 passed (4.7s)
+pnpm exec vitest run tests/client/components.test.tsx tests/client/a11y.test.tsx tests/client/ux-fixes-home.test.tsx tests/security/no-hardcoded-terms.test.ts   44 passed (44)
+pnpm test:e2e tests/e2e/browsers.spec.ts --grep 八个术语   3 passed (23.6s)
+pnpm test:e2e tests/e2e/voice.spec.ts --grep 等待播报时狼人 --repeat-each=6   6 passed (1.2m)
+pnpm test:e2e tests/e2e/voice.spec.ts --grep 语音队列显示时输入区隐藏 --repeat-each=6   6 passed (1.4m)
+pnpm test:e2e --list   Total: 49 tests in 9 files
+pnpm test:e2e:all --list   Total: 49 tests in 9 files
+pnpm test:e2e --project=webkit --list   Total: 6 tests in 1 file
+TOOLING-TESTS.md §复跑 1 / 2   22 passed (22) / 43 passed (43)
+pnpm test:e2e   49 passed (5.6m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 70.1 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。

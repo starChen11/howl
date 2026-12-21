@@ -3,7 +3,7 @@ import { useLayoutEffect } from 'react';
 /** 由牌桌持有，弹层关闭、焦点回到原操作后仍能拦住同一次按键和连击。 */
 export function useDialogInput() {
   useLayoutEffect(() => {
-    const held = new Set<string>();
+    const held = new Map<string, EventTarget | null>();
     let touchPoint: { x: number; y: number } | undefined;
     let previous: { layer: string; touch: boolean; time: number; x: number; y: number } | undefined;
     const stop = (event: Event) => {
@@ -15,17 +15,18 @@ export function useDialogInput() {
       touchPoint = undefined;
       const key = event.key;
       if (key !== 'Enter' && key !== 'Escape' && key !== ' ') return;
-      // 记事板的空格和换行属于输入。若按键始于关闭按钮，仍须先松键。
+      // 记事板允许连续输入空格和换行。离开原编辑区后，同一按键需先松开。
       const editing =
         key !== 'Escape' &&
         event.target instanceof Element &&
         event.target.closest('textarea, input[type="text"], [contenteditable="true"]');
-      const inDialog = !editing && document.querySelector('[data-dialog-layer]') !== null;
-      if (event.repeat && (held.has(key) || inDialog)) {
-        stop(event);
+      const inDialog = document.querySelector('[data-dialog-layer]') !== null;
+      if (event.repeat) {
+        if (editing && held.get(key) === event.target) return;
+        if (inDialog || held.has(key)) stop(event);
         return;
       }
-      if (inDialog) held.add(key);
+      if (inDialog) held.set(key, editing ? event.target : null);
       else held.delete(key);
     };
     const release = (event: KeyboardEvent) => held.delete(event.key);
