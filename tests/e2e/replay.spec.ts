@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
+import { ReplaySnapshotSchema } from '../../src/shared/replay-schema';
 
 import { finishGameByApi } from './helpers';
 
@@ -77,5 +78,166 @@ test.describe('RFC-034 终局谢幕与双栏复盘（AC-1 / AC-2 / AC-10）', ()
     // 手机端可切换至「发言与内心 OS」栏目查看对照卡
     await page.getByRole('tab', { name: '发言与内心 OS' }).click();
     await expect(page.getByRole('region', { name: '发言与内心 OS 对照' })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // RFC-037 · 对照服务端原记录，放逐、唱票和发言均回到原序号。
+    const raw = await page.request.get('/api/games/' + gameId + '/replay');
+    const snapshot = ReplaySnapshotSchema.parse(await raw.json());
+    expect(snapshot.thoughts).toEqual([]);
+    expect(before.map((row) => Number(row.seq))).toEqual(snapshot.timeline.map((e) => e.seq));
+    const exile = snapshot.timeline.find((e) => e.evidence?.kind === 'exile');
+    if (exile?.evidence?.kind !== 'exile' || !exile.evidence.ballotSeq)
+      throw new Error('本局没有找到对应唱票');
+    const ballotSeq = exile.evidence.ballotSeq;
+    const detail = page.getByRole('region', { name: '节点详情' });
+    const selected = page.locator('[data-replay-seq]:has(.replay-entry[aria-pressed="true"])');
+    const timeline = page.locator('.replay-timeline__list');
+    const noScroll = async () =>
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+    const checkLink = async () => {
+      const link = detail.getByRole('button', { name: '查看本轮票型' });
+      await expect(link).toBeVisible();
+      await expectInFrame(link);
+      const pos = await timeline.evaluate((el) => el.scrollTop);
+      await link.focus();
+      await page.keyboard.press('Enter');
+      await expect(detail).toBeFocused();
+      await expect(selected).toHaveAttribute('data-replay-seq', String(ballotSeq));
+      await expect(detail.getByRole('region', { name: '放逐票型' })).toBeVisible();
+      await detail.getByRole('button', { name: /回看投票前原话/ }).click();
+      const utterance = snapshot.timeline
+        .filter(
+          (e) =>
+            e.day === exile.day &&
+            e.seq < ballotSeq &&
+            (e.phase === 'DAY_SPEECH' || e.phase === 'DAY_SHERIFF_FINAL_SPEECH') &&
+            e.evidence?.kind === 'speech',
+        )
+        .at(-1);
+      if (utterance?.evidence?.kind !== 'speech') throw new Error('预期首轮有发言');
+      await expect(selected).toHaveAttribute('data-replay-seq', String(utterance.seq));
+      await expect(detail.locator('.os-compare__bubble--public p')).toHaveText(
+        utterance.evidence.text,
+      );
+      await expect(detail.locator('.os-compare__bubble--os')).toHaveCount(0);
+      await expect(detail).toContainText('没有与这次发言对应的 AI 动机记录');
+      await detail.getByRole('button', { name: '返回票型' }).click();
+      await detail.getByRole('button', { name: '返回放逐记录' }).click();
+      await expect(link).toBeFocused();
+      await expect(selected).toHaveAttribute('data-replay-seq', String(exile.seq));
+      expect(await timeline.evaluate((el) => el.scrollTop)).toBe(pos);
+      expect(await readTimeline()).toEqual(before);
+      await noScroll();
+    };
+    await expect(selected).toHaveAttribute('data-replay-seq', String(exile.seq));
+    await page.keyboard.press('Home');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await checkLink();
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.getByRole('button', { name: '重看谢幕' }).click();
+    await page.getByRole('button', { name: '进入完整复盘' }).click();
+    await expect(detail.getByRole('heading', { name: /被放逐/ })).toBeVisible();
+    await expectInFrame(detail.getByRole('heading', { name: /被放逐/ }));
+    await checkLink();
+    const inspector = page.getByRole('button', { name: '视角', exact: true });
+    await inspector.focus();
+    await page.keyboard.press('Enter');
+    const drawer = page.getByRole('dialog', { name: '视角' });
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(drawer.getByRole('button', { name: '关闭' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(inspector).toBeFocused();
+    await page.getByRole('tab', { name: '时间线与票型' }).click();
+    await page
+      .getByRole('navigation', { name: '关键时刻' })
+      .getByRole('button', { name: /首次放逐/ })
+      .click();
+    await expect(detail).toBeFocused();
+    await expectInFrame(detail.getByRole('heading', { name: /被放逐/ }));
+    await noScroll();
+
+    // 在实际终局快照上只延长一段原话，核实首尾均能在视口和裁切祖先中读到。
+    const long =
+      '开头这一句我听见了。' +
+      '这轮要把每个人的选择和前后发言核对一下。'.repeat(38) +
+      '这里才是末句。';
+    const latest = snapshot.timeline
+      .filter((e) => e.day === exile.day && e.seq < ballotSeq && e.evidence?.kind === 'speech')
+      .at(-1);
+    if (latest?.evidence?.kind !== 'speech') throw new Error('缺少原话');
+    latest.evidence.text = long;
+    latest.text = latest.evidence.seat + ' 号发言：' + long;
+    await page.route('**/api/games/' + gameId + '/replay', (route) =>
+      route.fulfill({ json: snapshot }),
+    );
+    await page.reload();
+    await page.getByRole('button', { name: '进入完整复盘' }).click();
+    await detail.getByRole('button', { name: /回看投票前原话/ }).click();
+    const words = detail.locator('.os-compare__bubble--public p');
+    await expect(words).toHaveText(long);
+    for (const [width, height] of [
+      [360, 720],
+      [1280, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await noScroll();
+      for (const edge of ['start', 'end'] as const) {
+        await words.evaluate((el, where) => el.scrollIntoView({ block: where }), edge);
+        await expectInFrame(words, edge);
+      }
+    }
+    const restart = page.getByRole('button', { name: '再来一局' });
+    await restart.click();
+    await expect(page).not.toHaveURL(new RegExp(gameId));
+    await expect(page.getByRole('heading', { name: '复盘', exact: true })).toHaveCount(0);
+    await expect(page.getByText(long)).toHaveCount(0);
+    await expect(page.locator('[data-replay-seq]')).toHaveCount(0);
   });
 });
+
+/** 检查正文的真实首行或末行是否既落在视口内，也落在每一层裁切容器内。 */
+async function expectInFrame(locator: Locator, edge?: 'start' | 'end') {
+  await expect
+    .poll(() =>
+      locator.evaluate((el, where) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = Array.from(range.getClientRects());
+        const line =
+          where === 'start'
+            ? lines[0]
+            : where === 'end'
+              ? lines.at(-1)
+              : el.getBoundingClientRect();
+        if (!line || line.width <= 0 || line.height <= 0) return false;
+        let top = 0,
+          left = 0,
+          right = innerWidth,
+          bottom = innerHeight;
+        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          const box = parent.getBoundingClientRect();
+          if (style.overflowY !== 'visible') {
+            top = Math.max(top, box.top);
+            bottom = Math.min(bottom, box.bottom);
+          }
+          if (style.overflowX !== 'visible') {
+            left = Math.max(left, box.left);
+            right = Math.min(right, box.right);
+          }
+        }
+        return (
+          line.top >= top - 1 &&
+          line.bottom <= bottom + 1 &&
+          line.left >= left - 1 &&
+          line.right <= right + 1 &&
+          el.contains(
+            document.elementFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2),
+          )
+        );
+      }, edge),
+    )
+    .toBe(true);
+}

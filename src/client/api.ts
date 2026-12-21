@@ -253,6 +253,7 @@ export class ApiClient {
       `${this.baseUrl}/api/games/${gameId}/replay/seat/${seat}?seq=${seq}`,
       { credentials: 'same-origin' },
     );
+    if (response.status === 410) throw Object.assign(new Error('该视角已不可用'), { status: 410 });
     if (!response.ok) return null;
     return (await response.json()) as { seat: number; seq: number; view: ProjectedContext };
   }

@@ -392,5 +392,10 @@ describe('RFC-031 · ReplayPage 回调接线', () => {
     await user.click(screen.getByRole('button', { name: '开始拷问' }));
     await askAsPlayer(user, 2);
     await waitFor(() => expect(voicePostmortemAudio).toHaveBeenCalledWith(2, '回答 2 号'));
+    await user.click(screen.getByRole('button', { name: '收起赛后拷问' }));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await user.click(screen.getByRole('button', { name: '赛后拷问' }));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(voicePostmortemAudio).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,306 @@
+/* 复盘索引与逐票记录，沿用白天、夜间和角色主题。 */
+.replay-moments,
+.replay-focus {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+  min-width: 0;
+}
+
+.replay-moments {
+  padding: 12px 14px 14px;
+}
+.replay-moments h2,
+.replay-focus h2,
+.replay-focus h3,
+.replay-focus h4,
+.replay-focus p,
+.replay-focus figure,
+.replay-focus blockquote {
+  margin: 0;
+}
+.replay-moments h2 {
+  font-size: 1rem;
+  color: var(--accent);
+  margin-bottom: 9px;
+}
+.replay-moments__items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
+  gap: 8px;
+}
+.replay-moments__item {
+  position: relative;
+  min-width: 0;
+  text-align: left;
+  font: inherit;
+  padding: 9px 10px 9px 38px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+.replay-moments__item::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  width: 10px;
+  height: 10px;
+  top: 50%;
+  border: 2px solid var(--accent);
+  transform: translateY(-50%) rotate(45deg);
+  border-radius: 4px;
+}
+.replay-moments__item:hover {
+  background: var(--surface-2);
+}
+.replay-moments__item[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--selected-fg);
+}
+.replay-moments__item[aria-pressed='true']::before {
+  background: var(--accent);
+  box-shadow:
+    0 0 0 4px var(--surface),
+    0 0 0 5px var(--border);
+}
+.replay-moments__item :is(strong, small) {
+  display: block;
+}
+.replay-moments__item strong {
+  font-size: 0.94rem;
+}
+.replay-moments__item small {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.replay-focus {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 10px;
+}
+.replay-focus > * {
+  min-width: 0;
+}
+.replay-focus__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: linear-gradient(110deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.replay-focus__title {
+  flex: 1;
+  min-width: 0;
+}
+.replay-focus__date {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.replay-focus h2 {
+  display: inline;
+  font-size: 1.25rem;
+  color: var(--text);
+}
+.replay-focus h3 {
+  font-size: 1rem;
+}
+.replay-focus__who {
+  display: inline-block;
+  margin-inline-start: 10px;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.replay-focus__links {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.replay-focus__links .button {
+  flex: 1 0 auto;
+  min-height: 44px;
+}
+.replay-focus__comparison h3 {
+  margin-bottom: 9px;
+}
+.replay-focus__result {
+  font-size: 1.05rem;
+  font-weight: 650;
+  color: var(--accent);
+}
+.replay-focus__body,
+.replay-focus__preview blockquote,
+.replay-focus .os-compare__body {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.replay-focus__preview {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-2);
+}
+.replay-focus__preview figcaption,
+.replay-focus__note {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.replay-focus__preview figcaption {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.ballot {
+  display: grid;
+  gap: 8px;
+}
+.ballot__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+}
+.ballot__badge {
+  font-size: 0.84rem;
+  color: var(--gold);
+}
+.ballot .vote-bars {
+  margin-top: 0;
+  border: 0;
+  padding: 10px 12px;
+}
+.ballot .vote-bars__row {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+.ballot .vote-bars__track {
+  height: 8px;
+}
+.ballot .vote-bars__count {
+  font-weight: 600;
+}
+.ballot__list-heading {
+  font-size: 0.92rem;
+  padding-top: 4px;
+}
+.ballot__votes {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 6px;
+  min-width: 0;
+}
+.ballot__votes--compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.ballot__vote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  padding: 6px 10px;
+}
+.ballot__vote small {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.ballot__votes--compact small {
+  margin-inline-start: auto;
+}
+.ballot__reason {
+  flex: 1 1 200px;
+  color: var(--muted);
+}
+
+@media (max-width: 610px) {
+  .replay--galgame {
+    gap: 8px;
+    padding: 8px;
+  }
+  .replay__top {
+    padding: 8px 9px;
+    gap: 7px;
+  }
+  .replay__title {
+    font-size: 1.06rem;
+  }
+  .replay__menu {
+    gap: 4px;
+    justify-content: flex-end;
+  }
+  .replay__menu .button {
+    padding: 4px 6px;
+    font-size: 0.79rem;
+    min-height: 34px;
+  }
+  .replay__summary {
+    gap: 5px 7px;
+    font-size: 0.8rem;
+  }
+  .replay__roster {
+    padding: 7px;
+  }
+  .replay__mobile-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .replay__mobile-tabs .button,
+  .replay-focus .button {
+    font-size: 0.88rem;
+    padding: 8px;
+    white-space: normal;
+  }
+  .replay-focus {
+    padding: 12px;
+    gap: 10px;
+  }
+  .replay-focus__head {
+    padding: 9px;
+    gap: 8px;
+  }
+  .replay-focus h2 {
+    font-size: 1.1rem;
+  }
+  .replay-focus__who {
+    font-size: 0.82rem;
+    margin-inline-start: 6px;
+  }
+  .replay-focus__links {
+    gap: 5px;
+  }
+  .replay-focus__links .button {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+    font-size: 0.86rem;
+  }
+  .replay-moments__item {
+    padding-left: 26px;
+  }
+  .replay-moments__item::before {
+    left: 8px;
+    width: 7px;
+    height: 7px;
+  }
+  .replay-moments__item strong {
+    font-size: 0.84rem;
+  }
+  .ballot__vote {
+    padding: 7px;
+  }
+}

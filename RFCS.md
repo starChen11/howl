@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.295 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-21
+> 版本 v2.296 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-21
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -75,7 +75,7 @@
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Not started |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Not started |
-| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Not started |
+| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Implemented |
 
 **复杂度分布**　High 8（002 / 006 / 007 / 009 / 010 / 014 / 033 / 036）、Medium 20、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021），共 37 个 RFC。
 
@@ -2162,6 +2162,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.296 | RFC-037 复盘证据与回查实现及验证完成，置为 `Implemented`，待独立评审。C-317 的旧记录与默认动作已补回归，保留上轮评审记录 |
 | 2026-12-21 | v2.295 | RFC-026 [Round 5](reviews/REVIEW-RFC-026.md#round-5----2026-12-21) 双向复核关闭 C-314 至 C-316，状态改为 `Reviewed`。C-317、C-318 非阻塞，见 §8.160 |
 | 2026-12-21 | v2.294 | RFC-026 按 §8.159 修复次日锁票、自曝被拒无提示和旧回合继续等待。已补真实路由、计时及浏览器验证，改为 `Implemented`，待独立评审 |
 | 2026-12-21 | v2.293 | RFC-026 [Round 4](reviews/REVIEW-RFC-026.md#round-4----2026-12-21) 发现次日旧票锁定、自曝被拒无提示和自曝成功后仍等旧回合三项阻塞，改为 `Changes requested`，见 §8.159 |

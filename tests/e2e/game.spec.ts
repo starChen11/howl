@@ -558,11 +558,17 @@ test.describe('复盘（RFC-014）', () => {
     await expect(page.getByRole('region', { name: '终局翻牌谢幕' })).toBeVisible();
     await page.getByRole('button', { name: '进入完整复盘' }).click();
     await expect(page.getByRole('region', { name: '全员身份总览' })).toBeVisible();
-    await page.getByRole('button', { name: '身份', exact: true }).click();
-    for (const seat of [1, 5, 9]) {
-      await expect(page.getByText(new RegExp(`${seat} 号：`)).first()).toBeVisible();
+    const identity = page.getByRole('button', { name: '身份', exact: true });
+    await identity.click();
+    const drawer = page.getByRole('dialog', { name: '身份' });
+    await expect(drawer.getByRole('listitem')).toHaveCount(9);
+    for (let seat = 1; seat <= 9; seat++) {
+      await expect(drawer.getByText(new RegExp(`^${seat} 号：\\S`))).toBeVisible();
     }
-    await page.getByRole('button', { name: '关闭' }).click();
+    await drawer.getByRole('button', { name: '关闭' }).click();
+    await expect(identity).toBeFocused();
+    await expect(page.getByRole('region', { name: '节点详情' })).toBeVisible();
+    await page.getByRole('tab', { name: '时间线与票型' }).click();
     await expect(
       page.getByRole('region', { name: '复盘时间线' }).getByRole('heading', { name: '时间线' }),
     ).toBeVisible();

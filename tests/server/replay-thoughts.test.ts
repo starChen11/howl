@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { EventEnvelope } from '@shared/events';
+import { finishedGame } from '../fixtures/finished-replay';
 import { buildThoughts } from '@server/replay/snapshot';
 
 function thought(payload: Record<string, unknown>, seq = 10): EventEnvelope {
@@ -65,4 +66,58 @@ describe('RFC-021 · 复盘里的投票/夜间推理', () => {
     expect(entry?.kind).toBe('speech');
     expect(entry?.chose).toBe('');
   });
+});
+
+it('RFC-037 · 真实完整引擎回合产生的原话与每张放逐票均能找回本次结构化理由', async () => {
+  const { scriptedAgent } = await import('@server/ai/agent');
+  const { ReplaySnapshotSchema } = await import('@shared/replay-schema');
+  let count = 0;
+  const { record } = await finishedGame(undefined, async (input) => {
+    const response = await scriptedAgent(input);
+    if (!response.action) return response;
+    const action = response.action;
+    const choice =
+      action.type === 'VOTE'
+        ? String(action.target)
+        : action.type === 'SPEECH'
+          ? action.text
+          : '别的决定';
+    return {
+      ...response,
+      thought: { reason: [input.seat, input.phase, choice, ++count].join('|') },
+    };
+  });
+  const s = ReplaySnapshotSchema.parse(record.snapshot);
+  let speeches = 0,
+    ballots = 0,
+    final = 0;
+  for (const e of s.timeline) {
+    const proof = e.evidence;
+    if (proof?.kind === 'speech') {
+      if (proof.seat === 1) {
+        expect(proof.thoughtSeq).toBeUndefined();
+        continue;
+      }
+      const thought = s.thoughts.find((t) => t.seq === proof.thoughtSeq);
+      expect(thought?.kind).toBe('speech');
+      expect(thought?.reason).toContain([proof.seat, e.phase, proof.text, ''].join('|'));
+      speeches++;
+    }
+    if (proof?.kind === 'ballot') {
+      ballots++;
+      for (const v of proof.votes) {
+        if (v.seat === 1) {
+          expect(v.thoughtSeq).toBeUndefined();
+          continue;
+        }
+        const thought = s.thoughts.find((t) => t.seq === v.thoughtSeq);
+        expect(thought?.kind, JSON.stringify({ seq: e.seq, v })).toBe('vote');
+        expect(thought?.reason).toContain([v.seat, e.phase, v.target, ''].join('|'));
+        if ((v.thoughtSeq ?? 0) > e.seq) final++;
+      }
+    }
+  }
+  expect(speeches).toBeGreaterThan(0);
+  expect(ballots).toBeGreaterThan(0);
+  expect(final).toBeGreaterThan(0);
 });

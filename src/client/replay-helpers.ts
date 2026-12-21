@@ -3,6 +3,15 @@ import { dayLabel } from '@shared/phase-labels';
 import type { ReplaySeat, ReplaySnapshot, ThoughtEntry, TimelineEntry } from '@shared/replay';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
+import {
+  isBallot,
+  isSpeech,
+  matchingThought,
+  recordedThought,
+  sourceFor,
+  tallyOf,
+} from './replay-evidence';
+
 export { formatPerspectiveEvent } from './replay-labels';
 
 /**
@@ -31,77 +40,19 @@ export interface MilestoneTag {
 }
 
 export function whenLabel(seq: number, timeline: readonly TimelineEntry[]): string {
-  let latest = timeline[0];
+  let latest: TimelineEntry | undefined;
   for (const entry of timeline) {
     if (entry.seq <= seq) latest = entry;
     else break;
   }
-  if (latest === undefined) return '开局';
+  if (latest === undefined) return '时间未知';
   return latest.day === 0 ? '开局' : dayLabel(latest.day, latest.phase);
 }
 
-/** 从 `VOTE_REVEALED` 时间线文案解析可视化票条数据（保留折算票与原始票）。 */
-export function parseVoteSummary(text: string): VoteBarItem[] | null {
-  const weightedMarker = '｜折算票（';
-  const weightedIdx = text.indexOf(weightedMarker);
-  if (weightedIdx >= 0) {
-    const after = text.slice(weightedIdx);
-    const colon = after.indexOf('）：');
-    if (colon < 0) return null;
-    const body = after.slice(colon + 2);
-    const items: VoteBarItem[] = [];
-    const regex = /(\d+)\s*号\s*([0-9]+(?:\.5)?)\s*票（原始\s*(\d+)\s*票）/g;
-    for (const match of body.matchAll(regex)) {
-      const target = Number(match[1]);
-      const weightText = match[2] ?? '0';
-      const weightValue = Number(weightText);
-      const rawVotes = Number(match[3]);
-      if (Number.isFinite(target) && Number.isFinite(weightValue)) {
-        items.push({ target, weightText, weightValue, rawVotes });
-      }
-    }
-    if (items.length > 0) {
-      return items.sort((a, b) => b.weightValue - a.weightValue || a.target - b.target);
-    }
-  }
-
-  // 兼容警长唱票（警长票型：2→4、3→4）或无折算字段的旧投票文案（2 号投 4 号，3 号投 4 号）
-  const counts = new Map<number, number>();
-  if (text.startsWith('警长票型：') || text.startsWith('狼队票型：')) {
-    const regex = /(\d+)→(\d+)/g;
-    for (const match of text.matchAll(regex)) {
-      const target = Number(match[2]);
-      if (Number.isFinite(target)) counts.set(target, (counts.get(target) ?? 0) + 1);
-    }
-  } else if (text.includes('号投 ') && !text.includes('（警长票）') && !text.includes('（狼队）')) {
-    const regex = /\d+\s*号投\s*(\d+)\s*号/g;
-    for (const match of text.matchAll(regex)) {
-      const target = Number(match[1]);
-      if (Number.isFinite(target)) counts.set(target, (counts.get(target) ?? 0) + 1);
-    }
-  }
-  if (counts.size === 0) return null;
-  return [...counts.entries()]
-    .map(([target, count]) => ({
-      target,
-      weightText: String(count),
-      weightValue: count,
-      rawVotes: count,
-    }))
-    .sort((a, b) => b.weightValue - a.weightValue || a.target - b.target);
-}
-
-/** 识别时间线里的发言类条目，提取发言席位与公开发言正文。 */
-export function extractSpeechSpeaker(
-  entry: TimelineEntry,
-): { seat: number; kindLabel: string; speechText: string } | null {
-  const match = /^(\d+)\s*号(竞选发言|发言|遗言)：([\s\S]+)$/.exec(entry.text);
-  if (match === null) return null;
-  return {
-    seat: Number(match[1]),
-    kindLabel: match[2] ?? '发言',
-    speechText: match[3] ?? '',
-  };
+/** 复盘的文字可能是玩家引用的公告。仅已核实的事件提供署名。 */
+export function extractSpeechSpeaker(entry: TimelineEntry) {
+  if (!isSpeech(entry)) return null;
+  return { seat: entry.evidence.seat, speechText: entry.evidence.text };
 }
 
 const SELF_EXPOSE_RE = new RegExp(`^(\\d+)\\s*号${TERMS.selfExpose.label}$`);
@@ -140,7 +91,9 @@ export function detectMilestoneTag(
   const speech = extractSpeechSpeaker(entry);
   if (speech === null) return null;
   const seatInfo = snapshot.seats.find((s) => s.seat === speech.seat);
-  const thought = pairThoughtForEntry(entry, snapshot.thoughts, snapshot.timeline);
+  const thought = isSpeech(entry)
+    ? recordedThought(snapshot, entry, entry.evidence.thoughtSeq)
+    : null;
   if (seatInfo === undefined || thought === null) return null;
 
   const wolfSeats = new Set(snapshot.seats.filter((s) => s.role === 'wolf').map((s) => s.seat));
@@ -153,60 +106,22 @@ export function detectMilestoneTag(
   return null;
 }
 
-/**
- * 为某条时间线匹配同席位 AI 推理（AI-5）：发言严格限定 `kind === 'speech'` 且向后对齐（`thought.seq >= entry.seq`），
- * 绝不把投票/夜间推理错配给发言，也不跨越同席位的下一条发言。
- */
 export function pairThoughtForEntry(
   entry: TimelineEntry,
   thoughts: readonly ThoughtEntry[],
-  timeline?: readonly TimelineEntry[],
+  timeline: readonly TimelineEntry[] = [entry],
 ): ThoughtEntry | null {
-  const speech = extractSpeechSpeaker(entry);
-  if (speech === null) return thoughts.find((thought) => thought.seq === entry.seq) ?? null;
-
-  let nextSpeechSeq = Number.POSITIVE_INFINITY;
-  if (timeline !== undefined) {
-    for (const candidate of timeline) {
-      if (candidate.seq <= entry.seq) continue;
-      if (extractSpeechSpeaker(candidate)?.seat === speech.seat) {
-        nextSpeechSeq = candidate.seq;
-        break;
-      }
-    }
-  }
-
-  let best: ThoughtEntry | null = null;
-  let bestDelta = Number.POSITIVE_INFINITY;
-  for (const thought of thoughts) {
-    if (thought.kind !== 'speech' || thought.seat !== speech.seat) continue;
-    const delta = thought.seq - entry.seq;
-    if (delta >= 0 && delta <= 4 && thought.seq < nextSpeechSeq && delta < bestDelta) {
-      best = thought;
-      bestDelta = delta;
-    }
-  }
-  return best;
+  return isSpeech(entry)
+    ? matchingThought(entry, entry.evidence.thoughtSeq, thoughts, timeline)
+    : null;
 }
 
-/** 为某条 AI 推理匹配同轮公开发言正文（仅 `kind === 'speech'` 参与匹配）。 */
 export function speechForThought(
   thought: ThoughtEntry,
   timeline: readonly TimelineEntry[],
 ): string | null {
-  if (thought.kind !== 'speech') return null;
-  let bestText: string | null = null;
-  let bestDelta = Number.POSITIVE_INFINITY;
-  for (const entry of timeline) {
-    const delta = thought.seq - entry.seq;
-    if (delta < 0 || delta > 4) continue;
-    const info = extractSpeechSpeaker(entry);
-    if (info !== null && info.seat === thought.seat && delta < bestDelta) {
-      bestText = info.speechText;
-      bestDelta = delta;
-    }
-  }
-  return bestText;
+  const source = sourceFor(thought, timeline);
+  return source && isSpeech(source) ? source.evidence.text : null;
 }
 
 /** 从复盘快照纯前端派生本局高光勋章（用于终局 9 人翻牌谢幕板）。 */
@@ -289,7 +204,8 @@ export function deriveHighlights(snapshot: ReplaySnapshot): CurtainHighlight[] {
   if (badges.length < 4) {
     let top: VoteBarItem | null = null;
     for (const entry of snapshot.timeline) {
-      for (const row of parseVoteSummary(entry.text) ?? []) {
+      if (!isBallot(entry)) continue;
+      for (const row of tallyOf(entry.evidence) ?? []) {
         if (top === null || row.weightValue > top.weightValue) top = row;
       }
     }

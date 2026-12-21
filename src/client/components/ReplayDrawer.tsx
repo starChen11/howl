@@ -4,6 +4,7 @@ import type { ProjectedContext } from '@shared/project';
 import type { ReplaySnapshot, ThoughtEntry } from '@shared/replay';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { sourceFor, recordedThought, entryLabel } from '../replay-evidence';
 import { formatPerspectiveEvent, whenLabel } from '../replay-helpers';
 import { CharacterAvatar } from './CharacterAvatar';
 import { PerspectiveFilter } from './PerspectiveFilter';
@@ -35,7 +36,8 @@ export function ReplayDrawer({
     if (!open) {
       const previous = restoreFocus.current;
       restoreFocus.current = null;
-      if (previous !== null && previous.isConnected) previous.focus();
+      if (previous !== null && previous.isConnected && document.activeElement === document.body)
+        previous.focus();
       return;
     }
     const active = document.activeElement;
@@ -111,6 +113,7 @@ export function ReplayDrawerContent({
   characters,
   selected,
   perspective,
+  perspectiveError,
   thoughts,
   onSelectSeat,
   onJumpThought,
@@ -120,6 +123,7 @@ export function ReplayDrawerContent({
   characters: CharacterAssignment;
   selected: number | null;
   perspective: { seat: number; seq: number; view: ProjectedContext } | null;
+  perspectiveError?: string | null;
   thoughts: readonly ThoughtEntry[];
   onSelectSeat: (seat: number | null) => void;
   onJumpThought: (seq: number) => void;
@@ -152,6 +156,7 @@ export function ReplayDrawerContent({
           characters={characters}
           onSelect={onSelectSeat}
         />
+        {perspectiveError ? <p>{perspectiveError}</p> : null}
         {perspective === null ? null : (
           <section aria-label="抽屉席位视角">
             <h3>
@@ -174,16 +179,29 @@ export function ReplayDrawerContent({
     return (
       <section aria-label="推理">
         {thoughts.length === 0 ? <p>这一局没有记录到推理。</p> : null}
-        {thoughts.map((thought) => (
-          <button
-            key={`${thought.seq}-${thought.seat}`}
-            type="button"
-            className="thought__jump"
-            onClick={() => onJumpThought(thought.seq)}
-          >
-            <ThoughtCard thought={thought} when={whenLabel(thought.seq, snapshot.timeline)} />
-          </button>
-        ))}
+        {thoughts.map((thought, index) => {
+          const source = sourceFor(thought, snapshot.timeline);
+          const verified =
+            source && recordedThought(snapshot, source, thought.seq) === thought
+              ? source
+              : undefined;
+          const key = `${thought.seq}-${thought.seat}-${index}`;
+          return verified ? (
+            <button
+              key={key}
+              type="button"
+              className="thought__jump"
+              onClick={() => onJumpThought(verified.seq)}
+            >
+              <ThoughtCard thought={thought} when={entryLabel(verified)} />
+            </button>
+          ) : (
+            <div key={key}>
+              <ThoughtCard thought={thought} when={whenLabel(thought.seq, snapshot.timeline)} />
+              <p className="replay-focus__note">没有对应的原话或放逐票。</p>
+            </div>
+          );
+        })}
       </section>
     );
   }

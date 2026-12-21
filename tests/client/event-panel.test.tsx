@@ -13,6 +13,47 @@ import type { ProjectedContext } from '@shared/project';
 
 afterEach(cleanup);
 
+it('RFC-037 · 跨日后不改首日警长的日期，只有可见的入夜和天亮公告才推进日期', () => {
+  const ev = (seq: number, type: string, payload: unknown) => ({
+    seq,
+    type,
+    payload,
+    visibleTo: 'public',
+  });
+  const events = [
+    ev(1, 'SHERIFF_ELECTION_STARTED', { day: 1 }),
+    ev(2, 'SHERIFF_ELECTED', { seat: 4 }),
+    ev(3, 'DAY_STARTED', { day: 1, diedLastNight: [] }),
+    ev(4, 'NIGHT_STARTED', {}),
+    ev(5, 'PLAYER_DIED', { seat: 2, cause: 'shoot' }),
+    ev(6, 'DAY_STARTED', { day: 2, diedLastNight: [5] }),
+    ev(7, 'PLAYER_DIED', { seat: 3, cause: 'shoot' }),
+    ev(8, 'NIGHT_STARTED', { day: 3 }),
+    ev(9, 'PLAYER_DIED', { seat: 6, cause: 'shoot' }),
+  ];
+  const entries = buildPanelEntries({ ...ctx(events), day: 3, phase: 'NIGHT' });
+  expect(entries.map((e) => [e.seq, e.day])).toEqual([
+    [2, 1],
+    [5, 2],
+    [6, 2],
+    [7, 2],
+    [9, 3],
+  ]);
+  render(<EventPanel entries={entries} />);
+  for (const label of [
+    '第 1 天 · #2',
+    '第 2 夜 · #5',
+    '第 2 天 · #6',
+    '第 2 天 · #7',
+    '第 3 夜 · #9',
+  ])
+    expect(screen.getByText(label)).toBeTruthy();
+});
+it('RFC-037 · 没有日期依据的旧片段不能套用当前日期', () => {
+  render(<EventPanel entries={buildPanelEntries(ctx([votes]))} />);
+  expect(screen.getByText('时间未知 · #3')).toBeTruthy();
+});
+
 function ctx(events: unknown[] = []): ProjectedContext {
   return {
     self: { seat: 1, role: 'villager', alive: false, personaId: null },

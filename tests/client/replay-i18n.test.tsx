@@ -1,4 +1,6 @@
+import { whenLabel } from '@client/replay-helpers';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ThoughtCard } from '@client/components/ThoughtCard';
@@ -37,7 +39,7 @@ describe('RFC-026 · 复盘玩家语言', () => {
     expect(localizeChoiceText('（方向：clockwise）')).toContain('顺时针');
   });
 
-  it('降级时间线用白话解释，且可以展开看到原因', () => {
+  it('降级时间线用白话解释，且可以展开看到原因', async () => {
     render(
       <Timeline
         entries={[
@@ -52,7 +54,44 @@ describe('RFC-026 · 复盘玩家语言', () => {
       />,
     );
     expect(screen.getAllByText(/模型超时或调用失败/).length).toBeGreaterThan(0);
-    expect(screen.getByText('为什么降级？')).toBeTruthy();
+    const summary = screen.getByText('为什么降级？');
+    await userEvent.setup().click(summary);
+    expect(summary.closest('details')?.open).toBe(true);
     expect(screen.getByText(/系统用一句短话补位/)).toBeTruthy();
   });
+});
+
+it('RFC-037 · 旧推理早于第一条可见记录时不能借用未来的日期', () => {
+  const t = [{ seq: 7, day: 3, phase: 'DAY_VOTE', text: '唱票' }];
+  expect(whenLabel(5, t)).toBe('时间未知');
+  expect(whenLabel(8, [])).toBe('时间未知');
+  expect(whenLabel(7, t)).toBe('第 3 天');
+  expect(whenLabel(5, [{ seq: 1, day: 0, phase: 'SETUP', text: '分配身份' }])).toBe('开局');
+});
+
+it('RFC-037 · 操作降级的展开说明不捏造替代发言，旧记录保留通用说明', async () => {
+  const raw = '4 号行动降级，系统已按该阶段合法默认动作补齐';
+  render(
+    <Timeline
+      entries={[
+        { seq: 1, day: 1, phase: 'DAY_VOTE', text: raw },
+        { seq: 2, day: 2, phase: 'DAY_VOTE', text: '5 号降级' },
+      ]}
+      degraded={[1, 2]}
+    />,
+  );
+  const user = userEvent.setup();
+  const summaries = screen.getAllByText('为什么降级？');
+  expect(summaries).toHaveLength(2);
+  for (const summary of summaries) {
+    await user.click(summary);
+    const details = summary.closest('details');
+    expect(details?.open).toBe(true);
+    expect(details?.textContent).toContain('模型超时或调用失败');
+    expect(details?.textContent).not.toContain('用一句短话补位');
+    await user.click(summary);
+    expect(details?.open).toBe(false);
+  }
+  expect(summaries[0]?.closest('details')?.textContent).toContain('默认动作');
+  expect(summaries[1]?.closest('details')?.textContent).toContain('按原记录');
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ReplaySnapshotSchema } from '@shared/replay-schema';
 
 import {
   GameEndedPayloadSchema,
@@ -24,6 +25,12 @@ describe('WOLF_KILL_CHOSEN', () => {
     expect(WolfKillChosenPayloadSchema.safeParse({ target: 10 }).success).toBe(false);
     expect(WolfKillChosenPayloadSchema.safeParse({}).success).toBe(false);
   });
+});
+
+it('RFC-037 · 经实际降级 schema 保留已记录的阶段、原因和替代短句，旧事件不添加虚构字段', () => {
+  const payload = { seat: 5, phase: 'DAY_SPEECH', reason: 'timeout', fallbackText: '我先过。' };
+  expect(PAYLOAD_SCHEMAS.DEGRADED.parse(payload)).toEqual(payload);
+  expect(PAYLOAD_SCHEMAS.DEGRADED.parse({ seat: 5 })).toEqual({ seat: 5 });
 });
 
 describe('SEER_CHECKED', () => {
@@ -143,5 +150,46 @@ describe('PAYLOAD_SCHEMAS · 登记表完整性（Round 2 评审）', () => {
     for (const [type, schema] of Object.entries(PAYLOAD_SCHEMAS)) {
       expect(typeof schema.safeParse, `${type} 缺少 safeParse`).toBe('function');
     }
+  });
+});
+
+describe('RFC-037 · 复盘证据的边界', () => {
+  const entry = { seq: 1, day: 1, phase: 'DAY_SPEECH', text: '早期记录' };
+  const historical = {
+    gameId: 'g',
+    seed: 1,
+    finishedAt: 22,
+    result: 'wolf',
+    winCondition: '屠边',
+    timeline: [entry],
+    seats: [],
+    thoughts: [],
+    degraded: [],
+  };
+  it('早期记录不强制填写证据、局内模式和玩家席位', () => {
+    expect(ReplaySnapshotSchema.parse(historical)).toEqual(historical);
+  });
+  it.each([
+    { kind: 'speech', seat: 0, text: 'x' },
+    { kind: 'speech', seat: 5, text: 'x', thoughtSeq: 0 },
+    { kind: 'ballot', votes: [{ seat: 9, target: 11 }] },
+    { kind: 'ballot', votes: [{ seat: 9, target: 'abstain', halfVotes: 1.5 }] },
+    { kind: 'ballot', votes: [{ seat: 9, target: 1 }], sheriffSeat: 12 },
+    { kind: 'exile', seat: 2, ballotSeq: -1 },
+    { kind: 'exile', seat: 1.5 },
+  ])('无效座号、半票或序号不能进入展示 · %j', (evidence) => {
+    const parsed = ReplaySnapshotSchema.parse({
+      ...historical,
+      timeline: [{ ...entry, evidence }],
+    });
+    expect(parsed.timeline[0]).toMatchObject(entry);
+    expect(parsed.timeline[0]?.evidence).toBeUndefined();
+  });
+  it('白名单只传递指定字段', () => {
+    const parsed = ReplaySnapshotSchema.parse({
+      ...historical,
+      timeline: [{ ...entry, evidence: { kind: 'end', unexpected: '丢弃' } }],
+    });
+    expect(parsed.timeline[0]?.evidence).toEqual({ kind: 'end' });
   });
 });

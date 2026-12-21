@@ -7,11 +7,26 @@ import type { AiMode } from './api';
  * 服务端生成、客户端渲染；同一个类型，避免两边字段错位。
  */
 
+/** 仅用于终局回看的原始事件证据。旧快照没有这些引用。 */
+export interface ReplayVote {
+  seat: number;
+  target: number | 'abstain';
+  halfVotes?: number;
+  thoughtSeq?: number;
+}
+
+export type ReplayEvidence =
+  | { kind: 'speech'; seat: number; text: string; thoughtSeq?: number }
+  | { kind: 'ballot'; votes: ReplayVote[]; sheriffSeat?: number | null; opensPk?: true }
+  | { kind: 'exile'; seat: number; ballotSeq?: number }
+  | { kind: 'end' };
+
 export interface TimelineEntry {
   seq: number;
   day: number;
   phase: string;
   text: string;
+  evidence?: ReplayEvidence;
 }
 
 export interface ReplaySeat {

@@ -7,39 +7,11 @@ import { scriptedAgent } from '@server/ai/agent';
 import { runGame } from '@server/orchestrator';
 import type { InputChannel } from '@shared/channels';
 import { conditionLabel } from '@shared/phase-labels';
+import { finishedGame } from '../fixtures/finished-replay';
 
 /**
  * RFC-014 §5 AC-1 ~ AC-8 / AC-13：复盘快照。
  */
-
-/** 跑到 FINISHED 的一局（脚本 AI，玩家用固定输入）。 */
-async function finishedGame(existing?: InMemoryMetaStore) {
-  const store = existing ?? new InMemoryMetaStore();
-  const registry = new GameRegistry(store);
-  const session = await registry.createSession();
-  await registry.createGame(session, { mode: 'slaughter-side', seed: 20_261_117, playerSeat: 1 });
-
-  const input: InputChannel = {
-    async read() {
-      return { kind: 'skip' };
-    },
-    close() {},
-  };
-
-  await runGame({
-    registry,
-    session,
-    input,
-    output: { emit() {}, async flush() {} },
-    decide: scriptedAgent,
-    maxSteps: 400,
-  });
-
-  const gameId = session.gameIds[session.gameIds.length - 1] ?? '';
-  const record = await registry.getGame(gameId);
-  if (record === undefined) throw new Error('对局丢失');
-  return { registry, session, record, store };
-}
 
 describe('AC-1 / AC-2 / AC-5 / AC-6', () => {
   it('时间线按 seq 升序；九个席位都有角色与人格；结果可定位', async () => {

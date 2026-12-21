@@ -1,14 +1,8 @@
 import type { ProjectedContext } from '@shared/project';
-import type { ReplaySnapshot, ThoughtEntry, TimelineEntry } from '@shared/replay';
-
-import type { CharacterAssignment } from '../characters/roster';
-import {
-  extractSpeechSpeaker,
-  formatPerspectiveEvent,
-  pairThoughtForEntry,
-  speechForThought,
-  whenLabel,
-} from '../replay-helpers';
+import type { ThoughtEntry } from '@shared/replay';
+import { formatPerspectiveEvent, whenLabel } from '../replay-helpers';
+import { entryLabel, focusOf, isSpeech, recordedThought, sourceFor } from '../replay-evidence';
+import { ReplayFocus, type ReplayFocusProps } from './ReplayFocus';
 import { PerspectiveFilter } from './PerspectiveFilter';
 import { ThoughtCompareCard } from './ThoughtCompareCard';
 
@@ -20,7 +14,11 @@ export function ReplayInspector({
   characters,
   selectedSeat,
   selectedEntry,
-  activeSeq,
+  initial,
+  onFollow,
+  onBack,
+  backLabel,
+  perspectiveError,
   thoughts,
   perspective,
   hidePerspective = false,
@@ -28,11 +26,8 @@ export function ReplayInspector({
   onSelectSeat,
   onJumpSeq,
 }: {
-  snapshot: ReplaySnapshot;
-  characters: CharacterAssignment;
   selectedSeat: number | null;
-  selectedEntry: TimelineEntry | undefined;
-  activeSeq: number;
+  perspectiveError: string | null;
   thoughts: readonly ThoughtEntry[];
   perspective: { seat: number; seq: number; view: ProjectedContext } | null;
   /** 当「视角」抽屉打开时临时隐藏内联视角区块，避免与抽屉内重复挂载。 */
@@ -41,23 +36,14 @@ export function ReplayInspector({
   hideThoughts?: boolean;
   onSelectSeat: (seat: number | null) => void;
   onJumpSeq: (seq: number) => void;
-}) {
-  const speechInfo = selectedEntry === undefined ? null : extractSpeechSpeaker(selectedEntry);
-  const focalThought =
-    selectedEntry === undefined
-      ? null
-      : pairThoughtForEntry(selectedEntry, snapshot.thoughts, snapshot.timeline);
-  const focalSeat = speechInfo?.seat ?? focalThought?.seat ?? selectedSeat;
-  const focalSeatInfo =
-    focalSeat === null ? undefined : snapshot.seats.find((item) => item.seat === focalSeat);
-
-  // 若当前选中节点的推理已出现在下方列表中，避免同一段 reason 渲染两遍
-  const focalAlreadyInList =
-    focalThought !== null &&
-    thoughts.some((item) => item.seq === focalThought.seq && item.seat === focalThought.seat);
-
+} & ReplayFocusProps) {
+  const focus = focusOf(snapshot, selectedEntry, initial);
+  const listed = thoughts.filter((t) => t !== focus.thought);
   return (
     <section className="replay-inspector" aria-label="发言与内心 OS 对照">
+      <ReplayFocus
+        {...{ snapshot, characters, selectedEntry, initial, onFollow, onBack, backLabel, focus }}
+      />
       {hidePerspective ? null : (
         <>
           <PerspectiveFilter
@@ -67,6 +53,7 @@ export function ReplayInspector({
             onSelect={onSelectSeat}
           />
 
+          {perspectiveError ? <p className="replay-focus__note">{perspectiveError}</p> : null}
           {perspective === null ? null : (
             <section className="replay-perspective-box" aria-label="席位视角">
               <h3>
@@ -87,61 +74,51 @@ export function ReplayInspector({
         </>
       )}
 
-      {hideThoughts ||
-      selectedEntry === undefined ||
-      focalSeat === null ||
-      focalAlreadyInList ? null : (
-        <div className="replay-inspector__focal">
-          <h2 className="replay-inspector__heading">
-            当前节点对照（#{activeSeq} · {whenLabel(activeSeq, snapshot.timeline)}）
-          </h2>
-          <ThoughtCompareCard
-            seat={focalSeat}
-            seatInfo={focalSeatInfo}
-            when={whenLabel(selectedEntry.seq, snapshot.timeline)}
-            publicSpeech={speechInfo?.speechText ?? selectedEntry.text}
-            thought={focalThought}
-            characters={characters}
-          />
-        </div>
-      )}
-
       {hideThoughts ? null : (
         <div className="replay-inspector__list">
           <h2 className="replay-inspector__heading">
             嘴上发言 vs 内心 OS{selectedSeat === null ? '（全员）' : `（${selectedSeat} 号）`}
           </h2>
-          {thoughts.length === 0 ? (
-            <p className="replay-inspector__empty">当前筛选范围内没有记录到 AI 推理。</p>
+          {listed.length === 0 ? (
+            <p className="replay-inspector__empty">
+              {thoughts.length
+                ? '所选发言的动机已在上方展示。'
+                : '当前筛选范围内没有记录到 AI 推理。'}
+            </p>
           ) : (
-            thoughts.map((thought) => {
+            listed.map((thought, index) => {
               const seatInfo = snapshot.seats.find((item) => item.seat === thought.seat);
-              const isFocal =
-                focalThought !== null &&
-                focalThought.seq === thought.seq &&
-                focalThought.seat === thought.seat;
+              const source = sourceFor(thought, snapshot.timeline);
+              const linked =
+                source && recordedThought(snapshot, source, thought.seq) === thought
+                  ? source
+                  : undefined;
               return (
                 <div
-                  key={`${thought.seq}-${thought.seat}`}
-                  className={`replay-inspector__card-wrap${
-                    isFocal ? ' replay-inspector__card-wrap--active' : ''
-                  }`}
+                  key={`${thought.seq}-${thought.seat}-${index}`}
+                  className="replay-inspector__card-wrap"
                 >
                   <ThoughtCompareCard
                     seat={thought.seat}
                     seatInfo={seatInfo}
-                    when={whenLabel(thought.seq, snapshot.timeline)}
-                    publicSpeech={speechForThought(thought, snapshot.timeline)}
+                    when={linked ? entryLabel(linked) : whenLabel(thought.seq, snapshot.timeline)}
+                    publicSpeech={linked && isSpeech(linked) ? linked.evidence.text : null}
                     thought={thought}
                     characters={characters}
                   />
-                  <button
-                    type="button"
-                    className="button replay-inspector__jump"
-                    onClick={() => onJumpSeq(thought.seq)}
-                  >
-                    定位到节点 #{thought.seq}
-                  </button>
+                  {linked ? (
+                    <button
+                      type="button"
+                      className="button replay-inspector__jump"
+                      onClick={() => onJumpSeq(linked.seq)}
+                    >
+                      定位到节点 #{linked.seq}
+                    </button>
+                  ) : (
+                    <span className="replay-focus__note">
+                      # {thought.seq} · 无对应的原话或放逐票
+                    </span>
+                  )}
                 </div>
               );
             })

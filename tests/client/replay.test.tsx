@@ -28,11 +28,25 @@ const snapshot: ReplaySnapshot = {
   timeline: [
     { seq: 1, day: 0, phase: 'LOBBY', text: '身份分配完成' },
     { seq: 2, day: 1, phase: 'NIGHT_WOLF_CHAT', text: '3 号夜聊' },
-    { seq: 3, day: 1, phase: 'DAY_SPEECH', text: '3 号发言：我是预言家' },
+    {
+      seq: 3,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '3 号发言：我是预言家',
+      evidence: { kind: 'speech', seat: 3, text: '我是预言家' },
+    },
     {
       seq: 4,
       day: 1,
       phase: 'DAY_VOTE',
+      evidence: {
+        kind: 'ballot',
+        sheriffSeat: 1,
+        votes: [
+          { seat: 1, target: 3, halfVotes: 3 },
+          { seat: 2, target: 3, halfVotes: 2 },
+        ],
+      },
       text: '1 号投 3 号（1.5 票），2 号投 3 号（1 票）｜折算票（警长 1 号）：3 号 2.5 票（原始 2 票）',
     },
   ],
@@ -104,12 +118,14 @@ describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs �
       day: 1,
       phase: 'DAY_SPEECH',
       text: '1 号发言：我站边真预言家。',
+      evidence: { kind: 'speech' as const, seat: 1, text: '我站边真预言家。', thoughtSeq: 11 },
     };
     const degradedSpeechEntry = {
       seq: 12,
       day: 1,
       phase: 'DAY_SPEECH',
       text: '3 号发言：先听大家说说。',
+      evidence: { kind: 'speech' as const, seat: 3, text: '先听大家说说。' },
     };
     const speechThought = {
       seq: 11,
@@ -164,9 +180,7 @@ describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs �
     await user.click(within(timeline).getByRole('button', { name: '3 号发言：先听大家说说。' }));
 
     const compare = screen.getByRole('region', { name: '发言与内心 OS 对照' });
-    expect(
-      within(compare).getByText('该节点无 AI 内心独白（真人回合或公开系统事件）。'),
-    ).toBeTruthy();
+    expect(within(compare).getByText('没有与这次发言对应的 AI 动机记录。')).toBeTruthy();
     const cards = compare.querySelectorAll('.os-compare');
     const voteCard = [...cards].find((el) =>
       el.textContent?.includes('投票理由绝不可配给降级发言'),

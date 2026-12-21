@@ -87,7 +87,11 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     };
   }, [api, gameId, view?.view.phase]);
 
+  // 快照已接管页面。终局不再轮询局内视图，避免已释放的对局反复读取整份记录。
+  const replayReady =
+    replay?.gameId === gameId && (view === null || view.view.phase === 'FINISHED');
   useEffect(() => {
+    if (replayReady) return;
     void refresh();
     const close = api.openStream(gameId, (message) =>
       setStream((previous) => streamReducer(previous, message, Date.now())),
@@ -97,7 +101,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       close();
       clearInterval(timer);
     };
-  }, [api, gameId, refresh]);
+  }, [api, gameId, refresh, replayReady]);
 
   useEffect(() => {
     if (remaining !== 0 || view === null || view.view.phase === 'FINISHED') {

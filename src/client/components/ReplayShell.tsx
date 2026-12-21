@@ -42,6 +42,7 @@ export function ReplayShell({
       }
     >
       <ReplayPage
+        key={snapshot.gameId}
         snapshot={snapshot}
         voiceEnabled={voiceEnabled}
         voicePostmortemAudio={voicePostmortemAudio}

@@ -2,7 +2,8 @@ import { dayLabel } from '@shared/phase-labels';
 import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
 
 import type { CharacterAssignment } from '../characters/roster';
-import { detectMilestoneTag, parseVoteSummary } from '../replay-helpers';
+import { isBallot, tallyOf } from '../replay-evidence';
+import { detectMilestoneTag } from '../replay-helpers';
 import { VoteBarSummary } from './VoteBarSummary';
 
 /**
@@ -36,7 +37,7 @@ export function Timeline({
       <ol className="replay-timeline__list">
         {entries.map((entry) => {
           const milestone = snapshot === undefined ? null : detectMilestoneTag(entry, snapshot);
-          const voteBars = characters === undefined ? null : parseVoteSummary(entry.text);
+          const voteBars = characters && isBallot(entry) ? tallyOf(entry.evidence) : null;
           const isSelected = selectedSeq === entry.seq;
           const isHighlight = entry.seq === highlightSeq;
           return (
@@ -77,8 +78,12 @@ export function Timeline({
                   <details className="replay-timeline__explain">
                     <summary>为什么降级？</summary>
                     <p>
-                      模型超时或调用失败，系统用一句短话补位；不是 AI
-                      的原话。对局继续，结果不受影响。
+                      模型超时或调用失败。
+                      {entry.text.includes('系统已用短句替代')
+                        ? '系统用一句短话补位，这段话不能当作该角色的决策理由。'
+                        : entry.text.includes('默认动作')
+                          ? '系统按本阶段允许的默认动作继续对局。'
+                          : '具体处理按原记录显示，缺少的细节无法核实。'}
                     </p>
                   </details>
                 ) : null}

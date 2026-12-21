@@ -56,3 +56,65 @@
 ## 4. 验证边界
 
 按同名测试小节先做跨日与同席反例，再验证真实生成的快照和浏览器路径。复用现有拷问语音替身。无外部依赖、引擎规则或计费方式变化。卡片构图和索引算法由实施者选择。
+
+## 5. Implementation Notes
+
+### 5.1 范围与批准
+
+CR-030 第三项（D66、C-309）。2026-12-21 在直接前置 013、014、023、031、034 均为 Reviewed 后，产品负责人批准先纠正日期和署名，再补票型、原话与拷问返回，缺少依据时明示。位置用节点序号、选中视角、标签、列表滚动和触发按钮共同保存。没有更改引擎、模型请求、局中可见范围或对局时限。
+
+### 5.2 验收记录
+
+| AC | 实现和实测 |
+|---|---|
+| 1 | 公开面板按可见日期和昼夜边界校准，缺失日期有提示。终局以实际天亮和换夜推进，开局、首夜、准备、竞选、天亮前后开枪、遗言、连带出局及次夜分别对照。缺少前序记录的旧推理显示“时间未知”。 |
+| 2 | 共享类型与校验按事件种类只接受可选白名单。用真实终局日志逐项比对四种证据，检查进行中、其他会话、释放局的视角和缺模式重开。局中视图未增加终局字段。释放后已有有效快照可读，停止重复查询。 |
+| 3 | 只有非空原话提供署名。4 号、2 号来回筛选后，系统公告、跳过、票型与出局都保持原样，5 号的原话仍是 5 号所说。移除了靠台词格式或观察者猜作者的路径。 |
+| 4 | 先以原动作和决定版本划定范围，再核实阶段、席位、动作、目标、唯一性和降级状态。验证连续发言、竞选、遗言、重投及末位触发转场。只取结构化 reason，未配对的已有推理保留在列表。展开降级说明时按原记录区分短句和默认动作，另补 C-317 的字段解析、缺字段及展开回归。 |
+| 5 | 优先首次放逐、首次进入 PK 的唱票、终局。逐级打开票型、归票或 PK 发言，再返回同一序号、列表位置与焦点。缺事件、跨日、重投全跳过时不串轮。有独立对照时明示日期和作者，不改变当前节点。 |
+| 6 | 原票和折算逐人逐目标核对。2、9 号投 3 号合计 4 个半票单位，警长 4 号投 9 号计 3 个半票单位，弃权不计分。重复、缺票权、警徽矛盾时仅列原票。放逐只认对应死亡事件。 |
+| 7 | 快速切人、切节点及乱序成功或失败均核对实际查询截止序号。保留完整时间线。菜单与快捷入口进入同一拷问面板并聚焦，回到原来筛选和位置，检查无资格、重复发声与请求次数。 |
+| 8 | 在构建产物上验证 360×720 与 1280×800 的谢幕、身份、手机标签、完整时间线、对照、长文首尾、键盘、拷问往返和重开。离线局显示已有事实。 |
+
+### 5.3 文件清单（FILES CHANGED）
+
+分支 `codex/rfc-037-replay-evidence`，基线 `28cf103`。快照的日期、证据、审计配对和时间线分别拆出，复盘页将导航、拷问状态和详情拆开。旧快照无需迁移。若以后增加动作或阶段，需先提供同次决定的例证，再扩充允许穿过的事件序列。
+
+- `src/client/api.ts`、`src/client/components/EventPanel.tsx`、`src/client/components/PostmortemPanel.tsx`、`src/client/components/ReplayDrawer.tsx`、`src/client/components/ReplayFocus.tsx`、`src/client/components/ReplayInspector.tsx`、`src/client/components/ReplayMoments.tsx`、`src/client/components/ReplayPostmortemBar.tsx`、`src/client/components/ReplayShell.tsx`、`src/client/components/ThoughtCompareCard.tsx`、`src/client/components/Timeline.tsx`、`src/client/pages/ReplayPage.tsx`、`src/client/replay-evidence.ts`、`src/client/replay-helpers.ts`、`src/client/styles/global.css`、`src/client/styles/replay-drawer.css`、`src/client/styles/replay-moments.css`、`src/client/styles/replay.css`、`src/client/use-game-session.ts`、`src/client/use-replay-navigation.ts`、`src/client/use-replay-postmortem.ts`
+- `src/server/replay/calendar.ts`、`src/server/replay/decisions.ts`、`src/server/replay/evidence.ts`、`src/server/replay/snapshot.ts`、`src/server/replay/timeline.ts`
+- `src/shared/replay-schema.ts`、`src/shared/replay.ts`
+- `tests/client/curtain-call.test.tsx`、`tests/client/event-panel.test.tsx`、`tests/client/postmortem-voice.test.tsx`、`tests/client/replay-evidence.test.tsx`、`tests/client/replay-i18n.test.tsx`、`tests/client/replay-ownership.test.tsx`、`tests/client/replay-release.test.tsx`、`tests/client/replay.test.tsx`
+- `tests/e2e/game.spec.ts`、`tests/e2e/postmortem.spec.ts`、`tests/e2e/replay.spec.ts`
+- `tests/server/replay-chronology.test.ts`、`tests/server/replay-contract.test.ts`、`tests/server/replay-evidence.test.ts`、`tests/server/replay-thoughts.test.ts`、`tests/server/replay.test.ts`
+- `tests/shared/schemas.test.ts`
+- `tests/fixtures/finished-replay.ts`
+- `RFCS.md`、`RFCs/RFC-037-replay-evidence-and-navigation.md`、`TEST-STRATEGY.md`
+
+### 5.4 验证（2026-12-21，Windows）
+
+先做日期、署名、选择归属、页面回查、过期请求、停轮询与降级的失败用例，再修复。首次全量检查发现身份词表与存储扫描失败，已统一使用 ROLE_LABELS 和本次快照的局部序号索引，保留检查不变。首轮浏览器 33/34，旧身份断言先匹配隐藏时间线的“查验 5 号”。现限定在身份抽屉核对 1 至 9 号，关闭后验证焦点、默认详情和手动切换时间线，保留原横滚和重开断言。
+
+隔离工作树在 `28cf103` 应用实现差异，逐文件核对。首轮撤掉原话的同日限制时测试未失败，补上中间记录缺失的跨天用例。又验证旧推理若早于可见记录，不能套用第一条的日期。第二份副本在 700 个文件一致后实跑 190 项，逐一撤掉票权目标核对、投票动机目标核对、降级原字段、默认动作说明、展开说明、同日限制及未知日期保护，7 次都触发对应断言，按原字节恢复后再过 190 项。
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint        eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  158 passed (158)
+      Tests  1538 passed (1538)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1125/1165 (96.56%)   branches 884/996 (88.75%)
+pnpm build   client ✓ built in 215ms   server ✓ built in 100ms
+pnpm test:perf   3 passed (3.7s)
+pnpm test:e2e   34 passed (4.5m)
+  game.spec.ts 360px 身份、时间线与重开 12.1s
+  postmortem.spec.ts 赛后拷问 12.9s
+  replay.spec.ts 双端复盘 14.2s
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)  (In progress)
+node scripts/trace-check.mjs .   0 failure(s), 16 warning(s)  (Implemented，新增等待独立评审一项)
+```
+
+浏览器为 Chromium、Firefox、WebKit。与优化前同一组 34 个测试名称和项目，原八个加速用例合计 67.0 秒。模型响应、拷问和专项语音使用项目既有替身。未调用付费服务，未用实体手机或系统读屏器。

@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.65 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.293 · 最后更新 2026-12-21
+> 版本 v1.66 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.296 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.66 | RFC-037 回填八条验收的日期、署名、唱票权重、动机配对、视角释放和双端返回测试 |
 | 2026-12-21 | v1.65 | RFC-026 按第四轮评审补真实路由到界面的跨天回执、自曝拒绝，以及先后收到播报时的过期回合测试 |
 | 2026-12-21 | v1.64 | RFC-026 补齐 AC-2 的候选、播报与投票交接回归，补测独立狼队时限和 AC-3 在补听时自曝进入夜晚的路径 |
 | 2026-12-21 | v1.63 | CR-030 增列 035 至 037 的 27 项计划和 M-7。修订 012、026、032 验收用例，按现行主编号与表格重算总览。新增用例均待实施 |
@@ -1088,14 +1089,16 @@ F71 · CR-030。沿用 `tests/server/replay.test.ts` 和 `tests/client/replay.te
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1 | `tests/client/event-panel.test.tsx`、`tests/server/replay.test.ts` 使用首夜无相位前的狼聊、准备、空夜、首日竞选、天亮前后开枪及连带事件、第二夜和第三夜。对照每条日期和可见性，不能用当前天数覆盖早期记录，也不能按相位前缀回到昨夜 | unit + component | proposed | Should |
-| 2 | `tests/shared/schemas.test.ts`、`tests/server/replay.test.ts` 用真实终局事件构造并解析四类证据，覆盖旧快照、错误引用、在局、未授权、释放局 410、无重开模式。比较每个接口的字段与错误，缺失不得触发收费或丢失历史 | integration | proposed | Should |
-| 3 | `tests/client/replay.test.tsx` 在身份分配、跳过、唱票、死亡及终局上依次筛选 4、2 号，确认无冒名气泡。另选 5 号发言，断言作者和原文不随观察者变化 | component | proposed | Should |
-| 4 | `tests/server/replay-thoughts.test.ts`、`tests/client/replay.test.tsx` 造同人多次发言、竞选、遗言、末票连带转场、投票重投、真人、降级、重复或缺少决策字段。以实际审计尾部的序号核对唯一配对，错误目标或仅有其他自由文本均不能出现对应动机 | integration + component | proposed | Should |
-| 5 | `tests/client/replay.test.tsx`、`tests/e2e/replay.spec.ts` 放逐前插入阶段切换与审计。验警长归票、PK 全跳过、连续平票、自曝、无证据各自默认落点。检查首屏对照优先级、独立回顾不改变选中节点，往返还原同一记录和位置 | component + e2e | proposed | Should |
-| 6 | `tests/server/replay.test.ts`、`tests/client/replay.test.tsx` 对照 2、9 投 3，警长 4 投 9 与一张弃权。另造移交警徽、重投、权重缺项、矛盾或重复，核对 4 与 3 个半票单位。缺证据时整轮只列原票，不能自行宣判放逐 | unit + component | proposed | Should |
-| 7 | `tests/client/replay.test.tsx`、`tests/e2e/postmortem.spec.ts` 注入不同截止序号的乱序响应。逐条对照 `data-replay-seq` 和正文，分别从菜单和快捷入口进入，核对单个面板、聚焦、提问与语音次数、返回位置和无资格局 | integration + e2e | proposed | Should |
-| 8 | `tests/e2e/replay.spec.ts`、`tests/client/spectator.test.tsx` 双端从翻牌进入，覆盖长文、离线无动机、键盘开关抽屉、后台恢复和再次开局。实际量正文与视口交集，确认翻牌不遮挡、未另开提问、重开不带上局记录 | e2e + component | proposed | Should |
+| 1 | `tests/client/event-panel.test.tsx`、`tests/server/replay.test.ts` 使用首夜无相位前的狼聊、准备、空夜、首日竞选、天亮前后开枪及连带事件、第二夜和第三夜。对照每条日期和可见性，不能用当前天数覆盖早期记录，也不能按相位前缀回到昨夜 | unit + component | existing | Should |
+| 2 | `tests/shared/schemas.test.ts`、`tests/server/replay.test.ts` 用真实终局事件构造并解析四类证据，覆盖旧快照、错误引用、在局、未授权、释放局 410、无重开模式。比较每个接口的字段与错误，缺失不得触发收费或丢失历史 | integration | existing | Should |
+| 3 | `tests/client/replay.test.tsx` 在身份分配、跳过、唱票、死亡及终局上依次筛选 4、2 号，确认无冒名气泡。另选 5 号发言，断言作者和原文不随观察者变化 | component | existing | Should |
+| 4 | `tests/server/replay-thoughts.test.ts`、`tests/client/replay.test.tsx` 造同人多次发言、竞选、遗言、末票连带转场、投票重投、真人、降级、重复或缺少决策字段。以实际审计尾部的序号核对唯一配对，错误目标或仅有其他自由文本均不能出现对应动机 | integration + component | existing | Should |
+| 5 | `tests/client/replay.test.tsx`、`tests/e2e/replay.spec.ts` 放逐前插入阶段切换与审计。验警长归票、PK 全跳过、连续平票、自曝、无证据各自默认落点。检查首屏对照优先级、独立回顾不改变选中节点，往返还原同一记录和位置 | component + e2e | existing | Should |
+| 6 | `tests/server/replay.test.ts`、`tests/client/replay.test.tsx` 对照 2、9 投 3，警长 4 投 9 与一张弃权。另造移交警徽、重投、权重缺项、矛盾或重复，核对 4 与 3 个半票单位。缺证据时整轮只列原票，不能自行宣判放逐 | unit + component | existing | Should |
+| 7 | `tests/client/replay.test.tsx`、`tests/e2e/postmortem.spec.ts` 注入不同截止序号的乱序响应。逐条对照 `data-replay-seq` 和正文，分别从菜单和快捷入口进入，核对单个面板、聚焦、提问与语音次数、返回位置和无资格局 | integration + e2e | existing | Should |
+| 8 | `tests/e2e/replay.spec.ts`、`tests/client/spectator.test.tsx` 双端从翻牌进入，覆盖长文、离线无动机、键盘开关抽屉、后台恢复和再次开局。实际量正文与视口交集，确认翻牌不遮挡、未另开提问、重开不带上局记录 | e2e + component | existing | Should |
+
+补充文件均在 `tests/` 下。AC-1 见 `server/replay-chronology.test.ts` 和 `client/replay-i18n.test.tsx`，AC-2 见 `server/replay-contract.test.ts` 和 `fixtures/finished-replay.ts`，AC-3 见 `client/replay-ownership.test.tsx`，AC-4 至 6 见 `server/replay-evidence.test.ts` 与 `client/replay-evidence.test.tsx`。AC-7、8 另见 `client/replay-release.test.tsx`、`client/postmortem-voice.test.tsx` 及 `e2e/game.spec.ts`。保留旧快照用例，明确区分有引用和无引用的样本。
 
 直接前置为 013、014、023、031、034。用可重放的事件序列和旧版快照各一套，并保留真实服务端生成快照的整合样例。复用已有赛后语音和请求替身，禁止新增模型推理。
 

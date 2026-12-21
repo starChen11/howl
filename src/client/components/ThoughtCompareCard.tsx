@@ -70,7 +70,7 @@ export function ThoughtCompareCard({
       {thought === null ? (
         <div className="os-compare__bubble os-compare__bubble--empty">
           <span className="os-compare__label">内心 OS</span>
-          <p className="os-compare__body">该节点无 AI 内心独白（真人回合或公开系统事件）。</p>
+          <p className="os-compare__body">没有与这次发言对应的 AI 动机记录。</p>
         </div>
       ) : (
         <div className="os-compare__bubble os-compare__bubble--os">
