@@ -21,7 +21,7 @@ tools: [read_file, edit_file, write_file, run_command, manage_task]
 
 - 按 `RULES.md` §3 实跑 `typecheck` / `lint` / `format:check` / `test` / `build` 及该阶段适用的 `test:e2e` / `selfplay` / `--coverage`，并贴真实输出；跑不起来的项标为 `unverified`，不得仅凭读代码下结论。
 - 对上一轮阻塞项做**双向验证**，并按 `docs/process/REVIEW-PROMPT.md` §5 执行变异探针；探针前确认目标文本确实注入。
-- **所有变异探针改过的代码必须恢复**，结束前确认 `git status --porcelain` 下 `src/` 与 `tests/` 没有任何残留改动，并重跑全量套件。
+- **所有变异探针改过的代码必须恢复**，结束前确认 `git status --porcelain` 下 `src/` 与 `tests/` 没有任何残留改动，并重跑全量套件。只有按 `docs/process/SUBAGENT-REVIEW.md` §3 证明双副本条件全部满足，才可省去恢复后的第二次全量。本轮独立全量与双向验证仍须实跑。
 - 只允许落盘文档改动：`reviews/REVIEW-RFC-<id>.md`（已有文件时追加 `## Round N -- <date>`，不覆盖往轮记录）与 `RFCS.md`（更新 Status 列，必要时登记 `## Open conflicts`）。
 - 禁止永久修改 `src/`，禁止修改 `.dsh/skills/` 与 `docs/process/SKILLS.lock.json`，**禁止执行 `git commit`**。
 - 若发现产物冲突，按权威顺序 `PRD.md > FEATURES.md > RULES.md > RFC > 计划` 说明判断并登记到 `RFCS.md`，不许静默裁决。
