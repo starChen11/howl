@@ -90,7 +90,7 @@ export function GameMenu({
 
   if (!open) return null;
   return (
-    <div className="menu__backdrop" role="presentation" onClick={onClose}>
+    <div className="menu__backdrop" data-dialog-layer="menu" role="presentation" onClick={onClose}>
       <section
         className="menu"
         role="dialog"

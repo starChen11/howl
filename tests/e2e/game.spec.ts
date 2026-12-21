@@ -12,6 +12,7 @@ import {
   checkFocusRing,
   checkContrast,
 } from './game-layout';
+import { doubleClickDawn, holdMenuClose } from './dialog-gestures';
 import { voteByKeyboard, speakByKeyboard, waitForDawn } from './game-keyboard';
 import { openWithShortNarration } from './short-narration';
 
@@ -345,6 +346,7 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
     const confirm = dawn.getByRole('button', { name: '知道了' });
     await expect(confirm).toBeFocused();
     const before = actions.length;
+    await doubleClickDawn(page);
     await page.keyboard.press('Shift+Tab');
     await expect(confirm).toBeFocused();
     await page.keyboard.press('Shift+Tab');
@@ -362,7 +364,11 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
     await expect(lastWords).toBeFocused();
     expect(actions.slice(before)).toEqual([]);
     await expect(page.getByText('遗言').first()).toBeVisible();
+    await holdMenuClose(page);
+    expect(actions.slice(before), '按住回车关闭菜单时遗言仍为空').toEqual([]);
     await lastWords.fill('我先走一步，3 号像狼。');
+    await holdMenuClose(page);
+    expect(actions.slice(before)).toEqual([]);
     await page.getByRole('button', { name: '发表遗言', exact: true }).click();
     await expect(page.getByText('我先走一步，3 号像狼。')).toBeVisible({ timeout: 10_000 });
 

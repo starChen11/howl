@@ -147,6 +147,121 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     expect(submitted[0]?.action).toMatchObject({ type: 'SPEECH_SKIP', seat: 1 });
   });
 
+  it.each(['', '我还没写完这段遗言'])('关菜单时按住回车不能跳过或发送「%s」', async (draft) => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    const box = screen.getByRole('textbox', { name: '遗言' });
+    if (draft) await user.type(box, draft);
+    else box.focus();
+    await user.keyboard('{Escape}');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭' }));
+    await user.keyboard('{Enter>}');
+    expect(document.activeElement).toBe(box);
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(box, { key: 'Enter', repeat: true });
+    await user.keyboard('{/Enter}');
+    expect(submitted).toEqual([]);
+    expect((box as HTMLTextAreaElement).value).toBe(draft);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject(
+      draft ? { type: 'SPEECH', text: draft } : { type: 'SPEECH_SKIP' },
+    );
+  });
+
+  it('死讯遮罩不接受确认，点知道了后同次连击不跳过，下一次单击可跳过', async () => {
+    const { client, submitted } = fakeClient(view());
+    render(<App gameId="g" client={client} />);
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = screen.getByRole('button', { name: '知道了' });
+    if (!dialog.parentElement) throw Error('缺少结果遮罩');
+    fireEvent.click(dialog.parentElement, { detail: 1 });
+    expect(screen.queryByRole('alertdialog')).toBe(dialog);
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    const skip = screen.getByRole('button', { name: '跳过' });
+    for (const detail of [2, 3]) fireEvent.click(skip, { detail });
+    expect(submitted).toEqual([]);
+    fireEvent.click(skip, { detail: 1 });
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action.type).toBe('SPEECH_SKIP');
+  });
+
+  it('双击菜单外侧不会按下遗言区的发表，主动点击仍只发一条', async () => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    const box = screen.getByRole('textbox', { name: '遗言' });
+    await user.type(box, '先听后面几位');
+    await user.keyboard('{Escape}');
+    const backdrop = screen.getByRole('dialog', { name: '游戏菜单' }).parentElement;
+    if (!backdrop) throw Error('缺少菜单遮罩');
+    fireEvent.click(backdrop, { detail: 1 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const submit = screen.getByRole('button', { name: '发表遗言' });
+    fireEvent.click(submit, { detail: 2 });
+    expect(submitted).toEqual([]);
+    await user.click(submit);
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject({ type: 'SPEECH', text: '先听后面几位' });
+  });
+
+  it.each([
+    { offset: 42, delay: 100, kind: '移到别处' },
+    { offset: 0, delay: 650, kind: '稍后再点原处' },
+  ])('触屏邻近连点不能穿过菜单，$kind 后仍可操作', async ({ offset, delay }) => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    await user.keyboard('{Escape}');
+    const cover = screen.getByRole('dialog', { name: '游戏菜单' }).parentElement;
+    if (!cover) throw Error('缺少菜单遮罩');
+    function tap(target: Element, x: number, time: number, adjustedX = x) {
+      const down = new MouseEvent('pointerdown', { bubbles: true, clientX: x, clientY: 600 });
+      Object.defineProperty(down, 'pointerType', { value: 'touch' });
+      fireEvent(target, down);
+      const click = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: adjustedX,
+        clientY: 600,
+      });
+      Object.defineProperty(click, 'timeStamp', { value: time });
+      fireEvent(target, click);
+    }
+    tap(cover, 150, 1000);
+    const skip = screen.getByRole('button', { name: '跳过' });
+    // WebKit 可能把合成点击吸附到附近的控件，真实触点只移了 12px。
+    tap(skip, 162, 1070, 175);
+    for (const instant of [1270, 1450]) tap(skip, 162, instant);
+    expect(submitted).toEqual([]);
+    tap(skip, 150 + offset, 1450 + delay);
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action.type).toBe('SPEECH_SKIP');
+  });
+
+  it('记事板可连续输入空格与换行，按住 Escape 关闭后不能立刻重开菜单', async () => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    const words = screen.getByRole('textbox', { name: '遗言' });
+    words.focus();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('tab', { name: '记事板' }));
+    const notes = screen.getByRole('textbox', { name: '记事板内容' });
+    notes.focus();
+    for (const key of [' ', 'Enter']) {
+      expect(fireEvent.keyDown(notes, { key })).toBe(true);
+      expect(fireEvent.keyDown(notes, { key, repeat: true })).toBe(true);
+      fireEvent.keyUp(notes, { key });
+    }
+    await user.keyboard('{Escape>}');
+    expect(document.activeElement).toBe(words);
+    expect(fireEvent.keyDown(words, { key: 'Escape', repeat: true })).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.keyboard('{/Escape}{Escape}');
+    expect(screen.getByRole('dialog', { name: '游戏菜单' })).toBeTruthy();
+    expect(submitted).toEqual([]);
+  });
+
   it('死者轮到自己时显示「遗言」输入框，提交 SPEECH', async () => {
     const user = userEvent.setup();
     const { submitted } = await renderApp(view());

@@ -34,6 +34,7 @@ import {
   maskDeathsDuringElection,
   shouldHideDeaths,
 } from './game-state';
+import { useDialogInput } from './use-dialog-input';
 import { useKeyResult } from './use-key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
@@ -105,6 +106,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     };
   }, [theme]);
 
+  useDialogInput();
   const { result: blockingKeyResult, dismiss } = useKeyResult(gameId, safeView);
   const blockingOpen = blockingKeyResult !== null;
   const turnBlocked = blockingOpen || voiceBlocking;

@@ -79,7 +79,7 @@
 
 - **警长**：`DAY_SHERIFF_SIGNUP` / `SPEECH` / `WITHDRAW` / `VOTE` / `PK` / `RUNOFF` / `RESULT`、`DAY_BADGE_TRANSFER`、`DAY_SHERIFF_ORDER`、`DAY_SHERIFF_FINAL_SPEECH` 的界面对话与动作接线；1.5 票；警长决定发言顺序并最后发言；警徽移交 / 撕徽。
 - **遗言**：首夜全部死者按座位升序、白天被放逐者发表遗言；每人 120 秒（`HOWL_LAST_WORDS_MS` 可覆盖）；首夜猎人先遗言、再 `NIGHT_HUNTER_SHOOT` / `DAY_HUNTER_SHOOT`；死者本人仍可输入 / 跳过，界面显示遗言进度。
-- **关键结果弹窗**：`latestKeyResult` 只读 `publicEvents`；天亮公布、放逐、猎人开枪、自曝、终局等公开结果用 `role="alertdialog"` 弹窗；夜间死亡 / 查验 / 狼票等私有结果不弹。入夜同类信息提示 2 秒后自动收起；出局 / 终局必须点「知道了」。弹窗未关时 App 的 `turnStatus` 报 blocked。
+- **关键结果弹窗**只从 `publicEvents` 读取天亮公布、放逐、猎人开枪、自曝等公开结果，使用 `role="alertdialog"`。夜间死亡、查验和狼票等私有结果不弹。入夜提示 2 秒后自动收起。局中需确认的结果只接受「知道了」或 Escape，遮罩点击无效。等待终局快照时可先显示公开胜负，快照到达即由九人翻牌谢幕接管（FR-53、F68、RFC-034 AC-1、C-334）。真人回合有关键结果遮挡时，App 的 `turnStatus` 报 blocked。
 
 ### 2.9 设置与体验回归（CR-020 / CR-021）
 
@@ -590,3 +590,54 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 Chrome、Firefox 和 WebKit 保留提速前 34 个项目及用例的相对顺序，叠加手机状态、释放局复盘、本轮同批结果共三项。八项加速用例合计 76.9 秒。未调用付费模型，未做实体手机、macOS VoiceOver 或真人听感验证。
+
+### 8.28 第十一轮返工（2026-12-21，Windows）
+
+分支 `codex/rfc-012-stage-and-focus`。产品负责人批准修复 C-332、C-333，保留松开后的主动操作。按 FR-53、F68 和 RFC-034 AC-1 在 §2.8 说明终局谢幕优先（C-334）。不改服务端时限、事件或权限。旧轮询覆盖新视图的反例按 §9.2 留在 RFC-035。
+
+| 验收 | 修复与验证 |
+|---|---|
+| 11、24、26 | 牌桌持有同一个按键记录，弹层卸载到按键松开之间拦截重复的回车、空格和 Escape。保留记事板的输入行为。空遗言和已有草稿两组都检查零误发和焦点归还，新按回车分别仅发一次跳过或一次原稿。观战真相视图和菜单另验长按关闭、松开重开。 |
+| 19、25 | 需确认的结果只接受「知道了」或 Escape。点遮罩保留确认焦点与原有阻塞，信息提示仍可自动收起。鼠标按浏览器连击次数判断。触屏兼容事件可能每击都报告一次，按实际指针类型记录，仅在跨层且相邻两击不超过 350 毫秒、距原点不超过 18 CSS 像素时拦截。改点另一位置、稍后再点、键盘和辅助激活不沿用前一击。沿用同批结果、入夜计时与 ready 顺序检查。 |
+| 1 至 10、12 至 18、20 至 23、27 至 29 | 沿用 §8.26、§8.27 的席位、语音交接、术语、布局、提示、倒计时、降级及共享契约路径。未更改对应行为和既有验收阈值。 |
+
+先在第十一轮待审提交的副本用真实种子 2 复现。菜单长按分别发送 SPEECH_SKIP、SPEECH，双击天亮或菜单外侧可跳过遗言。新增遗言组件测试首跑 4 失败、10 通过。桌面整局和三种手机浏览器初跑均失败。去掉结果遮罩关闭后，浏览器还会移走确认焦点。恢复焦点并补真实触摸后，Firefox 和 WebKit 的两击都报单击，故又加相邻触点和四次连点的回归。
+
+修复后，构建产物配合本地 HTTP 服务重走 1280×800 的 7 条和 360×720 的 5 条路径。短按、450 毫秒后重复、未发草稿、对准底层按钮单击或连续点击等 11 条均无动作请求。松开再按回车一次才有 SPEECH_SKIP 200。真实整局另核对原话只发一次、开枪后进入复盘。手机用例使用同一种子的真实引擎投影，捕获请求，保留三引擎原生主路径。
+
+隔离副本逐文件核对 725 个文件。在移除菜单保护时，原检查等到遗言框消失，90 秒才因填入超时失败。将断言前移至关菜单后，原超时不变。重新生成副本后，分别撤下松键前保护、菜单与真相标识、结果遮罩限制、鼠标连击、触摸识别、真实触点位置、连续触点续算和编辑例外，另用 Firefox 和 Chrome 的构建产物各撤回一项，11 次均检出。Chrome 在 3.3 秒内直接报多出 SPEECH_SKIP。每次校验字节恢复。破坏前后各通过 61 项和 4 项定向浏览器测试（16.4 / 16.7 秒）。
+
+完整首轮 1605 + 70、性能 3、E2E 43（5.1 分钟）。补强请求断言后第二轮 42 项通过、WebKit 1 项失败。20 轮诊断复现 1 次。触点在 (152,675) 的菜单外侧，合成的 click 移到了 (139,662) 的菜单内侧，首击未关闭。把菜单专用的触点放在跳过按钮内、距底边 4 CSS 像素，点击前命中遮罩，关闭后验证同点确实是「跳过」，保留鼠标中心双击。补测真实触点仅移动 12 像素但 click 偏移，原保护两组失败。现按 pointerdown 的真实坐标判断，三引擎各独立重复 10 次。下列为最终结果。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/App.tsx`、`src/client/components/GameMenu.tsx`、`src/client/components/ResultModal.tsx`、`src/client/components/TruthModal.tsx`、`src/client/use-dialog-input.ts`、`src/client/use-key-result.ts`
+- `tests/client/last-words.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/client/truth-modal.test.tsx`
+- `tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts`、`tests/e2e/game.spec.ts`
+- `RFCS.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-012.md`
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1605 passed (1605)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 288ms
+✓ built in 140ms
+pnpm test:perf   3 passed (4.5s)
+pnpm exec vitest run (6 个客户端文件)   61 passed (61)
+pnpm test:e2e tests/e2e/browsers.spec.ts tests/e2e/game.spec.ts --grep '连击|玩家是猎人'   4 passed (16.7s)
+pnpm test:e2e tests/e2e/browsers.spec.ts --grep 连击 --repeat-each=10   30 passed (1.7m)
+pnpm test:e2e   43 passed (5.3m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 76.5 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。

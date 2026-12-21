@@ -96,7 +96,9 @@ it('已开的阻塞层不会被新到的入夜替走。确认后显示入夜，�
   expect(screen.getByRole('alertdialog').textContent).toContain('9 号猎人开枪带走 2 号');
   expect(turnStatus).toHaveBeenCalledWith('g', 'blocked');
   expect(turnStatus).not.toHaveBeenCalledWith('g', 'ready');
-  fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+  fireEvent.click(screen.getByRole('button', { name: '知道了' }), { detail: 1 });
+  expect(screen.getByRole('alertdialog').textContent).toContain('第 2 夜');
+  fireEvent.click(screen.getByRole('button', { name: '知道了' }), { detail: 2 });
   expect(screen.getByRole('alertdialog').textContent).toContain('第 2 夜');
   await tick(1999);
   expect(turnStatus).not.toHaveBeenCalledWith('g', 'ready');

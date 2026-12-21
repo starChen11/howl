@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.70 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.303 · 最后更新 2026-12-21
+> 版本 v1.71 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.305 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -460,7 +460,7 @@ pnpm test:e2e
 
 ## RFC-012: 对局界面、新手引导与响应式
 
-> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。新增回归见 §8.26、§8.27。浏览器用例在 `game.spec.ts`、`status.spec.ts` 与 `result-batches.spec.ts` 登记，布局和键盘操作详见 `tests/e2e/game-layout.ts` 及 `tests/e2e/game-keyboard.ts`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
+> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。新增回归见 §8.26 至 §8.28。浏览器用例在 `game.spec.ts`、`status.spec.ts`、`browsers.spec.ts` 与 `result-batches.spec.ts` 登记，布局和键盘操作详见 `tests/e2e/game-layout.ts` 及 `tests/e2e/game-keyboard.ts`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
@@ -470,7 +470,7 @@ pnpm test:e2e
 | 6、7 | 保留跨日、席位状态、键盘和遗言。构造牌局轮到本人但 5 号正播、交接完成和无语音三种投影，只有实际发声席位高亮，本人等待与可行动不混淆，警长及竞选标记不消失。公开出局后主桌与菜单均读到发言进度和出局文字，检查 2、9 号及遗言队列 | unit + component + e2e | existing `tests/client/game-state.test.ts`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts` | Should（F26），键盘 Must（F30） |
 | 8、10 | `tests/e2e/game.spec.ts`：360px `scrollWidth - clientWidth <= 0`；390px 输入区与状态条 / 计时器几何不重叠、`elementFromPoint` 真可点；`waitForMyTurn` 走完夜间 / 弹窗 | e2e | existing: tests/e2e/game.spec.ts | Must |
 | 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/status.spec.ts` | Must |
-| 11 | `tests/e2e/game.spec.ts`：真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts` 的发言框 Enter 与 `tests/client/voice-stage.test.tsx` 的语音舞台 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/voice-stage.test.tsx, tests/client/components.test.tsx | Must |
+| 11 | `tests/e2e/game.spec.ts`：猎人遗言中长按回车关闭菜单，松键无误发，再次主动操作只提交一次。真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts` 的发言框 Enter 与 `tests/client/voice-stage.test.tsx` 的语音舞台 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/voice-stage.test.tsx, tests/client/components.test.tsx | Must |
 | 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、正文 / 次要文字真实 computed 对比度 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts | Must |
 | 15 | 已有 `role=status` 公告本人、阶段和轮次，`role=timer` 不逐秒播报，席位保留列表语义。补听时检查发声者、下一步与切换后的文字。计时单独变化不能重复播整条公告，听感见 M-3 | component | existing `tests/client/a11y.test.tsx`、`tests/client/app.test.tsx`、`tests/client/components.test.tsx`、`tests/client/turn-status.test.tsx` | Must |
 | 16 | `tests/server/game-loop.test.ts`：`POST /play` 后一局推进到 `FINISHED`、`seq` 连续、重复 `/play` 不开双循环；`tests/server/release-and-entry.test.ts`：真实路由入口 | integration | existing: tests/server/game-loop.test.ts, tests/server/release-and-entry.test.ts | Must |
@@ -481,9 +481,9 @@ pnpm test:e2e
 | 21 | `tests/server/wolf-chat-room.test.ts`：100 秒聊天室 / 多条聊 / 准备门槛；`tests/server/strengthen.test.ts`：空 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不推进；`tests/client/wolf-chat.test.tsx`：30 秒门槛 / 脚本局 5 秒 / 多条聊天 / 空消息不触发 onChat / 只算本夜 | server + client | existing: tests/server/wolf-chat-room.test.ts, tests/server/strengthen.test.ts, tests/client/wolf-chat.test.tsx | Must |
 | 22 | `tests/client/wolf-vote.test.tsx`：RUL-15 自由选目标 / 待确认 / 确认 `confirmed:true` / 锁定 / 无弃权 / 实时票型；`tests/server/wolf-vote-visibility.test.ts` + `tests/engine/wolf-vote.test.ts`：只统计已确认票、重投不能弃权 | client + server + unit | existing: tests/client/wolf-vote.test.tsx, tests/server/wolf-vote-visibility.test.ts, tests/engine/wolf-vote.test.ts | Must |
 | 23 | `tests/client/sheriff.test.tsx`：上警 / 退水 / 竞选投票 / 1.5 票 / 归票 / 警徽移交与撕徽 / 首日标签；`tests/server/sheriff-integration.test.ts`：整条警长流程 | client + integration | existing: tests/client/sheriff.test.tsx, tests/server/sheriff-integration.test.ts | Must |
-| 24 | `tests/client/last-words.test.tsx`：死者本人输入 / 跳过 / 已发言三态；`tests/server/last-words.test.ts`：首夜 / 放逐遗言归属；`tests/engine/last-words.test.ts`：先遗言再开枪 | client + server + unit | existing: tests/client/last-words.test.tsx, tests/server/last-words.test.ts, tests/engine/last-words.test.ts | Must |
-| 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后按住 Enter，焦点回到遗言后模拟自动重复，松开前后都无误操作。新按键仍可主动提交。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready。用真实投影检查同批猎人开枪、自曝、公布死讯、入夜的先后与再轮询。受控时钟核对 1999、2000 毫秒和连续渲染 | integration + component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/server/visible-results.test.ts`、`tests/e2e/result-batches.spec.ts` | Must |
-| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点；`tests/client/playtest-ui.test.tsx`：设置开关 | component + e2e | existing: tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx | Must |
+| 24 | `tests/client/last-words.test.tsx`：死者本人输入 / 跳过 / 已发言三态，核对长按与连击下空框和已有草稿的内容、动作次数及类型；`tests/server/last-words.test.ts`：首夜 / 放逐遗言归属；`tests/engine/last-words.test.ts`：先遗言再开枪 | client + server + unit | existing: tests/client/last-words.test.tsx, tests/server/last-words.test.ts, tests/engine/last-words.test.ts | Must |
+| 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后按住 Enter，焦点回到遗言后模拟自动重复，松开前后都无误操作。新按键仍可主动提交。需确认的结果不接受遮罩点击，三引擎用真实坐标对准遮在下面的跳过按钮，验证双击和连续触摸不穿透。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready。用真实投影检查同批猎人开枪、自曝、公布死讯、入夜的先后与再轮询。受控时钟核对 1999、2000 毫秒和连续渲染 | integration + component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/server/visible-results.test.ts`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts` | Must |
+| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点。补菜单与真相视图长按关闭、记事板持续输入、菜单遮罩连击。分辨原处连点、换位置和稍后点，核对焦点和主动提交。`tests/client/playtest-ui.test.tsx`：设置开关 | component + e2e | existing: tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx, tests/client/truth-modal.test.tsx, tests/client/last-words.test.tsx, tests/e2e/browsers.spec.ts, tests/e2e/dialog-gestures.ts | Must |
 | 27 | `tests/server/playtest-regressions.test.ts`：AI 决策永不返回时到点合法默认结算；`tests/client/settlement.test.tsx`：计时 0 → 「时间到，正在…」，2999 毫秒无刷新，3000 毫秒可点「刷新状态」，同时保留实时时钟测试 | integration + client | existing: tests/server/playtest-regressions.test.ts, tests/client/settlement.test.tsx | Must |
 | 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned` | component | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts | Must |
 | 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts | Must |
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.71 | RFC-012 AC-11、24 至 26 补菜单长按、遮罩与触屏连击、松开后主动操作和真相视图回归。 |
 | 2026-12-21 | v1.70 | RFC-037 补真实首夜和撕徽样本，三引擎验手机谢幕进入、长原话与理由首行、键盘重看及时间线位置，修正拒绝和转场测试路径。 |
 | 2026-12-21 | v1.69 | RFC-012 补齐同批结果、长按、席位状态、两秒播报和三秒宽限，以及原生三引擎核对放逐再查票等回归。 |
 | 2026-12-21 | v1.68 | RFC-037 按首轮反例补齐旧日期、同轮投票动机、失配、长文首屏与释放局的验证位置。 |

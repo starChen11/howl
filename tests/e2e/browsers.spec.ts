@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { checkLastWordsGestures } from './dialog-gestures';
 import { inspectReplayEntry } from './replay-readability';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
@@ -75,3 +76,8 @@ test(
   'RFC-037 · 手机看完谢幕后能同时读到原话和理由的首行，键盘重看仍定位原节点',
   inspectReplayEntry,
 );
+
+test.describe('RFC-012 · 首夜遗言的操作保护', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+  test('手机连击死讯、按住回车关菜单、双击菜单外侧均不能代发遗言', checkLastWordsGestures);
+});

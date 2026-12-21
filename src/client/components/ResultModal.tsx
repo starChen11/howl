@@ -73,14 +73,24 @@ export function ResultModal({ result, onClose }: { result: KeyResult; onClose: (
     result.tone === 'danger' ? '局势告警' : result.tone === 'good' ? '局势进展' : '章节播报';
 
   return createPortal(
-    <div className="result-modal__backdrop" role="presentation" onClick={onClose}>
+    <div
+      className="result-modal__backdrop"
+      role="presentation"
+      data-dialog-layer={`result-${result.seq}`}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && result.tone === 'info') onClose();
+        else confirm.current?.focus({ preventScroll: true });
+      }}
+    >
       <section
         className={`result-modal result-modal--${result.tone}`}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="result-modal-title"
         aria-describedby="result-modal-body"
-        onClick={(event) => event.stopPropagation()}
       >
         <p className="result-modal__eyebrow">{eyebrow}</p>
         <h2 id="result-modal-title" className="result-modal__title">
