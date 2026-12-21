@@ -189,7 +189,11 @@ it.each([true, false])(
     expect(detail.textContent).toContain('请听我说');
     expect(detail.textContent).toContain('先拿警徽');
     expect(detail.textContent).not.toMatch(/第一天的原话|这一条动机/);
+    const earlier = within(detail).getByRole('article', { name: /^2 号在/ });
+    expect(within(earlier).getByText('2号', { selector: 'strong' })).toBeTruthy();
     await user.click(selected);
+    const chosen = within(detail).getByRole('article', { name: /^5 号在/ });
+    expect(within(chosen).getByText('5号', { selector: 'strong' })).toBeTruthy();
     expect(detail.textContent).not.toMatch(/另一段回顾|请听我说|先拿警徽/);
     expect(detail.textContent).toContain('第一天的原话');
     expect(detail.textContent).toContain(withLast ? '这一条动机' : '没有与这次发言对应');

@@ -84,7 +84,12 @@ export function ReplayDrawer({
   if (!open) return null;
 
   return (
-    <div className="replay__drawer-backdrop" onClick={onClose} role="presentation">
+    <div
+      className="replay__drawer-backdrop"
+      data-dialog-layer="replay"
+      onClick={onClose}
+      role="presentation"
+    >
       <section
         className="replay__drawer"
         role="dialog"

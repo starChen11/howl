@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.73 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.309 · 最后更新 2026-12-22
+> 版本 v1.74 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.311 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.74 | RFC-037 AC-4、5、7、8 核对回顾卡作者、三引擎的抽屉连击与回车、主动重开后的新局显示。 |
 | 2026-12-22 | v1.73 | RFC-012 补 AC-2、3、11、26、28，核对手机术语的逐字命中、输入法、跨区长按与连续降级提示。 |
 | 2026-12-21 | v1.72 | RFC-037 AC-4、5、7、8 补末条发言配对、同条与跨条署名、主动重选和三引擎抽屉返回路径。 |
 | 2026-12-21 | v1.71 | RFC-012 AC-11、24 至 26 补菜单长按、遮罩与触屏连击、松开后主动操作和真相视图回归。 |
@@ -1114,6 +1115,8 @@ F71 · CR-030。沿用 `tests/server/replay.test.ts` 和 `tests/client/replay.te
 第二轮返工补测仍沿用八项验收。AC-1、6 在 `tests/server/replay-live.test.ts` 用真实局内投影对照首夜、后续夜聊与准备，另测屠城撕徽前后的唱票和旧快照正文。在 `tests/client/event-panel.test.tsx` 区分可校准的旧记录与缺少日期的片段。AC-4、5、7、8 在 `tests/client/curtain-call.test.tsx` 检查收起后的焦点，`tests/e2e/browsers.spec.ts` 调用 `tests/e2e/replay-readability.ts`，三引擎实测滚轮点入、键盘重看、时间线保位、长原话配短理由、用量摘要加独立回顾。与 `tests/e2e/replay.spec.ts` 共用真实结算、释放快照及首末行可读性断言。进入后先验两段首行及焦点，再主动滚动。
 
 第三轮返工在 `tests/client/replay-integrity.test.tsx` 追加 AC-4、5，覆盖末条仍是发言的可解析快照，分别保留和移除末次动机。核对首屏独立配对、当前节点、本人主动选择、没有配对时的唱票或终局、同一条原话不误标为另一段。AC-7、8 在 `tests/client/replay-evidence.test.tsx` 断言推理跳转焦点，在 `tests/e2e/replay-readability.ts` 的真实谢幕路径上逐个点击身份、视角和推理，覆盖 Escape 与关闭键还焦点、下次键盘导航。沿用三引擎原始用例。
+
+第四轮返工补 AC-4、5、7、8 的回归。`tests/client/replay-integrity.test.tsx` 同时断言回顾卡片和主动选择后卡片内部的可见作者与无障碍名称。`tests/e2e/browsers.spec.ts` 调用 `tests/e2e/replay-gestures.ts`，用释放后的真实快照进入完整复盘，在 360×720、1280×800 下查验重开按钮中心上方的遮罩和关后原位命中，单击、双击、连续触摸都不得建局。三个抽屉按住回车关闭后焦点归还，松开再按能重开，主动再来一局只建局和启动各一次，并确认新牌桌可见、旧菜单已关且没有报错。
 
 ### 本批仍需人工核对
 

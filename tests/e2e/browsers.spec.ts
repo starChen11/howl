@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { checkEditing, checkGlossary } from './menu-interactions';
 import { checkLastWordsGestures } from './dialog-gestures';
+import { checkDrawerClicks, checkDrawerKeyboard } from './replay-gestures';
 import { inspectReplayEntry } from './replay-readability';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
@@ -77,6 +78,12 @@ test(
   'RFC-037 · 手机看完谢幕后能同时读到原话和理由的首行，键盘重看仍定位原节点',
   inspectReplayEntry,
 );
+
+test.describe('RFC-037 · 复盘抽屉', () => {
+  test.use({ hasTouch: true });
+  test('单击、双击与触屏连点遮罩只关闭一次，仍可主动再来一局', checkDrawerClicks);
+  test('按住回车关闭后不会重复开启，松开再按仍可打开', checkDrawerKeyboard);
+});
 
 test.describe('RFC-012 · 首夜遗言的操作保护', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });

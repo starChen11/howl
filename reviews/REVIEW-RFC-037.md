@@ -520,3 +520,189 @@ U、C 分别执行 `node node_modules/vitest/vitest.mjs run --project unit` 与 
 复跑结束后，原件及副本 HEAD、723 个受控文件的总摘要均与基线一致，工作区和暂存区均为空。没有导入补丁或另行复制新文件。两次按 `git status --porcelain --untracked-files=all --ignored -z` 核对 52287 个忽略项，分别为本轮依赖与测试缓存 52094 项、dist 98 项、测试对局日志 93 项、覆盖率和 Playwright 结果各一项。按依赖清单核对顶层包、缓存和内部联接，未发现外部目标或未知内容。
 
 `git worktree remove` 退出 0。Windows 注销登记后仅剩真实的 node_modules 及其下的 353 个目录和 675 个指向本轮依赖树内的目录联接，无文件。核对两遍后整体移入系统回收站，核实原位置为 `C:\Users\10713\AppData\Local\Temp\howl-r37-r3-690cf3`。副本目录和登记均已消失。原件仅追加本轮评审并更新 `RFCS.md` 的状态、冲突与版本记录，未动实现、暂存或提交，未推送、合并或删除任务分支。
+
+## Round 4 -- 2026-12-21
+
+**Changes requested · High**。C-335、C-336 已通过双向复核。新增阻塞 C-343。玩家双击遮罩关闭复盘抽屉时，第二击会点到背景的“再来一局”，发出建局与启动请求，随后离开当前复盘。两种尺寸和三种浏览器都能复现。另有一处非阻塞的署名断言缺口 C-344。
+
+### 待审范围与隔离
+
+- 阶段 8，全新上下文，未参与实现。原件 `C:\Users\10713\AppData\Local\Temp\howl-r37-evidence-a427`，分支 `codex/rfc-037-replay-evidence`，HEAD `5c1364fe9ba2abde15634466164e486248b17756`。交接时 `git status --short --untracked-files=all` 为空，暂存区无差异。没有补丁、待复制文件或删除项。
+- `RFCS.md` §2 为 `Implemented`，§3 与 RFC 抬头一致，013、014、023、031、034 都是 `Reviewed`，无直接后继。PRD 的产品类型是 game + web app。按 FR-9、12、22、33、53、56、NFR-7、D19、D66、F25、F31–33、F58、F68、F71、CR-030 C3、RULES §5–7 和 `TEST-STRATEGY.md:1092` 起的 037 小节核实八项验收。依 C-8 仅在终局从事件生成快照，依 C-309 按当前节点截断视角，保留完整时间线。FEATURES 无 Status 列。
+- 从 `28cf103` 起核对各次 `git diff --name-only <提交>^ <提交>` 与 §5.3、§5.5–5.7。037 的 `fbbc3a5`、`6cec9a3`、`33366ab`、`5c1364f` 依次为 49、34、19、10 项，逐项一致，去重 62 个文件。穿插的 012 提交 `a227777`、`6b67346`、`f7c1d8c` 按与复盘的衔接核对，特别是 App 的输入保护。未变更相邻 RFC 的状态。
+- `git worktree add --detach` 在 `C:\Users\10713\AppData\Local\Temp\howl-r37v04-7fa2` 建立同提交独占副本，核对 Git 登记。按 `git -c core.quotePath=false ls-files` 顺序，对“相对路径、空格、文件 SHA-256 大写十六进制”以 LF 连接后再取 SHA-256。原件与副本 `Count=725 Diff=0 SHA=8A7C57F10476665FE7FE24EA7D1DB80B310AD7961B26C560614FEC6B7A232DB7`。§5.7 所述 723 项是在合入 012 前验证的数量，当前提交另含 012 的两个新增文件。
+- 浏览器独立诊断均在副本用 `HOWL_FAKE_AI=1`、`HOWL_DIAGNOSTICS=0`、`node --import tsx --input-type=module` 从标准输入执行。Playwright 用本轮构建的 `dist/client`，只提供本地资源和内存响应。同局读取 410、快照 200、流 204。脚本终局后先释放，确认活动事件为空，再用 `ReplaySnapshotSchema.parse` 解析快照。Chrome 158.0.8127.108、Firefox 159.0、WebKit 27.2。下述 P10、P11 的退出 1 是对未变异版本的独立断言失败。
+
+### C-343 · 阻塞 · 关闭抽屉的同一次操作可以重开对局
+
+**P10 · 鼠标和触屏**。用 `tests/e2e/replay-readability.ts:releasedSpeech` 生成已释放的脚本局，发言“我准备参选。”，理由“动机。”。进入完整复盘后，滚回页首，打开指定抽屉并等 250 ms。取得背景“再来一局”按钮矩形中心，在点击前用 `document.elementFromPoint` 确认那里实际命中 `.replay__drawer-backdrop`。保留遮罩直接按坐标操作。每个组合新建页面，鼠标组 `hasTouch=false`，触屏组 `hasTouch=true`。建局响应由测试替身返回 201 和 `gameId=new-round`，启动返回 202，均未接触真实服务。
+
+| 视口、抽屉和本次坐标 | 输入 | Chrome | Firefox | WebKit |
+|---|---|---|---|---|
+| 1280×800 身份 (1213, 37) | `page.mouse.dblclick(x,y,{delay:35})` | 误重开 | 误重开 | 误重开 |
+| 1280×800 身份 (1213, 37) | 两次 `page.touchscreen.tap(x,y)`，间隔 90 ms | 误重开 | 误重开 | 误重开 |
+| 360×720 视角 (211, 112) | 同上鼠标双击 | 误重开 | 误重开 | 误重开 |
+| 360×720 视角 (211, 112) | 同上触屏连点 | 误重开 | 误重开 | 误重开 |
+
+```text
+chromium 1280 身份 mouse 1213 37 redirect true posts [["POST","/api/games","scripted"],["POST","/play"]]
+webkit 360 视角 touch 211 112 redirect true posts [["POST","/api/games","scripted"],["POST","/play"]]
+geometry skips 0 unexpected 12
+AssertionError [ERR_ASSERTION] 12 !== 0
+```
+
+启动请求的完整路径为 `/api/games/new-round/play`，跳转为 `?game=new-round`。预期两次请求均为 0，12 组均依次各发一次，退出 1。首次定位时将建局拦为 410，用身份抽屉、鼠标 delay 50 和触屏间隔 90 ms，桌面三引擎单击对照均 0 次建局，双击和连点共 6 组均发出建局。捕获到 Firefox 触屏两次 click 的 detail 都为 1，鼠标为 1、2。手机身份抽屉在部分位置会盖住目标，共 3 组发出建局，合计 `9 !== 0`，退出 1。故上表手机统一用较短的视角抽屉，逐次检查遮罩命中。
+
+**P11 · 按住回车**。两个视口分别用键盘打开身份、视角、推理，Tab 到“关闭”，按下 Enter。确认对话框已消失且入口重新聚焦。保持按键按下，300 ms 后再次 `keyboard.down('Enter')` 产生重复事件，最后 `keyboard.up('Enter')`。三引擎共 18 组均先还焦点又重新开启抽屉。原始输出含 `webkit 360 推理 returned true reopened 1`、`18 unexpected`、`18 !== 0`，退出 1。这条路径没有发出建局请求。
+
+**原因与建议**。037 AC-8、034 AC-5 要求关闭后归还焦点。A11Y-5 还明确要求同一按键或手势不得继续提交下一步。`src/client/App.tsx:109` 已挂载 `useDialogInput`，但 `src/client/components/ReplayDrawer.tsx:87` 的遮罩未声明 `data-dialog-layer`。`src/client/use-dialog-input.ts:23–29,43–62` 因此不能识别该层及关闭前后的切换。第二击落在 `src/client/pages/ReplayPage.tsx:204–212`，沿 `src/client/use-game-session.ts:141–155` 和 `src/client/api.ts:220–244` 重开。底层按钮与遮罩关闭行为在旧版已存在，本轮对复盘弹层的验收仍须遵守该规则。建议让复盘抽屉接入既有输入保护。保留正常的焦点归还和推理跳转，补单击、双击、触屏连点、长按、松键后主动操作的三引擎回归。遮罩关闭后断言建局和启动请求均为 0，另一次主动重开各一次。可复用 `tests/e2e/dialog-gestures.ts` 的坐标与实际覆盖层核验。
+
+### 上轮两项阻塞的双向复核
+
+**C-335 已关闭，P7**。从仓库的 `releasedSpeech` 生成 128 字长原话和“这票能够看清二号的立场。”。每个尺寸、引擎组合从谢幕进入复盘，等节点详情聚焦。360×720、1280×800 下依次检查三个抽屉。每个入口用键盘、鼠标坐标中心或 `touchscreen.tap` 打开，再分别用 Escape 和对应输入方式激活“关闭”。开时检查抽屉获得焦点，等对话框移除后再等 100 ms，视角抽屉等 450 ms 并追加 Tab 到“推理”。推理中的首个可跳转按钮另做主动跳转，检查焦点在对应节点详情且原话存在。
+
+| 浏览器 | 键盘归还 | 鼠标归还 | 触屏归还 | 视角关闭后 Tab 到推理 | 推理主动跳转到详情 |
+|---|---|---|---|---|---|
+| Chrome | 12/12 | 12/12 | 12/12 | 12/12 | 2/2 |
+| Firefox | 12/12 | 12/12 | 12/12 | 12/12 | 2/2 |
+| WebKit | 12/12 | 12/12 | 12/12 | 12/12 | 2/2 |
+
+原始输出含 `{"engine":"webkit","version":"27.2","width":360,"keyboard":6,"mouse":6,"touch":6,"jump":1,"tab":6}`、`errors []`，退出 0。涵盖上轮 54 组，扩到 108 组。M01 撤回入口聚焦后，WebKit 的原按钮焦点断言失败。M08 撤回跳转聚焦，焦点落在按钮。恢复后 192 项与三引擎专项均通过。P11 另核对尚未松开的按键，不影响单次关闭会正确归还的事实。
+
+**C-336 已关闭，P8**。用 `finishedGame`、种子 20261117、屠边、1 号跳过，给 `scriptedAgent` 的 SPEECH 加上座号前缀和“座号的对应理由。”。释放后取完整快照。按上轮截到 #64，分别保留 #65，或删去 #64 的可选引用与 #65。另有删除全部 evidence 的旧版。三引擎 360×720 各测四组。
+
+```text
+完整      selected=96 source=82 reason=84  4号，警长归票：听清楚再投。
+保留 #65  selected=64 source=37 reason=38  已选 5 号发言 / 另一段回顾 · 第 1 天 · 竞选发言 · 2 号
+去掉 #65  selected=64 source=37 reason=38  2号 / 2号，我上警，请把票给我。 / 2号的对应理由。
+旧版      selected=64 source=undefined reason=undefined  当前记录
+```
+
+两组片段的独立回顾作者、原话和理由均为 2 号。切 4 号视角时访问 `/replay/seat/4?seq=64`，410 提示出现，详情不变。再点时间线 #64 后，只见 5 号“5号，我先过，听后面的。”。保留 #65 时显示“5号的对应理由。”，移除时明示缺失。12 组无错误，退出 0。M02、M04–07、M21–23 各自触发来源、正文或动机断言，恢复后通过。M03 接口不匹配不计入关闭证据。
+
+**C-337 跟踪，P9**。在副本中以 `HOWL_DIAGNOSTICS=0 node --import tsx --input-type=module` 从标准输入运行。初次脚本误指向 `src/server/project.ts`，退出 1，`ERR_MODULE_NOT_FOUND`，没有对局。改用 `src/server/project/index.ts` 后，分别按屠边、屠城从种子 1 跑到 24，玩家座号按种子从 1 至 9 循环，固定跳过，`runGame` 最多 400 步。给 `scriptedAgent` 的动作附上由座号、阶段、动作、正文或目标组成的可追溯理由。仅在内存中观察 `registry.submit` 接受动作时是否刚有阶段拒绝。每局确认 FINISHED、快照解析成功，核对 AI 动机和对应原话、投票、唱票明细、放逐与较早的同日票型，以及每个狼席投影中聊天和准备的日期。
+
+```text
+retry 2 85 1|DAY_LAST_WORDS|SPEECH|我先走了，后面靠你们了。 LAST_WORDS null
+retry 3 85 1|DAY_SPEECH|SPEECH|我先过，听后面的。 SPEECH null
+{"games":48,"speech":1085,"missingAudit":32,"aiVotes":734,"ballots":141,"runoff":18,"exile":123,"firstNight":816,"otherNights":1053,"fail":[]}
+```
+
+退出 0。1,085 条 AI 发言中 32 条紧随 `PHASE_MISMATCH` 后的成功重试，已生成结构化理由，却没有同座、同次决定的 `AI_THOUGHT`，也没有 `thoughtSeq`。与上轮 C-337 一致，归入既有编排问题。其余发言和 734 张 AI 票的理由核对一致。首夜 816、其余夜 1,053 是按观察席累计的条数。
+
+**C-344 · 非阻塞 · 卡片座号缺独立断言**。`tests/client/replay-integrity.test.tsx:185–196` 检查另段标题中的 2 号、原话、动机和当前 5 号，未核对卡片自己的署名。M24 只让 `src/client/components/ReplayFocus.tsx:160` 在当前记录为发言时传该记录的座号，保留标题、日期、正文、理由。两项定向测试仍过。建议在详情区域对 `article` 的可访问名称或 `.os-compare__name strong` 分别断言首屏 2 号、主动选中后 5 号。P8 在正常版本已直接核对，未发现实际署名错误。
+
+### 单点变异与恢复
+
+每次只在副本读取当前目标字节备份，原片段唯一命中才写入。逐字节核对注入结果，`git status --porcelain --untracked-files=all` 必须仅列目标文件。定向子进程结束后在 `finally` 确认变异文件未被再改，恢复原始字节并校验整个 SHA-256 和空状态。下表摘要取前十位。24 项均成功注入并还原，22 项命中预期行为，M03 因接口差异失败，M24 仍绿。除 M24 退出 0 外其余子进程均退出 1。没有把环境异常或不相干报错当成回归证据。
+
+U、C 为 `node node_modules/vitest/vitest.mjs run --project unit`、`node node_modules/vitest/vitest.mjs run --project client`，后接 `tests/` 下的文件及引号内的 `-t` 过滤词。M12 跑文件内全部测试。I 代表 C `client/replay-integrity.test.tsx`，R 代表 C `client/replay-evidence.test.tsx`。E 运行 `node scripts/test-e2e.mjs tests/e2e/browsers.spec.ts --project=webkit -g 谢幕`，会重新构建。
+
+| 编号 | 目标与变异，相对 `src/` | 原 / 注入 | 定向范围与结果 |
+|---|---|---|---|
+| M01 | client/pages/ReplayPage.tsx:62 取消入口聚焦 | 159925c1b3 / cd4bd320d8 | E，replay-readability.ts:165，`Expected: focused`、`Received: inactive` |
+| M02 | client/replay-evidence.ts 回退到 HEAD^ 的首屏选择 | d3aee21718 / d89e29c72c | I “快照停在”，两组均误选 5 号卡，缺“已选 5 号发言” |
+| M03 | client/components/ReplayFocus.tsx 单独回退到 HEAD^ | 78df8c058c / 22b6cd90bb | I “快照停在”，旧组件把布尔值当旧条目，`TypeError: Cannot read properties of undefined (reading 'seat')`，不计，改做 M21–24 |
+| M04 | client/replay-evidence.ts:247 最早配对改为最后 | d3aee21718 / eb1a7df06a | I “快照停在”，有 #65 时错误显示 5 号 |
+| M05 | 同文件:251 允许当前原话标另一段 | d3aee21718 / 2ad479c8db | I “首个有效配对”，误显“另一段回顾” |
+| M06 | 同文件:254 不回退首份实际唱票 | d3aee21718 / dad5fa7406 | I “末条是未配对发言”，缺“首轮放逐唱票” |
+| M07 | 同文件:246 主动选择仍使用首屏示例 | d3aee21718 / e772ae007d | I “快照停在”，两组主动选择后仍有“请听我说” |
+| M08 | client/use-replay-navigation.ts:135 跳转不聚焦详情 | a5faeca0aa / 3f5199a418 | R “独立推理保留”，:390 期望 section，实为 button |
+| M09 | server/replay/calendar.ts:36 天亮后仍按夜间开枪 | 1dc9ab238a / 63072992d9 | U server/replay-chronology.test.ts “天亮”，:72 日夜数组不等 |
+| M10 | shared/replay-schema.ts:64 解析丢证据 | 28efdd6759 / c93f383f85 | U server/replay-contract.test.ts “真实终局”，:51 四种证据变空集 |
+| M11 | client/use-game-session.ts:50 保留过期局中视图 | e4eccd6206 / e861e99b4c | C client/replay-release.test.tsx “错过终局”，:156 找不到“进入完整复盘” |
+| M12 | client/components/ReplayFocus.tsx:160 固定作者为 2 号 | 78df8c058c / 587d24ad8d | C client/replay-ownership.test.tsx，:59 找不到 5 号的 article |
+| M13 | server/replay/evidence.ts:87 被拒后清空已投票 | 71409b027d / eca3603739 | U server/replay-thoughts.test.ts “重复投票”，:185 重复组丢 thoughtSeq 111 |
+| M14 | server/replay/decisions.ts:112 不比对投票目标 | 99a867a7be / e3321a9a77 | U server/replay-evidence.test.ts “重投不能借用”，:268 票型证据不等 |
+| M15 | client/replay-evidence.ts:124 略过同次决定核验 | d3aee21718 / ef0d4db221 | I “次日同席发言”，:77 期望 false，收到 true |
+| M16 | 同文件:179 默认优先终局 | d3aee21718 / 86503f1a85 | R “首屏选首次放逐”，:114 放逐变“好人胜利” |
+| M17 | 同文件:213 重投回查普通发言 | d3aee21718 / 5d7a66405b | R “同日重投有发言”，:226 缺回看原话按钮 |
+| M18 | server/replay/evidence.ts:29 忽略折算票目标冲突 | 71409b027d / c4de955e7c | U server/replay-evidence.test.ts “投票目标冲突”，:285 错误保留警长和权重 |
+| M19 | client/pages/ReplayPage.tsx:92 接受序号不符的答复 | 159925c1b3 / bd1fd95d74 | I “视角答复人对了”，:154 错误显示席位视角 section |
+| M20 | client/use-replay-postmortem.ts:48 收起时列表归零 | 1dd0e197b3 / 4aa87efde5 | C client/replay-release.test.tsx “通过菜单和快捷入口”，:93 期望 111，实为 0 |
+| M21 | client/components/ReplayFocus.tsx:154 回顾标题借所选座号 | 78df8c058c / a757a966bb | I “快照停在”，:188 两组都找不到 2 号标题 |
+| M22 | 同文件:165 原话借所选正文 | 78df8c058c / 762859078e | I “快照停在”，:189 两组都缺“请听我说” |
+| M23 | 同文件:167 理由借所选引用 | 78df8c058c / 998f1d0b92 | I “快照停在”，:190 两组都缺“先拿警徽” |
+| M24 | 同文件:160 仅卡片署名借所选座号 | 78df8c058c / 264584dc72 | I “快照停在”，`2 passed / 12 skipped`，见 C-344 |
+
+### 标准命令与实跑输出
+
+Windows，Node v22.24.0、pnpm 10.33.0。仅在隔离副本运行，`E2E_PORT=47374`、`PERF_PORT=47375`、`HOWL_FAKE_AI=1`。阶段 8 的基线先跑定向、标准检查和三引擎专项，变异恢复后跑全量。省略依赖列表、实验性代理与终端色彩提示。只有下方明确给过滤项的命令限于局部。
+
+| 命令 | 基线 | 恢复后 |
+|---|---|---|
+| `pnpm install --frozen-lockfile` | 0，`Lockfile is up to date, resolution step is skipped`，`resolved 281, reused 281, downloaded 0, added 281, done` | 沿用安装结果 |
+| `pnpm typecheck` | 0，`tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit` | 0，无诊断 |
+| `pnpm lint` | 0，`eslint .` | 0，无诊断 |
+| `pnpm format:check` | 0，`All matched files use Prettier code style!` | 0，同左 |
+| `pnpm test` | 1，meta `Test Files 1 failed / 8 passed (9)`、`Tests 7 failed / 63 passed (70)`，见下 | 第四次 0，`166 passed (166)`、`1610 passed (1610)`，再 `9 passed (9)`、`70 passed (70)` |
+| `node -e "console.log(JSON.stringify(require('./coverage/coverage-summary.json').total))"` | 0，lines 1129/1165 96.9%，branches 890/996 89.35% | 0，lines 1129/1165 96.9%，branches 890/996 89.35% |
+| `pnpm build` | 0，`built in 290ms`、`built in 92ms` | 0，`built in 311ms`、`built in 150ms` |
+| `pnpm test:perf` | 0，`3 passed (5.8s)` | 0，`3 passed (5.2s)` |
+| `pnpm test:e2e tests/e2e/browsers.spec.ts --grep 谢幕` | 0，`3 passed (24.0s)` | 0，M01–20 恢复后 `3 passed (24.2s)` |
+| `pnpm test:e2e` | 仅上述专项 | 0，`Running 43 tests using 1 worker`、`43 passed (5.5m)`，Chrome 35 项，Firefox、WebKit 各 4 项。`browsers.spec.ts:75` 依次 3.8s、5.0s、4.9s，`:82` 遗言保护三引擎通过。`postmortem.spec.ts:13` 13.8s，`replay.spec.ts:13,201` 15.2s、4.0s |
+| `node scripts/verify-skills.mjs` | 0，`OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过` | 0，同左 |
+| `node scripts/trace-check.mjs .` | 0，`0 failure(s), 15 warning(s)` | 0，同左，索引变更前 |
+| `git diff --check` | 交接无差异 | 0，无输出 |
+
+```text
+pnpm exec vitest run tests/client/replay-integrity.test.tsx tests/client/replay-evidence.test.tsx tests/client/curtain-call.test.tsx tests/server/replay-live.test.ts --maxWorkers=2
+Test Files 4 passed (4)   Tests 33 passed (33)   exit 0
+
+pnpm exec vitest run --project unit --project client --maxWorkers=2 tests/server/replay tests/client/replay tests/client/event-panel.test.tsx tests/shared/schemas.test.ts tests/client/curtain-call.test.tsx tests/client/postmortem-voice.test.tsx tests/client/spectator.test.tsx
+Test Files 18 passed (18)   Tests 192 passed (192)   exit 0
+基线 17.91s，M01–20 恢复后 19.05s，M21–24 恢复后 21.42s
+```
+
+**失败与重试**。第一次全量的离线声线导入出现 `Error: spawnSync py ENOENT` 和 `Error: ffmpeg failed: undefined`。只给验证进程设置 `HOWL_PYTHON` 指向现有 Python 3.12.16，在 PATH 前加入同套 FFmpeg、ffprobe 9.0.2。按 README 执行 `pnpm exec vitest run --project meta tests/meta/voice-pack-import.test.ts`，退出 0，`1 passed (1)`、`7 passed (7)`，18.51s。
+
+恢复后第二次全量先过 `Test Files 166 passed (166)`、`Tests 1610 passed (1610)`，再在 `tests/meta/commands.test.ts` 和 `tests/meta/coverage.test.ts` 两次启动的 unit 内遇到 `tests/server/selfplay.test.ts:330` 的 C-186，`30 局的堆增长在合理范围内`、`Error: Test timed out in 5000ms.`。未生成覆盖率文件，引起第三项失败。meta 汇总为 `2 failed / 7 passed (9)`、`3 failed / 67 passed (70)`，退出 1。随后读取覆盖率也报 `MODULE_NOT_FOUND`。
+
+第三次仅对该进程设 `VITEST_MAX_WORKERS=2`。先跑 `pnpm exec vitest run --project unit tests/server/selfplay.test.ts -t '30 局的堆增长'`，退出 0，`1 passed / 18 skipped (19)`，3.98s。再跑 `pnpm test`，退出 1，`1610 passed (1610)`，meta `2 failed / 68 passed (70)`。内层普通 unit 已通过，带覆盖率的内层仍在 C-186 超时，报告文件缺失。另设 `VITEST_MAX_WORKERS=1` 跑 `pnpm exec vitest run --project unit --coverage tests/server/selfplay.test.ts -t '30 局的堆增长'`，`1 passed / 18 skipped (19)`，4.88s。该命令仅跑一项，行覆盖 72.7%、分支 62.85% 低于全量阈值，故进程退出 1，仅作超时诊断。
+
+第四次保持声线工具配置，进程内设 `VITEST_MAX_WORKERS=1` 再执行完整 `pnpm test`。未修改测试、超时或阈值。所有项目通过。最后 `git diff --check` 退出 0，`git status --short --untracked-files=all` 为空。
+
+```text
+Test Files 166 passed (166)  Tests 1610 passed (1610)  Duration 168.07s
+Test Files   9 passed (9)    Tests   70 passed (70)    Duration 205.33s
+pnpm test EXIT 0
+"lines":{"total":1165,"covered":1129,"skipped":0,"pct":96.9}
+"branches":{"total":996,"covered":890,"skipped":0,"pct":89.35}
+```
+
+### 八项验收与测试计划
+
+下列路径从 `tests/` 起。结合运行、断言和反向验证判定。正常的单次返回与同一手势继续触发分开判断。
+
+| AC | 结论 | 关键断言及范围 |
+|---|---|---|
+| 1 历史日期 | PASS | `client/event-panel.test.tsx:17–55,128–193` 对照当前日、旧公告和缺失日期，`server/replay-live.test.ts:13–76` 以实际狼席投影核对首夜 #2、后续狼聊和准备，不向公开数组补开局。`server/replay-chronology.test.ts:23–85` 核对开局、竞选、空夜、换夜、天亮前后开枪及连带记录，M09 会失败。 |
+| 2 兼容与来源 | PASS | `shared/schemas.test.ts:156–196`、`server/replay-contract.test.ts:23–77` 检查旧版、可选证据和逐条来源、局中无 evidence、异会话 404、释放后视角 410 与快照仍可读。`client/replay-release.test.tsx:22–61,119–189` 和 `client/spectator.test.tsx:284` 起覆盖迟到响应、停止读取、模式和无模式错误。M10、M11、P8。 |
+| 3 署名 | PASS | `client/replay-ownership.test.tsx:41–61` 切换 4、2 号后断言公告、跳过、票型、出局、终局没有冒名气泡，5 号原话仍为 5 号。M12、P8。C-344 限于独立回顾卡片的座号断言。 |
+| 4 动机 | PASS | `server/replay-thoughts.test.ts:72–218`、`server/replay-evidence.test.ts:58–180,211–273`、`client/replay-integrity.test.tsx:41–132,157–198` 对照同席多次、竞选、遗言、拒绝、重投、末票连带结算，排除不同目标、降级、真人和缺字段。P8、M02、M13–15、M21–23 核对有无 #65 时都能看到 #37、#38。C-337 属于上游无审计，维持原记录。 |
+| 5 关键时刻 | PASS | `client/replay-evidence.test.tsx:112–272,352–366` 核对首次放逐、仅平票、PK 跳过、自曝、无证据、原话回查和逐级返回。`client/replay-integrity.test.tsx:167–233` 验独立回顾不改选中项、无配对时回退唱票或终局。`e2e/replay.spec.ts:82–159` 对照实际节点，M04–07、M16、M17。 |
+| 6 票型 | PASS | `server/replay-evidence.test.ts:154–172,237–315`、`client/replay-evidence.test.tsx:112–136,230–250` 断言 2、9 投 3 合计 2 票，警长 4 投 9 计 1.5 票，弃权不计分。移交前后分开，冲突或重复时整组不折算，放逐另认死亡事件。M18 及 `server/replay-live.test.ts:78–114` 撕徽与旧正文。 |
+| 7 视角与拷问 | PASS | `server/replay.test.ts:180,289,329` 与截断投影对照。`client/replay-evidence.test.tsx:302–350,369–390`、`client/replay-integrity.test.tsx:133–155`、`client/replay-release.test.tsx:64–117`、`client/postmortem-voice.test.tsx:300–323`、`e2e/postmortem.spec.ts:38–97` 检查乱序、完整时间线、单实例、无资格、入口聚焦、返回位置与问答和声音次数。M08、M19、M20、P7、P8。 |
+| 8 终局路径 | FAIL，A11Y-5 | `e2e/game.spec.ts:65–112`、`e2e/replay.spec.ts:13,201`、`e2e/browsers.spec.ts:75`、`e2e/replay-readability.ts:105–189` 覆盖双端翻牌、身份、长文与理由首末行、离线、横滚、重看和正常重开。M01、P7 验单次关闭。现有用例未在关复盘抽屉时监测同次手势的后续请求。P10、P11 失败，见 C-343。 |
+
+### 五维判断
+
+| 维度 | 结论 | 依据与建议 |
+|---|---|---|
+| RFC 一致性 | NEEDS WORK | §2.3 的作者和节点已分离，首屏与主动选择路径通过。AC-8 的弹层允许误重开，按 C-343 增加操作隔离及浏览器反例。 |
+| RULES | FAIL | `ReplayDrawer.tsx:87` 没有纳入现有弹层保护，违反 A11Y-5。首屏署名符合 UI-8。与 `28cf103` 相比引擎、依赖、锁文件未变，未新增 ARCH-11 未裁决分支。平票、重投、折算、开枪与遗言继续依引擎事件处理。 |
+| 可见性与数据保护 | PASS | `src/server/routes/games.ts:176–216,242–275` 延用会话、终局及投影边界。`src/server/replay/snapshot.ts:61–115` 按 AI-5 只取结构化 reason。局中未新增终局证据、私密字段或语音来源。未见新增密钥或日志输出。保留 SEC-5、SEC-6、RUL-21、RUL-24 的既有回归。 |
+| 性能 | PASS | 首屏入口分包、产物扫描及 5 次冷启动中位数不超过 2 秒的断言通过。释放局有停止轮询、迟到响应和请求次数检查。`src/client/components/ReplayInspector.tsx:89–99` 随推理条数多次查时间线，长局可单独测量再决定是否按快照建索引。 |
+| 可维护性 | NEEDS WORK | 62 个涉及文件中本轮生产源码、样式、测试均未越过 400 行，最长测试 397 行。建议用 C-344 的独立座号断言防止卡片与标题分离，输入保护继续共用现成逻辑。 |
+
+**总体风险 High**。正常关闭、回顾署名和节点保持均已核实。玩家仅想离开一次抽屉却会启动另一局，且当前重开沿用原局 AI 模式，因此 C-343 阻塞交付。实测使用 scripted 模式和请求替身，未触发付费调用。C-344 不阻塞。已有 C-337 涉及 `src/server/orchestrator.ts:1099–1155,1193–1201` 重试成功后的审计，该文件相对 `28cf103` 无差异。P9 确认 48 局中有 32 条缺审计，仍单独跟踪，复盘不补写理由。没有新增产品裁决。
+
+**未验证**。M-3 真人读屏、M-6 实体手机和软键盘、实际 Safari 和 Edge、最近两版完整浏览器矩阵、真实付费模型、生产云语音与真人听感均未验证。前后台切换用浏览器事件复现，未模拟操作系统冻结进程。WebKit 只提供引擎级证据。
+
+**N/A**。纯浏览器单人回合制游戏不涉及商店认证、实时帧率、手柄、登录账号、公开 SEO、中途存档格式和跨端同步。M-7 是 036 的场景构图。037 无批量自对局指标，未改引擎和批跑入口，除标准测试外用 P9 直接跑 48 局，未另行执行 `pnpm selfplay`。P7–11 及服务端整合测试均使用脚本替身。
+
+### 工作区交还
+
+全量复跑后，确认本轮进程已退出，两边 HEAD 和全部 725 个受控文件与交接时逐字节一致，总摘要未变。工作区和暂存区均无差异。两次按 `git status --porcelain --untracked-files=all --ignored -z` 核对忽略项共 52,245 个，包含依赖及缓存 52,098 个、构建产物 98 个、测试对局日志 47 个、覆盖率及 Playwright 结果各一个。核对顶层、锁文件中的 281 个安装包及 675 个内部联接，无未知项。两次路径清单的 SHA-256 都是 `601ea1a6fdc6949ed800a78c13b4c80a25cef0893d3fd43bdd93d453d301d49b`。无额外导入项，未动共享工具目录。
+
+`git worktree remove` 退出 0，Git 登记已消失。核对真实目录和唯一的 node_modules 后，两次不跟随联接检查均为 `Verified empty dirs=353 junctions=675 files=0`，所有联接指向本轮依赖树内部。整体移入系统回收站，核实原位置为 `C:\Users\10713\AppData\Local\Temp\howl-r37v04-7fa2`，副本路径和登记均已撤下。再次确认原件与暂存区无变化后，仅追加本轮报告并更新 `RFCS.md`。没有提交、推送、合并或删除任务分支。

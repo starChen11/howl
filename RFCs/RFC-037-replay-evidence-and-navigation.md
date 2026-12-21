@@ -259,3 +259,54 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 64.9 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
+
+### 5.8 第四轮返工（2026-12-22，Windows）
+
+分支 `codex/rfc-037-replay-evidence`。依已批准的 C-343、C-344 为复盘抽屉接入现有弹层输入保护。保留遮罩关闭、主动重开和推理跳到原话时的焦点处理。没有更改证据生成、权限、动机、局号、请求协议和模式选择。
+
+| 验收 | 修复和复查 |
+|---|---|
+| 3 至 5 | 选中 5 号而首屏回顾 2 号的旧快照，先读回顾卡内可见的 2 号及无障碍名称，按选中条目后再读 5 号。保留有、无末次动机两组和原有标题、内容、选择断言。 |
+| 7、8 | 360×720、1280×800 从已释放局的真实快照进入完整复盘。在遮罩下重开按钮的中心分别单击、双击和连续触屏。关闭后核对同点命中、原入口焦点、原地址和零请求。然后主动键盘或鼠标重开，截获建局和开局各一次，并等到新局顶栏出现、复盘菜单消失且没有错误。身份、视角、推理各验持续回车、松开重按、Escape。规则内的拷问、跳转、正文定位和不重复启动检查沿用。 |
+| 1、2、6 | 复跑前三轮涉及的日期、旧记录、释放、查视角、拷问、唱票和隐私边界，保留 C-337 的缺失说明，不为缺记录的原因补写推理。 |
+
+旧版独立诊断中，12 次双击或连续触摸均误发建局和开局请求，18 次按住回车均重开抽屉，6 次单击正常。新增的六项三引擎测试修复前均失败。接入现有弹层保护后六项均通过。另对原 36 条路径复测，所有路径保持当前局、抽屉已关、无重开请求。诊断中建局请求使用测试替身，未发起真实付费调用。
+
+在隔离副本把回顾卡改用已选条目的座位、单改内部可见作者、单改无障碍名称，三次分别都让有无末次动机两组失败。撤回抽屉的弹层标识后，Chrome 两项都失败。逐项还原并核对字节，前后各通过 14 项组件检查和 2 项浏览器检查。
+
+#### 新局首次读取
+
+第一次合并界面修复后的专项 6/6（30.0 秒）。全量 54/55（7.1 分钟）。Firefox 在手机主动重开后，开始切换桌面尺寸时超时，页面显示正在发牌和 JSON 解析出错。此前测试收到新局地址即继续，新局 GET 替身只回 204。补充新牌桌断言后，该替身在 Firefox 确实无法显示顶栏。无法仅凭当时的快照判定浏览器切换尺寸超时的唯一原因。
+
+改用另一局启动前的真实投影响应 GET，核对创建的局号、启动请求、地址、顶栏、原菜单消失和无错误后才切换视口。未调高超时，未增加重试，保留各次操作及零误发断言。Firefox 原路径连跑 3/3（25.7 秒），三引擎专项 6/6（33.0 秒）。简化地址读取后再次在隔离副本比对 727 个文件。移除弹层标识，两项 Chrome 操作都失败。只撤掉新局的投影数据，主动重开时的牌桌可见检查失败。逐次恢复，前后各 2 项通过。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/components/ReplayDrawer.tsx`
+- `tests/client/replay-integrity.test.tsx`
+- `tests/e2e/browsers.spec.ts`、`tests/e2e/replay-gestures.ts`
+- `RFCS.md`、`RFCs/RFC-037-replay-evidence-and-navigation.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-037.md`
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1613 passed (1613)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 255ms
+✓ built in 122ms
+pnpm test:perf   3 passed (4.8s)
+pnpm test:e2e tests/e2e/browsers.spec.ts --grep 复盘抽屉   6 passed (32.2s)
+pnpm test:e2e   55 passed (5.9m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 62.1 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
