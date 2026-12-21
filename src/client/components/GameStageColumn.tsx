@@ -25,7 +25,7 @@ export function GameStageColumn({
   lines,
   wolfLines,
   wolfActive,
-  highlightSeq,
+  jump,
   thinkingSeat,
   liveStream = null,
   streamError,
@@ -42,7 +42,7 @@ export function GameStageColumn({
   lines: SpeechLine[];
   wolfLines: SpeechLine[];
   wolfActive: boolean;
-  highlightSeq: number | null;
+  jump: { seq: number } | null;
   thinkingSeat: number | null;
   liveStream?: LiveStreamLine | null;
   streamError: boolean;
@@ -100,11 +100,10 @@ export function GameStageColumn({
         lines={visibleLines}
         wolfLines={visibleWolfLines}
         wolfActive={wolfActive}
-        highlightSeq={highlightSeq}
+        jump={jump}
         thinkingSeat={thinkingSeat}
         streamError={streamError}
         characters={characters}
-        collapsible={voiceCurrent !== null}
       />
     </div>
   );

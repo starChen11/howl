@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.313 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-22
+> 版本 v2.314 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-22
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -70,7 +70,7 @@
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
-| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Spec changed |
+| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Implemented |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Not started |
@@ -2251,6 +2251,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v2.314 | RFC-032 依 D64、D65 补齐短屏正文、记录定位、手机及桌面菜单的真实点击检查。60 项浏览器检查通过，置 `Implemented` 待独立复审。 |
 | 2026-12-22 | v2.313 | RFC-012 第十三轮复核后补齐换行移焦和按钮长按保护（C-348），加强完整释义验证。见 §8.30，置 `Implemented` 待独立复审。 |
 | 2026-12-22 | v2.312 | RFC-012 [Round 13](reviews/REVIEW-RFC-012.md#round-13----2026-12-22) 关闭 C-338 原路径、C-339、C-340，记录换行移焦后误交遗言 C-348，改为 `Changes requested`。见 §8.168。 |
 | 2026-12-22 | v2.311 | RFC-037 第四轮返工（C-343、C-344）让复盘抽屉共用弹层输入保护，补回顾作者和重开请求复验。见 §5.8，置 `Implemented` 待独立复审。 |

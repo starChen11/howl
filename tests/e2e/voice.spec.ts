@@ -1,3 +1,4 @@
+import { checkConfirmHistory, checkVisibleHistory } from './readable-history';
 import { expect, test, type Page } from '@playwright/test';
 
 import { startFromHome, waitForMyTurn } from './helpers';
@@ -267,3 +268,101 @@ test('RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可
   );
   await expect(stage).toContainText('狼队讨论');
 });
+
+for (const role of ['wolf', 'villager'] as const) {
+  test(`RFC-032 · ${role === 'wolf' ? '狼人' : '村民'}手机听长发言、展开记录和静音后，上一位的正文都能读`, async ({
+    page,
+  }) => {
+    await installSpeech(page, false);
+    await page.setViewportSize({ width: 360, height: 720 });
+    const speech = (seq: number, seat: number, text: string) => ({
+      gameId: 'long-speech',
+      seq,
+      ts: seq,
+      type: 'SPEECH',
+      visibleTo: 'public',
+      payload: { seat, text },
+    });
+    const events = [
+      speech(2, 5, '我先说我的判断。昨天 8 号出局，我想听听 1 号接下来怎么说。'),
+      speech(
+        3,
+        4,
+        '我观察到前后两轮站边有很明显的变化，想请一号重新解释一下昨天那一票是怎么想的。'.repeat(6),
+      ),
+    ];
+    let ready = false;
+    await page.route('**/api/games/long-speech**', (route) => {
+      if (!route.request().url().endsWith('/long-speech')) return route.fulfill({ status: 204 });
+      return route.fulfill({
+        json: {
+          version: ready ? 3 : 1,
+          seed: 13,
+          ai: { mode: 'scripted', model: null },
+          timer: { phase: 'DAY_SPEECH', totalSeconds: 120, remainingSeconds: 89 },
+          view: {
+            self: { seat: 1, role, alive: true, personaId: null },
+            phase: 'DAY_SPEECH',
+            day: 2,
+            aliveSeats: [1, 2, 3, 4, 5],
+            deadSeats: [6, 7, 8, 9],
+            sheriffSeat: 5,
+            badge: 'held',
+            pending: ready ? 'speak' : null,
+            publicEvents: [
+              {
+                gameId: 'long-speech',
+                seq: 1,
+                ts: 1,
+                type: 'DAY_STARTED',
+                visibleTo: 'public',
+                payload: { day: 2, diedLastNight: [8], speechStartSeat: 5 },
+              },
+              ...(ready ? events : []),
+            ],
+            privateEvents: [],
+            legalTargets: [],
+            knowledge: {
+              teammates: role === 'wolf' ? [3, 9] : [],
+              checks: [],
+              potions: { heal: 'used', poison: 'used' },
+              canShoot: false,
+              knownKillTarget: null,
+            },
+          },
+        },
+      });
+    });
+    await page.goto('/?game=long-speech');
+    await page.getByRole('alertdialog').getByRole('button', { name: '知道了' }).click();
+    ready = true;
+    const stage = page.getByRole('region', { name: '当前发言' });
+    await stage.getByRole('button', { name: '下一条' }).click();
+    await expect(stage).toContainText('我观察到前后两轮');
+    await expect(page.locator('.feed__text')).toHaveText([
+      '我先说我的判断。昨天 8 号出局，我想听听 1 号接下来怎么说。',
+    ]);
+    await page.evaluate(() => document.fonts.ready);
+    if (role === 'wolf')
+      await expect(page.getByRole('button', { name: /自曝身份/ })).toBeInViewport({ ratio: 1 });
+    await checkVisibleHistory(page);
+    // 跨过短屏断点时，长发言也不能把列表底端挤出主区。
+    await page.setViewportSize({ width: 360, height: 701 });
+    await checkVisibleHistory(page);
+    // 地址栏展开后视口变矮，旧记录不能只剩署名。
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await checkVisibleHistory(page);
+    if (role === 'wolf') await checkConfirmHistory(page);
+    for (const button of await stage.getByRole('button').all())
+      await expect(button).toBeInViewport({ ratio: 1 });
+    await stage.getByRole('button', { name: '静音', exact: true }).click();
+    await expect(page.getByLabel('你的发言')).toBeVisible();
+    await checkVisibleHistory(page);
+  });
+}

@@ -126,8 +126,9 @@ export function GameFooter({
 
   if (!hasContent) return null;
 
+  const waiting = (showSpeech && voiceActive) || (showVote && dayVote === undefined && turnBlocked);
   return (
-    <footer className="app__footer">
+    <footer className={waiting ? 'app__footer app__footer--waiting' : 'app__footer'}>
       {showSpectator ? (
         <SpectatorBar truthEnabled={truthEnabled} onToggleTruth={onToggleTruth} />
       ) : null}

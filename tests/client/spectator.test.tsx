@@ -133,6 +133,19 @@ describe('AC-4 · 点面板条目真的定位到发言', () => {
       await waitFor(() => expect(scrolls).toContain('2'));
       const line = document.querySelector('[data-seq="2"]');
       expect(line?.className).toContain('feed__line--highlight');
+
+      // 收起后再点同一条公告，也要打开对应发言。仅保存上次序号不能触发第二次定位。
+      await user.click(screen.getByRole('button', { name: '收起记录' }));
+      expect(screen.getByRole('button', { name: /展开记录/ })).toBeTruthy();
+      scrolls.length = 0;
+      await user.click(screen.getByRole('button', { name: '菜单（ESC）' }));
+      await user.click(screen.getByRole('tab', { name: '公开事件' }));
+      await user.click(screen.getByRole('button', { name: /1 号出局/ }));
+      await waitFor(() => expect(scrolls).toContain('2'));
+      expect(screen.getByRole('button', { name: '收起记录' })).toBeTruthy();
+      expect(document.querySelector('.feed__line--highlight')?.textContent).toContain(
+        '我觉得 3 号像',
+      );
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }

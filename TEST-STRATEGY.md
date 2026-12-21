@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.75 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.313 · 最后更新 2026-12-22
+> 版本 v1.76 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.314 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.76 | RFC-032 AC-2、3 补充字号不变时的短屏读首尾、折叠恢复、长发言、确认区、重绘、连续定位和菜单自然落点。 |
 | 2026-12-22 | v1.75 | RFC-012 AC-2、3、11 补齐词表与释义全文、回车和空格移焦、原生点击、提交回执和松键后主动操作。 |
 | 2026-12-22 | v1.74 | RFC-037 AC-4、5、7、8 核对回顾卡作者、三引擎的抽屉连击与回车、主动重开后的新局显示。 |
 | 2026-12-22 | v1.73 | RFC-012 补 AC-2、3、11、26、28，核对手机术语的逐字命中、输入法、跨区长按与连续降级提示。 |
@@ -968,13 +969,13 @@ pnpm test:e2e
 
 ## RFC-032: 二次元萌系双态视觉体系与核心交互体验修复
 
-> v1.55 的 14 行旧验收已有覆盖。CR-030 更新 AC-2、3，新增断言为 `proposed`，F66 的产品优先级为 Should。保留原交互回归、首屏预算与引擎隔离。
+> v1.55 的 14 行旧验收已有覆盖。CR-030 更新 AC-2、3，新增正文、滚动和点击断言已落实，F66 的产品优先级为 Should。保留原交互回归、首屏预算与引擎隔离。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme='night']` 六位 hex Token（含 `--border`、`--selected-fg`）、`--accent-grad` 两端与半透明 `--accent-soft*` 合成背景，断言实色/渐变/合成选中与悬停态对比度均 ≥ 4.5:1 且无 `--accent-soft`+`--accent` 配对；`tests/client/ux-fixes.test.tsx` 断言昼夜 `data-theme` 切换 | client + a11y | existing | Must |
-| 2 | 360×720 同局发言态和投票态，先量自然布局再滚动列表。检验无整页横滚、菜单能点击、记录首行正文见于视口及所有裁切祖先交集。另测主动折叠和短屏时的展开入口、展开后至少一行完整正文、能滚至首尾。只剩标题或只能脚本强滚都失败 | e2e | existing `tests/e2e/game.spec.ts`，同文件增量 proposed | Should |
-| 3 | 1100×800 和 1280×800 两种桌面宽度，用视口和裁切祖先交集量完整菜单入口。验证中心点命中按钮或其子元素并实际点击打开，再用 Escape 关闭，布局不能依赖某侧身份栏的选择器 | e2e | existing `tests/e2e/game.spec.ts`，同文件增量 proposed | Should |
+| 2 | 360×720 同局发言态和投票态，先量自然布局再滚动列表。检验无整页横滚、菜单能点击、记录首行正文见于视口及所有裁切祖先交集。另测主动折叠和短屏时的展开入口、展开后至少一行完整正文、能滚至首尾。只剩标题或只能脚本强滚都失败 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/voice.spec.ts`、`tests/e2e/readable-history.ts` | Should |
+| 3 | 1100×800 和 1280×800 两种桌面宽度，用视口和裁切祖先交集量完整菜单入口。验证中心点命中按钮或其子元素并实际点击打开，再用 Escape 关闭，布局不能依赖某侧身份栏的选择器 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/readable-history.ts` | Should |
 | 4 | `tests/client/a11y.test.tsx`（无隐藏 `.input__hint` 规则）+ `tests/e2e/game.spec.ts`（`AC-2 / AC-4`）：轮到玩家发言时 `#speech-hint` 可见且计算样式 `display !== 'none'`、输入框不代填 | client + e2e | existing | Must |
 | 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（`seat: 4`），断言渲染「4 号正在思考…」；切到 `done` 后提示消失 | client | existing | Must |
 | 6 | `tests/client/ux-fixes.test.tsx`：`NightAction` 传入 `currentRemaining=18` 断言显示 18 秒而非 10 秒；选中目标带 `.button--selected` 且 `controls.css` 全局定义 `.button--selected`；`#wolf-chat` 具 `.night__input` 类；传入 `currentRemaining=75` / `timerStartedAt` 模拟刷新后准备门槛保留已流逝进度 | client | existing | Must |
@@ -987,7 +988,9 @@ pnpm test:e2e
 | 13 | `pnpm test:perf` 3/3 通过（5 次冷启动合计 903ms ≪ 2000ms，首页零 `/api/` 请求）；`git diff main --name-only -- src/engine` 为空 | perf + static | existing | Must |
 | 14 | 门禁验证：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` / `vitest --project client`（27/27，260/260）/ Chromium + Firefox e2e / `pnpm test:perf` / `node scripts/trace-check.mjs .` 全绿（3 处既有未改文件的 Windows 环境差异如实记入 `RFC-032 ## Implementation Notes`） | regression | existing | Must |
 
-**测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。前置：`RFC-012` / `RFC-016` / `RFC-025` / `RFC-026` 均已 `Reviewed`。
+**测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。直接前置为 `RFC-012`、`RFC-016`、`RFC-025`、`RFC-026`，当前状态见 `RFCS.md` §2。
+
+CR-030 把实际正文和可操作性纳入 AC-2、3。用文字范围逐行检查祖先交集与左右和中心命中，列表滚轮读到首条，键盘 End 到末条，再执行原有高度和滚动检查。补 360×568、640、701、720 高度，狼人和村民长发言、展开与静音后正文。检查阅读首行时切换投票与自曝确认，回到底部后取消确认仍能读末行，保留两档桌面宽度的自然位置点击、Escape 和焦点。`tests/client/playtest-ui.test.tsx` 核对只跟随列表、往回读时折叠和展开维持原位、同批数据重绘和暂时移走的尾行不重复累计，`tests/client/spectator.test.tsx` 核对连续两次跳到同一条时也能展开并定位。
 
 
 ## RFC-033: 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台

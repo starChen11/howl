@@ -295,8 +295,7 @@
 }
 
 .feed__new {
-  align-self: flex-start;
-  margin-top: 6px;
+  margin-left: auto;
   padding: 4px 12px;
   border: 1px solid var(--accent);
   border-radius: 999px;

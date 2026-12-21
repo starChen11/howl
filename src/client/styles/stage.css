@@ -23,16 +23,6 @@
   min-height: 0;
 }
 
-@media (max-width: 1023px) {
-  .app__stage-col {
-    height: auto;
-  }
-  .app__stage-col > .feed {
-    flex: 1 1 auto;
-    min-height: 180px;
-  }
-}
-
 /* Galgame 半身立绘舞台（flex: none 防被下方 .feed 挤压裁切工具栏与台词） */
 .galgame-stage {
   position: relative;

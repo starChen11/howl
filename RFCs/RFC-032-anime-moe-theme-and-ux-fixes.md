@@ -188,3 +188,68 @@
   1. `tests/helpers/source-scan.test.ts:60` 在 Windows NTFS 上 `readdirSync` 返回 `['a.ts', 'B.tsx']` 而测试未 `.sort()` 期望 macOS APFS 顺序 `['B.tsx', 'a.ts']`（连带导致 `meta/commands.test.ts` 与 `meta/coverage.test.ts` 子进程退出码 1）。
   2. `tests/meta/voice-pack-import.test.ts` 依赖本机 `py`（Python）与 `ffmpeg` 二进制，当前 Windows 环境未安装。
   3. `tests/e2e/voice-tts.spec.ts`（提交 `38cb559` 将音频夹具缩为 50ms 静音 WAV）：Windows Chrome 经 `startFromHome` 同源点击后直接放行播放，两条夜聊在 `waitForTimeout(1_000)` 内已播完卸载 `dialog "当前发言"`，导致后续 `stage.innerText()` 轮询超时；`VoiceStage.tsx` 相对 `main` 仅删除 `console.log` 并加 `Escape` `stopPropagation()`，未改音频播放与队列逻辑。
+
+### CR-030 · 讨论区和菜单返工（2026-12-22，Windows）
+
+分支 `codex/rfc-032-readable-discussion`。依 D64、D65 修订后的 AC-2、3，保留原来 14 项验收及真实操作。改动仅限客户端的空间分配、列表行为与测试，没有更改时限、游戏规则、投影或语音队列。
+
+| 验收 | 做法和证据 |
+|---|---|
+| 2、4 | 小屏空闲提示和菜单同排，当前发言独占一行。投票保留目标、头像、姓名和每项至少 44px 高的按钮。操作区换行和二次确认会改变剩余高度，以主区实际尺寸限制气泡行数，长发言仍可局部滚动。保留发言引导与播放等待提示。 |
+| 2、9 | 记录默认打开，折叠后入口显示条数。只在跟随时滚动列表，调整高度后仍看末行，回看时不抢位置。新发言提醒放在题头，按可见记录数和离开底部时的差值显示。主动点公开事件会回到公开发言并展开，可连续两次定位同一项。 |
+| 3、8 | 两档桌面和手机在未主动滚动时检查按钮完整可见，按视口与每层裁剪取交集、中心命中、实点、Escape、焦点复位。保留原用例名以核对覆盖，断言不依赖身份栏位置。 |
+| 1、5 至 7、10 至 14 | 复跑日夜对比度、思考进度、计时准备、狼票、高亮、语音输入、屠城、术语、样式边界、性能和完整游戏路径。未改引擎。 |
+
+初始 `seed=13` 的 Chrome 自然布局中 360×720 发言与投票各只有一行完整正文。缩短至 360×640，14 条发言可见完整正文为零。原来仅验证滚动后的高度，不能证明读得到内容。现先按字形的实际范围检查完整行、裁剪和左右与中心命中，再用滚轮与 End 读首尾。保留原滚动量检查，放在自然布局检查之后。
+
+#### 短屏与定位
+
+- 原回归不能发现列表下端越界。补强后，狼人听长发言时，360×720 列表下边为 629.36px，主区下边为 626.89px。WebKit 选中投票目标再开自曝确认，360×640 仍越界 2.63px。往回读时有新发言，再点开自曝确认，旧正文也会消失。新检查在修复前两项失败，修复后均通过。
+- 调整后在 Chrome、Firefox 和 WebKit 使用实际脚本局 `seed=13`。同局的 360×720 发言 9 条、投票 14 条，各有 3 行完整可见。主动回读，再收到发言，360×640 仍看到首条正文及新消息提示。选择目标、确认自曝前取消，原来的选择与末行仍在。三引擎均无整页横滚。三引擎狼队长发言在 640 至 844 的 17 档高度逐个量确认开关前后，共 102 组，列表底部均在主区内，菜单中心均可命中。
+- 发现同一份记录重绘可能把刚滚到首条的 WebKit 拉回末尾。复现时测试读数从 0 变成 1000。改为末条或布局实变后才跟随。另有一次关闭确认区导致滚动通知早于尺寸更新，控制用例 4/5。区分尺寸变化后，长发言两种角色各跑 5 次均通过。三引擎带原始动效各开关 15 次，45 次均回到末尾。在第一条阅读时展开确认也能读到原文。
+- 用隔离副本验证滚动保存、同一目标再次跳转、跟随列表、短屏行数、正文可见、手机菜单、桌面命中、等待区布局、主区高度、确认区挤压、重绘和新消息按钮。12 次单点破坏均触发预期断言，逐次校验还原摘要。副本的前后各 29 项组件与 4 项浏览器检查通过。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/App.tsx`、`src/client/components/GameFooter.tsx`、`src/client/components/GameStageColumn.tsx`、`src/client/components/SpeechFeed.tsx`、`src/client/styles/game.css`、`src/client/styles/global.css`、`src/client/styles/layout.css`、`src/client/styles/phone-discussion.css`、`src/client/styles/stage.css`
+- `tests/client/playtest-ui.test.tsx`、`tests/client/spectator.test.tsx`
+- `tests/e2e/game.spec.ts`、`tests/e2e/readable-history.ts`、`tests/e2e/voice.spec.ts`
+- `RFCS.md`、`RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md`、`TEST-STRATEGY.md`
+
+#### 额外短屏检查
+
+- 360×568 下的浏览器可用区域更小。最初发言列表下端超出主区 4px。投票时主区多出 33px 滚动距离，展开后看不到完整正文。加回归后先在发言态失败。第一次调整后，通用手机规则覆盖了短屏规则，选人再展开自曝确认时列表下端仍超出 8.78px。调整层叠顺序，缩减卡片和操作区周围留白，不减正文大小和 44px 目标高度。三个高度的发言、投票、滚到两端和确认区检查均通过。另在相同树的隔离副本禁用短屏规则，列表又越界 4px，撤回前后两次均通过。
+- 额外手工脚本在三引擎各看 568、600、639、640 四档高度的首尾正文、菜单、折叠与确认。最初用 tsx 直接执行浏览器回调，有 `__name` 辅助函数缺失，未计入结果。使用 TypeScript 转译后，第一次 Firefox 在 568 发言时报告一次中心被遮挡，后一项找不到自曝按钮。该次脚本遇错后未关闭确认区，后续七组废弃。未保留首次遮挡点的元素，原因未确定。补记命中元素并确保失败也复位，保留原判定。Firefox 原点复测 8/8，在隔离副本另开三局 24/24。 最后同一构建的三引擎 24/24，各自然落点 `scrollTop = 0`，整页横向溢出为 0。
+
+另在额外短屏改动前对照 9 个用例文件。原有断言均保留，滚动测量完整迁移至 `tests/e2e/readable-history.ts`，新增尺寸继续用同样的实际命中和正文断言。
+
+最早将讨论区、复盘和菜单改动叠加后，三引擎抽屉、手机术语和长发言专项 11/11（58.2 秒）。基本测试 1615/1615。多份验证同时运行时，覆盖率子进程中的 C-186 三十局自对局耗时 5019 毫秒，超过原 5000 毫秒限制，报告没有生成，meta 68/70。此轮设置过 `VITEST_MAX_WORKERS=1`。保留原命令、原时限和断言，错开后重新验证，以下记录最终版本。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1615 passed (1615)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 215ms
+✓ built in 84ms
+pnpm test:perf   3 passed (4.0s)
+改动合并后、追加 568 高度前
+pnpm test:e2e --list   Total: 60 tests in 9 files
+pnpm exec vitest run --project client tests/client/playtest-ui.test.tsx tests/client/spectator.test.tsx tests/client/last-words.test.tsx   48 passed (48)
+pnpm test:e2e tests/e2e/browsers.spec.ts tests/e2e/game.spec.ts tests/e2e/voice.spec.ts --grep '长按回车或空格移焦|Tab 能到发言区|八个术语|复盘抽屉|RFC-032'   18 passed (1.5m)
+追加 568 高度后
+pnpm test:e2e tests/e2e/game.spec.ts --grep 'AC-2 / AC-4'   1 passed (19.6s)
+pnpm test:e2e   60 passed (6.0m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 82.3 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。

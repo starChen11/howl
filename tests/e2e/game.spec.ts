@@ -14,6 +14,14 @@ import {
 } from './game-layout';
 import { doubleClickDawn, holdMenuClose } from './dialog-gestures';
 import { voteByKeyboard, speakByKeyboard, waitForDawn } from './game-keyboard';
+import {
+  checkWhileReading,
+  readOlder,
+  checkConfirmHistory,
+  measureClippedFeed,
+  openVisibleMenu,
+  readHistory,
+} from './readable-history';
 import { openWithShortNarration } from './short-narration';
 
 /**
@@ -203,50 +211,20 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
       }
     };
 
-    const measureClippedFeed = async () =>
-      page.evaluate(() => {
-        const main = document.querySelector('.app__main');
-        const feed = document.querySelector('.feed');
-        const list = document.querySelector('.feed__list');
-        if (main === null || feed === null || list === null) return null;
-        const mainOverflowY = getComputedStyle(main).overflowY;
-        const listOverflowY = getComputedStyle(list).overflowY;
-        const userScrollable = (ov: string) => ov === 'auto' || ov === 'scroll';
-
-        // 先让用户可滚的 .app__main 滚动到讨论区，检验真实裁剪交集可视高度与滚动能力。
-        if (userScrollable(mainOverflowY)) main.scrollTop = main.scrollHeight;
-        const mainRect = main.getBoundingClientRect();
-        const feedRect = feed.getBoundingClientRect();
-        const visibleTop = Math.max(feedRect.top, mainRect.top, 0);
-        const visibleBottom = Math.min(feedRect.bottom, mainRect.bottom, window.innerHeight);
-        const clippedHeight = Math.max(0, visibleBottom - visibleTop);
-
-        let scrolledOffset = 0;
-        if (userScrollable(listOverflowY) && list.scrollHeight > list.clientHeight) {
-          list.scrollTop = 0;
-          list.scrollTop = list.scrollHeight;
-          scrolledOffset = list.scrollTop;
-        } else if (userScrollable(mainOverflowY) && main.scrollHeight > main.clientHeight) {
-          main.scrollTop = 0;
-          main.scrollTop = main.scrollHeight;
-          scrolledOffset = main.scrollTop;
-        }
-        return {
-          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          mainOverflowY,
-          listOverflowY,
-          clippedHeight,
-          lineCount: list.querySelectorAll('.feed__line').length,
-          scrolledOffset,
-        };
-      });
-
     // 1. 发言态（DAY_SPEECH）
     await waitForMyTurn(page);
     await dismissResultModal(page);
     await drainVoice();
 
-    const speechMetrics = await measureClippedFeed();
+    await readHistory(page);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await readHistory(page);
+    await checkConfirmHistory(page);
+    await page.setViewportSize({ width: 360, height: 568 });
+    await readHistory(page);
+    await checkConfirmHistory(page);
+    await page.setViewportSize({ width: 360, height: 720 });
+    const speechMetrics = await measureClippedFeed(page);
     expect(speechMetrics).not.toBeNull();
     expect(speechMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
     expect(['auto', 'scroll']).toContain(speechMetrics?.mainOverflowY);
@@ -270,6 +248,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     await page.keyboard.press('Escape');
 
     // 2. 提交发言推进到投票态（DAY_VOTE），复测 360×720 无横滚与讨论区裁剪后可视
+    await readOlder(page);
     await speechBox.fill('我来说一句。');
     await speechBox.press('Enter');
     await dismissResultModal(page);
@@ -278,7 +257,21 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     await expect(voteButton).toBeVisible({ timeout: 30_000 });
     await drainVoice();
 
-    const voteMetrics = await measureClippedFeed();
+    await expect(voteButton).toBeEnabled();
+    await page.setViewportSize({ width: 360, height: 640 });
+    await checkWhileReading(page);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await readHistory(page);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await readHistory(page);
+    await voteButton.click();
+    await checkConfirmHistory(page);
+    await page.setViewportSize({ width: 360, height: 568 });
+    await readHistory(page);
+    await checkConfirmHistory(page);
+    await expect(page.getByRole('button', { name: /^确认投给/ })).toBeEnabled();
+    await page.setViewportSize({ width: 360, height: 720 });
+    const voteMetrics = await measureClippedFeed(page);
     expect(voteMetrics).not.toBeNull();
     expect(voteMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
     expect(['auto', 'scroll']).toContain(voteMetrics?.mainOverflowY);
@@ -304,6 +297,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     ]) {
       await page.setViewportSize(viewport);
       const menuButton = page.getByRole('button', { name: '菜单（ESC）' });
+      await openVisibleMenu(page);
       const check = await menuButton.evaluate((element) => {
         const rect = element.getBoundingClientRect();
         const mainRect = document.querySelector('.app__main')?.getBoundingClientRect();

@@ -73,7 +73,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [wolfTarget, setWolfTarget] = useState<number | null>(null);
   const [truth, setTruth] = useState(initialTruthState);
   const [truthData, setTruthData] = useState<TruthView | null>(null);
-  const [highlight, setHighlight] = useState<number | null>(null);
+  const [jump, setJump] = useState<{ seq: number } | null>(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileIdCardOpen, setMobileIdCardOpen] = useState(false);
@@ -151,9 +151,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   const jumpTo = useCallback((seq: number) => {
     setMenuOpen(false);
-    setHighlight(seq);
-    const target = document.querySelector(`[data-seq="${seq}"]`);
-    (target as HTMLElement | null)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    setJump({ seq });
   }, []);
 
   const closeTruth = useCallback(() => {
@@ -318,7 +316,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           lines={lines}
           wolfLines={wolfLines}
           wolfActive={ctx.phase === 'NIGHT' && ctx.pending === 'chat'}
-          highlightSeq={highlight}
+          jump={jump}
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
           streamError={stream.phase === 'error'}

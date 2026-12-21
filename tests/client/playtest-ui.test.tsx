@@ -167,6 +167,38 @@ describe('RFC-026 · 普通放逐的选票只属于当前一轮', () => {
 });
 
 describe('CR-020 · 发言流滚动跟随', () => {
+  it('折叠后新发言进入记录，展开回到刚才读到的地方', () => {
+    const lines = [{ id: 1, seat: 3, text: '首行' }];
+    const { rerender } = render(<SpeechFeed lines={lines} />);
+    const list = screen.getByRole('list');
+    Object.defineProperty(list, 'scrollHeight', { value: 1300, configurable: true });
+    list.scrollTop = 72;
+    fireEvent.scroll(list);
+    fireEvent.click(screen.getByRole('button', { name: '收起记录' }));
+    rerender(<SpeechFeed lines={[...lines, { id: 2, seat: 2, text: '接下来的话' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: /展开记录（2）/ }));
+    expect(screen.getByRole('list').scrollTop).toBe(72);
+    expect(screen.getByText('首行')).toBeTruthy();
+  });
+
+  it('先滚动、后到 scroll 事件时，同一批记录重绘不能抢回末尾或重复计入新发言', () => {
+    const first = [{ id: 1, seat: 3, text: '旧发言' }];
+    const second = [...first, { id: 2, seat: 4, text: '下一条' }];
+    const { rerender } = render(<SpeechFeed lines={first} />);
+    const list = screen.getByRole('list');
+    Object.defineProperty(list, 'scrollHeight', { value: 1000 });
+    Object.defineProperty(list, 'clientHeight', { value: 200 });
+    list.scrollTop = 0;
+    rerender(<SpeechFeed lines={[...first]} />);
+    expect(list.scrollTop).toBe(0);
+    fireEvent.scroll(list);
+    rerender(<SpeechFeed lines={second} />);
+    rerender(<SpeechFeed lines={first} />);
+    rerender(<SpeechFeed lines={second} />);
+    expect(list.scrollTop).toBe(0);
+    expect(screen.getByRole('button', { name: /有新发言 · 1 条/ })).toBeTruthy();
+  });
+
   it('用户到底部时新发言跟到可见；上翻后被新发言提示，不抢滚动', async () => {
     const scroll = vi.fn();
     const original = (HTMLElement.prototype as unknown as { scrollIntoView?: unknown })
@@ -183,7 +215,9 @@ describe('CR-020 · 发言流滚动跟随', () => {
       scroll.mockClear();
 
       rerender(<SpeechFeed lines={second} />);
-      expect(scroll).toHaveBeenCalled();
+      // UI-7：实际跟到列表底部，不能把外层牌桌一起带走。
+      expect(list.scrollTop).toBeGreaterThanOrEqual(list.scrollHeight - list.clientHeight);
+      expect(scroll).not.toHaveBeenCalled();
 
       list.scrollTop = 0;
       fireEvent.scroll(list);
@@ -193,8 +227,12 @@ describe('CR-020 · 发言流滚动跟随', () => {
       expect(screen.getByRole('button', { name: /有新发言 · 1 条/ })).toBeTruthy();
       expect(scroll).not.toHaveBeenCalled();
 
+      expect(list.scrollTop).toBe(0);
       fireEvent.click(screen.getByRole('button', { name: /有新发言 · 1 条/ }));
-      await waitFor(() => expect(scroll).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(list.scrollTop).toBeGreaterThanOrEqual(list.scrollHeight - list.clientHeight),
+      );
+      expect(scroll).not.toHaveBeenCalled();
     } finally {
       (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView = original;
     }
