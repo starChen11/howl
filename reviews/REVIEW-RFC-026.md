@@ -517,3 +517,231 @@ selfplay exit=0
 **未验证与交接。** 未作真实模型话术抽测、真机及系统语音听感评价。CR-021 §2 第 7 项及 §5 将真实模型列为人工观察，AC-7 只对提示词内容作结论。跨阶段历史入口与票据异常恢复属 RFC-035，未借本次结果为其验收。按 `RFCS.md` §8.159 记录 C-314 至 C-317，B1–B3 均需返工，N1、N2 非阻塞。无新增玩法取舍。
 
 **副本收尾。** 用 `git status --porcelain --untracked-files=all --ignored` 核对依赖、构建、覆盖率、脚本对局诊断、Playwright 和 101 个自对局产物。普通状态为空，未导入补丁或新文件。两次忽略项清单摘要一致。`git worktree remove` 退出 0 后登记已消失，残余只有 `node_modules` 内的空目录和 675 个指向本轮依赖目录内部的联接。未跟随联接，核实无文件后整体移至回收站，核实原位置、路径与登记。原仓库 HEAD、暂存区和写入评审前的全量摘要不变。
+
+## Round 5 -- 2026-12-21
+
+**Reviewed · Medium**。第四轮三项阻塞均经实局和撤回修复两种方式验证，关闭 C-314、C-315、C-316。前一天被自曝取消的票不再锁住次日选票。自曝失效时玩家能读到原因，成功后服务端也会停止等待旧回合。未发现新的合并阻塞。
+
+### 版本、依据与范围
+
+- 独立上下文，分支 `codex/rfc-026-day-vote-handoff`，待审 `155de14d327416c883692d7c7cafb14889ad019b`。原仓库交接时 `git status --short --untracked-files=all` 为空，索引 §2 为 `Implemented`，§3 无直接 RFC 前置。抬头 CR-021 已接受，括号列的是修正范围。直接后继 032、035。
+- 核对实现备注和 `git diff --stat fd3c9f9 HEAD` 的 31 个文件。相对 `c727418` 的 15 个文件含客户端和服务端各 3 个、5 个测试或夹具、3 份交付文档和上轮评审原文。另核对 `4be34b7..c727418`，8 个非朗读场景使用逐句结束事件缩短准备时间。三引擎主路径和语音专项继续独立执行。按完整 11 项 AC 复审，追到引擎、投影、HTTP 路由、真人输入通道和复盘。
+- 依据 PRD 的 game + web app 分类和 FR-6、9、15、44、47、54、D64，核对 F3、5、8、9、14、19、31、60、69 以及 C-306、313。RUL-2、4、14 至 17、20 至 23 和 UI-6 约束合法动作、计时与播报。无新增引擎规则分支或依赖。通用弹窗焦点由 012 验收，跨阶段历史、警下交接和票据异常恢复由 035 验收。
+- N/A 包括原生平台认证、实时帧预算、手柄、存档格式、登录与跨用户资源授权、SEO、离线同步、关系库迁移和独立 SDK、CLI 交付。本项目是单机匿名会话的浏览器回合制游戏。检查了会话内玩家投影、回合推进、计时、键盘、浏览器、布局与首屏。
+
+### 第四轮阻塞项双向复核
+
+**B1 / C-314 已关闭。** `src/client/game-state.ts:290-304` 从公开天亮和唱票事件取最后一个分界，只从分界后的本人私有事件认票。`GameFooter.tsx:292-316` 仍在本轮已投时显示回执。按上轮路径用 `votingGame(3)`，种子 1，真路由提交第一天投给 1 号的票。2 号狼自曝打断放逐，没有唱票，脚本推进至第二天。打开 App，关闭结果，4 个目标和弃权均可用，确认给 4 号仅提交一次。撤掉天亮分界后 M01 在旧回执断言失败。P4 另从同一首轮手动造出 3、4 号平票，经过真实 PK 发言进入重投，同日旧回执清空，无弃权，确认后锁定 4 号。
+
+**B2 / C-315 已关闭。** 种子 13，1 号狼在版本 70 打开自曝确认，停住轮询画面。经 `registry.submit` 让存活席位依次弃权，恢复实时 GET，再点确认。`src/client/use-game-session.ts:160-184` 拦下已入夜的请求。另一组仅在确认前的单次 GET 用旧白天画面配上当前版本 82，强制进入已发送的迟到分支。实际路由按规则拒绝并返回版本 83，`src/client/api.ts:53-81,120-124` 按局号、序号区间、可见性和本人识别结果。两组都在刷新 320 ms 后检查中文提示。M02 去掉资格复查会多发一次，M03 只认 HTTP 成功会把拒绝当成功，M04 去掉版本下界会误用历史事件。
+
+**B3 / C-316 已关闭。** 沿用种子 13 与同一会话的真实通道，启用可控时钟后读取末句序号 69。两组在 t=0 启动单步 `runGame`，一组先报播放，另一组已进 `waitForReady`。t=150 ms 报播放和阻塞，t=450 ms 通过真实路由确认自曝，随即报播完。前者 t=450 ms 结束，后者 t=500 ms 结束。两组到 t=15,950 ms 都未读旧输入，旧计时起点为空。`src/server/orchestrator.ts:1253-1295` 用天数、相位与行动人判断，`channels/turn.ts:61-86` 在消费 ready 前复查，`channels/voice.ts:23-46` 在播放中也复查。M05、M06 撤回相应复查，过期等待重新出现。M07 证明退出不能清掉后续播放，M08 证明续计只补回暂停时间。永久用例另覆盖警下投票和先播报时不报播完的情况。
+
+以下为副本临时观测输出。P1、P2、P4 的命令同后文 Vitest 探针，增加 `--reporter=verbose -t R5_OBS`。P1 与 P4 分别单次插入 `tests/client/expired-day-vote.test.tsx`，P2 插入 `tests/server/expired-turn.test.ts`。原始摘要及注入摘要前缀依次为 `fdc19f454b96 → 3cd1736f5325`、`2f6893c0a26b → 5a76dd39e8ea`、`fdc19f454b96 → d62783bf0686`。三次命令均退出 0，分别通过 3、2、1 项，逐次恢复并核对原字节。
+
+```text
+R5_OBS B1 {"first":72,"second":99,"day":2,"events":[[51,"DAY_STARTED"],[73,"VOTE_CAST"],[75,"SELF_EXPOSE"],[88,"DAY_STARTED"]],"old":null,"options":4,"abstain":true,"new":"投票已提交你已投给 4 号，投票已锁定，不可更改。","submits":1}
+R5_OBS B2 {"late":false,"first":70,"night":82,"now":82,"reqs":0,"phase":"NIGHT","visible":"当前阶段已无法自曝，牌局已更新。","rejected":null}
+R5_OBS B2 {"late":true,"first":70,"night":82,"now":83,"reqs":1,"phase":"NIGHT","visible":"当前阶段已无法自曝，牌局已更新。","rejected":"PHASE_MISMATCH"}
+R5_OBS B3 {"early":false,"seq":69,"old":70,"new":73,"phase":"NIGHT_WOLF_CHAT","accepted":true,"after200":1,"done":[500],"reads":0,"started":null}
+R5_OBS B3 {"early":true,"seq":69,"old":70,"new":73,"phase":"NIGHT_WOLF_CHAT","accepted":true,"after200":1,"done":[450],"reads":0,"started":null}
+R5_OBS runoff {"first":72,"phase":"DAY_VOTE_RUNOFF","player":3,"projected":[3,4],"buttons":["投 4 号"],"abstain":false,"old":false,"new":"投票已提交你已投给 4 号，投票已锁定，不可更改。"}
+```
+
+### 实跑与环境
+
+用 `git worktree add --detach` 在 `%TEMP%\howl-026-r5-155de14-901921c` 检出上述提交，检查 `git worktree list --porcelain`。无补丁或另拷文件。两处用 `git ls-files -z` 列出 683 个文件，逐个比较相对路径与原始字节 SHA-256。按路径与摘要对组成的 JSON 数组再取 SHA-256，交接时及恢复探针后均为 `c2caed88783d6407427600e716ef5d30dfac02998fef4e9a168a4a58866bc4bf`，`diff []`。
+
+Windows，Node v22.24.0，pnpm 10.33.0。仅本进程设置 `HOWL_PYTHON=%APPDATA%\uv\python\cpython-3.12.16-windows-x86_64-none\python.exe`，PATH 前置既有 `%TEMP%\howl-026-av-9.0.2-b449`，使用 `E2E_PORT=45265`、`PERF_PORT=45266`。Node 报 `[UNDICI-EHPA]` 实验性代理提示，Playwright 报 `NO_COLOR` 与 `FORCE_COLOR` 同时设置。两次 trace 的 15 条警告相同，14 项是功能跨 RFC 分拆，另 1 项为推迟的 F45。
+
+先跑构建、类型、静态、格式、全量和下列定向测试。全部变异与临时用例恢复后，从定向重新跑到全量、构建、性能、浏览器和脚本对局。下面合并列出两遍相同的关键输出，构建耗时分别记录。定向命令没有名称过滤，包含三项阻塞及相邻功能。
+
+```text
+$ pnpm install --offline --frozen-lockfile
+Progress: resolved 281, reused 281, downloaded 0, added 281, done
+Done in 5s using pnpm v10.33.0
+exit=0
+$ git diff --check fd3c9f9 HEAD
+diff exit=0
+$ pnpm exec vitest run --project client --project unit tests/client/app.test.tsx tests/client/playtest-ui.test.tsx tests/client/turn-status.test.tsx tests/client/voice-stage.test.tsx tests/client/shoot.test.tsx tests/client/replay-i18n.test.tsx tests/server/day-vote-visibility.test.ts tests/server/wolf-vote-handoff.test.ts tests/server/wolf-chat-room.test.ts tests/server/voice-gate.test.ts tests/server/turn-gate.test.ts tests/server/llm/prompts.test.ts tests/server/replay.test.ts tests/server/expired-turn.test.ts tests/client/expired-day-vote.test.tsx tests/client/api.test.ts --maxWorkers=2
+ Test Files  16 passed (16)
+      Tests  170 passed (170)
+target exit=0
+$ pnpm typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+typecheck exit=0
+$ pnpm lint
+> eslint .
+lint exit=0
+$ pnpm format:check
+All matched files use Prettier code style!
+format exit=0
+$ pnpm test
+ Test Files  152 passed (152)
+      Tests  1468 passed (1468)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+test exit=0
+$ pnpm build
+✓ built in 232ms
+✓ built in 78ms
+build exit=0
+$ pnpm build
+✓ built in 205ms
+✓ built in 93ms
+build exit=0
+$ node scripts/verify-skills.mjs
+OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过
+verify exit=0
+$ node scripts/trace-check.mjs .
+  74 requirements, 71 features, 94 rules, 37 RFCs
+  0 failure(s), 15 warning(s)
+trace exit=0
+$ pnpm test:perf
+  ok 1 [perf] › tests\perf\first-paint.spec.ts:15:1 › AC-6 / AC-7 · 首屏入口 chunk 不含复盘、流式接口与模型地址 (10ms)
+  ok 2 [perf] › tests\perf\first-paint.spec.ts:35:1 › AC-7 · 全部客户端产物都不含模型调用代码 (6ms)
+  ok 3 [perf] › tests\perf\first-paint.spec.ts:45:1 › AC-5 · 首屏可交互 ≤ 2 秒（冷启动 5 次中位数） (926ms)
+  3 passed (3.7s)
+perf exit=0
+$ pnpm test:e2e
+Running 34 tests using 1 worker
+  ok  1 [chromium] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (44.4s)
+  ok 13 [chromium] › tests\e2e\game.spec.ts:346:3 › 整局界面 › 键盘：Tab 能到投票按钮，Enter 能投票 (10.6s)
+  ok 17 [chromium] › tests\e2e\game.spec.ts:605:3 › 首页入口（RFC-016） › 确认模式后显示「正在发牌…」，不出现白屏 (1.6s)
+  ok 18 [chromium] › tests\e2e\game.spec.ts:622:3 › 首页入口（RFC-016） › ?game= 首次载入在 App 脚本未到时也先显示「正在发牌…」 (1.4s)
+  ok 28 [chromium] › tests\e2e\voice.spec.ts:180:1 › RFC-026 · 手机到投票时仍有发言，快进只放行，改选并确认才投一票 (13.2s)
+  ok 29 [chromium] › tests\e2e\voice.spec.ts:207:1 › RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有代投 (9.3s)
+  ok 30 [chromium] › tests\e2e\voice.spec.ts:225:1 › RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可以选刀口 (6.9s)
+  ok 31 [firefox] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (50.7s)
+  ok 33 [webkit] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (11.8s)
+  ok 34 [webkit] › tests\e2e\browsers.spec.ts:51:3 › 能力兜底（AC-3） › 缺 EventSource 时显示中文提示，不白屏 (192ms)
+  34 passed (4.6m)
+e2e exit=0
+$ $env:HOWL_FAKE_AI='1'
+$ pnpm selfplay --games=100 --seed=1 --out=./reports/026-r5-901921c
+跑完 100 局：成 100 / 败 0；狼人胜率 92.0%；平均 154.6 条事件、0.1 秒
+selfplay exit=0
+```
+
+两次 `pnpm test` 生成的 `coverage/coverage-summary.json` 均为引擎行 1,125/1,165（96.56%），分支 884/996（88.75%），两项 skipped 均为 0，达到 TEST-2 的 90% 和 85%。全量浏览器没有项目或名称过滤，Chrome 30 项，Firefox 和 WebKit 各 2 项。脚本对局仅检查能否结束。
+
+**P5 · 三引擎投票区。** 在副本的 `tests/e2e/browsers.spec.ts` 单次追加观测（`6bb4c8affee2 → fb7300e17536`，结束后恢复原摘要）。复用 `voice.spec.ts` 的可控语音与种子 13，每个引擎同一局分别测 360×720、390×844、1366×768。先在自然落点确认无票，再测可见范围。播报时立绘、名牌、台词、队列提示、等待文字和四个控制键未被裁切。快进后能选、能改，八个候选与两个操作键均在视口及裁切祖先交集内。各宽度按钮中心命中，页面无横滚。选中两次仍无请求，确认后各一票并收到本人 `VOTE_CAST`。可见范围容差为 1.5 CSS 像素。以下摘录每个引擎最小视口及最终请求。
+
+```text
+$ node scripts/test-e2e.mjs tests/e2e/browsers.spec.ts --grep R5_OBS
+R5_OBS chromium 360 blocked {"n":4,"labels":5,"clip":[],"missed":[],"overflow":0}
+R5_OBS chromium 360 open {"n":10,"labels":0,"clip":[],"missed":[],"overflow":0}
+R5_OBS chromium VOTE 200 [3]
+R5_OBS firefox 360 blocked {"n":4,"labels":5,"clip":[],"missed":[],"overflow":0}
+R5_OBS firefox 360 open {"n":10,"labels":0,"clip":[],"missed":[],"overflow":0}
+R5_OBS firefox VOTE 200 [3]
+R5_OBS webkit 360 blocked {"n":4,"labels":5,"clip":[],"missed":[],"overflow":0}
+R5_OBS webkit 360 open {"n":10,"labels":0,"clip":[],"missed":[],"overflow":0}
+R5_OBS webkit VOTE 200 [3]
+  3 passed (37.1s)
+P5 exit 0
+P5 restored 6bb4c8affee2
+```
+
+### 逐项验收与回归断言
+
+下表文件均相对 `tests/`。另见 `TEST-STRATEGY.md` 的 RFC-026 小节，两段新增验证计划分别由 B1–B3 复现和狼队独立计时用例覆盖。
+
+| AC | 结果 | 退化时失败的用例与断言 |
+|---|---|---|
+| 1 女巫 | PASS | `client/playtest-ui.test.tsx:265-285` 自己是刀口时无自救，显示禁止原因，毒药和不用药仍在。M09 |
+| 2 首帧资格 | PASS | `server/day-vote-visibility.test.ts:13-161` 前席 1 号未投时 3 号首投拿到其余存活席位及弃权，7 号重投只见 2、4，POST 后再 GET 无 pending 且有本人私票。已投、出局、非投票阶段也有 helper 反例。M10 |
+| 2 播报与交接 | PASS | `client/app.test.tsx:265-356` 首帧及换句时不能提前报 ready，候选、确认、弃权均不存在。快进、静音、出错和两种关弹窗顺序均无代投。M11、M12。P5 与 `e2e/voice.spec.ts:146-205` 检查手机上播报未完时 0 候选，快进改选后才确认并仅投一次 |
+| 2 本轮投票 | PASS | `client/playtest-ui.test.tsx:39-167` 改选、弃权在途时按钮禁用，只有一次提交。名单撤回、选中者死亡、本人出局或转重投不保留失效选择。`client/expired-day-vote.test.tsx:15-47` 核对次日新回执。`e2e/game.spec.ts:346-402` 键盘选人不发请求，确认发往所选座号。M01、M13、M14，P1、P4 |
+| 2 并行计时 | PASS | `client/turn-status.test.tsx:111-149` 狼聊和两种狼票持续播放时不报 blocked，8 秒到 7 秒。`server/wolf-vote-handoff.test.ts:62-179` 语音中已收票不读旧输入，狼票等弹窗，5,999 ms 尚无票，6,000 ms 按原规则结算，白天仍等播放。`wolf-chat-room.test.ts:327,403` 超时确认暂选。`e2e/voice.spec.ts:225-261` 等本人 WOLF_VOTE_CONFIRMED。M05–M08、M15、M16 |
+| 3 自曝 | PASS | `client/shoot.test.tsx:459-550` 提交最新版本 8、拒绝提示和非狼无入口。`client/expired-day-vote.test.tsx:49-98` 核实入夜后零提交及同版本规则拒绝。`client/api.test.ts:22-77` 排除旧拒绝、他局、他席、不可见和越界事件。`server/expired-turn.test.ts:8-102` 先后两种播放顺序均及时结束，旧输入读取 0 次，后续回合起点不变。`e2e/voice.spec.ts:207-223` 自曝成功有本人事件，进入第 2 夜观战，无 VOTE。M02–M07、M17，P1、P2 |
+| 4 复盘事件 | PASS | `client/replay-i18n.test.tsx:10-15` 未知类型为「其他事件」。`client/replay.test.tsx:256-283` 抽屉有中文竞选标签且无内部枚举。M18 |
+| 5 推理文字 | PASS | `client/replay-i18n.test.tsx:17-38` 预言家、逆时针、天数和阶段均可见，不出现第 17 步或英文角色方向。M19 |
+| 6 降级解释 | NEEDS WORK，非阻塞 | `server/replay.test.ts:115-144` 新事件显示原因和替代发言，旧事件只检查序号。`client/replay-i18n.test.tsx:40-57` 检查预填解释文字。M20 红，M26–M28 未捕获，P3 核实 C-317 |
+| 7 提示词 | PASS | `server/llm/prompts.test.ts:512-526` 验人计划、非身份结论、引用原话与避免复读。M21 |
+| 8 自动推进 | PASS | `client/voice-stage.test.tsx:85-154` 默认续播，关闭后 onend 与 60 秒等待都不进下一句，长句 speaking 时不截断。`client/playtest-ui.test.tsx:309-344` 菜单默认开、可关。M22、M23、M29 |
+| 9 发牌占位 | PASS | `e2e/game.spec.ts:605-632` 延迟对局 GET 及 App 脚本分别检查「正在发牌…」。`client/playtest-ui.test.tsx:288-306` 初次失败时占位和错误可见。M24 |
+| 10 猎人 | PASS | `client/shoot.test.tsx:21-36` 选择和取消后提交列表为空，确认才得到 [2]。M25 |
+| 11 门禁 | PASS | 上述样本和全量命令均运行，未隐藏失败或跳过浏览器项目。AC-6 的补强建议保留，脚本结果不用于评判真人听感或模型语言质量 |
+
+### 单点变异与还原
+
+在副本中用 `node node_modules/vitest/vitest.mjs run --project <项目> tests/<文件>.test.<后缀> --maxWorkers=1`，有过滤时追加 `-t "<过滤>"`。下表 client 用 client 项目和 tsx，唯独 client/api 用 ts。server、shared 用 unit 项目和 ts。逐次先备份原始字节，核对 `git show HEAD:<路径>`，断言唯一命中并回读注入结果。每次均在 finally 中恢复，逐字节比对和 SHA-256 核实。末列为原件及恢复后的共同摘要前缀、变异时摘要前缀。
+
+共 29 次注入，均预期相应测试失败。26 次由目标断言捕获，M26 至 M28 仍绿。无未命中或环境失败。
+
+| 号 | 改动 | 测试与过滤 | 退出码及关键结果 | 摘要 |
+|---|---|---|---|---|
+| M01 | game-state.ts:295 去掉天亮分界 | client/expired-day-vote · 自曝打断 | 1，1 failed，旧票提示仍存在，`expected <p …> to be null` | `e9fb7ee6e → d82f8a954` |
+| M02 | use-game-session.ts:164 略过自曝资格复查 | client/expired-day-vote · 确认时已入夜 | 1，1 failed，submit 实际调用 1 次 | `bec2afd7d → 395018a4f` |
+| M03 | api.ts:122 自曝只认 HTTP 成功 | client/expired-day-vote · 确认时已入夜 | 1，1 failed，expected { ok: true } to match object { ok: false, … } | `3f012bdca → 72745ea97` |
+| M04 | api.ts:60 自曝不查序号下界 | client/api · RFC-026 | 1，3 failed，旧拒绝或成功覆盖本次结果 | `3f012bdca → 2a736c176` |
+| M05 | turn.ts:67 去掉就绪期间复查 | server/expired-turn · 后播报 | 1，2 failed，done 为 0，read 实际 1 次 | `f730155b8 → 503cf341a` |
+| M06 | voice.ts:27 去掉播放期间复查 | server/expired-turn · 先播报 | 1，2 failed，done 为 0 | `626f7d760 → 2b76fa8ca` |
+| M07 | voice.ts:27 旧回合退出时清播放 | server/expired-turn · 先播报 | 1，2 failed，新一轮播放等待提前结束 | `626f7d760 → 26483d9ca` |
+| M08 | turn.ts:43 恢复计时直接回满 | server/turn-gate · 冻结起点 | 1，1 failed，expected 1027 to be 1020 | `f730155b8 → a0d6a149a` |
+| M09 | NightAction.tsx:177 允许自救 | client/playtest-ui · 女巫自救 | 1，1 failed，自救按钮仍存在 | `832f2455f → fa398a8de` |
+| M10 | games.ts:204 只给当前行动者候选 | server/day-vote-visibility · 全文件 | 1，2 failed，expected null to be 'vote' | `523085d51 → 6320aa7a0` |
+| M11 | use-voice-handoff.ts:24 仅看正在播放的句子 | client/app · 先收到候选和两句发言 | 1，2 failed，[ 'ready', 'blocked' ] 提前放行 | `5f2660890 → 2a73cd841` |
+| M12 | App.tsx:122 忽略阻塞结果 | client/app · 结果与语音都结束才放行 | 1，1 failed，[ 'blocked', 'ready' ] 提前放行 | `4d9c6bc6d → b3e59a6cf` |
+| M13 | GameFooter.tsx:301 去掉日、阶段、席位 key | client/playtest-ui · 首投切到重投 | 1，1 failed，expected 'true' to be 'false' | `8e5f152de → cfe982e6c` |
+| M14 | GameFooter.tsx:313 不返回提交 Promise | client/playtest-ui · 在途不可二次 | 1，2 failed，expected false to be true | `8e5f152de → 9cc6d2bb8` |
+| M15 | use-voice-handoff.ts:31 狼队也因语音阻塞 | client/turn-status · RFC-026 | 1，3 failed，[ 'ready', 'blocked' ] 暂停计时 | `5f2660890 → f94aa9e55` |
+| M16 | orchestrator.ts:1278 狼票也等播放 | server/wolf-vote-handoff · 全文件 | 1，2 failed，read 未如期发生 | `82538b362 → a0176ad87` |
+| M17 | use-game-session.ts:171 自曝版本固定为 1 | client/shoot · 自曝入口 | 1，1 failed，expectedVersion 断言失败 | `bec2afd7d → 233ad9d82` |
+| M18 | replay-labels.ts:47 未知事件退回英文 | client/replay-i18n · 事件枚举 | 1，1 failed，expected 'SOME_FUTURE_EVENT' to be '其他事件' | `e49a31601 → df8f8e3e7` |
+| M19 | ThoughtCard.tsx:25 不翻译方向 | client/replay-i18n · 推理卡 | 1，1 failed，找不到逆时针 | `1055fe2e5 → 1fdf65213` |
+| M20 | snapshot.ts:413 删除替代原句 | server/replay · RFC-026 | 1，1 failed，缺替代发言「我先过。」 | `7c2b9a071 → 2f1fd118f` |
+| M21 | base.ts:30 去掉警徽流定义 | server/llm/prompts · RFC-026 | 1，1 failed，缺验人计划 | `b13315c75 → 7c88c1ce1` |
+| M22 | VoiceStage.tsx:168 onend 忽略手动设置 | client/voice-stage · RFC-026 | 1，1 failed，第二句提前出现 | `cb3d7b969 → 0395bd6a0` |
+| M23 | VoiceStage.tsx:249 定时器忽略 speaking | client/voice-stage · 长语音 | 1，1 failed，找不到长句 | `cb3d7b969 → 7ce30203e` |
+| M24 | App.tsx:245 改掉加载占位 | client/playtest-ui · 对局加载失败 | 1，1 failed，找不到「正在发牌…」 | `4d9c6bc6d → ae2fbd0eb` |
+| M25 | ShootInput.tsx:37 点选直接开枪 | client/shoot · 开枪目标先确认 | 1，1 failed，expected [ 2 ] to deeply equal [] | `fae2fcde5 → 8b22a14ef` |
+| M26 | schemas.ts:391 移除可选 fallbackText | server/replay · 全文件 | 0，23 passed，未检出 | `ed5ce208e → c758a8123` |
+| M27 | schemas.ts:391 独立重复 M26 | shared/schemas · 全文件 | 0，9 passed，未检出 | `ed5ce208e → c758a8123` |
+| M28 | snapshot.ts:414 改掉旧记录通用说明 | server/replay · 全文件 | 0，23 passed，未检出 | `7c2b9a071 → e60b022f5` |
+| M29 | App.tsx:366 断开自动推进开关 | client/playtest-ui · 自动推进设置 | 1，1 failed，expected true to be false | `4d9c6bc6d → 10c5a5047` |
+
+### 五个评审维度
+
+| 维度 | 结论 | 证据与建议 |
+|---|---|---|
+| RFC 符合度 | PASS，保留 N1 | 11 项逐项核对见上，第四轮复现均通过。C-306 与 C-313 的首帧资格、补听阻塞、合法自曝和狼队并行时限能同时成立。N1 的动作降级说明仍需统一 |
+| 工程与规则 | NEEDS WORK | `src/server/orchestrator.ts:1276-1283` 和 `src/client/use-voice-handoff.ts:24-31` 保留 RUL-20、23 与并行例外。未改引擎、行为协议或依赖。API-1、STYLE-6 的改进见 N2、N3 |
+| 安全与可见性 | PASS，限本次差异 | `src/server/routes/games.ts:204-221,554-575,647-651` 继续按会话与本人投影返回候选和可见事件。客户端只从已有投影提取公告和本人私票，未新增日志、密钥、模型请求、原始状态或推理来源。`ThoughtCard.tsx:23` 展示结构化 reason。保持 SEC-5 和 AI-5，异常回包建议见 N2 |
+| 性能 | PASS | 首屏三项通过。上轮等待近 15 秒已消失，先后两种顺序均在 50 ms 内结束。当前 `isCurrentPlayerTurn` 在就绪与播放期间每 100 或 250 ms 重读对局并执行 `stateOf`，后者重放全部事件。本次为单机内存局，若扩大并发可先量测长局成本 |
+| 可维护性 | NEEDS WORK | 新夹具复用真实路由和脚本流程，旧回合等待和恢复计时有可失败的断言。建议把 P3 的解析、展开和 N2 的异常输入固化为测试，超长文件按职责拆分 |
+
+### 非阻塞发现与未验证项
+
+**N1 · C-317 保持开放。** `src/server/replay/snapshot.ts:403-415` 在没有替代发言时说明采用合法默认动作，`src/client/components/Timeline.tsx:76-83` 展开后仍统一声称用一句短话补位。P3 在 `tests/client/replay-i18n.test.tsx` 临时追加用例（`75797f6189b5 → a7ce17152f91`，已恢复），用 `PAYLOAD_SCHEMAS.DEGRADED.parse` 处理仅含座号的旧记录、无替代发言的投票和带替代发言的发言记录。调用真实 `buildTimeline` 后渲染，逐条点开说明。可选字段保留，旧记录已有白话原因，三条均能展开。投票的展开正文与摘要矛盾。建议按有无替代发言区分详情，用中性文字解释旧记录。此项是第四轮已登记的 Should 级文案与测试缺口，未影响本次动作和计时。
+
+```text
+$ node node_modules/vitest/vitest.mjs run --project client tests/client/replay-i18n.test.tsx --maxWorkers=1 -t R5_OBS --reporter=verbose
+R5_OBS replay {"texts":["2 号发言降级：模型超时或调用失败，系统已按该阶段合法默认动作补齐","3 号发言降级：模型超时或调用失败，系统已按该阶段合法默认动作补齐","4 号发言降级：模型超时或调用失败，系统已用短句替代（替代发言：我过。）"],"expanded":[true,true,true],"voteDetail":"为什么降级？模型超时或调用失败，系统用一句短话补位；不是 AI 的原话。对局继续，结果不受影响。"}
+Tests  1 failed | 3 skipped (4)
+AssertionError: expected '为什么降级？模型超时或调用失败，系统用一句短话补位；不是 AI 的原话。对…' not to contain '一句短话'
+exit=1
+```
+
+**N2 · C-318，动作响应缺少共享解析。** `src/client/api.ts:53-60,120-123` 为既有响应在客户端内联声明 `{ version, events }` 并直接比较序号。`src/shared/api.ts:83-87` 只有动作请求 schema，`src/server/routes/games.ts:648-651` 返回可见事件。沿用 RFC-008 §2.2 与 API-1，建议集中定义共享响应 schema，在解释回执前检查版本、事件信封及有关载荷，不能确认时给出提示。补齐 `tests/client/api.test.ts:22-77` 样例的时间戳并覆盖格式错误。该路由响应一直缺少共享 schema，见 RFC-008 评审和 C-69。本次已从旧路由正常回包重验 C-315，异常序号只在人工构造的替身中出现，不阻塞真实路由的验收。
+
+P6 无文件改动，向 `ApiClient` 注入返回 HTTP 200 的本地替身。请求版本 8，返回版本 9，事件为本局本人公开 SELF_EXPOSE，只换序号。对照 `src/shared/schemas.ts:186-198` 的 `EventSchema.safeParse`，小数或字符串被客户端判成功。
+
+```text
+$ node --import tsx --input-type=module -
+{"seq":9,"shared":true,"client":true}
+{"seq":8.5,"shared":false,"client":true}
+{"seq":"9","shared":false,"client":true}
+exit=0
+```
+
+**N3 · STYLE-6。** 相对 `fd3c9f9`，`src/client/game-state.ts` 从 694 到 695 行，`src/server/orchestrator.ts` 从 1,925 到 1,927 行，`tests/e2e/game.spec.ts` 从 845 到 848 行。均已超 400 行。可分别提取投票回执、真人等待、投票浏览器场景。
+
+**既有边界。** P4 中重投投影含本人，界面按 `GameFooter.tsx:302-309` 与 RFC-035 §2 的排除本人规则只提供 4 号。沿用索引 §8.15 第 2 项的历史记录，`src/server/project/targets.ts:34-38` 与界面名单的差异仍在。本次未变更投自己是否合法的引擎规则。
+
+**未验证。** 未调用真实付费模型或配音，未测真机、系统读屏听感或各品牌浏览器最近两版。依 CR-021 §2 第 7 项、§5，真实模型话术只作人工观察。此轮只对提示词、脚本对局和浏览器可测行为作结论。没有因环境跳过必跑门禁。
+
+### 收尾
+
+全部命令结束后复查原件与副本，683 个跟踪文件摘要一致，普通状态均为空。用 `git status --porcelain --untracked-files=all --ignored` 两次比对 52,395 项，确认只有本轮安装的依赖、覆盖率、构建、对局诊断、浏览器及 101 个脚本对局产物。核对目录、HEAD、零占用进程与 675 个内部目录联接后，`git worktree remove` 退出 0。Windows 残留目录只含 `node_modules` 下的空目录与相同的内部联接。未跟随联接，核实文件数为 0 后整体移入回收站并查验原位置。路径和 Git 登记均已消失。写入评审前复核原仓库 HEAD、暂存区和文件摘要，未改实现。

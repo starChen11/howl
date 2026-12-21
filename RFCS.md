@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.294 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-21
+> 版本 v2.295 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-21
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Reviewed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -2146,10 +2146,23 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-316 | B3，放逐已等就绪后才收到播放上报。成功自曝并报播完后，编排器仍等约 15 秒并读一次旧票 | 阻塞。依 FR-15、F9、RUL-4、RUL-23 和 C-313，已失效回合及时结束，保留真失联时的 15 秒放行和狼队独立期限。补齐测试策略中语音上报晚到的顺序 |
 | C-317 | N1，026 AC-6 标为已有测试，移除降级可选字段或改写旧记录通用说明，指定的服务端与 schema 用例仍通过。无发言时展开说明与时间线不一致 | 非阻塞。按 026 §2、AC-6 与 TEST-1 补真实解析、旧事件通用说明及展开断言，区分替代发言与默认动作 |
 
+### 8.160 RFC-026 Round 5 独立评审（2026-12-21）
+
+待审 `155de14`。完整复核 11 项 AC，第四轮三项阻塞关闭，状态改为 `Reviewed`。实局、29 次单点变异与门禁记录见[第 5 轮评审](reviews/REVIEW-RFC-026.md#round-5----2026-12-21)。保留 §8.159 的原始记录和其他 RFC 状态。
+
+| 编号 | 核对结果 | 依据与处理 |
+|---|---|---|
+| C-314 | 已关闭。被自曝取消的旧票不再锁住次日选票，同日重投也能重新选择 | 按 F5、RUL-4、C-306 核对当前天亮及唱票之后的本人私票。P1、P4 与 M01 |
+| C-315 | 已关闭。确认时已入夜不再提交，HTTP 200 中的规则拒绝刷新后仍有中文提示 | 按 F9、UI-6、C-72 和 AC-3 实跑本人资格与真实响应。P1 与 M02 至 M04 |
+| C-316 | 已关闭。两种播报顺序下自曝后旧等待均在 50 ms 内退出，不读旧票，不覆盖下轮计时 | 按 RUL-4、20、23 与 C-313，保留失联放行、暂停续计与狼队并行期限。P2 与 M05 至 M08 |
+| C-317 | 仍开放，非阻塞。投票降级详情仍称使用短话，字段解析和旧事件解释测试不充分 | 按 026 AC-6 与 TEST-1，建议分别验证发言和默认动作。P3 与 M26 至 M28 |
+| C-318 | 非阻塞。既有动作响应缺少共享 schema，客户端新增的自曝判断会接受模拟回包中的小数或字符串序号。真实路由未见此类值 | 按 API-1 与 RFC-008 §2.2，建议在共享层定义并校验动作响应，回执无法核实时保留错误提示。沿用 C-69 的响应类型补强项，见 P6 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.295 | RFC-026 [Round 5](reviews/REVIEW-RFC-026.md#round-5----2026-12-21) 双向复核关闭 C-314 至 C-316，状态改为 `Reviewed`。C-317、C-318 非阻塞，见 §8.160 |
 | 2026-12-21 | v2.294 | RFC-026 按 §8.159 修复次日锁票、自曝被拒无提示和旧回合继续等待。已补真实路由、计时及浏览器验证，改为 `Implemented`，待独立评审 |
 | 2026-12-21 | v2.293 | RFC-026 [Round 4](reviews/REVIEW-RFC-026.md#round-4----2026-12-21) 发现次日旧票锁定、自曝被拒无提示和自曝成功后仍等旧回合三项阻塞，改为 `Changes requested`，见 §8.159 |
 | 2026-12-21 | v2.292 | RFC-026 按 D64 和 C-306 返工，普通放逐和重投在播报与结果都结束后按最新资格放行。依 C-313 保留狼队独立时限。AC-2、AC-3 增补回归，状态改为 `Implemented`，待独立评审 |
