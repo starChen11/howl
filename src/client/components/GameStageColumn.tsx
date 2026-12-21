@@ -4,7 +4,7 @@ import type { ApiClient, GameViewResponse } from '../api';
 import { LIVE_STREAM_LINE_ID, phaseHintOf } from '../app-helpers';
 import type { CharacterAssignment } from '../characters/roster';
 import type { buildBoard } from '../game-state';
-import { announcementsFrom, type Announcement } from '../voice';
+import type { useVoiceHandoff } from '../use-voice-handoff';
 import type { LiveStreamLine } from './GalgameStage';
 import { SpeechFeed, type SpeechLine } from './SpeechFeed';
 import { VoiceStage } from './VoiceStage';
@@ -29,12 +29,8 @@ export function GameStageColumn({
   thinkingSeat,
   liveStream = null,
   streamError,
-  voiceOn,
+  voice,
   autoAdvance,
-  voiceCurrent,
-  onVoiceActiveChange,
-  onVoiceCurrentChange,
-  onVoiceOnChange,
   onAutoAdvanceChange,
 }: {
   gameId: string;
@@ -50,16 +46,13 @@ export function GameStageColumn({
   thinkingSeat: number | null;
   liveStream?: LiveStreamLine | null;
   streamError: boolean;
-  voiceOn: boolean;
+  voice: ReturnType<typeof useVoiceHandoff>;
   autoAdvance: boolean;
-  voiceCurrent: Announcement | null;
-  onVoiceActiveChange: (active: boolean) => void;
-  onVoiceCurrentChange: (current: Announcement | null) => void;
-  onVoiceOnChange: (enabled: boolean) => void;
   onAutoAdvanceChange: (enabled: boolean) => void;
 }) {
   // AC-7：正在舞台播报（已提交或实时流式）的当前发言不在下方历史记录区重复渲染，
   // 播完/跳过后平滑入 Log；静音模式下由 SpeechFeed 直接呈现流式正文。
+  const { enabled: voiceOn, current: voiceCurrent } = voice;
   const stageHasLiveStream = voiceOn && voiceCurrent === null && liveStream !== null;
   const visibleLines =
     voiceCurrent !== null
@@ -81,7 +74,7 @@ export function GameStageColumn({
         <VoiceStage
           gameId={gameId}
           api={api}
-          announcements={announcementsFrom(display, display.self.seat)}
+          announcements={voice.announcements}
           phase={display.phase}
           phaseHint={phaseHintOf(display, board)}
           autoAdvance={autoAdvance}
@@ -90,15 +83,15 @@ export function GameStageColumn({
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
           selfExposedSeat={selfExposedSeat}
-          onMuteToggle={() => onVoiceOnChange(false)}
+          onMuteToggle={() => voice.setEnabled(false)}
           onAutoAdvanceToggle={() => onAutoAdvanceChange(!autoAdvance)}
-          onActiveChange={onVoiceActiveChange}
-          onCurrentChange={onVoiceCurrentChange}
+          onActiveChange={voice.onActiveChange}
+          onCurrentChange={voice.setCurrent}
         />
       ) : (
         <div className="voice-muted-bar" role="region" aria-label="语音已静音">
           <span className="voice-muted-bar__text">语音已静音 · 纯文字讨论流模式</span>
-          <button type="button" className="button" onClick={() => onVoiceOnChange(true)}>
+          <button type="button" className="button" onClick={() => voice.setEnabled(true)}>
             开启语音
           </button>
         </div>

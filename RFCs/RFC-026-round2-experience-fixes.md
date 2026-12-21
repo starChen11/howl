@@ -48,9 +48,11 @@
 
 ## 4. Implementation Notes
 
-### CR-030 · 待返工（2026-12-21）
+### CR-030 · 返工依据（2026-12-21）
 
-**Spec changed**。D64 更新 AC-2，区分服务端首帧提供候选与玩家接手后可提交。保留 CR-021 提前获得合法候选的目的，不恢复按席位串行等待。仅改变放逐与重投的界面约束，沿用现有语音和结果阻塞信号。跨阶段回看、异常回执见 RFC-035。下文为既往实现记录。
+D64 更新 AC-2，区分服务端首帧提供候选与玩家接手后可提交。保留 CR-021 提前获得合法候选的目的，不恢复按席位串行等待。跨阶段回看、异常回执见 RFC-035。本轮返工与计时验证见本节末尾。
+
+### CR-021 · 既往实现（2026-12-15）
 
 - 完成日期：2026-12-15；状态：`Implemented`（等待独立评审）。
 - 女巫自救：`NightAction.tsx` 在 `killTarget === selfSeat` 时隐藏解药按钮并显示「女巫不能自救」，毒药/不用药保留。
@@ -76,3 +78,80 @@
 - 增加 `defaultPendingForViewer` 路由级 helper 测试、ReplayPage DOM 测试（视角枚举、第 N 步）、buildTimeline 降级文案测试。
 - `refresh` 用 `errorAt` 保留新错误至少 3 秒后清掉旧错误，所有成功动作清 `error`；不再永久残留，也仍能看见服务端拒绝。
 - Round 2 复核后：自动推进改为轮询 `speechSynthesis.speaking`；路由级 GET 测试实际跑过 `buildApp` + 停在 DAY_VOTE 的 runGame；新增设置菜单默认值/关闭的同页测试；`autoAdvance=false` 的测试现在带第二条发言，能抓住 onend/watchdog 绕过开关的回归。
+
+### CR-030 · 放逐与重投交接（2026-12-21）
+
+**Files changed**　分支 `codex/rfc-026-day-vote-handoff`，从已同步三项裁决的 `fd3c9f95707c66b06079e46a65f167315efa7e41` 起核对。以下只列 RFC-026 的返工。
+
+- `src/client/App.tsx`、新增 `src/client/use-voice-handoff.ts`、`src/client/components/GameStageColumn.tsx`、`src/client/components/VoiceStage.tsx`。舞台与选票共享可播台词。首次挂载跳过历史，队列清空时记下已处理的末条序号。后续投影同时送来选票和新台词时，首帧就阻止操作，换句空隙维持阻塞。公告只从既有玩家投影提取。
+- `src/client/components/GameFooter.tsx`、`src/client/components/VoteInput.tsx`。用与真人回合上报相同的阻塞条件替换可提交选票，保留回执、自曝及夜间入口。按当前资格、存活名单和初投或重投重新核对。切轮清空选择，确认或弃权等提交完成再解锁。
+- `src/server/orchestrator.ts`。狼票和狼队重投在队友仍有语音时沿用原倒计时。客户端保留播放状态，单有语音时不报狼队操作被阻塞。服务端对两种狼票跳过额外的语音等待，保留真人操作放行检查与超时确认规则。等待后用已有的 `isStillTheirTurn` 再核对阶段和席位，路由已接收的旧操作不再等待失联。
+- `tests/server/day-vote-visibility.test.ts`、新增 `tests/server/wolf-vote-handoff.test.ts`、`tests/client/turn-status.test.tsx`、`tests/client/app.test.tsx`、`tests/client/playtest-ui.test.tsx`、`tests/e2e/game.spec.ts`、`tests/e2e/voice.spec.ts`。增加路由、换句、资格撤回、在途连按、键盘目标、手机快进和自曝回归。原两项读屏与重投测试补齐投票资格，先确认结果再验证旧断言。
+- `RFCS.md`、`TEST-STRATEGY.md`、`RFCs/RFC-026-round2-experience-fixes.md`。更新交付状态、用例落点与实测记录。
+
+2026-12-21 实施原计划时，发现持续播放 13 秒后，设为 3 秒的狼聊仍停在 3 秒。仅修正客户端后，狼票虽可选，上一句语音仍会让服务端等待。负责人已明确批准将狼队首投和重投的服务端等待一并纳入（C-313）。语音状态拆到单独的 Hook，避免父级等到子组件通知才知道有新台词。沿用已有服务端候选、动作、计时和角色可见性。无规则、依赖或接口变更。跨阶段回看、警下投票与网络异常时的票据核对由 RFC-035 处理。
+
+#### 验收与回归
+
+| AC | 实测路径与关键断言 |
+|---|---|
+| 1、10 | `tests/client/playtest-ui.test.tsx` 中女巫刀口为自己时无解药按钮，毒药与不用药仍在。`tests/client/shoot.test.tsx` 中猎人选中、取消均不提交，确认才开枪 |
+| 2（资格） | `day-vote-visibility.test.ts` 使用真实 GET 路由，下一位为 1 号时 3 号拿到全部其他存活席位及弃权，7 号重投拿到 2、4 号。7 号 POST 后再 GET 看到本人私有回执，已投、出局或非投票阶段没有投票资格 |
+| 2（交接） | `app.test.tsx` 留住两句语音。初投与重投首帧及换句时均无候选、确认、弃权或提前的 ready。快进、静音、语音失败可解除语音等待。两种关弹窗顺序均等最后一项解除。`playtest-ui.test.tsx` 核对改选、弃权、在途防重、回执、资格撤回与切轮重选 |
+| 2、3（整局） | `game.spec.ts` 用 Tab 和 Enter 验证选中不提交、确认发送所选座号。`voice.spec.ts` 让播报持续到放逐，360×720 下直接检查待播提示，下一条仍无票，快进后改选再确认，只有一次 VOTE 且返回本人 VOTE_CAST。另一局在同一等待点确认自曝，返回 SELF_EXPOSE、进入第 2 夜观战且无 VOTE。`shoot.test.tsx` 另验版本更新与失败提示。|
+| 2（独立计时） | `turn-status.test.tsx` 中狼聊、首投和重投持续播报时从 8 秒走到 7 秒，没有再次报 blocked。`wolf-vote-handoff.test.ts` 使用真实输入通道与可控时钟，两种狼票均等弹窗解除，第 5 秒仍有语音心跳，第 5,999 毫秒尚未投，第 6,000 毫秒按原规则弃权或投并列者。白天放逐仍等播放结束。`wolf-chat-room.test.ts` 验证超时确认暂选。`voice.spec.ts` 在 3 秒狼聊、3 秒狼票局只暂选不确认，播放中从轮询收到 1 号 WOLF_VOTE_CONFIRMED |
+| 4、5、6 | `tests/client/replay-i18n.test.tsx` 核对事件、身份、方向、日期及旧事件兜底，检查可展开降级说明。`tests/server/replay.test.ts` 核对原因及替代发言 |
+| 7、8 | `tests/server/llm/prompts.test.ts` 核对警徽流为验人计划、引用证据与减少套话。`tests/client/voice-stage.test.tsx` 对照自动推进和手动停留。`playtest-ui.test.tsx` 检查设置开关 |
+| 9 | `game.spec.ts` 分别延迟对局 GET 和 App 脚本，两次都能在加载完成前读到「正在发牌…」。首次失败的错误由 `playtest-ui.test.tsx` 验证 |
+| 11 | 下方为隔离工作树的命令及输出摘录。脚本 AI 与可控语音覆盖浏览器时序。没有调用真实付费模型与配音，未验证生成话术的自然度、真机或系统语音听感 |
+
+#### 复现与验证输出
+
+修复前，`pnpm exec vitest run --project client tests/client/app.test.tsx tests/client/playtest-ui.test.tsx -t "RFC-026" --maxWorkers=1` 得到 `10 failed | 3 passed | 12 skipped (25)`，包含先报 ready 后报 blocked 的错误次序。`pnpm test:e2e tests/e2e/voice.spec.ts --project=chromium --grep RFC-026` 在仍有待播时得到 `14 × locator resolved to 8 elements`。首次扩大定向范围时，两条旧用例假设结果未关也可投，按新规则补测关闭前后再重跑。
+
+新增计时回归在修正前得到 `3 failed | 3 skipped (6)`，错误上报顺序为 `['ready', 'blocked']`。仅修正客户端后，`tests/server/wolf-vote-handoff.test.ts` 中狼票首投和重投仍在等音频，`2 failed | 1 passed (3)`，输入读取次数为 0。浏览器暂选后 8 秒仍没有超时确认回执。修正这处等待后，浏览器回归曾有 5 项在等发言输入框时超过 45 秒，29 项通过。Chrome 使用系统语音时，路由在第 4.54 秒已接到不上警，第 4.63 秒语音结束，服务端仍等旧回合的信号，第 19.47 秒才继续，发言框第 48.05 秒出现。先听完再操作的对照局第 33.68 秒出现。用可控时钟重现选择已被路由接收，播完后 200 毫秒仍未退出旧回合的问题，随后补上放行前的核对。没有放宽测试超时或修改通用过场助手。
+
+补测资格时一度将单独缺少 `pending` 视为撤回。核对 C-306 和 RFC-035 §2 后，按存活、实际合法名单和本人回执判断。名单撤回清空目标，名单再次完整时即使没有轮次提示也能选。服务端路由仍须按 AC-2 同时下发 `pending` 和合法目标。旧回合等待和合法名单两项定向复现均由失败转为通过。最后一轮执行下列检查，均退出 0。
+
+Windows，Node v22.24.0，pnpm 10.33.0，依赖用 `pnpm install --offline --frozen-lockfile` 安装。验证进程使用 `HOWL_PYTHON=$env:APPDATA\uv\python\cpython-3.12.16-windows-x86_64-none\python.exe` 和 FFmpeg / FFprobe 9.0.2（本轮复核期间可在进程的 PATH 前加 `$env:TEMP\howl-026-av-9.0.2-b449`）。未改系统配置。
+
+```text
+$ pnpm exec vitest run --project client --project unit tests/server/wolf-vote-handoff.test.ts tests/client/playtest-ui.test.tsx -t "合法名单|失效回合" --maxWorkers=1
+ Test Files  2 passed (2)
+      Tests  2 passed | 13 skipped (15)
+$ pnpm exec vitest run --project unit tests/server/wolf-vote-handoff.test.ts --maxWorkers=1
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+$ pnpm exec vitest run --project unit tests/server/day-vote-visibility.test.ts tests/server/wolf-chat-room.test.ts tests/server/turn-gate.test.ts tests/server/voice-gate.test.ts tests/server/voice-wait-placement.test.ts tests/server/orchestrator-full.test.ts --maxWorkers=1
+ Test Files  6 passed (6)
+      Tests  29 passed (29)
+$ pnpm exec vitest run --project client tests/client/app.test.tsx tests/client/playtest-ui.test.tsx tests/client/turn-status.test.tsx tests/client/voice-stage.test.tsx tests/client/shoot.test.tsx tests/client/sheriff.test.tsx tests/client/galgame-stage.test.tsx tests/client/target-picker.test.tsx --maxWorkers=2
+ Test Files  8 passed (8)
+      Tests  103 passed (103)
+$ pnpm typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+$ pnpm lint
+> eslint .
+$ pnpm format:check
+Checking formatting...
+All matched files use Prettier code style!
+$ pnpm test
+ Test Files  150 passed (150)
+      Tests  1455 passed (1455)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+$ pnpm build
+vite v8.3.8 building client environment for production...
+✓ built in 211ms
+vite v8.3.8 building ssr environment for production...
+✓ built in 89ms
+$ pnpm test:perf
+  3 passed (3.8s)
+$ pnpm test:e2e
+  ok 28 [chromium] › tests\e2e\voice.spec.ts:180:1 › RFC-026 · 手机到投票时仍有发言，快进只放行，改选并确认才投一票 (10.6s)
+  ok 29 [chromium] › tests\e2e\voice.spec.ts:207:1 › RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有代投 (9.3s)
+  ok 30 [chromium] › tests\e2e\voice.spec.ts:225:1 › RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可以选刀口 (6.9s)
+  34 passed (8.2m)
+```
+
+上述 `pnpm test` 生成的覆盖率摘要为引擎行 1,125/1,165（96.56%），分支 884/996（88.75%）。另用生产构建在 Chrome、Firefox 和 WebKit 各跑一局种子 13，复用可控语音。到放逐时保持播报，分别检查 360×720、390×844 和 1366×768 的视口与祖先裁剪交集。三种浏览器的 360×720 立绘可见高度均为 98px，发声者、正文、四个控制键和等待文字均完整，快进前 0 个候选。快进后 8 个候选和两个操作按钮可见、中心可命中，无页面横滚。每局只在确认后收到一次 HTTP 200 及本人投给 3 号的回执。

@@ -38,7 +38,7 @@ import { latestKeyResult } from './key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
 import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
-import type { Announcement } from './voice';
+import { useVoiceHandoff } from './use-voice-handoff';
 
 export { currentNightWolfEvents };
 
@@ -74,10 +74,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [truth, setTruth] = useState(initialTruthState);
   const [truthData, setTruthData] = useState<TruthView | null>(null);
   const [highlight, setHighlight] = useState<number | null>(null);
-  const [voiceOn, setVoiceOn] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
-  const [voiceActive, setVoiceActive] = useState(false);
-  const [voiceCurrent, setVoiceCurrent] = useState<Announcement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileIdCardOpen, setMobileIdCardOpen] = useState(false);
 
@@ -90,6 +87,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     () => (view === null ? null : maskDeathsDuringElection(view.view)),
     [view],
   );
+  const voice = useVoiceHandoff(safeView);
+  const { active: voiceActive, enabled: voiceOn, blocksTurn: voiceBlocking } = voice;
   const theme = safeView !== null && safeView.phase.startsWith('NIGHT') ? 'night' : 'day';
   const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ gameId, theme, display: safeView, voiceOn });
   const submitWithSfx = useCallback(
@@ -120,6 +119,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             }
           : null));
   const blockingOpen = blockingKeyResult !== null && blockingKeyResult.seq > dismissedResultSeq;
+  const turnBlocked = blockingOpen || voiceBlocking;
 
   const deciding =
     view !== null &&
@@ -134,7 +134,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   useEffect(() => {
     if (!deciding) return;
-    const status = blockingOpen || voiceActive ? 'blocked' : 'ready';
+    const status = turnBlocked ? 'blocked' : 'ready';
     const report = (): void => {
       if (typeof api.turnStatus === 'function') void api.turnStatus(gameId, status);
     };
@@ -142,16 +142,16 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     if (status === 'ready') return;
     const timer = setInterval(report, 5_000);
     return () => clearInterval(timer);
-  }, [api, gameId, deciding, blockingOpen, voiceActive, view?.version]);
+  }, [api, gameId, deciding, turnBlocked, view?.version]);
 
   useEffect(() => {
-    if (deciding && (blockingOpen || voiceActive)) return;
+    if (deciding && turnBlocked) return;
     const timer = setInterval(
       () => setRemaining((value) => (value === null ? null : Math.max(0, value - 1))),
       1_000,
     );
     return () => clearInterval(timer);
-  }, [blockingOpen, voiceActive, deciding, setRemaining]);
+  }, [turnBlocked, deciding, setRemaining]);
 
   const board = useMemo(() => (safeView === null ? null : buildBoard(safeView)), [safeView]);
   const panelEntries = useMemo(
@@ -212,7 +212,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
 
   useEffect(() => {
     if (view === null) return;
-    if (voiceActive) {
+    if (voiceBlocking) {
       voiceResetPhase.current = view.view.phase;
       return;
     }
@@ -220,7 +220,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     const playerTurn = board !== null && board.speakingSeat === view.view.self.seat;
     if (playerTurn && view.timer !== null) setRemaining(view.timer.totalSeconds);
     voiceResetPhase.current = null;
-  }, [voiceActive, view, board, setRemaining, voiceResetPhase]);
+  }, [voiceBlocking, view, board, setRemaining, voiceResetPhase]);
 
   if (replay !== null && (view === null || board === null || view.view.phase === 'FINISHED')) {
     const resolvedPlayerSeat = view?.view.self.seat ?? replay.playerSeat;
@@ -326,12 +326,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
           streamError={stream.phase === 'error'}
-          voiceOn={voiceOn}
+          voice={voice}
           autoAdvance={autoAdvance}
-          voiceCurrent={voiceCurrent}
-          onVoiceActiveChange={setVoiceActive}
-          onVoiceCurrentChange={setVoiceCurrent}
-          onVoiceOnChange={setVoiceOn}
           onAutoAdvanceChange={setAutoAdvance}
         />
       </main>
@@ -346,6 +342,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         sheriffSeat={sheriffSeat ?? null}
         remaining={remaining}
         voiceActive={voiceActive}
+        turnBlocked={turnBlocked}
         truthEnabled={truth.enabled}
         onToggleTruth={() => void onToggleTruth()}
         wolfTarget={wolfTarget}
@@ -364,7 +361,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
             : '轮到你时可以说说你的怀疑；不认识的词可以在帮助里查。'
         }
         voiceOn={voiceOn}
-        onVoiceChange={setVoiceOn}
+        onVoiceChange={voice.setEnabled}
         autoAdvance={autoAdvance}
         onAutoAdvanceChange={setAutoAdvance}
         sfxOn={sfxOn}

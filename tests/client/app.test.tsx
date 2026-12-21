@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
@@ -76,20 +76,26 @@ describe('AC-15 · 身份卡与读屏区在整页里真的存在', () => {
   });
 
   it('重投阶段显示「平票重投」而不是原始枚举', async () => {
-    const { client } = fakeClient(view({ phase: 'DAY_VOTE_RUNOFF', legalTargets: [2] }));
+    const { client } = fakeClient(
+      view({ phase: 'DAY_VOTE_RUNOFF', pending: 'vote', legalTargets: [2] }),
+    );
     render(<App gameId="g" client={client} />);
 
-    await screen.findByRole('heading', { name: '你的身份' });
+    fireEvent.click(await screen.findByRole('button', { name: '知道了' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('平票重投'));
   });
 });
 
 describe('AC-13 · 重投只列并列者', () => {
   it('RUNOFF 时投票按钮只来自 legalTargets，且没有弃权', async () => {
-    const { client } = fakeClient(view({ phase: 'DAY_VOTE_RUNOFF', legalTargets: [2] }));
+    const { client } = fakeClient(
+      view({ phase: 'DAY_VOTE_RUNOFF', pending: 'vote', legalTargets: [2] }),
+    );
     render(<App gameId="g" client={client} />);
 
-    await screen.findByRole('heading', { name: '你的身份' });
+    const dismiss = await screen.findByRole('button', { name: '知道了' });
+    expect(screen.queryByRole('button', { name: '投 2 号' })).toBeNull();
+    fireEvent.click(dismiss);
     expect(screen.getByRole('button', { name: '投 2 号' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '投 3 号' })).toBeNull();
     expect(screen.queryByRole('button', { name: '弃权' })).toBeNull();
@@ -253,5 +259,98 @@ describe('RFC-021 · App 使用服务端权威倒计时', () => {
     const timer = await screen.findByRole('timer');
     expect(timer.textContent).toContain('90');
     expect(timer.textContent).not.toContain('60');
+  });
+});
+
+describe('RFC-026 · 发言转放逐的同一帧不能抢先交票', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function arriveAtVote(runoff: boolean, withResult = false) {
+    const utterances: SpeechSynthesisUtterance[] = [];
+    vi.stubGlobal('SpeechSynthesisUtterance', class {});
+    vi.stubGlobal('speechSynthesis', {
+      speaking: true,
+      getVoices: () => [],
+      speak: (utterance: SpeechSynthesisUtterance) => utterances.push(utterance),
+      cancel: vi.fn(),
+    });
+    let current = view({ pending: null, publicEvents: [] });
+    const turns: string[] = [];
+    const submit = vi.fn(async () => ({ ok: true }));
+    const client = {
+      game: async () => ({ version: current.publicEvents.length, view: current }),
+      turnStatus: async (_id: string, status: string) => turns.push(status),
+      openStream: () => () => undefined,
+      submit,
+    } as unknown as ApiClient;
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    const base = { gameId: 'g', ts: 0, visibleTo: 'public' as const };
+    current = view({
+      phase: runoff ? 'DAY_VOTE_RUNOFF' : 'DAY_VOTE',
+      pending: 'vote',
+      legalTargets: runoff ? [2, 3] : [2, 3, 'abstain'],
+      publicEvents: [
+        ...(withResult ? view().publicEvents : []),
+        { ...base, seq: 2, type: 'SPEECH', payload: { seat: 2, text: '先听我说。' } },
+        { ...base, seq: 3, type: 'SPEECH', payload: { seat: 3, text: '还有我。' } },
+      ],
+    });
+    await waitFor(() => expect(utterances).toHaveLength(1));
+    return { turns, submit, utterances };
+  }
+
+  function expectBlocked(turns: string[]) {
+    expect(turns).toContain('blocked');
+    expect(turns).not.toContain('ready');
+    expect(screen.queryAllByRole('button', { name: /^投 \d+ 号$/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /选择投票目标|确认投给|^弃权$/ })).toHaveLength(
+      0,
+    );
+  }
+
+  it.each([false, true])('先收到候选和两句发言，换句也不放行，重投=%s', async (runoff) => {
+    const { turns, submit, utterances } = await arriveAtVote(runoff);
+    expectBlocked(turns);
+    await act(() => utterances[0]?.onend?.(new Event('end') as SpeechSynthesisEvent));
+    await waitFor(() => expect(utterances).toHaveLength(2));
+    expectBlocked(turns);
+    await act(() => utterances[1]?.onend?.(new Event('end') as SpeechSynthesisEvent));
+    expect(await screen.findByRole('button', { name: '投 2 号' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '弃权' }) !== null).toBe(!runoff);
+    expect(turns.filter((entry) => entry === 'ready')).toHaveLength(1);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each(['快进本轮', '静音', '语音出错'])('%s 后直接选票，不代投', async (action) => {
+    const { turns, submit, utterances } = await arriveAtVote(false);
+    expectBlocked(turns);
+    if (action === '语音出错') {
+      await act(() => utterances[0]?.onerror?.(new Event('error') as SpeechSynthesisErrorEvent));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: action }));
+    }
+    expect(await screen.findByRole('button', { name: '弃权' })).toBeTruthy();
+    expect(turns.at(-1)).toBe('ready');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('结果与语音都结束才放行，先关弹窗=%s', async (closeFirst) => {
+    const { turns, submit, utterances } = await arriveAtVote(false, true);
+    const dismiss = () => fireEvent.click(screen.getByRole('button', { name: '知道了' }));
+    if (closeFirst) {
+      dismiss();
+      expectBlocked(turns);
+    }
+    await act(() => utterances[0]?.onend?.(new Event('end') as SpeechSynthesisEvent));
+    await waitFor(() => expect(utterances).toHaveLength(2));
+    await act(() => utterances[1]?.onend?.(new Event('end') as SpeechSynthesisEvent));
+    if (!closeFirst) {
+      expectBlocked(turns);
+      dismiss();
+    }
+    expect(await screen.findByRole('button', { name: '投 3 号' })).toBeTruthy();
+    expect(turns.at(-1)).toBe('ready');
+    expect(submit).not.toHaveBeenCalled();
   });
 });

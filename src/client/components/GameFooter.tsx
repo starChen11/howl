@@ -39,6 +39,7 @@ export interface GameFooterProps {
   sheriffSeat: number | null;
   remaining: number | null;
   voiceActive: boolean;
+  turnBlocked: boolean;
   truthEnabled: boolean;
   onToggleTruth: () => void;
   wolfTarget: number | null;
@@ -62,6 +63,7 @@ export function GameFooter({
   sheriffSeat,
   remaining,
   voiceActive,
+  turnBlocked,
   truthEnabled,
   onToggleTruth,
   wolfTarget,
@@ -96,7 +98,9 @@ export function GameFooter({
     ctx.pending === 'witch' ||
     ctx.wolfVoteOpen === true;
   const showVote =
-    display.self.alive && (ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF');
+    display.self.alive &&
+    (ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF') &&
+    (dayVote !== undefined || ctx.legalTargets.length > 0);
   const showSheriffSignup = ctx.phase === 'DAY_SHERIFF_SIGNUP' && display.self.alive;
   const showSheriffWithdraw = ctx.phase === 'DAY_SHERIFF_WITHDRAW';
   const showSheriffVote =
@@ -286,8 +290,15 @@ export function GameFooter({
         />
       ) : null}
       {showVote ? (
-        dayVote === undefined ? (
+        dayVote !== undefined ? (
+          <VoteReceipt target={dayVote.target} characters={characters} />
+        ) : turnBlocked ? (
+          <p className="input__hint" role="status">
+            {voiceActive ? '听完或快进后，就能投票' : '关闭结果提示后，就能投票'}
+          </p>
+        ) : (
           <VoteInput
+            key={`${ctx.day}:${ctx.phase}:${selfSeat}`}
             targets={ctx.legalTargets
               .filter(
                 (target) =>
@@ -296,14 +307,12 @@ export function GameFooter({
                   ctx.aliveSeats.includes(target),
               )
               .map((target) => Number(target))}
-            allowAbstain={ctx.phase === 'DAY_VOTE'}
+            allowAbstain={ctx.phase === 'DAY_VOTE' && ctx.legalTargets.includes('abstain')}
             characters={characters}
             onVote={(target) =>
-              void onSubmitAction({ type: 'VOTE', target: target < 0 ? 'abstain' : target })
+              onSubmitAction({ type: 'VOTE', target: target < 0 ? 'abstain' : target })
             }
           />
-        ) : (
-          <VoteReceipt target={dayVote.target} characters={characters} />
         )
       ) : null}
       {showExpose ? <SelfExposeButton onExpose={() => void onExpose()} /> : null}

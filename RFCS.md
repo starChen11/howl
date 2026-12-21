@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.291 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-21
+> 版本 v2.292 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-21
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Reviewed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Spec changed |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -2131,6 +2131,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-310 | 016 与 032 的首页零请求简写可能误读为确认之前无法查模型。早期建局说明未列显式 AI 模式 | 依 FR-46、55 和 F62，冷启动至点击「开始一局」前零接口及角色图，随后取模式，确认后才获取会话、建局并启动。036 §2.1 复用现有接口，禁止静默改成离线或重复建局 |
 | C-311 | 007 允许公开竞选并列者，022 将内部重投状态列为私有。025 的语音清单漏列竞选发言，出局默认观战与狼队查阅权限可能混淆 | 依 D35、F69、SEC-5，沿用公开的 `sheriff.runoff`，暗票只取本人本轮回执。补听含 `SHERIFF_SPEECH`。默认观战清掉队伍语音且不显示私聊，保留原有主动查阅权限。013 的基础公开面板按后续 022、024 保留公开竞选、警徽和遗言 |
 | C-312 | 测试总览与分节实际行数不同，017 和 025 有编号超出验收主项的历史回归 | 按各 RFC 正文验收主编号和测试表实际行重算。保留补充回归，附号并入对应主项，不增加产品条件。新计划区分旧证据与新断言 |
+| C-313 | 保持狼聊播报时，客户端把可操作的狼聊暂停。解除后狼票已可选，服务端仍在等语音。将普通真人交接的等待套到并行操作会延长狼队时限 | 依 D64、F69、UI-6 及 RUL-14、15、20、23，沿用 C-306 的并行边界。狼聊、狼队首投和重投只因阻塞弹窗等不可操作状态等待，单有队友语音不能停表。白天普通放逐和重投仍等播报结束。2026-12-21 负责人批准在 026 同步修复客户端上报与服务端等待，不改变时长、超时默认动作和语音心跳 |
 
 本次只同步规格。012、026、032 原最后一轮分别为 R9、R3、R3，返工后均需重新独立评审。其余已有 RFC 的联动说明不改变原验收与状态。新 RFC 冷读见 §9.2。
 
@@ -2138,6 +2139,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.292 | RFC-026 按 D64 和 C-306 返工，普通放逐和重投在播报与结果都结束后按最新资格放行。依 C-313 保留狼队独立时限。AC-2、AC-3 增补回归，状态改为 `Implemented`，待独立评审 |
 | 2026-12-21 | v2.291 | CR-030 三项接受，更新 012、026、032 的验收和状态，新增 035 至 037 及直接前置。同步冲突、测试与冷读记录（§8.158、§9.2） |
 | 2026-12-21 | v2.290 | Codex 流程接入，按既有裁决校准索引与三引擎验证入口（§8.157）。全部 Status 和直接前置保持不变 |
 | 2026-12-21 | v2.289 | RFC-028 Round 2 独立窄复核通过（Status → `Reviewed`）：复核 `3f49856..4f575cd`；B1（9 项探针全红）与 B2（3 项探针全红）双向验证全部 Closed；N1/N3/N4/N8 关闭，N2/N6 代码闭环，N5 部分采纳，N7 措辞微偏；22 项变异探针（19 RED / 3 GREEN）全部 SHA-256 还原且干净工作树复跑 `client` 36/36（305/305）、过滤 `unit` 110/110（1109/1109）、`meta/build` 6/6、`test:perf` 3/3（873ms）、Chromium E2E 5/5、`verify-skills`、`trace-check`（0 FAIL / 15 WARN）全绿；剩余轻微非阻塞 `N-R2-1` ~ `N-R2-3`；详见 §8.156 与 [`reviews/REVIEW-RFC-028.md`](reviews/REVIEW-RFC-028.md) Round 2 |

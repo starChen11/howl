@@ -74,7 +74,8 @@ export function VoiceStage({
   selfExposedSeat?: number | null;
   onMuteToggle?: () => void;
   onAutoAdvanceToggle?: () => void;
-  onActiveChange: (active: boolean) => void;
+  /** 清空时附上已处理的末条序号，卸载时不附序号。 */
+  onActiveChange: (active: boolean, through?: number) => void;
   onCurrentChange: (current: Announcement | null) => void;
 }) {
   const report = (status: 'playing' | 'played' | 'off', seq = 0): void => {
@@ -89,20 +90,14 @@ export function VoiceStage({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCache = useRef<VoiceAudioCache>(new Map());
   const blockedRef = useRef(false);
-  const seen = useRef(0);
-  const initialized = useRef(false);
+  // 首次挂载只记下已有历史。从下一批新台词开始播。
+  const seen = useRef(announcements.at(-1)?.seq ?? 0);
   const token = useRef(0);
   const autoAdvanceRef = useRef(autoAdvance);
   autoAdvanceRef.current = autoAdvance;
 
   useEffect(() => {
     const last = announcements.at(-1)?.seq ?? 0;
-    // 首次打开语音时不要回放整局历史，只从当前时刻之后开始。
-    if (!initialized.current) {
-      initialized.current = true;
-      seen.current = last;
-      return;
-    }
     const fresh = announcements.filter((item) => item.seq > seen.current);
     if (last > seen.current) seen.current = last;
     if (fresh.length > 0) setQueue((previous) => [...previous, ...fresh]);
@@ -123,7 +118,7 @@ export function VoiceStage({
     } else if (queue.length === 0) {
       // 注意：current===null 且 queue 非空只是「正在提升下一条」的中间 commit。
       // 这时不能先报 false，否则 App 会闪出输入区并提前发 turnStatus('ready')。
-      onActiveChange(false);
+      onActiveChange(false, seen.current);
       onCurrentChange(null);
     }
   }, [current, queue.length, onActiveChange, onCurrentChange]);

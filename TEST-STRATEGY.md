@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.63 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.291 · 最后更新 2026-12-21
+> 版本 v1.64 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.292 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.64 | RFC-026 补齐 AC-2 的候选、播报与投票交接回归，补测独立狼队时限和 AC-3 在补听时自曝进入夜晚的路径 |
 | 2026-12-21 | v1.63 | CR-030 增列 035 至 037 的 27 项计划和 M-7。修订 012、026、032 验收用例，按现行主编号与表格重算总览。新增用例均待实施 |
 | 2026-12-21 | v1.62 | RFC-028 Round 1 阻塞项（B1–B2）与非阻塞项（N1–N8）修复同步：拆出 `tests/client/voice-input-engine.test.ts`（4/4，补齐 M17/M21/递归静态锁），`tests/client/voice-input.test.tsx`（5/5）补齐 M10/M11/M12/M13/M22/M24/超字恢复/同 tick 多段续拼与 `stop()→abort()` 锁；同步 client 36/36（305/305）与 `test:perf` 882ms 实测结果；引用 `RFCS.md` v2.288 |
 | 2026-12-21 | v1.61 | RFC-028 实现完成回填：`## RFC-028` 10 条测试行全部改为 `existing`，指向 `tests/client/voice-input.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/a11y.test.tsx`、`tests/e2e/voice-input.spec.ts` 与既有安全/性能/E2E 回归（client 35/35 303 条、过滤 unit 110/110 1109 条、Chromium 26/26、Firefox 2/2）；引用 `RFCS.md` v2.286 |
@@ -850,11 +851,13 @@ pnpm test:e2e
 
 ## RFC-026: 第二轮体验报告后的修复
 
+> 2026-12-21 · AC-2 的并行操作回归（C-313）。在 `tests/client/turn-status.test.tsx` 和 `tests/e2e/voice.spec.ts` 持续播放队友语音，狼聊到期仍可选刀口。在 `tests/server/wolf-vote-handoff.test.ts` 保持语音心跳，用可控时钟验证狼票首投和重投仍等阻塞结果关闭，放行后按原截止点结算，白天投票仍等语音。若语音等待中本人已通过路由完成动作，不等旧回合的放行信号，不二次读取输入。沿用 `tests/server/wolf-chat-room.test.ts` 验证超时确认暂选目标。
+
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/playtest-ui.test.tsx`：女巫刀口是自己时无自救按钮、说明不能自救，毒药与不用药仍可用 | client | existing | Must |
-| 2 | 3、7 号在前席未投时从真实 GET 取得全部候选，验普通放逐和重投、已投、死亡与非投票期。让语音替身停在最后数条，测试首次绘制、换句空隙及结果叠加。关闭与听完两种顺序、快进、静音和失败后才可选。选中及快进零投票，连按确认仅一票且有回执，首投可单独弃权，重投无弃权，切轮和资格丢失清空过期目标 | server + component + e2e | existing `tests/server/day-vote-visibility.test.ts`，proposed 扩展该文件及 `tests/client/playtest-ui.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/e2e/voice.spec.ts`，复用 `tests/e2e/helpers.ts` | Must |
-| 3 | `tests/client/shoot.test.tsx`：自曝提交用确认前重新抓取的最新版本；被拒后刷新仍显示错误（完整 SELF_EXPOSE 走完白天的 e2e 未新增） | client | partially | Must |
+| 2 | 3、7 号在前席未投时从真实 GET 取得全部候选，验普通放逐和重投、已投、死亡与非投票期。让语音替身停在最后数条，测试首次绘制、换句空隙及结果叠加。关闭与听完两种顺序、快进、静音和失败后才可选。选中及快进零投票，连按确认仅一票且有回执，首投可单独弃权，重投无弃权，切轮和资格丢失清空过期目标 | server + component + e2e | existing `tests/server/day-vote-visibility.test.ts`、`tests/client/playtest-ui.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/e2e/voice.spec.ts`，复用 `tests/e2e/helpers.ts` | Must |
+| 3 | 自曝确认前重新抓取最新版本，被拒后刷新仍显示错误。放逐时保持语音积压，确认自曝后收到本人 SELF_EXPOSE、白天结束、进入夜间观战，未代投 | client + e2e | existing `tests/client/shoot.test.tsx`、`tests/e2e/voice.spec.ts` | Must |
 | 4 | `tests/client/replay-i18n.test.tsx`：视角无裸英文事件枚举，未知事件中文兜底 | client | existing | Should |
 | 5 | 同上：推理角色/方向为中文，「第 N 步」显示为天数/阶段 | client | existing | Should |
 | 6 | `tests/server/replay.test.ts` + `tests/client/replay-i18n.test.tsx`：DEGRADED 的 reason/phase/fallbackText 可选字段进入 schema，时间线展示白话原因和替代发言，可展开说明 | server + client | existing | Should |

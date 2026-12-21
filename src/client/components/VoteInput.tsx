@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import { CharacterAvatar } from './CharacterAvatar';
@@ -33,18 +33,22 @@ export function VoteInput({
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<number | null>(null);
+  const inFlight = useRef(false);
+  const validSelection = selected !== null && targets.includes(selected);
 
   useEffect(() => {
     if (selected !== null && !targets.includes(selected)) setSelected(null);
   }, [selected, targets]);
 
   const submit = async (target: number): Promise<void> => {
-    if (submitting !== null) return;
+    if (inFlight.current || (target === -1 ? !allowAbstain : !targets.includes(target))) return;
+    inFlight.current = true;
     setSubmitting(target);
     try {
       await onVote(target);
       setSelected(null);
     } finally {
+      inFlight.current = false;
       setSubmitting(null);
     }
   };
@@ -60,11 +64,11 @@ export function VoteInput({
         onSelect={setSelected}
         candidatePrefix="投"
         disabled={submitting !== null}
-        confirmDisabled={selected === null}
+        confirmDisabled={!validSelection}
         confirmLabel={
           submitting !== null && submitting > 0
             ? '提交中…'
-            : selected === null
+            : !validSelection
               ? '请先选择投票目标'
               : `确认投给 ${selected} 号`
         }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SpeechFeed } from '@client/components/SpeechFeed';
@@ -33,6 +33,136 @@ describe('CR-020 · 投票回执', () => {
       publicEvents: [{ seq: 30, type: 'VOTE_REVEALED', payload: {} }],
     } as unknown as ProjectedContext;
     expect(ownDayVote(nextRound)).toBeUndefined();
+  });
+});
+
+describe('RFC-026 · 普通放逐的选票只属于当前一轮', () => {
+  function table() {
+    const initial: ProjectedContext = {
+      self: { seat: 3, role: 'villager', alive: true, personaId: null },
+      day: 1,
+      phase: 'DAY_VOTE',
+      pending: 'vote',
+      aliveSeats: [1, 2, 3, 4],
+      deadSeats: [],
+      publicEvents: [],
+      privateEvents: [],
+      legalTargets: [1, 2, 4, 'abstain'],
+      knowledge: {
+        teammates: [],
+        checks: [],
+        potions: { heal: 'used', poison: 'used' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+    };
+    let current = initial;
+    let version = 1;
+    let respond = () => {};
+    const pending = new Promise<void>((resolve) => {
+      respond = resolve;
+    });
+    const submit = vi.fn(async () => {
+      await pending;
+      return { ok: true as const };
+    });
+    const client = {
+      game: async () => ({ version, view: current }),
+      openStream: () => () => undefined,
+      submit,
+    } as unknown as ApiClient;
+    render(<App gameId="g" client={client} />);
+    return {
+      respond,
+      submit,
+      update(patch: Partial<ProjectedContext>) {
+        current = { ...current, ...patch };
+        version++;
+      },
+    };
+  }
+
+  it.each([2, 'abstain'] as const)(
+    '改选后提交 %s，在途不可二次确认或弃权，回执来自本人票',
+    async (target) => {
+      const { respond, submit, update } = table();
+      fireEvent.click(await screen.findByRole('button', { name: '投 1 号' }));
+      fireEvent.click(screen.getByRole('button', { name: '投 2 号' }));
+      expect(submit).not.toHaveBeenCalled();
+      const confirm = screen.getByRole('button', { name: target === 2 ? '确认投给 2 号' : '弃权' });
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      expect(screen.queryByRole('region', { name: '投票回执' })).toBeNull();
+      const buttons = screen.getByRole('region', { name: '投票' }).querySelectorAll('button');
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) {
+        expect(button.disabled).toBe(true);
+        fireEvent.click(button);
+      }
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit).toHaveBeenCalledWith('g', {
+        expectedVersion: 1,
+        action: { type: 'VOTE', seat: 3, target, ts: expect.any(Number) },
+      });
+      update({
+        pending: null,
+        legalTargets: [],
+        privateEvents: [
+          {
+            seq: 2,
+            ts: 1,
+            gameId: 'g',
+            type: 'VOTE_CAST',
+            visibleTo: 'self:3',
+            payload: { seat: 3, target },
+          },
+        ],
+      });
+      respond();
+      const receipt = await screen.findByRole('region', { name: '投票回执' });
+      expect(receipt.textContent).toContain(target === 2 ? '投给 2 号' : '选择弃权');
+      expect(screen.queryByRole('region', { name: '投票' })).toBeNull();
+    },
+  );
+
+  it('合法名单独立于轮次提示，名单撤回后不能提交，重新获准后必须重选', async () => {
+    const { update, submit } = table();
+    fireEvent.click(await screen.findByRole('button', { name: '投 2 号' }));
+    update({ pending: null, legalTargets: [] });
+    await waitFor(() => expect(screen.queryByRole('region', { name: '投票' })).toBeNull());
+    // 本人未投，新的可见候选已经到达，不需要等到本人的串行轮次提示。
+    update({ legalTargets: [2, 4, 'abstain'] });
+    const candidate = await screen.findByRole('button', { name: '投 2 号' });
+    expect(screen.queryByRole('button', { name: '投 1 号' })).toBeNull();
+    expect(candidate.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('button', { name: '确认投给 2 号' })).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('首投切到重投即使同一个人仍是候选，也要重新选择，失效或出局时不能确认', async () => {
+    const { update, submit } = table();
+    fireEvent.click(await screen.findByRole('button', { name: '投 2 号' }));
+    expect(screen.getByRole('button', { name: '确认投给 2 号' })).toBeTruthy();
+    update({ phase: 'DAY_VOTE_RUNOFF', legalTargets: [2, 4] });
+    await waitFor(() => expect(screen.queryByRole('button', { name: '弃权' })).toBeNull());
+    const candidate = screen.getByRole('button', { name: '投 2 号' });
+    expect(candidate.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('button', { name: '确认投给 2 号' })).toBeNull();
+    fireEvent.click(candidate);
+    update({ aliveSeats: [1, 3, 4], deadSeats: [2] });
+    await waitFor(() => expect(screen.queryByRole('button', { name: '投 2 号' })).toBeNull());
+    expect(screen.queryByRole('button', { name: '确认投给 2 号' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '投 4 号' }));
+    update({
+      self: { seat: 3, role: 'villager', alive: false, personaId: null },
+      aliveSeats: [1, 4],
+      deadSeats: [2, 3],
+      pending: null,
+      legalTargets: [],
+    });
+    await waitFor(() => expect(screen.queryByRole('region', { name: '投票' })).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
   });
 });
 

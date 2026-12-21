@@ -388,7 +388,8 @@ test.describe('整局界面', () => {
     }
     expect(reachedConfirm, 'Tab 到不了投票确认按钮').toBe(true);
 
-    // 等**我们自己的** POST /actions 到账，而不是等 AI 的票型出现（评审 C-143）
+    // 核对本人选中的目标，不能仅凭其他动作返回 200 判定成功（评审 C-143）。
+    const target = Number((await voteButton.getAttribute('aria-label'))?.match(/\d+/)?.[0]);
     const submitted = page.waitForResponse(
       (response) =>
         response.url().includes('/actions') &&
@@ -397,7 +398,8 @@ test.describe('整局界面', () => {
       { timeout: 25_000 },
     );
     await page.keyboard.press('Enter');
-    await submitted;
+    const request = (await submitted).request();
+    expect(request.postDataJSON().action).toMatchObject({ type: 'VOTE', target });
   });
 
   test('键盘：Tab 能到发言区，Enter 能提交', async ({ page }) => {

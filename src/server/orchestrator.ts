@@ -1258,7 +1258,14 @@ async function playerAction(
   ctx: ProjectedContext,
   gameId: string,
 ): Promise<AgentDecision | null> {
-  await deps.voiceGate?.waitForPlayback();
+  // 狼票和队友播报并行。结果弹窗仍由下方的 TurnGate 拦住。
+  const wolfVote = phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF';
+  if (!wolfVote) await deps.voiceGate?.waitForPlayback();
+  // 播报期间路由可能已经收下动作。旧回合不再有 ready，不要等到失联才重读。
+  const timerRecord = await deps.registry.getGame(gameId);
+  if (timerRecord === undefined) return null;
+  const timerState = deps.registry.stateOf(timerRecord);
+  if (!isStillTheirTurn(phase, timerState, seat)) return null;
   const now = deps.now ?? Date.now;
   // 玩家可能在「不是自己行动」的瞬间通过路由确认/投票；如果此时编排层正阻塞在
   // 等输入上，会一直等到超时。这里同时轮询「是否已经轮不到我 / 相位是否已变」。
@@ -1269,19 +1276,17 @@ async function playerAction(
       if (settled) break;
       const latest = await deps.registry.getGame(gameId);
       if (latest === undefined) return { kind: 'stale', text: '' };
-      const latestState = deps.registry.stateOf(latest);
-      const actor = seatToSpeak(latestState) ?? nextActor(latestState);
-      if (latestState.phase !== phase || actor !== seat) return { kind: 'stale', text: '' };
+      if (!isStillTheirTurn(phase, deps.registry.stateOf(latest), seat)) {
+        return { kind: 'stale', text: '' };
+      }
     }
     return { kind: 'stale', text: '' };
   })();
 
   // 同步投票（放逐/警长）是全体共用一次截止时间；发言阶段则由 phaseTimer 按当前
   // 发言人重置。玩家轮到自己时，只能使用阶段/发言人剩余的时间，不能重新拿满。
-  const timerRecord = await deps.registry.getGame(gameId);
   let gateKey: string | null = null;
-  if (deps.turnGate !== undefined && timerRecord !== undefined) {
-    const timerState = deps.registry.stateOf(timerRecord);
+  if (deps.turnGate !== undefined) {
     gateKey = turnKey(phase, timerState.day, seat);
     await deps.turnGate.waitForReady(gateKey);
   }
@@ -1359,12 +1364,9 @@ async function playerAction(
     };
   }
 
-  if (phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF' || phase === 'NIGHT_SEER') {
-    // 狼队投票 10 秒超时：普通轮按弃权；重投不能弃权，自动投第一个并列者。
-    if (
-      (phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF') &&
-      (input.kind === 'timeout' || input.kind === 'skip')
-    ) {
+  if (wolfVote || phase === 'NIGHT_SEER') {
+    // 无暂选时，首投超时按弃权，重投自动投第一个并列者。
+    if (wolfVote && (input.kind === 'timeout' || input.kind === 'skip')) {
       // 等输入时的 `ctx` 是进入等待前的快照：玩家可能在等待开始后才经路由提交
       // WOLF_VOTE（确认后才会唤醒等待）。这里必须重读最新状态，才能自动确认
       // 当前选择，而不是用旧快照把它覆盖成弃权（P-TIMEOUT / RUL-15）。
@@ -1391,11 +1393,7 @@ async function playerAction(
         },
       };
     }
-    if (
-      (phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF') &&
-      input.kind === 'speak' &&
-      Number.isInteger(Number(input.text.trim()))
-    ) {
+    if (wolfVote && input.kind === 'speak' && Number.isInteger(Number(input.text.trim()))) {
       return {
         action: {
           type: 'WOLF_VOTE',
@@ -1409,7 +1407,7 @@ async function playerAction(
     const target = nightTarget();
     if (target === undefined) return { action: undefined };
 
-    if (phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF') {
+    if (wolfVote) {
       return {
         action: { type: 'WOLF_VOTE', ts: now(), seat: seat as never, target: target as never },
       };

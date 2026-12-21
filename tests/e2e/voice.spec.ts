@@ -1,16 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { startFromHome, waitForMyTurn } from './helpers';
 
-/**
- * RFC-025 AC10：Galgame 语音队列可推进，且播放期间不露出真人输入区。
- * 用真实 Chrome 的 speechSynthesis；未启用云端 TTS。
- */
-test('语音队列显示时输入区隐藏，点击推进后可回到真人输入', async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.addInitScript(() => {
+/** 让浏览器语音的完成时机由测试控制，避免依赖宿主系统语音包。 */
+async function installSpeech(page: Page, startAuto: boolean) {
+  await page.addInitScript((initialAuto) => {
     let speaking = false;
-    let auto = false;
+    let auto = initialAuto;
     let last: { onend?: (() => void) | null } | null = null;
     let count = 0;
     class FakeUtterance {
@@ -51,6 +47,12 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
         auto = true;
       },
     });
+    Object.defineProperty(window, '__holdVoice', {
+      configurable: true,
+      value: () => {
+        auto = false;
+      },
+    });
     Object.defineProperty(window, '__finishVoice', {
       configurable: true,
       value: () => {
@@ -58,7 +60,12 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
         last?.onend?.();
       },
     });
-  });
+  }, startAuto);
+}
+
+test('语音队列显示时输入区隐藏，点击推进后可回到真人输入', async ({ page }) => {
+  test.setTimeout(120_000);
+  await installSpeech(page, false);
   await page.goto('/?home=1&seed=13');
   await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
@@ -134,4 +141,121 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   }
   expect(gateLeak).toBe(false);
   await expect(page.getByLabel('你的发言')).toBeVisible();
+});
+
+async function reachVoteWithSpeech(page: Page) {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 360, height: 720 });
+  await installSpeech(page, true);
+  await page.goto('/?home=1&seed=13');
+  await startFromHome(page);
+  await waitForMyTurn(page);
+  await page.evaluate(() => (window as unknown as { __holdVoice: () => void }).__holdVoice());
+  const votes: number[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/actions')) return;
+    const body = request.postDataJSON() as { action: { type: string; target: number } };
+    if (body.action.type === 'VOTE') votes.push(body.action.target);
+  });
+  const box = page.getByLabel('你的发言');
+  await box.fill('等最后几位说完我再投。');
+  await box.press('Enter');
+  await expect(page.locator('header.status').getByText('投票', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // 不调用清队列或滚屏的辅助函数。必须先观察投票期还有台词的自然落点。
+  const stage = page.getByRole('region', { name: '当前发言' });
+  await expect(stage).toBeVisible();
+  await expect(stage).toContainText(/还有 [1-9]\d* 条/);
+  const candidates = page.getByRole('button', { name: /^投 \d+ 号$/ });
+  await expect(candidates).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '弃权' })).toHaveCount(0);
+  const skip = stage.getByRole('button', { name: '快进本轮' });
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText('听完或快进后，就能投票')).toBeVisible();
+  return { stage, candidates, skip, votes };
+}
+
+test('RFC-026 · 手机到投票时仍有发言，快进只放行，改选并确认才投一票', async ({ page }) => {
+  const { stage, candidates, skip, votes } = await reachVoteWithSpeech(page);
+  await stage.getByRole('button', { name: '下一条' }).click();
+  await expect(candidates).toHaveCount(0);
+  await skip.click();
+  await expect(stage).toHaveCount(0);
+  await expect(candidates.first()).toBeEnabled();
+  await candidates.first().click();
+  await candidates.nth(1).click();
+  const choice = Number((await candidates.nth(1).getAttribute('aria-label'))?.match(/\d+/)?.[0]);
+  const confirm = page.getByRole('button', { name: `确认投给 ${choice} 号` });
+  await expect(confirm).toBeEnabled();
+  expect(votes).toEqual([]);
+  const response = page.waitForResponse(
+    (res) => res.url().endsWith('/actions') && res.request().method() === 'POST',
+  );
+  await confirm.click();
+  const result = await response;
+  expect(result.status()).toBe(200);
+  const body = (await result.json()) as { events: { type: string; payload: unknown }[] };
+  expect(body.events).toContainEqual(
+    expect.objectContaining({ type: 'VOTE_CAST', payload: { seat: 1, target: choice } }),
+  );
+  await expect(page.getByRole('region', { name: '投票' })).toHaveCount(0);
+  expect(votes).toEqual([choice]);
+});
+
+test('RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有代投', async ({ page }) => {
+  const { votes } = await reachVoteWithSpeech(page);
+  await page.getByRole('button', { name: /自曝身份/ }).click();
+  const submitted = page.waitForResponse(
+    (res) => res.url().endsWith('/actions') && res.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: '确认自曝' }).click();
+  const result = await submitted;
+  expect(result.status()).toBe(200);
+  expect((await result.json()).events).toContainEqual(
+    expect.objectContaining({ type: 'SELF_EXPOSE', payload: { seat: 1 } }),
+  );
+  await expect(page.locator('header.status')).toContainText('第 2 夜');
+  await expect(page.getByText(/你已出局，正在观战/)).toBeVisible();
+  await expect(page.getByRole('region', { name: '投票' })).toHaveCount(0);
+  expect(votes).toEqual([]);
+});
+
+test('RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可以选刀口', async ({ page }) => {
+  await installSpeech(page, false);
+  await page.goto('/?home=1&seed=13');
+  await startFromHome(page);
+  await page.getByRole('button', { name: '知道了' }).click();
+  const stage = page.getByRole('region', { name: '当前发言' });
+  await expect(stage).toContainText('狼队讨论');
+  // e2e 狼聊与狼票各 3 秒。若错误上报 blocked，狼聊将一直停在整轮时长。
+  const target = page.getByRole('button', { name: /^选 \d+ 号$/ }).first();
+  await expect(target).toBeEnabled({ timeout: 8_000 });
+  await expect(stage).toContainText('狼队讨论');
+  const selected = page.waitForResponse(
+    (res) => res.request().method() === 'POST' && res.url().endsWith('/actions'),
+  );
+  await target.click();
+  const response = await selected;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON().action).toMatchObject({
+    type: 'WOLF_VOTE',
+    confirmed: false,
+  });
+  await expect(page.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
+  // 不手动确认。等页面自己的轮询带回服务器在截止点确认的那一票。
+  const gameUrl = response.url().slice(0, -'/actions'.length);
+  await page.waitForResponse(
+    async (res) => {
+      if (res.url() !== gameUrl || res.request().method() !== 'GET') return false;
+      const { view } = await res.json();
+      return view.privateEvents.some(
+        (event: { type: string; payload: { seat?: number } }) =>
+          event.type === 'WOLF_VOTE_CONFIRMED' && event.payload.seat === 1,
+      );
+    },
+    { timeout: 8_000 },
+  );
+  await expect(stage).toContainText('狼队讨论');
 });

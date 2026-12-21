@@ -50,11 +50,14 @@ function view(partial: Partial<ProjectedContext> = {}): ProjectedContext {
   } as ProjectedContext;
 }
 
-function fakeClient(initial: ProjectedContext) {
+function fakeClient(
+  initial: ProjectedContext,
+  timer?: { totalSeconds: number; remainingSeconds: number },
+) {
   let current = initial;
   const turnCalls: string[] = [];
   const client = {
-    game: async () => ({ version: 10, view: current }),
+    game: async () => ({ version: 10, view: current, timer }),
     openStream: () => () => undefined,
     draft: async () => undefined,
     submit: async () => ({ ok: true as const }),
@@ -105,6 +108,50 @@ function installSpeech() {
 }
 
 describe('AC-19 · App 的 TurnGate 接线', () => {
+  it.each(['chat', 'wolf-vote', 'wolf-runoff'] as const)(
+    'RFC-026 · 狼队 %s 已经放行，队友播报不能把操作和计时再次暂停',
+    async (pending) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        installSpeech();
+        const initial = view({
+          phase: 'NIGHT',
+          self: { seat: 1, role: 'wolf', alive: true, personaId: null },
+          pending,
+          publicEvents: [],
+          wolfVoteOpen: pending !== 'chat',
+        });
+        const { client, turnCalls, setView } = fakeClient(initial, {
+          totalSeconds: 20,
+          remainingSeconds: 8,
+        });
+        render(<App gameId="g" client={client} />);
+        await waitFor(() => expect(turnCalls).toEqual(['ready']));
+        setView({
+          ...initial,
+          privateEvents: [
+            {
+              gameId: 'g',
+              seq: 11,
+              ts: 0,
+              type: 'WOLF_CHAT_POSTED',
+              visibleTo: 'wolves',
+              payload: { seat: 2, text: '再看一下 3 号。', round: 'night-chat' },
+            },
+          ],
+        });
+        await screen.findByRole('region', { name: '当前发言' });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+        expect(turnCalls).not.toContain('blocked');
+        expect(screen.getByRole('timer').textContent).toContain('7 秒');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('关键结果弹窗还开着时上报 blocked，关闭后上报 ready', async () => {
     const user = userEvent.setup();
     const { client, turnCalls } = fakeClient(view());
