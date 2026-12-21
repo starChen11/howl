@@ -115,9 +115,15 @@ Get-Content logs/games/<gameId>.jsonl -Tail 20
 
 新任务开新会话，按 [AGENTS.md](AGENTS.md) 和 [开发流程](docs/process/WORKFLOW.md) 从仓库恢复上下文。项目配置关闭 Codex 记忆，不会清除已打开的对话。独立评审还要求隔离对话与探针副本，详见[评审说明](docs/process/SUBAGENT-REVIEW.md)。
 
-完成一项可独立验收的改进并通过必要检查后，主会话会[自动提交并推送到工作分支](docs/process/WORKFLOW.md#7-分支与提交)，回报分支和提交号。讨论、草稿和纯排版不会触发。想保留未提交的改动就说“先不提交”，想留在本机就说“只本地提交”。合并到主分支另行决定。
+一项实质改进验证通过后，Codex 会[提交并同步工作分支](docs/process/WORKFLOW.md#7-分支与提交)。任务完成并通过独立评审后，主会话会自动合入远端默认分支 `main`，核实结果，再收回本次临时分支。讨论、草稿和纯排版不会触发。可以随时说明“先不提交”“只本地提交”“先别合并”或“保留分支”。
 
 若技能菜单没有列出入口，直接让 Codex 读取 `AGENTS.md` 并按路径执行对应技能。Codex、Antigravity 和 DSH 共用 [21 个固化技能](docs/process/SKILLS.lock.json)。运行时差异见[技能治理](docs/process/WORKFLOW.md#9-技能治理)。
+
+### 换电脑接手
+
+新电脑正常克隆仓库即可取得已合并的流程、技能和 Codex 配置。已有副本先运行 `git status --short --branch`，确认工作区干净且没有未同步的本地提交，再依次执行 `git switch main` 和 `git pull --ff-only origin main`。如有改动或分叉，先保留现状，别重置覆盖。想继续尚未合并的任务，使用交付记录中的工作分支。
+
+同步后，运行 `node scripts/verify-skills.mjs` 并在信任的仓库根目录新建 Codex 会话。项目配置随 Git 同步。账号登录、项目信任、推理档位和本机工具仍由每台电脑分别管理。
 
 ### 开发与测试环境
 
