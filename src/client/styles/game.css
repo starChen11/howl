@@ -110,6 +110,9 @@
 
 .seat--dead .seat__button {
   color: var(--muted);
+}
+
+.seat--dead .seat__nick {
   text-decoration: line-through;
 }
 

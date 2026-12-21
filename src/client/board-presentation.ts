@@ -9,8 +9,8 @@ export function seatStatus(seat: PresentedSeat): string {
     const state = seat.cue === 'playing' ? '播报中' : '待接手';
     return seat.alive ? state : state + ' · 已出局';
   }
-  if (seat.speaking) return seat.alive ? '正在发言' : '发表遗言';
-  if (seat.hasSpoken) return '已发言';
+  if (seat.speaking) return seat.alive ? '正在发言' : '发表遗言 · 已出局';
+  if (seat.hasSpoken) return seat.alive ? '已发言' : '已发言 · 已出局';
   return seat.alive ? '未发言' : '已出局';
 }
 

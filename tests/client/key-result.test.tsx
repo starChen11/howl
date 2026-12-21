@@ -183,9 +183,12 @@ describe('关键结果弹窗', () => {
       ctx = { ...ctx, publicEvents: [BANISHED] };
       const alert = await screen.findByRole('alertdialog');
       expect(alert.contains(document.activeElement)).toBe(true);
-      await user.keyboard('{Escape}');
+      await user.keyboard('{Escape>}');
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(screen.getByRole('dialog', { name })).toBe(under);
+      expect(fireEvent.keyDown(origin, { key: 'Escape', repeat: true })).toBe(false);
+      expect(screen.getByRole('dialog', { name })).toBe(under);
+      await user.keyboard('{/Escape}');
       expect(document.activeElement).toBe(origin);
       await user.keyboard('{Escape}');
       expect(screen.queryByRole('dialog')).toBeNull();

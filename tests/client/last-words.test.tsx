@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -131,6 +131,22 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     expect(submitted).toEqual([]);
   });
 
+  it('确认后的长按不跳过遗言，松开再按仍能主动跳过一次', async () => {
+    const user = userEvent.setup();
+    const { client, submitted } = fakeClient(view());
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Enter>}');
+    const input = screen.getByRole('textbox', { name: '遗言' });
+    expect(document.activeElement).toBe(input);
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+    await user.keyboard('{/Enter}');
+    expect(submitted).toEqual([]);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject({ type: 'SPEECH_SKIP', seat: 1 });
+  });
+
   it('死者轮到自己时显示「遗言」输入框，提交 SPEECH', async () => {
     const user = userEvent.setup();
     const { submitted } = await renderApp(view());
@@ -165,7 +181,7 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     await user.click(screen.getByRole('tab', { name: '席位' }));
 
     expect(screen.getAllByText('遗言').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('1 号：发表遗言（你）')).toBeTruthy();
+    expect(screen.getByLabelText('1 号：发表遗言 · 已出局（你）')).toBeTruthy();
   });
 
   it('两名死者依序发言后：已说完者显示「已发言」，当前者仍是「发表遗言」', async () => {
@@ -176,15 +192,21 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     };
 
     await renderApp(twoSpeakersView([1]));
+    expect(
+      document.querySelector('.seat-card[data-seat="1"] .seat-card__status')?.textContent,
+    ).toContain('已发言 · 已出局');
+    expect(
+      document.querySelector('.seat-card[data-seat="7"] .seat-card__status')?.textContent,
+    ).toContain('发表遗言 · 已出局');
     await openSeats();
-    expect(screen.getByLabelText('1 号：已发言（你）')).toBeTruthy();
-    expect(screen.getByLabelText('7 号：发表遗言')).toBeTruthy();
+    expect(screen.getByLabelText('1 号：已发言 · 已出局（你）')).toBeTruthy();
+    expect(screen.getByLabelText('7 号：发表遗言 · 已出局')).toBeTruthy();
 
     cleanup();
     await renderApp(twoSpeakersView([1, 7]));
     await openSeats();
-    expect(screen.getByLabelText('1 号：已发言（你）')).toBeTruthy();
-    expect(screen.getByLabelText('7 号：已发言')).toBeTruthy();
+    expect(screen.getByLabelText('1 号：已发言 · 已出局（你）')).toBeTruthy();
+    expect(screen.getByLabelText('7 号：已发言 · 已出局')).toBeTruthy();
   });
 
   it('发言流与事件面板都能看到遗言', async () => {

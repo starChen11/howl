@@ -45,10 +45,7 @@ export function SeatRoster({
         {seats.map((seat) => {
           const character = characterForSeat(characters, seat.seat);
           const thinking = thinkingSeat === seat.seat && seat.alive && !seat.cue;
-          const status =
-            !seat.alive && seat.hasSpoken && !seat.cue && !seat.speaking
-              ? '已发言 · 已出局'
-              : seatStatus(seat);
+          const status = seatStatus(seat);
 
           const tags = [
             seat.sheriff === true ? '警长 · 1.5 票' : null,

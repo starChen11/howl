@@ -170,6 +170,7 @@ describe('AC-16 · 一局能从开局跑到 FINISHED', () => {
 
     const final = await registry.getGame(gameId);
     expect(final?.status).toBe('finished');
+    expect(final?.events.filter((event) => event.type === 'REJECTED')).toEqual([]);
     const seqs = final?.events.map((event) => event.seq) ?? [];
     expect(seqs).toEqual(seqs.map((_value, index) => index + 1));
   });

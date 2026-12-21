@@ -532,3 +532,61 @@ D64、D65 和 C-307、C-308。产品负责人批准在 RFC-026 通过复核后�
 - 工作分支 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm build` 均通过。客户端和服务端构建分别为 245 和 114 毫秒。`pnpm test` 的 161 文件 1,558 项、9 文件 70 项分别用时 65.69 和 88.38 秒。引擎行覆盖 1125 / 1165，分支覆盖 884 / 996。`pnpm test:perf` 三项通过（4.0 秒）。
 - `pnpm test:e2e` 的 Chromium、Firefox、WebKit 共 35 项通过（4.1 分钟）。按浏览器、文件、标题和顺序比对保留 34 项，新增 1 项。加速准备的原八条路径合计 60.3 秒。未运行付费模型、实体手机或系统读屏器。
 - 登记后复跑格式、`git diff --cached --check`、`node scripts/verify-skills.mjs`（21 项）均通过。`node scripts/trace-check.mjs .` 为 0 失败、16 警告（原有 15 条及 RFC-037 待评审）。012 已有历史报告，仍需对本轮实现独立评审。
+
+### 8.27 第十轮返工（2026-12-21，Windows）
+
+分支 `codex/rfc-012-stage-and-focus`。产品负责人批准先确认同批公开结果，再播入夜，修复按住按键时的误操作和菜单里缺少的出局状态。适用 C-324 至 C-328，沿用 C-307、§2.3、§2.8 与 F26。只调整客户端及测试、证据。引擎、对局时限和本人可见范围不变。
+
+| 验收 | 修复与验证 |
+|---|---|
+| 1、6、7、14、24 | `seatStatus` 在主桌和菜单共用，文字及可访问名称同时表达「已发言 · 已出局」或「发表遗言 · 已出局」。菜单仅给出局昵称画删除线。重跑竞选保密、轮次和发声者。实测 360×720、1024×720、1280×800 的 2、9 号，文字两端均能命中。 |
+| 4、5、11 | 发言、遗言输入值初始均为空且引用独立提示。保留按键、语音和引导。按 C-328 将语音舞台的键盘证据指向实际组件，浏览器另验发言框。 |
+| 17、27 | 主循环原有连续序号断言外，检查整局没有拒绝记录。在实时时钟用例外加 2999 / 3000 毫秒宽限边界。 |
+| 19、25、26 | 键盘保护持续到松开，对话框消失后仍拦同键的自动重复。原有短按、正反 Tab、还焦点、菜单和真相视图继续覆盖。种子 2 的首夜遗言中连续两次 Shift+Tab，再按住回车。修复前多一次 SPEECH_SKIP，修复后无请求，手动发言仅一次再开枪。组件另验松开后新按键可跳过一次。 |
+| 25 | 只读脱敏后的公开流。初次打开从最近一组相连结果开始，之后按已确认的序号推进。将同批事实分行，同一动作连带的死亡按死因与座号归并，保留其他死讯。入夜单独计时。前一层未关不启动倒计时，层间不报 ready。相同序号重绘不重置两秒，危险结果等九秒仍显示。 |
+| 2、3、8 至 10、12、13、15、16、18、20 至 23、28、29 | 沿用 §8.26 各项路径。全量复跑术语、引导、布局命中、焦点和提示、服务器计时、播放与狼队及警长规则、实时和已提交降级、27 阶段 / 18 类动作 / 39 类事件的既有断言，未改业务契约。 |
+
+先复现 B1 至 B3。新增组件与整合检查首跑 10 项失败，29 项通过。真实投影来自种子 13 的两局。9 号猎人开枪带走 2 号（#87、88）后有 #89 入夜。1 号在退水期自曝，3 号观察到 #41 至 #46 包含自曝、死亡、竞选中止、转场、天亮和入夜。旧版两局都只显示「天黑请闭眼」。现核对先显示需要确认的结果，确认后才显示第 2 夜，按住 Escape 不关下一层，后续轮询不再弹出。补抓 360×640 和 1280×800 的实际画面，修正删除线和两条公告未分行的问题。
+
+隔离副本逐文件核对 721 个文件。分别破坏长按拦截、结果优先级、独立死亡、后续入夜、就绪报告、两个席位状态、两秒计时（M09、M15）、危险结果、三秒宽限、输入初值、首次接入范围，另在构建产物中撤下长按保护、恢复贯穿删除线，15 次均触发预期失败。每次校验字节恢复。恢复前的干净基线和恢复后均通过定向 208 项，恢复后两条浏览器路径再次通过（17.9 秒）。
+
+全量首跑 35 过、2 失败。Firefox 和 WebKit 原脚本在确认投票后直接开菜单，弹窗显示「3 号被放逐」时背景菜单不可点，原 60 秒用尽。按已批准的同批公告回归，在原三引擎路径上明确等待放逐文字，点「知道了」并处理入夜提示，再执行原菜单及本人票型检查。保留原生播报准备、原断言和原超时。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/App.tsx`、`src/client/board-presentation.ts`、`src/client/components/ResultModal.tsx`、`src/client/components/SeatRoster.tsx`、`src/client/key-result.ts`、`src/client/styles/game.css`、`src/client/styles/overlays.css`、`src/client/use-key-result.ts`
+- `tests/client/key-result.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/client/settlement.test.tsx`
+- `tests/e2e/browsers.spec.ts`、`tests/e2e/game.spec.ts`、`tests/e2e/result-batches.spec.ts`
+- `tests/server/game-loop.test.ts`、`tests/server/visible-results.test.ts`
+- `tests/fixtures/result-batches.ts`
+- `RFCS.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-012.md`
+
+#### VERIFICATION
+
+首轮 `pnpm test` 的单元和组件 1593 项通过。随后 meta 在命令测试中再次运行单元时，`tests/server/selfplay.test.ts` C-186 连跑 30 局超出 5000 毫秒，导致 meta 69 过、1 失败。相同文件树、相同限制下先单独复现再完整重跑，均通过。未调超时、重试策略或删减覆盖。以下为实际重跑与本轮其余检查的输出摘录。
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm exec vitest run tests/server/selfplay.test.ts -t C-186
+  Tests  1 passed | 18 skipped (19)
+pnpm test
+ Test Files  165 passed (165)
+      Tests  1593 passed (1593)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 187ms
+✓ built in 84ms
+pnpm test:e2e tests/e2e/browsers.spec.ts   6 passed (2.0m)
+pnpm test:perf   3 passed (3.6s)
+pnpm test:e2e   37 passed (4.9m)
+  ok 22 [chromium] › tests\e2e\game.spec.ts:332:3 › 猎人出局（回归：曾经卡死） › 玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续 (3.6s)
+  ok 26 [chromium] › tests\e2e\result-batches.spec.ts:5:1 › 同批公开结果先确认开枪或自曝再入夜，长按不能顺带关闭下一层 (7.0s)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+Chrome、Firefox 和 WebKit 保留提速前 34 个项目及用例的相对顺序，叠加手机状态、释放局复盘、本轮同批结果共三项。八项加速用例合计 76.9 秒。未调用付费模型，未做实体手机、macOS VoiceOver 或真人听感验证。

@@ -39,7 +39,14 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   await voteButton.click();
   await page.getByRole('button', { name: /^确认投给 \d+ 号$/ }).click();
 
-  // 这一票真的进了票型（公开事件面板），而不是等按钮消失靠时序碰运气
+  // 本局放逐后紧接入夜。等公告出现再确认，不能抢在弹窗前点到背景菜单。
+  const result = page.getByRole('alertdialog');
+  await expect(result).toContainText(/\d+ 号被放逐/, { timeout: 30_000 });
+  await result.getByRole('button', { name: '知道了' }).click();
+  await dismissResultModal(page);
+  await expect(result).toHaveCount(0);
+
+  // 从公开事件面板核对本人的票。
   await page.getByRole('button', { name: /菜单/ }).click();
   await page.getByRole('tab', { name: '公开事件' }).click();
   await expect(page.getByText(/1 号投 \d+ 号|1 号弃权/).first()).toBeVisible({

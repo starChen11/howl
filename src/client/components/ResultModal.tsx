@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { KeyResult } from '../key-result';
@@ -30,7 +30,7 @@ export function ResultModal({ result, onClose }: { result: KeyResult; onClose: (
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (result.tone !== 'info') return;
     const timer = setTimeout(() => closeRef.current(), 2_000);
     return () => clearTimeout(timer);

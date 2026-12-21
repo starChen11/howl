@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
@@ -12,7 +12,10 @@ import type { ProjectedContext } from '@shared/project';
  * 这里锁「时间到，正在结算…」与 3 秒宽限后的「刷新状态」入口。
  */
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function view(): ProjectedContext {
   return {
@@ -52,6 +55,22 @@ function client(): ApiClient {
 }
 
 describe('AC-27 · 到点硬结算的界面状态', () => {
+  it('刷新入口在 3 秒宽限届满时才出现', async () => {
+    vi.useFakeTimers();
+    await act(async () => {
+      render(<App gameId="g" client={client()} />);
+    });
+    const jump = async (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await jump(2999);
+    const refresh = () => screen.queryByRole('button', { name: '刷新状态' });
+    expect(screen.getByText(/时间到，正在/)).toBeTruthy();
+    expect(refresh()).toBeNull();
+    await jump(1);
+    expect(refresh()).toBeTruthy();
+  });
   it('计时归零显示正在结算，宽限后出现「刷新状态」', async () => {
     render(<App gameId="g" client={client()} />);
 

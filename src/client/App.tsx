@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { dayLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
@@ -35,7 +34,7 @@ import {
   maskDeathsDuringElection,
   shouldHideDeaths,
 } from './game-state';
-import { latestKeyResult } from './key-result';
+import { useKeyResult } from './use-key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
 import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
@@ -70,7 +69,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     retrySettlement,
   } = useGameSession(gameId, client);
 
-  const [dismissedResultSeq, setDismissedResultSeq] = useState(0);
   const [wolfTarget, setWolfTarget] = useState<number | null>(null);
   const [truth, setTruth] = useState(initialTruthState);
   const [truthData, setTruthData] = useState<TruthView | null>(null);
@@ -107,19 +105,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     };
   }, [theme]);
 
-  const blockingKeyResult =
-    safeView === null
-      ? null
-      : (latestKeyResult(safeView.publicEvents, safeView.day) ??
-        ((safeView.phase === 'NIGHT' || safeView.phase === 'NIGHT_WOLF_CHAT') && safeView.day === 1
-          ? {
-              seq: 1,
-              title: dayLabel(safeView.day, safeView.phase),
-              body: `天黑请闭眼，${ROLE_LABELS.wolf}开始行动。`,
-              tone: 'info' as const,
-            }
-          : null));
-  const blockingOpen = blockingKeyResult !== null && blockingKeyResult.seq > dismissedResultSeq;
+  const { result: blockingKeyResult, dismiss } = useKeyResult(gameId, safeView);
+  const blockingOpen = blockingKeyResult !== null;
   const turnBlocked = blockingOpen || voiceBlocking;
 
   const deciding =
@@ -388,11 +375,8 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           {error}
         </p>
       )}
-      {blockingKeyResult !== null && blockingOpen ? (
-        <ResultModal
-          result={blockingKeyResult}
-          onClose={() => setDismissedResultSeq(blockingKeyResult.seq)}
-        />
+      {blockingKeyResult !== null ? (
+        <ResultModal result={blockingKeyResult} onClose={dismiss} />
       ) : null}
     </div>
   );

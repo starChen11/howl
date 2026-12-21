@@ -349,8 +349,12 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
     await expect(confirm).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(confirm).toBeFocused();
-    await page.keyboard.press('Enter');
+    await page.keyboard.down('Enter');
     await expect(dawn).toBeHidden();
+    await expect(page.locator('#speech')).toBeFocused();
+    // 同一次长按产生的 repeat 不能被当作第二次回车，松开后照常输入。
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
 
     // RFC-024：首夜猎人先遗言，再决定是否开枪。死者本人也能输入。
     const lastWords = page.getByRole('textbox', { name: '遗言' });
