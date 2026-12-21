@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.286 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
+> 版本 v2.287 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -66,7 +66,7 @@
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
-| [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Implemented |
+| [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Changes requested |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
@@ -2077,10 +2077,15 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 > 独立全新上下文窄复核（`8a33564..9d5c01f`）；完整证据见 [`reviews/REVIEW-RFC-034.md`](reviews/REVIEW-RFC-034.md) Round 2。**B1–B3 双向验证全部 Closed**（正向复现全部不再发生、双态对比度白天最低 4.62:1 / 黑夜最低 5.78:1；反向探针 `R2-B1a/b/c/d/e`、`R2-B2a/b`、`R2-B3a/b/c` 全部打红）；**N1–N8 全部 Closed**（`R2-N1`/`R2-N2a`/`R2-N2b`/`R2-N3`/`R2-N4`/`R2-N5`/`R2-N6a`/`R2-N6b`/`R2-N6d`/`R2-N7` 全部打红；`TEST-STRATEGY.md` v1.59 总览表独立求和 `33 / 450 / 372 / 6` 精确匹配）。22 项探针全部 SHA-256 还原且干净工作树复跑：`typecheck` / `lint` / `format:check` / `build` / `client`（34/34，295/295）/ 过滤 `unit`（110/110，1109/1109；未过滤 112/113 仍仅既有 NTFS `source-scan.test.ts:60`）/ `meta/build`（6/6）/ `test:perf`（3/3，中位数 1.1s）/ `selfplay`（2/2）/ Chromium E2E（25/25：`game` 20 + `browsers` 2 + `postmortem` 1 + `replay` 1 + `voice` 1）/ Firefox E2E（2/2）/ `verify-skills` / `trace-check`（0 FAIL / 15 WARN）全绿；`src/engine/`、`src/server/`、`voice-pack/`、`.dsh/skills/`、`package.json` 零改动。新增轻微非阻塞 `N-R2-1` ~ `N-R2-4`（`nextSpeechSeq` 与 `timeline` 传参用例缺口、`curtain-call.test.tsx:188` 夹具括号格式与私密狼队票型过滤、`copySeed` 卸载守卫 / `DAY_HUNTER_SHOOT` 分类 / `curtain.css` 399 行贴上限、文档计数微调）。**0 阻塞 → Status = `Reviewed`**；无 commit。
 
+### 8.155 RFC-028 Round 1 首次评审（2026-12-21）
+
+> 独立全新上下文评审（分支 `rfc/028-player-voice-input`，提交 `c0a7429` / `fff61d1`）；完整证据见 [`reviews/REVIEW-RFC-028.md`](reviews/REVIEW-RFC-028.md) Round 1。实跑：`typecheck` / `lint` / `format:check` / `build`（`index-CjFSgFXK.css` 55.67 kB / gzip 10.30 kB）/ `client`（35/35，303/303）/ 过滤 `unit`（110/110，1109/1109；未过滤 `pnpm test` 147/148 仅既有 Windows NTFS `source-scan.test.ts:60`）/ `meta/build`（6/6）/ `test:perf`（3/3，中位数 1.2s）/ Chromium `browsers`+`postmortem`+`replay`+`voice-input`+`voice`（6/6，`voice-input.spec.ts` 53.8s）/ Firefox `browsers`（2/2）/ `verify-skills` / `trace-check`（0 FAIL / 16 WARN）/`src/engine`+`src/server`+`voice-pack`+`package.json` 零改动均通过；`game.spec.ts` 首次并行负载下 19/20（`:70` 因语音播报未完超时，单独重跑 37.2s PASS）；完整 `meta` / `--coverage` / `voice-tts.spec.ts` / WebKit 为 `unverified`。26 项真实 Vitest 变异探针全部 SHA-256 精确还原（18 项 RED，8 项 GREEN）；探针后干净工作树复跑 `client` 35/35、过滤 `unit` 110/110、`meta/build` 6/6 全绿。**2 项阻塞 → Status = `Changes requested`**：**B1**（AC-4 / `TEST-1` 核心回归锁缺失且测试标题/`§6.3` 自述失实：M10 `SpeechInput.submitDraft` 移除 `voice.abort()` GREEN、「删减后可提交」无测试、M11 `NightAction` 标题宣称超 300 字拦截实测未断言 GREEN、M12 `questionKey` 切题停麦 / M24 结束拷问停麦 / M13 回答超 500 字 / M22 感想超 500 字均 GREEN）；**B2**（`PostmortemTurn.tsx:50-59` 与 `PostmortemStages.tsx:99-104` 非函数式草稿拼接在同 tick 连续 `onFinal` 时会静默丢段，与 AC-3 及 `§6.1 D-3` 不符）。非阻塞 N1–N8（`stop()` 清空 `sessionRef` 致后续 `abort()` 漏调底层、`onend` 缺 `ended` 守卫与 M17、未知错误码 M21 与适配器端到端错误分支、AC-6 扫描扩全 `src/client`、副输入点 360px e2e 与 `.night__input` 窄屏宽度/`disabled` 提示、`PostmortemStages` 显式 `abort()`、`§6.2` 8 文件行数轻微漂移、`game.spec.ts:70` 并行负载波动）。无 commit。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.287 | RFC-028 Round 1 首次评审（Status → `Changes requested`）：检出 2 项阻塞（B1 AC-4 / `TEST-1` 核心回归锁缺失且标题/`§6.3` 自述失实：M10/M11/M12/M13/M22/M24 均 GREEN 与「删减后可提交」无测试；B2 `PostmortemTurn`/`PostmortemStages` 非函数式拼接在同 tick 连续 `onFinal` 时丢段，与 AC-3 / D-3 不符）及非阻塞 N1–N8（含 M17/M21 与 `stop()` 清理时机）；26 项真实变异探针（18 RED / 8 GREEN）全部 SHA-256 还原且复跑 `client` 35/35、过滤 `unit` 110/110、`meta/build` 6/6 全绿；详见 §8.155 与 [`reviews/REVIEW-RFC-028.md`](reviews/REVIEW-RFC-028.md) |
 | 2026-12-21 | v2.286 | RFC-028（玩家语音输入，F61）实现完成（Status → `Implemented`，待无上下文独立评审）：新增可替换识别适配层 `src/client/audio/speech-input.ts`（`SpeechInputEngine` + `browserSpeechEngine`，中文识别、实时临时预览、错误码全中文映射与异常兜底）、`use-voice-input.ts`（区分 `stop`/`abort`、续拼草稿不自动提交、卸载自动停麦）与 `VoiceInputButton.tsx`；统一接入 `SpeechInput`（白天/警长/PK/归票/遗言）、`NightAction`（狼队夜聊）与 `PostmortemTurn`/`PostmortemStages`（赛后拷问与责任人感想），私密记事板保持纯文字；补齐 `controls.css` 减动效规则与预览胶囊；`TEST-STRATEGY.md` v1.61 回填 10/10 `existing`；client 35/35（303/303）、unit 110/110（1109/1109）、build 6/6、perf 3/3（1.3s）、Chromium 26/26、Firefox 2/2、`trace-check` 0 FAIL 全绿 |
 | 2026-12-21 | v2.285 | 补齐 RFC-028（玩家语音输入，F61）正式规格（AC-1~AC-10，按用户 3A 拍板：先用浏览器原生识别并留 `SpeechInputEngine` 替换缝、覆盖主发言区+狼队夜聊+赛后拷问/感想、实时预览且续拼草稿不自动提交）与 `TEST-STRATEGY.md` v1.60 测试计划小节（总览 460 AC / 382 行 / 6 人工），Status `Planned → Not started`，等待 Phase 1 实现计划批准 |
 | 2026-12-21 | v2.284 | RFC-034 Round 2 独立窄复核通过（Status → `Reviewed`）：仅复核 `8a33564..9d5c01f` 修复之 B1–B3 与 N1–N8；B1–B3 双向验证全部 Closed（双态对比度白天最低 4.62:1 / 黑夜最低 5.78:1），N1–N8 全部 Closed，22 项变异探针（20 红、2 项诊断 `N-R2-1`）全部 SHA-256 还原；干净工作树复跑 `client` 34/34（295/295）、过滤 `unit` 110/110（1109/1109）、`meta/build` 6/6、`test:perf` 3/3（1.1s）、`selfplay` 2/2、Chromium 25/25、Firefox 2/2、`verify-skills`、`trace-check`（0 FAIL / 15 WARN）全绿；新增轻微非阻塞 `N-R2-1` ~ `N-R2-4`；详见 §8.154 与 [`reviews/REVIEW-RFC-034.md`](reviews/REVIEW-RFC-034.md) Round 2 |
