@@ -19,6 +19,63 @@ function clientReturning(body: unknown, ok = true) {
   });
 }
 
+describe('RFC-026 · 自曝只认这次请求的新事件', () => {
+  const request = { expectedVersion: 8, action: { type: 'SELF_EXPOSE', ts: 0, seat: 1 } } as const;
+  const rejection = {
+    gameId: 'g',
+    seq: 9,
+    visibleTo: 'self:1',
+    type: 'REJECTED',
+    payload: {
+      actionType: 'SELF_EXPOSE',
+      code: 'PHASE_MISMATCH',
+      message: '阶段 NIGHT_WOLF_CHAT 不接受 SELF_EXPOSE',
+    },
+  };
+  const success = {
+    gameId: 'g',
+    seq: 9,
+    type: 'SELF_EXPOSE',
+    visibleTo: 'public',
+    payload: { seat: 1 },
+  };
+
+  it('200 里只有新拒绝时用中文反馈，旧成功和后续其他事件不能盖掉它', async () => {
+    const client = clientReturning({
+      version: 10,
+      events: [{ ...success, seq: 7 }, rejection, { seq: 10, type: 'DAY_STARTED' }],
+    });
+    const result = await client.submit('g', request);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/当前阶段.*无法自曝/) },
+    });
+    if (!result.ok) expect(result.error.message).not.toMatch(/NIGHT|SELF_EXPOSE|PHASE_MISMATCH/);
+  });
+
+  it('历史拒绝不会覆盖本次真正成功的自曝', async () => {
+    const client = clientReturning({
+      version: 10,
+      events: [{ ...rejection, seq: 8 }, success, { seq: 10, type: 'PLAYER_DIED' }],
+    });
+    expect(await client.submit('g', request)).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    { ...success, seq: 8 },
+    { ...success, visibleTo: 'server' },
+    { ...success, gameId: 'other' },
+    { ...success, payload: { seat: 2 } },
+    { ...success, seq: 10 },
+  ])('缺少可核实的本人新事件时不声称自曝成功（%#）', async (event) => {
+    const result = await clientReturning({ version: 9, events: [event] }).submit('g', request);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('尚未确认自曝结果') },
+    });
+  });
+});
+
 describe('truth 响应校验', () => {
   it('合法响应被解析成 TruthView', async () => {
     const client = clientReturning({

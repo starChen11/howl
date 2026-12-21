@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.64 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.292 · 最后更新 2026-12-21
+> 版本 v1.65 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.293 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.65 | RFC-026 按第四轮评审补真实路由到界面的跨天回执、自曝拒绝，以及先后收到播报时的过期回合测试 |
 | 2026-12-21 | v1.64 | RFC-026 补齐 AC-2 的候选、播报与投票交接回归，补测独立狼队时限和 AC-3 在补听时自曝进入夜晚的路径 |
 | 2026-12-21 | v1.63 | CR-030 增列 035 至 037 的 27 项计划和 M-7。修订 012、026、032 验收用例，按现行主编号与表格重算总览。新增用例均待实施 |
 | 2026-12-21 | v1.62 | RFC-028 Round 1 阻塞项（B1–B2）与非阻塞项（N1–N8）修复同步：拆出 `tests/client/voice-input-engine.test.ts`（4/4，补齐 M17/M21/递归静态锁），`tests/client/voice-input.test.tsx`（5/5）补齐 M10/M11/M12/M13/M22/M24/超字恢复/同 tick 多段续拼与 `stop()→abort()` 锁；同步 client 36/36（305/305）与 `test:perf` 882ms 实测结果；引用 `RFCS.md` v2.288 |
@@ -850,6 +851,8 @@ pnpm test:e2e
 | 14 | `pnpm typecheck && pnpm lint && pnpm test` + 本轮已跑 Chromium e2e；真实模型手工复测列为后续 | 门禁 + 手工 | partially | Must |
 
 ## RFC-026: 第二轮体验报告后的修复
+
+> 2026-12-21 · 第四轮返工（C-314 至 C-316）。AC-2、3 用脚本决策逐步推进真实对局（`tests/fixtures/day-vote.ts`）。在 `tests/client/expired-day-vote.test.tsx` 通过实际路由和 App 验证放逐被自曝打断，次日可选、弃权入口可用、确认后仅锁当日新票。确认自曝前已失去资格时不发送，显示原因。已发请求在 HTTP 200 内被拒后仍显示中文提示，旧拒绝不得干扰新成功。补查 `tests/client/api.test.ts`。在 `tests/server/expired-turn.test.ts` 交换播报和等待就绪的先后顺序。自曝或已提交的警下票应使旧等待退出，不读输入也不覆盖后续计时。用 `tests/server/turn-gate.test.ts` 的可控时钟复验暂停与恢复的精确起点。正常等待、真实失联与狼队时限均沿用原测试。
 
 > 2026-12-21 · AC-2 的并行操作回归（C-313）。在 `tests/client/turn-status.test.tsx` 和 `tests/e2e/voice.spec.ts` 持续播放队友语音，狼聊到期仍可选刀口。在 `tests/server/wolf-vote-handoff.test.ts` 保持语音心跳，用可控时钟验证狼票首投和重投仍等阻塞结果关闭，放行后按原截止点结算，白天投票仍等语音。若语音等待中本人已通过路由完成动作，不等旧回合的放行信号，不二次读取输入。沿用 `tests/server/wolf-chat-room.test.ts` 验证超时确认暂选目标。
 

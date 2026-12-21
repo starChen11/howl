@@ -1250,6 +1250,20 @@ const WITHDRAW_WORDS: ReadonlySet<string> = new Set([
   '退出',
 ]);
 
+/** 回合按天、阶段与席位识别。暂选刀口等非终结动作也会递增版本号。 */
+async function isCurrentPlayerTurn(
+  registry: GameRegistry,
+  gameId: string,
+  phase: string,
+  day: number,
+  seat: number,
+): Promise<boolean> {
+  const latest = await registry.getGame(gameId);
+  if (latest === undefined) return false;
+  const state = registry.stateOf(latest);
+  return state.day === day && isStillTheirTurn(phase, state, seat);
+}
+
 /** 玩家轮：问输入通道，把结果翻译成 action（AC-6 / AC-7）。 */
 async function playerAction(
   seat: number,
@@ -1260,12 +1274,13 @@ async function playerAction(
 ): Promise<AgentDecision | null> {
   // 狼票和队友播报并行。结果弹窗仍由下方的 TurnGate 拦住。
   const wolfVote = phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF';
-  if (!wolfVote) await deps.voiceGate?.waitForPlayback();
-  // 播报期间路由可能已经收下动作。旧回合不再有 ready，不要等到失联才重读。
-  const timerRecord = await deps.registry.getGame(gameId);
-  if (timerRecord === undefined) return null;
-  const timerState = deps.registry.stateOf(timerRecord);
-  if (!isStillTheirTurn(phase, timerState, seat)) return null;
+  const stillCurrent = () => isCurrentPlayerTurn(deps.registry, gameId, phase, ctx.day, seat);
+  if (!wolfVote) await deps.voiceGate?.waitForPlayback(stillCurrent);
+  let gateKey: string | null = null;
+  if (deps.turnGate !== undefined) {
+    gateKey = turnKey(phase, ctx.day, seat);
+    if ((await deps.turnGate.waitForReady(gateKey, stillCurrent)) === null) return null;
+  } else if (!(await stillCurrent())) return null;
   const now = deps.now ?? Date.now;
   // 玩家可能在「不是自己行动」的瞬间通过路由确认/投票；如果此时编排层正阻塞在
   // 等输入上，会一直等到超时。这里同时轮询「是否已经轮不到我 / 相位是否已变」。
@@ -1274,22 +1289,11 @@ async function playerAction(
     while (!settled) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       if (settled) break;
-      const latest = await deps.registry.getGame(gameId);
-      if (latest === undefined) return { kind: 'stale', text: '' };
-      if (!isStillTheirTurn(phase, deps.registry.stateOf(latest), seat)) {
-        return { kind: 'stale', text: '' };
-      }
+      if (!(await stillCurrent())) break;
     }
     return { kind: 'stale', text: '' };
   })();
 
-  // 同步投票（放逐/警长）是全体共用一次截止时间；发言阶段则由 phaseTimer 按当前
-  // 发言人重置。玩家轮到自己时，只能使用阶段/发言人剩余的时间，不能重新拿满。
-  let gateKey: string | null = null;
-  if (deps.turnGate !== undefined) {
-    gateKey = turnKey(phase, timerState.day, seat);
-    await deps.turnGate.waitForReady(gateKey);
-  }
   // 语音播完且阻塞弹窗关闭（客户端报 ready）之后，才算本轮开始。服务端从这里给整轮时长。
   const timeoutMs = timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? 120_000;
 

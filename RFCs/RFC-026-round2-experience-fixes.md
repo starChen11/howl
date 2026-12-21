@@ -155,3 +155,54 @@ $ pnpm test:e2e
 ```
 
 上述 `pnpm test` 生成的覆盖率摘要为引擎行 1,125/1,165（96.56%），分支 884/996（88.75%）。另用生产构建在 Chrome、Firefox 和 WebKit 各跑一局种子 13，复用可控语音。到放逐时保持播报，分别检查 360×720、390×844 和 1366×768 的视口与祖先裁剪交集。三种浏览器的 360×720 立绘可见高度均为 98px，发声者、正文、四个控制键和等待文字均完整，快进前 0 个候选。快进后 8 个候选和两个操作按钮可见、中心可命中，无页面横滚。每局只在确认后收到一次 HTTP 200 及本人投给 3 号的回执。
+
+### 第四轮评审后的修复（2026-12-21）
+
+**Files changed**　分支 `codex/rfc-026-day-vote-handoff`，返工基线 `c727418`。在上一版 `4be34b7` 上先同步了自动化测试的准备步骤。负责人另行批准 C-314 至 C-316 三项返工。玩法、模型、角色视野、玩家可用时长和离线兜底均保持原值。
+
+- `src/client/game-state.ts` 以最近一次天亮或放逐唱票为界，只认界内本人的私有投票回执。即使昨天因他人自曝没有唱票，今天仍能操作。
+- `src/client/use-game-session.ts` 与 `src/client/api.ts` 在提交前复核身份、存活和所处阶段，回包只认本局、本次版本范围内、本人的有效自曝事件。服务端在 HTTP 200 中拒绝也会给出中文反馈并刷新。仅处理自曝的特殊回执。
+- `src/server/orchestrator.ts`、`src/server/channels/turn.ts`、`src/server/channels/voice.ts` 在播报和就绪两段等待中依天数、阶段与行动席位复核当前回合。过期立即退出本次等待，保留下一轮的播报和计时状态。不会把同阶段暂选刀口当成回合结束。
+- 新增 `tests/fixtures/day-vote.ts`、`tests/client/expired-day-vote.test.tsx`、`tests/server/expired-turn.test.ts`。扩充 `tests/client/api.test.ts` 和 `tests/server/turn-gate.test.ts`。计时用例使用可控时钟，逐毫秒检查暂停、续计和刷新。
+- `TEST-STRATEGY.md`、`RFCS.md`、本文件记录 AC-2、AC-3 增量验证及状态。保留评审者在 `reviews/REVIEW-RFC-026.md`、`RFCS.md` 写入的第四轮原文。
+
+#### 实测与反例
+
+真实路由和客户端联测覆盖前一天被自曝取消的放逐、次日新投与弃权入口、确认前入夜、已提交后被拒。服务端验证播报先到、就绪先到、旧输入不再读取及下一轮正常倒计时。改动前新增回归有 11 项失败，补测仅有私有事件时再现 1 项失败。修复后相关 15 份测试 119 项通过。在隔离副本依次移除跨日边界、跳过提交前复查、只看 HTTP 状态、放过旧事件、略过就绪复查、清空下一回合语音、略过播报复查、改坏暂停续计。8 次均在对应断言失败，恢复前后基线 33/33。
+
+Windows 本地构建与实跑摘录。格式首轮提示客户端文件，整理后重跑通过。
+
+```text
+$ pnpm typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+$ pnpm lint
+> eslint .
+$ pnpm format:check
+All matched files use Prettier code style!
+$ pnpm test
+ Test Files  152 passed (152)
+      Tests  1468 passed (1468)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+$ pnpm build
+✓ built in 237ms
+✓ built in 106ms
+$ pnpm test:perf
+  3 passed (4.0s)
+$ pnpm test:e2e
+  ok  1 [chromium] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (44.2s)
+  ok 31 [firefox] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (50.6s)
+  ok 33 [webkit] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (15.0s)
+  34 passed (4.5m)
+$ pnpm test:e2e
+  ok  1 [chromium] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (44.4s)
+  ok 31 [firefox] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (50.8s)
+  ok 33 [webkit] › tests\e2e\browsers.spec.ts:12:1 › 主路径：开始一局 → 发言 → 投票 (11.5s)
+  34 passed (4.4m)
+$ node scripts/verify-skills.mjs
+OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过
+$ node scripts/trace-check.mjs .
+  0 failure(s), 15 warning(s)
+```
+
+引擎行覆盖率 96.56%，分支 88.75%。脚本自对局完成 100/100。两轮浏览器测试基于改动树 `52052a9` 的隔离副本，含真实浏览器的主路径和语音专项。之前原生 Chrome 曾在 1 号投警下票后等了 14.825 秒才轮到下一席。修复后对应两次间隔为 36 毫秒和 51 毫秒。 生产构建补跑 Chrome 投票与语音 13/13，另用可控语音在 Chrome、Firefox、WebKit 验证 360×720、390×844、1366×768 三种视口。播报时无候选，快进后有 8 位候选，改选不提交，确认后只有一张投给 3 号的回执。未验证真机、系统读屏听感或付费模型。第四轮 C-317 的降级说明覆盖缺口仍单列在索引中，本轮没有扩展该项文案。

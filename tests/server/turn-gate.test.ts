@@ -74,20 +74,22 @@ describe('CR-020 · 真人回合可操作门闸', () => {
   });
 
   it('计时开始后 blocked 会冻结起点，ready 后只补回暂停的那段', async () => {
-    const gate = new TurnGate({ timeoutMs: 500, pollMs: 5 });
+    let now = 1_000;
+    const gate = new TurnGate({ timeoutMs: 500, pollMs: 5, now: () => now });
     const key = turnKey('DAY_SPEECH', 60, 1);
     gate.report(key, 'ready');
-    await gate.waitForReady(key);
+    const start = await gate.waitForReady(key);
+    now += 7;
     gate.report(key, 'blocked');
     expect(gate.isBlocked(key)).toBe(true);
-    const atPause = Date.now();
-    const remainingAtPause = atPause - (gate.startedAtFor(key, atPause) ?? atPause);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const later = Date.now();
-    expect(later - (gate.startedAtFor(key, later) ?? later)).toBe(remainingAtPause);
+    expect(gate.startedAtFor(key)).toBe(start);
+    now += 20;
+    expect(gate.startedAtFor(key)).toBe(start + 20);
     gate.report(key, 'ready');
     expect(gate.isBlocked(key)).toBe(false);
-    expect(Date.now() - (gate.startedAtFor(key) ?? 0)).toBeLessThanOrEqual(remainingAtPause);
+    expect(gate.startedAtFor(key)).toBe(start + 20);
+    now += 5;
+    expect(now - (gate.startedAtFor(key) ?? 0)).toBe(12);
   });
 
   it('暂停后没有 blocked 心跳超时就自动解冻，不永久停表', async () => {

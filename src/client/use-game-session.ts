@@ -4,6 +4,7 @@ import type { PostmortemRequest } from '@shared/postmortem';
 import type { ReplaySnapshot } from '@shared/replay';
 
 import { ApiClient, type GameViewResponse } from './api';
+import { canSelfExpose } from './app-helpers';
 import { initialStreamState, streamReducer, type StreamState } from './use-stream';
 
 /**
@@ -159,8 +160,14 @@ export function useGameSession(gameId: string, client?: ApiClient) {
   const expose = useCallback(async () => {
     try {
       const latest = await api.game(gameId);
+      const { self, phase } = latest.view;
+      if (!self.alive || self.role !== 'wolf' || !canSelfExpose(phase)) {
+        reportError(!self.alive ? '你已出局，无法自曝。' : '当前阶段已无法自曝，牌局已更新。');
+        await refresh();
+        return;
+      }
       const result = await api.submit(gameId, {
-        action: { type: 'SELF_EXPOSE', ts: Date.now(), seat: latest.view.self.seat },
+        action: { type: 'SELF_EXPOSE', ts: Date.now(), seat: self.seat },
         expectedVersion: latest.version,
       });
       if (!result.ok) {
@@ -170,8 +177,9 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       }
       setError(null);
       await refresh();
-    } catch (cause) {
-      reportError(cause instanceof Error ? cause.message : '操作失败，请重试');
+    } catch {
+      reportError('未能确认自曝结果，请查看最新牌局。');
+      await refresh();
     }
   }, [api, gameId, refresh, reportError]);
 

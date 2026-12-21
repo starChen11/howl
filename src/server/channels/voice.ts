@@ -20,28 +20,27 @@ export class VoiceGate {
   }
 
   /** 返回是否真的等待过；调用方据此决定是否重置玩家计时。 */
-  async waitForPlayback(): Promise<boolean> {
+  async waitForPlayback(stillCurrent?: () => Promise<boolean>): Promise<boolean> {
     if (!this.enabled || !this.playing) return false;
-    // 不能在这里重置 lastSeen：那会把“已经失联多久”清零，15 秒超时永远不触发。
-    if (Date.now() - this.lastSeen > 15_000) {
-      this.playing = false;
-      return true;
+    while (this.playing) {
+      // 已自曝或已投票只结束本次等待，其他回合仍应等同一段播报。
+      if (stillCurrent && !(await stillCurrent())) break;
+      if (!this.playing) break;
+      if (Date.now() - this.lastSeen > 15_000) {
+        this.playing = false;
+        this.wake();
+        break;
+      }
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          this.listeners.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, 250);
+        this.listeners.add(done);
+      });
     }
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearInterval(timer);
-        this.listeners.delete(done);
-        resolve();
-      };
-      this.listeners.add(done);
-      const timer = setInterval(() => {
-        if (!this.playing || Date.now() - this.lastSeen > 15_000) {
-          this.playing = false;
-          this.wake();
-          done();
-        }
-      }, 250);
-    });
     return true;
   }
 

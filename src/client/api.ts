@@ -5,6 +5,7 @@ import type {
   TurnStatus,
   VoiceStatus,
 } from '@shared/api';
+import type { GameEvent } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { parseSseData, type StreamMessage } from '@shared/stream';
 import { TruthViewSchema, type TruthView } from '@shared/truth';
@@ -46,6 +47,39 @@ export interface GameViewResponse {
   voiceTts?: boolean;
 }
 
+type SubmitResult = { ok: true } | { ok: false; error: ApiError | { message: string } };
+
+/** 动作响应含整段本人可见历史。只核对本次提交产生的事件，避免旧拒绝盖住新结果。 */
+function exposureResult(
+  gameId: string,
+  seat: number,
+  expectedVersion: number,
+  { version, events }: { version: number; events: GameEvent[] },
+): SubmitResult {
+  for (const event of events) {
+    if (event.gameId !== gameId || !(event.seq > expectedVersion && event.seq <= version)) continue;
+    if (
+      event.type === 'SELF_EXPOSE' &&
+      event.visibleTo === 'public' &&
+      event.payload.seat === seat
+    ) {
+      return { ok: true };
+    }
+    if (
+      event.type === 'REJECTED' &&
+      event.visibleTo === `self:${seat}` &&
+      event.payload.actionType === 'SELF_EXPOSE'
+    ) {
+      const message =
+        event.payload.code === 'PHASE_MISMATCH'
+          ? '当前阶段已无法自曝，牌局已更新。'
+          : '自曝未生效，请查看最新的身份和存活状态。';
+      return { ok: false, error: { message } };
+    }
+  }
+  return { ok: false, error: { message: '尚未确认自曝结果，正在刷新牌局。' } };
+}
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -75,10 +109,7 @@ export class ApiClient {
   }
 
   /** 提交玩家输入；409 时把服务端版本带回去，调用方据此重放。 */
-  async submit(
-    gameId: string,
-    body: SubmitActionBody,
-  ): Promise<{ ok: true } | { ok: false; error: ApiError }> {
+  async submit(gameId: string, body: SubmitActionBody): Promise<SubmitResult> {
     const response = await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/actions`, {
       method: 'POST',
       credentials: 'same-origin',
@@ -86,8 +117,11 @@ export class ApiClient {
       body: JSON.stringify(body),
     });
 
-    if (response.ok) return { ok: true };
-    return { ok: false, error: (await response.json()) as ApiError };
+    if (!response.ok) return { ok: false, error: (await response.json()) as ApiError };
+    if (body.action.type === 'SELF_EXPOSE') {
+      return exposureResult(gameId, body.action.seat, body.expectedVersion, await response.json());
+    }
+    return { ok: true };
   }
 
   /** 语音播放心跳/完成（RFC-025）：只影响真人回合门闸，不改游戏状态。 */

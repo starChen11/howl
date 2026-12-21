@@ -285,18 +285,19 @@ export function hasCastSheriffVote(ctx: ProjectedContext): boolean {
 /**
  * 自己这一轮已经提交的放逐票（`VOTE_CAST` 只对自己可见）。
  *
- * 唱票后 `VOTE_REVEALED` 会开启新一轮（平票重投），所以只看最近一次唱票之后的票。
+ * 自曝取消放逐时没有唱票。新一天和同日重投都要重新划定票箱的起点。
  */
 export function ownDayVote(
   ctx: ProjectedContext,
 ): { seat: number; target: number | 'abstain' } | undefined {
-  const events = [...ctx.publicEvents, ...ctx.privateEvents].sort((a, b) => a.seq - b.seq);
-  let lastReveal = 0;
-  for (const event of events) {
-    if (event.type === 'VOTE_REVEALED') lastReveal = event.seq;
+  let roundStart = 0;
+  for (const event of ctx.publicEvents) {
+    if (event.type === 'DAY_STARTED' || event.type === 'VOTE_REVEALED') {
+      roundStart = Math.max(roundStart, event.seq);
+    }
   }
-  for (const event of events) {
-    if (event.seq <= lastReveal || event.type !== 'VOTE_CAST') continue;
+  for (const event of ctx.privateEvents) {
+    if (event.seq <= roundStart || event.type !== 'VOTE_CAST') continue;
     const vote = event.payload as { seat: number; target: number | 'abstain' };
     if (vote.seat === ctx.self.seat) return vote;
   }
