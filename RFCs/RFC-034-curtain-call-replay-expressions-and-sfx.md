@@ -104,6 +104,8 @@
 
 ## 6. Implementation Notes
 
+> CR-030（2026-12-21）联动说明，原验收不变。RFC-037 在原有聚合时间线旁增加快捷定位。首次有可配对的台词和动机时仍直接对照，无真实记录时说明缺失。保留视角、单一拷问面板、角色表情来源和静音约束。
+
 ### 6.1 实现决定与细化偏离（DOC-1）
 
 - **D-1（模块化拆分守住 `STYLE-6` ≤ 400 行）**：复盘重构拆出 `src/client/replay-helpers.ts`（336 行，票型解析、高光勋章派生、发言与 `reason` 配对、视角事件中文正文格式化）、`src/client/components/ReplayDrawer.tsx`（91 行，统一无障碍模态抽屉）、`src/client/components/ReplayInspector.tsx`（156 行，右栏视角筛选 + 节点视角正文 + 对照卡列表）、`src/client/components/ReplayPostmortemBar.tsx`（104 行，承载唯一 `PostmortemPanel` 实例与底部台词步进）、`src/client/use-game-sfx.ts`（67 行，昼夜/开枪/终局轻音效触发与 `voiceOn` 静音联动）以及 `src/client/styles/curtain.css`（393 行）与 `src/client/styles/replay-drawer.css`（178 行）；全部新改前端模块与样式单文件均 ≤ 393 行，并纳入 `tests/client/a11y.test.tsx` 的 `STYLE-6` 自动守卫。

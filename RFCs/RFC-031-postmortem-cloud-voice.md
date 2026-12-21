@@ -269,6 +269,8 @@ voiceId    = voiceIdForSeatInGame(voicePack, seatView, seat, voicePool)
 
 ## 10. Implementation Notes
 
+> CR-030（2026-12-21）联动说明，原验收不变。RFC-037 的拷问导航不另建面板、队列或请求通道。同局同席、失败回退及防止重复播放保持原验收。
+
 > 以下为按日期保留的历史实现记录；其中涉及本地 TTS、本地 sidecar、`VOLC_TTS_VOICE_ID` 单声线兜底或旧人格降级的描述均已被 **CR-028（2026-12-18）** 取代。现行规格以本文件顶部规范小节与 CR-028 Implementation Notes 为准。
 
 ### 2026-12-18 实现（CR-026；Status → Implemented，待 reviewer）
