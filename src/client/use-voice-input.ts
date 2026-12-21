@@ -49,9 +49,8 @@ export function useVoiceInput({
   const sessionTokenRef = useRef(0);
 
   const stop = useCallback(() => {
-    const current = sessionRef.current;
-    sessionRef.current = null;
-    current?.stop();
+    // 保留 sessionRef.current 直到 onEnd/abort/重开，确保 stop() 后、onend 前触发 abort() 或重开仍能中止底层会话
+    sessionRef.current?.stop();
     setListening(false);
     setInterimText('');
   }, []);
@@ -85,6 +84,12 @@ export function useVoiceInput({
       setError(UNSUPPORTED_VOICE_MESSAGE);
       return;
     }
+
+    // 若上一次 stop() 尚未收到 onend，先中止旧会话再开启新会话
+    const previous = sessionRef.current;
+    sessionRef.current = null;
+    sessionTokenRef.current += 1;
+    previous?.abort();
 
     const token = sessionTokenRef.current + 1;
     sessionTokenRef.current = token;

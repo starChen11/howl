@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { charCount } from '@shared/speech';
 
@@ -47,13 +47,22 @@ export function PostmortemTurn({
   onFinish: () => void;
   voiceEngine?: SpeechInputEngine;
 }) {
+  const humanAnswerRef = useRef(humanAnswer);
+  humanAnswerRef.current = humanAnswer;
+  const questionRef = useRef(question);
+  questionRef.current = question;
+
   const voice = useVoiceInput({
     ...(voiceEngine === undefined ? {} : { engine: voiceEngine }),
     onAppend(segment) {
       if (pendingQuestion !== null) {
-        onHumanAnswerChange(`${humanAnswer}${segment}`);
+        const next = `${humanAnswerRef.current}${segment}`;
+        humanAnswerRef.current = next;
+        onHumanAnswerChange(next);
       } else {
-        onQuestionChange(`${question}${segment}`);
+        const next = `${questionRef.current}${segment}`;
+        questionRef.current = next;
+        onQuestionChange(next);
       }
     },
   });

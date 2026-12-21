@@ -189,6 +189,7 @@ export function browserSpeechEngine(scope?: SpeechRecognitionScope): SpeechInput
       };
 
       instance.onend = () => {
+        if (ended) return;
         callbacks.onInterim('');
         finishOnce();
       };

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 import { charCount } from '@shared/speech';
 
 import type { SpeechInputEngine } from '../audio/speech-input';
@@ -96,12 +98,21 @@ export function PostmortemResult({
   voiceEngine?: SpeechInputEngine;
 }) {
   const tallyBars = aggregatePostmortemVotes(votes);
+  const speechDraftRef = useRef(speechDraft);
+  speechDraftRef.current = speechDraft;
   const voice = useVoiceInput({
     ...(voiceEngine === undefined ? {} : { engine: voiceEngine }),
     onAppend(segment) {
-      onSpeechDraftChange(`${speechDraft}${segment}`);
+      const next = `${speechDraftRef.current}${segment}`;
+      speechDraftRef.current = next;
+      onSpeechDraftChange(next);
     },
   });
+  const abortVoice = voice.abort;
+  const playerSpeechDone = speeches[playerSeat] !== undefined;
+  useEffect(() => {
+    if (playerSpeechDone) abortVoice();
+  }, [playerSpeechDone, abortVoice]);
   const speechOver = charCount(speechDraft) > POSTMORTEM_SPEECH_MAX_CHARS;
 
   return (
@@ -178,7 +189,14 @@ export function PostmortemResult({
           </article>
         );
       })}
-      <button className="button" type="button" onClick={onEnd}>
+      <button
+        className="button"
+        type="button"
+        onClick={() => {
+          voice.abort();
+          onEnd();
+        }}
+      >
         结束赛后环节
       </button>
     </div>

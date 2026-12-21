@@ -119,9 +119,9 @@
 
 ### 6.2 改动文件清单（分支 `rfc/028-player-voice-input`）
 
-- **新增源码**：`src/client/audio/speech-input.ts`（224 行）、`src/client/use-voice-input.ts`（129 行）、`src/client/components/VoiceInputButton.tsx`（59 行）。
-- **改造源码与样式**：`src/client/components/SpeechInput.tsx`（124 行）、`src/client/components/NightAction.tsx`（343 行）、`src/client/components/PostmortemTurn.tsx`（216 行）、`src/client/components/PostmortemStages.tsx`（225 行）、`src/client/styles/controls.css`（283 行）。
-- **新增与更新测试**：`tests/client/voice-input.test.tsx`（7 条）、`tests/client/a11y.test.tsx`（`STYLE-6` 清单补充 + `.button--recording` 减动效锁，16/16）、`tests/e2e/voice-input.spec.ts`（1 条真浏览器端到端主路径）。
+- **新增源码**：`src/client/audio/speech-input.ts`（232 行）、`src/client/use-voice-input.ts`（139 行）、`src/client/components/VoiceInputButton.tsx`（62 行）。
+- **改造源码与样式**：`src/client/components/SpeechInput.tsx`（131 行）、`src/client/components/NightAction.tsx`（356 行）、`src/client/components/PostmortemTurn.tsx`（228 行）、`src/client/components/PostmortemStages.tsx`（247 行）、`src/client/styles/controls.css`（285 行）、`src/client/styles/actions.css`（154 行）。
+- **新增与更新测试**：`tests/client/voice-input-engine.test.ts`（4 条，153 行）、`tests/client/voice-input.test.tsx`（5 条，495 行）、`tests/client/a11y.test.tsx`（`STYLE-6` 清单补充 + `.button--recording` 减动效锁，16/16）、`tests/e2e/voice-input.spec.ts`（1 条真浏览器端到端主路径）。
 - **未触碰范围**：`src/engine/`、`src/server/`、`voice-pack/`、`src/client/components/Notepad.tsx`、`.dsh/skills/`、`PRD.md`、`FEATURES.md`、`RULES.md`、`reviews/`、`package.json`（零新增依赖）。
 
 ### 6.3 验收标准对照（AC-1 ~ AC-10）
@@ -161,4 +161,21 @@ $ node scripts/verify-skills.mjs                                  → exit 0 (21
 $ node scripts/trace-check.mjs .                                  → 0 failure(s), 16 warning(s)（Implemented 态含待评审提醒）
 ```
 
-> **Windows 既有环境基线说明（与 RFC-028 无关）**：同 RFC-032/033/034 基线——未过滤 `pnpm test` 时 `tests/helpers/source-scan.test.ts:60`（NTFS 遍历顺序差异，级联影响 `meta/commands.test.ts` 与 `meta/coverage.test.ts`）与 `tests/meta/voice-pack-import.test.ts`（缺 `py`/`ffmpeg`）、`tests/e2e/voice-tts.spec.ts:33`（50ms WAV 时序）与 WebKit（未安装）为既有基线。
+> **Windows 既有环境基线说明（与 RFC-028 无关）**：同 RFC-032/033/034 基线——未过滤 `pnpm test` 时 `tests/helpers/source-scan.test.ts:60`（NTFS 遍历顺序差异，级联影响 `meta/commands.test.ts` 与 `meta/coverage.test.ts`）与 `tests/meta/voice-pack-import.test.ts`（缺 `py`/`ffmpeg`）、`tests/e2e/voice-tts.spec.ts:33`（50ms WAV 时序）与 WebKit（未安装）为既有基线；另 `tests/e2e/game.spec.ts:70` 在并行高负载下可能因语音播报尚未结束触发 `waitForMyTurn` 超时波动，单跑稳定通过。
+
+### 6.5 Round 1 阻塞项（B1–B2）与非阻塞项（N1–N8）修复记录（2026-12-21）
+
+| 编号 | 修复内容与回归锁 |
+|---|---|
+| **B1** | 补齐 AC-4 全部回归锁：`tests/client/voice-input.test.tsx` 显式锁住 `SpeechInput` 点提交按钮与按 `Enter` 键中止录音（`M10`）、超 300 字删减后恢复可提交、`NightAction` 狼队夜聊超 300 字禁用「说」与红字提示及恢复（`M11`）、`PostmortemTurn` `questionKey` 切题停麦（`M12`）、点击「结束我的拷问」停麦（`M24`）、提问/回答超 500 字禁用（`M13`）及 `PostmortemStages` 感想超 500 字禁用（`M22`） |
+| **B2** | `PostmortemTurn.tsx` 与 `PostmortemStages.tsx` 改用 `humanAnswerRef`/`questionRef`/`speechDraftRef` 同步累计草稿，同 tick 连发多次 `onFinal` 绝不丢段；`voice-input.test.tsx` 新增 `emitRawFinals` 同 tick 连续两段回归锁 |
+| **N1 / N2 / N3 / N4** | `use-voice-input.ts` 的 `stop()` 保留 `sessionRef.current` 直到 `onEnd`/重开/`abort()`，确保 `stop()` 后 `onend` 前触发 `abort()` 或重开时中止底层会话；`speech-input.ts` `instance.onend` 补 `if (ended) return;`；拆出 `tests/client/voice-input-engine.test.ts` 补齐 `abort()` 后迟到 `onresult`/`onend` 忽略锁（`M17`）、未知错误码锁（`M21`）、`service-not-allowed`/`no-speech`/`audio-capture`/`new Ctor()` 抛错与不支持 `start()` 路径，以及全 `src/client/**/*.{ts,tsx}` 递归静态隔离锁 |
+| **N5 / N6 / N7 / N8** | `actions.css` 将 `.app__footer .night__input` 调整为 `flex: 1 1 160px; min-width: 140px;` 防止窄屏被压扁；`PostmortemStages.tsx` 在「结束赛后环节」与外部写入 `speeches[playerSeat]` 时显式调 `voice.abort()`；补副输入点 `stop()` 断言；同步 §6.2 按 `\n` 统计精确行数与 §6.4 高负载波动说明 |
+
+Round 1 修复后实跑（2026-12-21，提交前）：
+- `pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build`：全部 exit 0；
+- `vitest --project client`：**36 files / 305 tests passed**；
+- `vitest --project unit tests/server tests/shared tests/engine tests/security`：**110 files / 1109 tests passed**；
+- `vitest --project meta tests/meta/build.test.ts`：**1 file / 6 tests passed**；
+- `pnpm test:perf`：**3 passed (3.8s; 5 次冷启动中位数 882ms ≤ 2000ms)**；
+- Chromium 定向 e2e（`voice-input.spec.ts` + `postmortem.spec.ts`）：**2 passed (52.6s)**。
