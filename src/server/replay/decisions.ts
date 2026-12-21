@@ -1,26 +1,11 @@
 import type { EventEnvelope, GameEvent } from '@shared/events';
+import { exitsAfterSpeech } from '@shared/replay';
 import type { Phase } from '@shared/domain';
 
 type Choice = Extract<
   GameEvent,
   { type: 'SPEECH' | 'LAST_WORDS' | 'SHERIFF_SPEECH' | 'VOTE_CAST' }
 >;
-
-const speechExits: Partial<Record<Phase, Phase[]>> = {
-  DAY_SPEECH: ['DAY_SHERIFF_FINAL_SPEECH', 'DAY_VOTE'],
-  DAY_SHERIFF_FINAL_SPEECH: ['DAY_VOTE'],
-  DAY_PK_SPEECH: ['DAY_VOTE_RUNOFF'],
-  DAY_SHERIFF_SPEECH: ['DAY_SHERIFF_WITHDRAW'],
-  DAY_SHERIFF_PK: ['DAY_SHERIFF_RUNOFF'],
-  DAY_LAST_WORDS: [
-    'NIGHT_HUNTER_SHOOT',
-    'DAY_HUNTER_SHOOT',
-    'DAY_BADGE_TRANSFER',
-    'DAY_SHERIFF_ORDER',
-    'DAY_SPEECH',
-    'NIGHT_WOLF_CHAT',
-  ],
-};
 
 /** 一次动作之后，只有该动作直接引起的结算可以属于同一决定。 */
 function validTail(choice: Choice, phase: Phase, tail: GameEvent[]): boolean {
@@ -31,7 +16,7 @@ function validTail(choice: Choice, phase: Phase, tail: GameEvent[]): boolean {
         : phase === 'DAY_SHERIFF_SPEECH' || phase === 'DAY_SHERIFF_PK'
           ? 'SHERIFF_SPEECH'
           : 'SPEECH';
-    const exits = speechExits[phase];
+    const exits = exitsAfterSpeech(phase);
     if (!exits || choice.type !== rightKind) return false;
     if (tail.length === 0) return true;
     const last = tail.at(-1);

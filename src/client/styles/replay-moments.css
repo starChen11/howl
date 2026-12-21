@@ -304,3 +304,24 @@
     padding: 7px;
   }
 }
+
+.os-compare__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.replay-focus .button.os-compare__toggle {
+  padding: 3px 9px;
+  font-size: 0.8rem;
+  min-height: 30px;
+}
+
+.os-compare__body--preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}

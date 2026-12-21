@@ -22,6 +22,10 @@ export function replayCalendar() {
       day = date ?? day;
       daylight = true;
       phase = event.type === 'DAY_STARTED' ? 'DAY_ANNOUNCE' : 'DAY_SHERIFF_SIGNUP';
+    } else if (event.type === 'LAST_WORDS_STARTED') {
+      day = date ?? day;
+      daylight = true;
+      phase = 'DAY_LAST_WORDS';
     } else if (event.type === 'NIGHT_STARTED') {
       enterNight(date);
     } else if (event.type === 'PHASE_CHANGED' && payload.to) {

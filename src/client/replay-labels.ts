@@ -40,7 +40,7 @@ const EVENT_LABELS: Record<string, string> = {
   PHASE_CHANGED: '阶段推进',
   AI_THOUGHT: '推理记录',
   GAME_ENDED: '对局结束',
-  DEGRADED: '发言降级',
+  DEGRADED: '模型降级',
 };
 
 export function eventTypeLabel(type: string): string {

@@ -36,9 +36,34 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     setError(message);
   }, []);
 
+  const finished = useRef<string | null>(null);
+  const readingReplay = useRef<string | null>(null);
+
+  // 先核实局号再接管。保留实际终局投影的模式和座号，错过终局时撤下已过期的牌桌。
+  const loadReplay = useCallback(async () => {
+    if (finished.current === gameId || readingReplay.current === gameId) return true;
+    readingReplay.current = gameId;
+    try {
+      const snapshot = await api.replay(gameId);
+      if (snapshot?.gameId !== gameId) return false;
+      finished.current = gameId;
+      setView((previous) => (previous?.view.phase === 'FINISHED' ? previous : null));
+      setRemaining(null);
+      setError(null);
+      setReplay(snapshot);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (readingReplay.current === gameId) readingReplay.current = null;
+    }
+  }, [api, gameId]);
+
   const refresh = useCallback(async () => {
+    if (finished.current === gameId || readingReplay.current === gameId) return;
     try {
       const next = await api.game(gameId);
+      if (finished.current === gameId) return;
       setView(next);
       setError((current) =>
         current !== null && Date.now() - errorAt.current > 3_000 ? null : current,
@@ -62,30 +87,12 @@ export function useGameSession(gameId: string, client?: ApiClient) {
             : current;
         });
       }
+      if (next.view.phase === 'FINISHED' && !(await loadReplay())) reportError('读取复盘失败');
     } catch (cause) {
-      try {
-        const snapshot = await api.replay(gameId);
-        if (snapshot !== null) {
-          setReplay(snapshot);
-          return;
-        }
-      } catch {
-        /* 对局与复盘均不可读时走下方错误上报 */
-      }
-      reportError(cause instanceof Error ? cause.message : '读取对局失败');
+      if (!(await loadReplay()))
+        reportError(cause instanceof Error ? cause.message : '读取对局失败');
     }
-  }, [api, gameId, reportError]);
-
-  useEffect(() => {
-    if (view?.view.phase !== 'FINISHED') return;
-    let cancelled = false;
-    void api.replay(gameId).then((snapshot) => {
-      if (!cancelled) setReplay(snapshot);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, gameId, view?.view.phase]);
+  }, [api, gameId, loadReplay, reportError]);
 
   // 快照已接管页面。终局不再轮询局内视图，避免已释放的对局反复读取整份记录。
   const replayReady =

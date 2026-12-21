@@ -241,3 +241,89 @@ async function expectInFrame(locator: Locator, edge?: 'start' | 'end') {
     )
     .toBe(true);
 }
+
+test('RFC-037 · 释放局的长发言与动机同屏，错过终局仍能进入原局，键盘可读全文', async ({ page }) => {
+  const { finishedGame } = await import('../fixtures/finished-replay');
+  const { scriptedAgent } = await import('../../src/server/ai/agent');
+  const { project } = await import('../../src/server/project');
+  const speech = '昨晚听到前面几个人都在躲开关键问题，所以今天我先听完大家再判断。'
+    .repeat(4)
+    .slice(0, 128);
+  const reason = '我想听清前后几轮是否一致，才知道这轮要相信谁。'.repeat(6);
+  let active: unknown;
+  const { record, registry } = await finishedGame(
+    undefined,
+    async (input) => {
+      const result = await scriptedAgent(input);
+      if (result.action?.type !== 'SPEECH') return result;
+      return { ...result, action: { ...result.action, text: speech }, thought: { reason } };
+    },
+    (games, _session, game) => {
+      const state = games.stateOf(game);
+      active = {
+        view: project({ state, events: game.events, observer: game.playerSeat, pending: null }),
+        version: state.seq,
+        ai: { mode: game.aiMode },
+        timer: null,
+      };
+    },
+  );
+  const id = record.gameId;
+  const url = '**/api/games/' + id;
+  await registry.release(id);
+  const released = await registry.getGame(id);
+  expect(released?.events).toHaveLength(0);
+  const data = ReplaySnapshotSchema.parse(released?.snapshot);
+  let reads = 0,
+    snapshots = 0,
+    showOld = false;
+  await page.route(url, (route) => {
+    reads++;
+    return showOld
+      ? route.fulfill({ json: active })
+      : route.fulfill({ status: 410, json: { error: 'GAME_EXPIRED' } });
+  });
+  await page.route(url + '/replay', (route) => {
+    snapshots++;
+    return route.fulfill({ json: data });
+  });
+  await page.route(url + '/stream**', (route) => route.fulfill({ status: 204 }));
+  for (const [width, height, lapsed] of [
+    [360, 720, false],
+    [1280, 800, true],
+    [360, 720, true],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const before = snapshots;
+    showOld = lapsed;
+    await page.goto('/?game=' + id);
+    if (lapsed) {
+      await expect(page.getByRole('banner')).toBeVisible();
+      showOld = false;
+    }
+    await page.getByRole('button', { name: '进入完整复盘' }).click({ timeout: 6000 });
+    const views = reads;
+    expect(snapshots - before).toBe(1);
+    const detail = page.getByRole('region', { name: '节点详情' });
+    const quote = detail.locator('.os-compare__bubble--public p');
+    const why = detail.locator('.os-compare__bubble--os p').first();
+    await expect(quote).toHaveText(speech);
+    await expect(why).toHaveText(reason);
+    await expectInFrame(quote, 'start');
+    await expectInFrame(why, 'start');
+    const expand = detail.getByRole('button', { name: '展开原话' });
+    await expand.focus();
+    await page.keyboard.press('Enter');
+    await expect(detail.getByRole('button', { name: '收起原话' })).toBeFocused();
+    for (const body of [quote, why]) {
+      for (const edge of ['start', 'end'] as const) {
+        await body.evaluate((el, block) => el.scrollIntoView({ block }), edge);
+        await expectInFrame(body, edge);
+      }
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(0);
+    expect([reads, snapshots]).toEqual([views, before + 1]);
+  }
+});

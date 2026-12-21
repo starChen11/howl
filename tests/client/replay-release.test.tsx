@@ -115,3 +115,75 @@ it('RFC-037 · 缺少玩家席位，菜单和面板都不显示拷问', () => {
   expect(screen.queryByRole('button', { name: /拷问/ })).toBeNull();
   expect(screen.queryByRole('region', { name: '赛后拷问' })).toBeNull();
 });
+
+it('错过终局再收到 410，快照只读一次，过期局中响应不能抢回页面或重开模式', async () => {
+  const user = userEvent.setup();
+  const active = {
+    view: gameView({ phase: 'NIGHT', pending: null, publicEvents: [] }),
+    version: 2,
+    ai: { mode: 'model' },
+  };
+  let restore: (result: typeof active) => void = () => {
+    throw new Error('缺少在途局中响应');
+  };
+  const game = vi
+    .fn()
+    .mockResolvedValueOnce(active)
+    .mockImplementationOnce(
+      () =>
+        new Promise<typeof active>((resolve) => {
+          restore = resolve;
+        }),
+    )
+    .mockRejectedValue(Object.assign(new Error('读取对局失败：410'), { status: 410 }));
+  let resolveReplay: (s: typeof record) => void = () => {
+    throw new Error('未取快照');
+  };
+  const pending = new Promise<typeof record>((resolve) => {
+    resolveReplay = resolve;
+  });
+  const replay = vi.fn(() => pending);
+  const close = vi.fn();
+  const restart = vi.fn(async () => null);
+  const client = { game, replay, openStream: () => close, restart };
+  render(<App gameId="g" client={client as unknown as ApiClient} />);
+  expect(await screen.findByRole('heading', { name: '你的身份' })).toBeTruthy();
+  await waitFor(() => expect(replay).toHaveBeenCalledWith('g'));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    resolveReplay(record);
+  });
+  const enter = await screen.findByRole('button', { name: '进入完整复盘' });
+  expect(replay).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalledTimes(1);
+  const reads = game.mock.calls.length;
+  await act(async () => {
+    restore(active);
+    await new Promise((resolve) => setTimeout(resolve, 360));
+  });
+  expect(game).toHaveBeenCalledTimes(reads);
+  expect(replay).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('heading', { name: '你的身份' })).toBeNull();
+  await user.click(enter);
+  await user.click(screen.getByRole('button', { name: '再来一局' }));
+  expect(restart).toHaveBeenCalledTimes(1);
+  expect(restart).toHaveBeenCalledWith('scripted');
+});
+
+it('释放后的其他局快照不能替代本局，继续等待正确的记录', async () => {
+  const game = vi
+    .fn()
+    .mockRejectedValue(Object.assign(new Error('读取对局失败：410'), { status: 410 }));
+  const replay = vi
+    .fn()
+    .mockResolvedValueOnce({ ...record, gameId: 'previous' })
+    .mockResolvedValue(record);
+  render(
+    <App
+      gameId="g"
+      client={{ game, replay, openStream: () => () => {} } as unknown as ApiClient}
+    />,
+  );
+  expect(await screen.findByRole('button', { name: '进入完整复盘' })).toBeTruthy();
+  expect(replay).toHaveBeenCalledTimes(2);
+});

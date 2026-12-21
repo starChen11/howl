@@ -1,3 +1,4 @@
+import type { Phase } from './domain';
 import type { Claim } from './events';
 import type { AiMode } from './api';
 
@@ -67,4 +68,25 @@ export interface ReplaySnapshot {
     outputTokens: number;
     cachedTokens: number;
   };
+}
+
+/** 原话结算允许的直接转场。终局生成引用和读取旧记录使用同一组边界。 */
+const speechExits: Partial<Record<Phase, Phase[]>> = {
+  DAY_SPEECH: ['DAY_SHERIFF_FINAL_SPEECH', 'DAY_VOTE'],
+  DAY_SHERIFF_FINAL_SPEECH: ['DAY_VOTE'],
+  DAY_PK_SPEECH: ['DAY_VOTE_RUNOFF'],
+  DAY_SHERIFF_SPEECH: ['DAY_SHERIFF_WITHDRAW'],
+  DAY_SHERIFF_PK: ['DAY_SHERIFF_RUNOFF'],
+  DAY_LAST_WORDS: [
+    'NIGHT_HUNTER_SHOOT',
+    'DAY_HUNTER_SHOOT',
+    'DAY_BADGE_TRANSFER',
+    'DAY_SHERIFF_ORDER',
+    'DAY_SPEECH',
+    'NIGHT_WOLF_CHAT',
+  ],
+};
+
+export function exitsAfterSpeech(phase: string): readonly string[] | undefined {
+  return Object.hasOwn(speechExits, phase) ? speechExits[phase as Phase] : undefined;
 }

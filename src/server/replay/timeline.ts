@@ -3,9 +3,17 @@ import type { EventEnvelope, VoteRevealedPayload } from '@shared/events';
 import { causeLabel, conditionLabel, phaseLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes, tallyCountedVotes } from '@shared/votes';
-import type { TimelineEntry } from '@shared/replay';
+import { exitsAfterSpeech, type TimelineEntry } from '@shared/replay';
 import { replayCalendar } from './calendar';
 import { replayEvidence, verifiedWeights } from './evidence';
+
+function degradedAction(phase: unknown, replaced: boolean) {
+  if (replaced) return '发言';
+  if (typeof phase !== 'string') return '操作';
+  if (exitsAfterSpeech(phase) || phase === 'NIGHT_WOLF_CHAT') return '发言';
+  if (phase.endsWith('_VOTE') || phase.endsWith('_RUNOFF')) return '投票';
+  return '操作';
+}
 
 /** 时间线：按 seq 升序，每条一句话说清「谁做了什么」。 */
 export function buildTimeline(
@@ -347,12 +355,13 @@ export function buildTimeline(
       case 'DEGRADED': {
         const fallbackText = payload['fallbackText'];
         const replaced = typeof fallbackText === 'string' && fallbackText !== '';
+        const action = degradedAction(payload['phase'], replaced);
         entries.push({
           seq: event.seq,
           day,
           phase,
           // 只有真的写了短句才说「已用短句替代」；票 / 行动类的降级是合法默认动作。
-          text: `${String(payload['seat'])} 号发言降级：模型超时或调用失败，${
+          text: `${String(payload['seat'])} 号${action}降级：模型超时或调用失败，${
             replaced
               ? `系统已用短句替代（替代发言：${fallbackText}）`
               : '系统已按该阶段合法默认动作补齐'

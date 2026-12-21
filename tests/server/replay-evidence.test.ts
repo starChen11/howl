@@ -124,6 +124,89 @@ describe('RFC-037 · 依据实际动作和审计边界配对', () => {
   });
 });
 
+it('同轮其他人的降级和拒绝都不重置票箱，换日、自曝和重投会隔断', () => {
+  const cast: Row = ['VOTE_CAST', { seat: 2, target: 3 }];
+  const audit: Row = ['DEGRADED', { seat: 9, phase: 'DAY_VOTE', reason: 'timeout' }];
+  const rejected: Row = [
+    'REJECTED',
+    { actionType: 'VOTE', code: 'ALREADY_VOTED', message: '已投票' },
+  ];
+  const read = (...middle: Row[]) =>
+    snapshot([change('DAY_VOTE'), cast, voteWhy(2, 2, 3), ...middle, ballot()]).timeline.at(-1)
+      ?.evidence;
+  const present = {
+    votes: [
+      expect.objectContaining({ seat: 2, thoughtSeq: 3 }),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    ],
+  };
+  expect(read(audit)).toMatchObject(present);
+  expect(read(rejected)).toMatchObject(present);
+  for (const interruption of [
+    change('DAY_VOTE_RUNOFF'),
+    ['NIGHT_STARTED', {}] as Row,
+    ['SELF_EXPOSE', { seat: 8 }] as Row,
+  ]) {
+    expect(read(rejected, interruption)).not.toMatchObject(present);
+  }
+});
+it('警徽移交后，前后两次唱票各用当时的警长折算', () => {
+  const other = countedVotes.map((v) => ({ ...v, halfVotes: v.seat === 2 ? 3 : 2 }));
+  const s = snapshot([
+    change('DAY_VOTE'),
+    ballot(),
+    change('DAY_BADGE_TRANSFER'),
+    ['BADGE_TRANSFERRED', { from: 4, to: 2 }],
+    ['NIGHT_STARTED', { day: 2 }],
+    ['DAY_STARTED', { day: 2, diedLastNight: [] }],
+    change('DAY_VOTE'),
+    ballot({ sheriffSeat: 2, countedVotes: other }),
+  ]);
+  const ballots = s.timeline.flatMap((e) => (e.evidence?.kind === 'ballot' ? [e.evidence] : []));
+  expect(ballots.map((b) => [b.sheriffSeat, b.votes.map((v) => v.halfVotes)])).toEqual([
+    [4, [2, 2, 3, 2]],
+    [2, [3, 2, 2, 2]],
+  ]);
+});
+it('遗言后仅一次转场，翻牌前也只能回查这一段遗言的理由', () => {
+  const s = snapshot([
+    change('DAY_LAST_WORDS'),
+    ['LAST_WORDS', { seat: 5, text: '请再听一次。' }],
+    change('DAY_SPEECH'),
+    sayWhy(3, { phase: 'DAY_LAST_WORDS' }),
+  ]);
+  expect(s.timeline[1]?.evidence).toMatchObject({ kind: 'speech', seat: 5, thoughtSeq: 4 });
+});
+it('旧记录从遗言公告才开始，有明确日期时不猜第一夜', () => {
+  const s = snapshot([
+    ['LAST_WORDS_STARTED', { day: 3, seats: [5], mode: 'exile' }],
+    change('DAY_LAST_WORDS'),
+    ['LAST_WORDS', { seat: 5, text: '三天了。' }],
+    ['NIGHT_STARTED', {}],
+    change('NIGHT_WOLF_CHAT'),
+  ]);
+  expect(s.timeline.map((e) => e.day)).toEqual([3, 3, 3, 4]);
+  expect(s.timeline[0]?.phase).toBe('DAY_LAST_WORDS');
+});
+it('入夜公告的可选日次往返，空公告不补写日期', async () => {
+  const { PAYLOAD_SCHEMAS } = await import('@shared/schemas');
+  expect(PAYLOAD_SCHEMAS.NIGHT_STARTED.parse({ day: 3 })).toEqual({ day: 3 });
+  expect(PAYLOAD_SCHEMAS.NIGHT_STARTED.parse({})).toEqual({});
+  expect(PAYLOAD_SCHEMAS.NIGHT_STARTED.safeParse({ day: -1 }).success).toBe(false);
+});
+it('公开记录区分模型无法发言和无法投票，未记录阶段时不猜', () => {
+  const s = snapshot([
+    ['DEGRADED', { seat: 3, phase: 'DAY_VOTE' }],
+    ['DEGRADED', { seat: 4 }],
+    ['DEGRADED', { seat: 2, phase: 'DAY_SPEECH', fallbackText: '我先听' }],
+  ]);
+  expect(s.timeline[0]?.text).toContain('3 号投票降级');
+  expect(s.timeline[1]?.text).not.toContain('发言降级');
+  expect(s.timeline[2]?.text).toContain('2 号发言降级');
+});
+
 describe('RFC-037 · 原始唱票保留顺序，折算和动机分别核实', () => {
   it('最后一票连带唱票、转场和放逐，仍归还给投票的那个人', () => {
     const rows: Row[] = [change('DAY_VOTE')];

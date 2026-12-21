@@ -1,7 +1,7 @@
-import { dayLabel } from '@shared/phase-labels';
 import type { ProjectedContext } from '@shared/project';
 import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/votes';
 
+import { dateText, eventDate, type EventDate } from '../event-date';
 import { directionLabel, sheriffFailureReasonLabel } from '../game-state';
 
 /**
@@ -34,40 +34,9 @@ function ballotText(vote: { seat: number; target: number | 'abstain' }, weight?:
     : `${vote.seat} 号投 ${vote.target} 号${weightText}`;
 }
 
-type PanelDate = Pick<PanelEntry, 'day' | 'night'>;
-
-function publicDate(
-  previous: PanelDate,
-  event: ProjectedContext['publicEvents'][number],
-): PanelDate {
-  const payload = event.payload as { day?: number; to?: string };
-  const day =
-    typeof payload.day === 'number' && Number.isInteger(payload.day) && payload.day > 0
-      ? payload.day
-      : null;
-  if (event.type === 'GAME_STARTED') return { day: 1, night: true };
-  if (event.type === 'SHERIFF_ELECTION_STARTED') return { day: day ?? 1, night: false };
-  if (event.type === 'DAY_STARTED') return { day: day ?? previous.day, night: false };
-  if (
-    event.type === 'NIGHT_STARTED' ||
-    (event.type === 'PHASE_CHANGED' && payload.to === 'NIGHT_WOLF_CHAT')
-  ) {
-    const next = previous.day === null || previous.night ? previous.day : previous.day + 1;
-    return { day: day ?? next, night: true };
-  }
-  if (event.type.startsWith('SHERIFF_') && event.type !== 'SHERIFF_ORDER_CHOSEN') {
-    return { day: previous.day ?? 1, night: false };
-  }
-  return previous;
-}
-
-function dateText(entry: PanelDate): string {
-  return entry.day === null ? '时间未知' : dayLabel(entry.day, entry.night ? 'NIGHT' : 'DAY');
-}
-
 export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
   const entries: PanelEntry[] = [];
-  let date: PanelDate = { day: null };
+  let date: EventDate = { day: null };
 
   // 发言事件按 seq 递增，方便「找此前的最后一条」。
   const speeches = ctx.publicEvents
@@ -87,7 +56,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
   };
 
   for (const event of ctx.publicEvents) {
-    date = publicDate(date, event);
+    date = eventDate(date, event);
     if (event.type === 'DAY_STARTED') {
       const payload = event.payload as { day: number; diedLastNight: number[] };
       // 夜间死亡在「天亮」时公布——这才是玩家看到的死亡播报（C-135）。

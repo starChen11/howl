@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EventPanel, buildPanelEntries } from '@client/components/EventPanel';
+import { buildEventTimes } from '@client/app-helpers';
 import { SpectatorBar } from '@client/components/SpectatorBar';
 import { toggleTruth, initialTruthState } from '@client/state/truth-view';
 import type { ProjectedContext } from '@shared/project';
@@ -122,6 +123,49 @@ describe('AC-1 / AC-2 · 面板只有三类公开事件', () => {
     expect(JSON.stringify(entries)).not.toContain('我觉得');
     expect(JSON.stringify(entries)).not.toContain('role');
   });
+});
+
+it('同一条记录在讨论区和面板同日，不重复计首夜，不覆盖旧公告的明确日次', () => {
+  const records = [
+    { ...dayStarted, type: 'GAME_STARTED', payload: {} },
+    { ...dayStarted, seq: 2, type: 'NIGHT_STARTED', payload: {} },
+    {
+      ...dayStarted,
+      seq: 3,
+      type: 'LAST_WORDS_STARTED',
+      payload: { day: 3, seats: [7], mode: 'exile' },
+    },
+    { ...dayStarted, seq: 4, type: 'LAST_WORDS', payload: { seat: 7, text: '前面两天…' } },
+    { ...dayStarted, seq: 5, type: 'NIGHT_STARTED', payload: { day: 5 } },
+    { ...dayStarted, seq: 6, type: 'PHASE_CHANGED', payload: { to: 'NIGHT_WOLF_CHAT' } },
+  ];
+  expect([...buildEventTimes(ctx(records)).values()]).toEqual([
+    '第 1 夜',
+    '第 1 夜',
+    '第 3 天',
+    '第 3 天',
+    '第 5 夜',
+    '第 5 夜',
+  ]);
+  expect(buildEventTimes(ctx([votes])).get(3)).toBe('时间未知');
+});
+
+it('旧记录只有遗言开始事件时，沿用它声明的第 3 天，下一夜从第 4 夜开始', () => {
+  const events = [
+    { ...dayStarted, type: 'LAST_WORDS_STARTED', payload: { day: 3, mode: 'exile', seats: [5] } },
+    { ...dayStarted, seq: 2, type: 'LAST_WORDS', payload: { seat: 5, text: '守好警徽' } },
+    { ...dayStarted, seq: 3, type: 'NIGHT_STARTED', payload: {} },
+    { ...died, seq: 4, payload: { seat: 2, cause: 'shoot' } },
+  ];
+  expect(
+    buildPanelEntries(ctx(events))
+      .filter((e) => [1, 2, 4].includes(e.seq))
+      .map((e) => [e.seq, e.day, e.night]),
+  ).toEqual([
+    [1, 3, false],
+    [2, 3, false],
+    [4, 4, true],
+  ]);
 });
 
 describe('AC-3 · 每条显示 seq 与第 N 天', () => {

@@ -159,7 +159,9 @@ export function ReplayFocus({
             seatInfo={snapshot.seats.find((seat) => seat.seat === speech.evidence.seat)}
             characters={characters}
             when={entryLabel(speech)}
+            key={speech.seq}
             publicSpeech={speech.evidence.text}
+            preview={initial}
             thought={thought}
           />
         </div>

@@ -1,6 +1,12 @@
 import { SEAT_IDS, type SeatId } from '@shared/domain';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
-import type { ReplayEvidence, ReplaySnapshot, ThoughtEntry, TimelineEntry } from '@shared/replay';
+import {
+  exitsAfterSpeech,
+  type ReplayEvidence,
+  type ReplaySnapshot,
+  type ThoughtEntry,
+  type TimelineEntry,
+} from '@shared/replay';
 import {
   formatHalfVotes,
   halfVotesForVoter,
@@ -52,6 +58,45 @@ export function tallyOf(ballot: Ballot): VoteBarItem[] | null {
   }));
 }
 
+/** 旧快照可能只有部分时间线。只用已记录的日次、阶段和证据排除不可能的引用。 */
+function sameSpeechDecision(source: SpeechEntry, between: TimelineEntry[]) {
+  const exits = exitsAfterSpeech(source.phase);
+  if (!exits) return false;
+  if (!between.length) return true;
+  const next = between[0];
+  if (between.length !== 1 || !next || next.evidence || !exits.includes(next.phase)) return false;
+  return next.day === source.day + (next.phase === 'NIGHT_WOLF_CHAT' ? 1 : 0);
+}
+
+function sameVoteDecision(source: BallotEntry, seq: number, timeline: readonly TimelineEntry[]) {
+  if (source.phase !== 'DAY_VOTE' && source.phase !== 'DAY_VOTE_RUNOFF') return false;
+  const before = seq < source.seq;
+  const between = timeline.filter(
+    (e) => e.seq > Math.min(seq, source.seq) && e.seq < Math.max(seq, source.seq),
+  );
+  if (before) {
+    const prior = timeline.filter((e) => e.seq < seq).at(-1);
+    if (prior && (prior.day !== source.day || isBallot(prior) || prior.phase !== source.phase))
+      return false;
+    return between.every((e) => e.day === source.day && e.phase === source.phase && !e.evidence);
+  }
+  // 最后一票的审计在唱票、放逐甚至入夜转场之后，不能把它归给下一轮。
+  if (!between.length) return true;
+  const first = between[0];
+  if (!first || first.evidence) return false;
+  if (first.phase === 'NIGHT_WOLF_CHAT')
+    return first.day === source.day + 1 && between.length === 1;
+  if (first.phase === 'DAY_PK_SPEECH')
+    return source.phase === 'DAY_VOTE' && first.day === source.day && between.length === 1;
+  if (first.phase !== 'DAY_LYNCH') return false;
+  return between.every(
+    (e) =>
+      e.day === source.day &&
+      ['DAY_LYNCH', 'DAY_LAST_WORDS', 'FINISHED'].includes(e.phase) &&
+      (!e.evidence || e.evidence.kind === 'exile' || e.evidence.kind === 'end'),
+  );
+}
+
 /** 引用必须双向唯一，不能借用隔壁同席的记录。 */
 export function sourceFor(
   thought: ThoughtEntry,
@@ -73,13 +118,8 @@ export function sourceFor(
       thought.seq <= source.seq
     )
       return undefined;
-    if (
-      timeline.some(
-        (e) => e.seq > source.seq && e.seq < thought.seq && (isSpeech(e) || isBallot(e)),
-      )
-    )
-      return undefined;
-    return source;
+    const between = timeline.filter((e) => e.seq > source.seq && e.seq < thought.seq);
+    return sameSpeechDecision(source, between) ? source : undefined;
   }
   if (thought.kind !== 'vote' || !isBallot(source)) return undefined;
   const refs = source.evidence.votes.filter((v) => v.thoughtSeq === thought.seq);
@@ -93,11 +133,7 @@ export function sourceFor(
     return undefined;
   if (thought.chose !== (vote.target === 'abstain' ? '弃权' : '投 ' + vote.target + ' 号'))
     return undefined;
-  const lo = Math.min(thought.seq, source.seq),
-    hi = Math.max(thought.seq, source.seq);
-  if (timeline.some((e) => e.seq > lo && e.seq < hi && (isBallot(e) || isSpeech(e))))
-    return undefined;
-  return source;
+  return sameVoteDecision(source, thought.seq, timeline) ? source : undefined;
 }
 
 export function matchingThought(
@@ -110,12 +146,20 @@ export function matchingThought(
   const matches = thoughts.filter((t) => t.seq === seq);
   const t = matches[0];
   if (matches.length !== 1 || !t) return null;
-  return sourceFor(t, timeline)?.seq === source.seq ? t : null;
+  if (thoughts.some((other) => other.seq > source.seq && other.seq < t.seq)) return null;
+  return sourceFor(t, timeline) === source ? t : null;
 }
 
 export function recordedThought(s: ReplaySnapshot, source: TimelineEntry, seq: number | undefined) {
   const thought = matchingThought(source, seq, s.thoughts, s.timeline);
-  if (!thought || thought.seat === s.playerSeat || s.degraded.includes(thought.seq)) return null;
+  if (!thought || thought.seat === s.playerSeat) return null;
+  // 降级和推理分别落盘。唱票以前可能还有别人的降级，不能把它算到每位投票人头上。
+  if (
+    s.degraded.some(
+      (n) => n === thought.seq || n === thought.seq - 1 || (n > source.seq && n < thought.seq),
+    )
+  )
+    return null;
   return thought;
 }
 

@@ -336,10 +336,11 @@ it('快速切视角，过期的成功和错误不能覆盖当前结果，释放�
   const view = { privateEvents: [], publicEvents: [] } as never;
   await act(async () => {
     promises[2]?.resolve({ seat: 2, seq: 29, view });
-    promises[1]?.reject(new Error('失效'));
+    promises[1]?.reject(Object.assign(new Error('失效'), { status: 410 }));
     promises[0]?.resolve({ seat: 4, seq: 16, view });
   });
   expect(screen.getByRole('region', { name: '席位视角' }).textContent).toContain('2 号在节点 #29');
+  expect(screen.queryByText(/该视角已不可用/)).toBeNull();
   await click(4);
   expect(screen.queryByRole('region', { name: '席位视角' })).toBeNull();
   await act(async () => promises[3]?.reject(Object.assign(new Error('gone'), { status: 410 })));

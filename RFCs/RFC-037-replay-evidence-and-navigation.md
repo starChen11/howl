@@ -118,3 +118,46 @@ node scripts/trace-check.mjs .   0 failure(s), 16 warning(s)  (Implemented，新
 ```
 
 浏览器为 Chromium、Firefox、WebKit。与优化前同一组 34 个测试名称和项目，原八个加速用例合计 67.0 秒。模型响应、拷问和专项语音使用项目既有替身。未调用付费服务，未用实体手机或系统读屏器。
+
+### 5.5 第一轮返工（2026-12-21，Windows）
+
+产品负责人批准恢复同局复盘、保留旧日期、修正动机的配对及显示，核对不会重复请求。依据 §2、F71、FR-12、FR-22、UI-7、UI-8 与第一轮 C-319 至 C-323。先在 `a227777` 补原验收的反例，再改实现。保留引擎规则、观察范围、结构化 reason 来源和模型调用次数。
+
+| 验收 | 修复与验证 |
+|---|---|
+| 1 | 公开面板、局中记录与复盘按同一条旧公告中的明确日期标注，保留遗言开始与入夜原日次。无依据时显示时间未知。旧样本在修复前丢日期，另有重复首夜。 |
+| 2 | 局中画面错过终局时，410 后仅同局有效终局快照接管。覆盖先前 200 迟到、异局、无记录、仍保有终局视图、已释放和模式重开。修复前旧牌桌反复查询，或误用他局。 |
+| 3 | 保留原作者、公开事件及独立动机。主时间线、对照与展开说明区分发言、投票和其他操作的降级，不把默认操作写成台词。 |
+| 4 | 实跑种子 20261117，2 号已投的 #110 和理由 #111 后，1 号再次提交被拒 #112。修复前唱票 #126 丢引用，未重复提交的 #125 有引用。现核对两组均能回查，拒绝无新动机。另测其他席位降级、单次遗言转场、同日不同轮、次日、目标不符、降级在动机之前。跨轮、自曝等仍切断关联。 |
+| 5 | 128 字原话在 360×720 的初始对照曾把理由首行推到屏外。只在初始长对照提供三行预览，键盘可展开、收起，逐条回查保持全文。检查首行相交、命中及正文首尾。 |
+| 6 | 延续原票、半票权重与放逐原证据测试。核对先后两次警徽归属，分别拒绝互相矛盾的目标或重投动机。 |
+| 7 | 区分过期 410 与当前请求自报的错误序号。重跑拷问往返、切人、位置与音频次数，对照旧请求不能覆盖新结果。 |
+| 8 | 构建产物按 360×720、1280×800 分别直达和恢复复盘，验证局中轮询和流已停止、快照只取一次、长原话与理由同时可读、重开无残留。 |
+
+独立临时工作树按暂存内容校验 716 个文件。12 次故意破坏均触发目标断言，包含首评未拦截的 M13、M14、M15、M17、M18，另有拒绝清空票箱、跨日、降级、错过终局、迟到响应、旧日期与长原话。每次按原字节恢复，恢复后重跑定向 215 项、复盘 E2E 2 项（24.1 秒）和完整单元、组件、元测试。
+
+```text
+pnpm typecheck / pnpm lint / pnpm format:check   exit 0
+pnpm test   163 files 1580 passed + 9 files 70 passed
+coverage-summary.json   lines 1126/1165 (96.65%)   branches 886/996 (88.95%)
+pnpm build   client 197ms   server 80ms
+pnpm test:perf   3 passed (4.0s)
+pnpm test:e2e   36 passed (4.9m)
+  replay.spec.ts   谢幕与双栏 15.9s   释放局与长发言 6.7s
+node scripts/verify-skills.mjs   21
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)  (In progress)
+```
+
+原 34 项浏览器项目、名称与相对顺序不变，另有牌桌状态和本轮释放局各一项。八项加速用例合计 61.5 秒。三种浏览器沿用已有模型及语音替身，未接付费服务、实体设备或系统读屏器。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/app-helpers.ts`、`src/client/components/EventPanel.tsx`、`src/client/components/ReplayFocus.tsx`、`src/client/components/ThoughtCompareCard.tsx`、`src/client/event-date.ts`、`src/client/replay-evidence.ts`、`src/client/replay-labels.ts`、`src/client/styles/replay-moments.css`、`src/client/use-game-session.ts`
+- `src/server/replay/calendar.ts`、`src/server/replay/decisions.ts`、`src/server/replay/evidence.ts`、`src/server/replay/timeline.ts`
+- `src/shared/action-schemas.ts`、`src/shared/replay.ts`、`src/shared/schemas.ts`
+- `tests/client/event-panel.test.tsx`、`tests/client/postmortem-voice.test.tsx`、`tests/client/replay-evidence.test.tsx`、`tests/client/replay-integrity.test.tsx`、`tests/client/replay-release.test.tsx`、`tests/client/replay.test.tsx`
+- `tests/e2e/replay.spec.ts`
+- `tests/server/replay-evidence.test.ts`、`tests/server/replay-production.test.ts`、`tests/server/replay-thoughts.test.ts`、`tests/server/replay.test.ts`
+- `tests/fixtures/finished-replay.ts`、`tests/fixtures/replay-view.ts`
+- `tests/helpers/postmortem-audio.ts`
+- `RFCS.md`、`RFCs/RFC-037-replay-evidence-and-navigation.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-037.md`

@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReplaySeat, ThoughtEntry } from '@shared/replay';
 import { ROLE_LABELS } from '@shared/terms';
 
@@ -17,6 +18,7 @@ export function ThoughtCompareCard({
   seatInfo,
   when,
   publicSpeech,
+  preview = false,
   thought,
   characters,
 }: {
@@ -24,6 +26,7 @@ export function ThoughtCompareCard({
   seatInfo?: ReplaySeat | undefined;
   when: string;
   publicSpeech?: string | null;
+  preview?: boolean;
   thought: ThoughtEntry | null;
   characters?: CharacterAssignment;
 }) {
@@ -61,10 +64,7 @@ export function ThoughtCompareCard({
       </header>
 
       {publicSpeech === undefined || publicSpeech === null || publicSpeech.trim() === '' ? null : (
-        <div className="os-compare__bubble os-compare__bubble--public">
-          <span className="os-compare__label">嘴上发言</span>
-          <p className="os-compare__body">{publicSpeech}</p>
-        </div>
+        <SpeechBubble text={publicSpeech} preview={preview && thought !== null} />
       )}
 
       {thought === null ? (
@@ -100,5 +100,52 @@ export function ThoughtCompareCard({
         </div>
       )}
     </article>
+  );
+}
+
+/** 首屏给理由留出位置。只在实际超过三行时提供展开键，单独查原话时直接读全文。 */
+function SpeechBubble({ text, preview }: { text: string; preview: boolean }) {
+  const id = useId();
+  const words = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    const node = words.current;
+    if (!preview || !node) return;
+    const measure = () =>
+      setLong(node.scrollHeight > 3 * parseFloat(getComputedStyle(node).lineHeight) + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [preview, text]);
+  const toggle = preview && long;
+  return (
+    <div className="os-compare__bubble os-compare__bubble--public">
+      <div className="os-compare__heading">
+        <span className="os-compare__label">嘴上发言</span>
+        {toggle ? (
+          <button
+            type="button"
+            className="button os-compare__toggle"
+            aria-controls={id}
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? '收起原话' : '展开原话'}
+          </button>
+        ) : null}
+      </div>
+      <p
+        id={id}
+        ref={words}
+        className={
+          toggle && !expanded ? 'os-compare__body os-compare__body--preview' : 'os-compare__body'
+        }
+      >
+        {text}
+      </p>
+    </div>
   );
 }

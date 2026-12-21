@@ -83,7 +83,9 @@ export function replayEvidence(events: readonly EventEnvelope[], playerSeat?: nu
   let pending: { proof: BallotEvidence; seq: number } | undefined;
   let lynchBallot: number | undefined;
   for (const event of log) {
-    if (event.type === 'DEGRADED' || event.type === 'AI_THOUGHT') continue;
+    // 规则拒绝只记一次失败，不能撤回本轮已接受的暗投。
+    if (event.type === 'DEGRADED' || event.type === 'AI_THOUGHT' || event.type === 'REJECTED')
+      continue;
     const { seq } = event;
     const ballot = pending;
     pending = undefined;

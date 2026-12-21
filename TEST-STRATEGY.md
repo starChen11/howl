@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.67 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.297 · 最后更新 2026-12-21
+> 版本 v1.68 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.299 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.68 | RFC-037 按首轮反例补齐旧日期、同轮投票动机、失配、长文首屏与释放局的验证位置。 |
 | 2026-12-21 | v1.67 | RFC-012 补交接、状态可见性及键盘验证，更新拆分后的狼队回归路径。 |
 | 2026-12-21 | v1.66 | RFC-037 回填八条验收的日期、署名、唱票权重、动机配对、视角释放和双端返回测试 |
 | 2026-12-21 | v1.65 | RFC-026 按第四轮评审补真实路由到界面的跨天回执、自曝拒绝，以及先后收到播报时的过期回合测试 |
@@ -1100,6 +1101,8 @@ F71 · CR-030。沿用 `tests/server/replay.test.ts` 和 `tests/client/replay.te
 | 8 | `tests/e2e/replay.spec.ts`、`tests/client/spectator.test.tsx` 双端从翻牌进入，覆盖长文、离线无动机、键盘开关抽屉、后台恢复和再次开局。实际量正文与视口交集，确认翻牌不遮挡、未另开提问、重开不带上局记录 | e2e + component | existing | Should |
 
 补充文件均在 `tests/` 下。AC-1 见 `server/replay-chronology.test.ts` 和 `client/replay-i18n.test.tsx`，AC-2 见 `server/replay-contract.test.ts` 和 `fixtures/finished-replay.ts`，AC-3 见 `client/replay-ownership.test.tsx`，AC-4 至 6 见 `server/replay-evidence.test.ts` 与 `client/replay-evidence.test.tsx`。AC-7、8 另见 `client/replay-release.test.tsx`、`client/postmortem-voice.test.tsx` 及 `e2e/game.spec.ts`。保留旧快照用例，明确区分有引用和无引用的样本。
+
+首轮返工补测仍按以上八项验收。AC-1 用带日期和无日期的旧公告。AC-2、4 见 `tests/server/replay-production.test.ts` 与 `tests/client/replay-integrity.test.tsx`，加入实际拒绝、同轮降级、遗言转场、错目标和跨日错配。AC-5 至 7 加入警徽移交、当前请求错序号及过期 410。AC-8 在 `tests/client/replay-release.test.tsx` 与 `tests/e2e/replay.spec.ts` 核对错过终局后的请求数、同局校验、128 字原话与理由首行同屏、键盘展开及重开。终局样本与音频替身见 `tests/fixtures/replay-view.ts` 和 `tests/helpers/postmortem-audio.ts`。
 
 直接前置为 013、014、023、031、034。用可重放的事件序列和旧版快照各一套，并保留真实服务端生成快照的整合样例。复用已有赛后语音和请求替身，禁止新增模型推理。
 
