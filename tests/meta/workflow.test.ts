@@ -1,0 +1,132 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { copyFixture } from '../helpers/copy-fixture';
+import { pnpm, REPO_ROOT, run } from './helpers/run';
+
+const sandbox = mkdtempSync(join(tmpdir(), 'howl 工作区 '));
+
+afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
+
+function copy(relative: string): void {
+  copyFixture(join(REPO_ROOT, relative), join(sandbox, relative));
+}
+
+it('Node 子进程保留脚本路径和参数中的空格', async () => {
+  const script = join(sandbox, 'read args.mjs');
+  writeFileSync(script, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+  const result = await run('node', [script, '甲 乙', 'two words']);
+  expect(result.code, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual(['甲 乙', 'two words']);
+});
+
+it('中文空格路径下保留嵌套夹具的字节，改副本不会影响原件', () => {
+  const source = join(sandbox, '原件 1');
+  const target = join(sandbox, '副本 2');
+  const file = join('子目录', '样例.bin');
+  const bytes = Buffer.from([0, 255, 13, 10]);
+  mkdirSync(join(source, '子目录'), { recursive: true });
+  writeFileSync(join(source, file), bytes);
+  copyFixture(source, target);
+  expect(readFileSync(join(target, file))).toEqual(bytes);
+  writeFileSync(join(target, file), 'changed');
+  expect(readFileSync(join(source, file))).toEqual(bytes);
+});
+
+function nodeScript(relative: string) {
+  const result = spawnSync(process.execPath, [relative], { cwd: sandbox, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  return result;
+}
+
+describe('RFC-001 / RFC-016 · Playwright 跨平台命令', () => {
+  // --list 使用真实配置和用例，不占用端口。浏览器实跑由独立门禁负责。
+  it.each(['test:e2e', 'test:e2e:all'])('%s 默认列出三引擎的主路径', async (command) => {
+    const result = await pnpm([command, '--list']);
+    expect(result.code, result.stderr).toBe(0);
+    const acrossBrowsers = result.stdout
+      .split(/\r?\n/)
+      .filter((line) => line.includes('browsers.spec.ts'));
+    for (const project of ['[chromium]', '[firefox]', '[webkit]']) {
+      expect(acrossBrowsers.join('\n')).toContain(project);
+    }
+  });
+
+  it('显式指定 WebKit 时不会混入其他引擎', async () => {
+    const result = await pnpm(['test:e2e', '--list', '--project=webkit']);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain('[webkit]');
+    expect(result.stdout).not.toMatch(/\[(chromium|firefox)\]/);
+  });
+
+  it('不存在的项目会让上层命令失败', async () => {
+    const result = await pnpm(['test:e2e', '--list', '--project=missing-engine']);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('missing-engine');
+  });
+
+  it('空用例目录仍明确打印 skipped，且不要求安装 Playwright', () => {
+    copy('scripts/test-e2e.mjs');
+    mkdirSync(join(sandbox, 'tests/e2e'), { recursive: true });
+    const result = nodeScript('scripts/test-e2e.mjs');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('skipped');
+  });
+});
+
+const CONFIG = '.codex/config.toml';
+const REVIEWER = '.codex/agents/howl-reviewer.toml';
+const ROUTER = '.agents/skills/howl-workflow/SKILL.md';
+const VERIFY = 'scripts/verify-skills.mjs';
+
+describe('固化技能与运行时入口', () => {
+  beforeAll(() => {
+    for (const path of [VERIFY, '.dsh/skills', 'docs/process', '.agents', 'AGENTS.md']) {
+      copy(path);
+    }
+    copy(CONFIG);
+    copy(REVIEWER);
+  });
+
+  it('临时目录不依赖本机安装的 Codex 或 node_modules', () => {
+    const result = nodeScript(VERIFY);
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  it.each([CONFIG, REVIEWER, ROUTER])('缺少 %s 会定位文件并拒绝通过', (path) => {
+    rmSync(join(sandbox, path));
+    try {
+      const result = nodeScript(VERIFY);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(path);
+    } finally {
+      copy(path);
+    }
+  });
+
+  it.each([
+    [CONFIG, 'gpt-6.3-astra', 'unknown-model'],
+    [CONFIG, 'features.memories = false', 'features.memories = true'],
+    [REVIEWER, 'howl_reviewer', 'wrong_role'],
+    [REVIEWER, 'docs/process/REVIEW-PROMPT.md', 'missing.md'],
+    [ROUTER, 'name: howl-workflow', 'name: wrong-skill'],
+    [ROUTER, '.dsh/skills/<name>/SKILL.md', 'other/<name>/SKILL.md'],
+    ['.agents/skills.json', '.dsh/skills', 'other'],
+    ['docs/process/SKILLS.lock.json', 'sha256:', 'changed:'],
+  ] as const)('识别 %s 中失效的 %s', (path, original, replacement) => {
+    const target = join(sandbox, path);
+    const source = readFileSync(target, 'utf8');
+    expect(source).toContain(original);
+    writeFileSync(target, source.replaceAll(original, replacement));
+    try {
+      const result = nodeScript(VERIFY);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(path.endsWith('.lock.json') ? '哈希' : path);
+    } finally {
+      copy(path);
+    }
+  });
+});

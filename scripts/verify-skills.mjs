@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 校验 .dsh/skills/ 下的固化技能是否与 docs/process/SKILLS.lock.json 一致，
-// 并校验 Antigravity 桥接配置（.agents/skills.json 与 .agents/plugins/howl-workflow/）。
+// 同时校验 Codex 的模型、评审角色与技能入口，以及 Antigravity 的挂载与插件。
 //
 //   node scripts/verify-skills.mjs            校验，不一致时退出码 1
 //   node scripts/verify-skills.mjs --update   按当前技能内容重写 lock
@@ -176,6 +176,77 @@ function verifyAntigravityBridge() {
   return issues;
 }
 
+/** 只检查本仓库声明的入口和关键字段。完整的 TOML 解析与加载由 Codex 自身完成。 */
+function verifyCodexBridge() {
+  const issues = [];
+  function read(path) {
+    try {
+      return readFileSync(join(root, path), 'utf8');
+    } catch (error) {
+      issues.push(`${path}: 无法读取（${error.code}）`);
+      return null;
+    }
+  }
+
+  function checkReferences(path, text, targets) {
+    for (const target of targets) {
+      if (!text.includes(target)) issues.push(`${path}: 缺少指向 ${target} 的入口`);
+      else if (!existsSync(join(root, target))) issues.push(`${path}: 找不到 ${target}`);
+    }
+  }
+
+  const configPath = '.codex/config.toml';
+  const config = read(configPath);
+  if (config !== null) {
+    // 只读第一个 TOML 表之前的顶层声明，注释和其他表里的同名字段不算。
+    const top = config.split(/^\s*\[/m, 1)[0];
+    if (!/^\s*model\s*=\s*"gpt-6\.3-astra"\s*(?:#.*)?$/m.test(top)) {
+      issues.push(`${configPath}: 顶层 model 应为 "gpt-6.3-astra"`);
+    }
+    if (!/^\s*features\.memories\s*=\s*false\s*(?:#.*)?$/m.test(top)) {
+      issues.push(`${configPath}: 缺少 features.memories = false`);
+    }
+  }
+
+  const rolePath = '.codex/agents/howl-reviewer.toml';
+  const role = read(rolePath);
+  if (role !== null) {
+    if (!/^\s*name\s*=\s*"howl_reviewer"\s*$/m.test(role)) {
+      issues.push(`${rolePath}: 评审角色名应为 howl_reviewer`);
+    }
+    if (!/^\s*description\s*=\s*"[^"\r\n]+"\s*$/m.test(role)) {
+      issues.push(`${rolePath}: 缺少 description`);
+    }
+    const instructions = role.match(/^\s*developer_instructions\s*=\s*"""([\s\S]*?)"""\s*$/m)?.[1];
+    if (!instructions?.trim()) issues.push(`${rolePath}: 缺少 developer_instructions`);
+    else
+      checkReferences(rolePath, instructions, [
+        'AGENTS.md',
+        '.dsh/skills/review-rfc/SKILL.md',
+        'docs/process/REVIEW-PROMPT.md',
+        'docs/process/SUBAGENT-REVIEW.md',
+      ]);
+  }
+
+  const skillPath = '.agents/skills/howl-workflow/SKILL.md';
+  const skill = read(skillPath);
+  if (skill !== null) {
+    const { name, description } = parseFrontmatter(skill);
+    if (name !== 'howl-workflow' || !description) {
+      issues.push(`${skillPath}: 需要 name: howl-workflow 与 description`);
+    }
+    if (!skill.includes('.dsh/skills/<name>/SKILL.md')) {
+      issues.push(`${skillPath}: 未指向固化技能目录 .dsh/skills/<name>/SKILL.md`);
+    }
+    checkReferences(skillPath, skill, [
+      'AGENTS.md',
+      'docs/process/WORKFLOW.md',
+      'docs/process/SUBAGENT-REVIEW.md',
+    ]);
+  }
+  return issues;
+}
+
 const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
 const findings = [...problems];
 
@@ -204,14 +275,13 @@ for (const name of Object.keys(lock.skills ?? {})) {
   if (!(name in skills)) findings.push(`${name}: lock 中有，但 .dsh/skills/ 下不存在`);
 }
 
-const bridgeFindings = verifyAntigravityBridge();
-findings.push(...bridgeFindings);
+findings.push(...verifyCodexBridge(), ...verifyAntigravityBridge());
 
 if (findings.length) {
-  console.error(`固化技能或 Antigravity 桥接校验失败（${findings.length} 项）：`);
+  console.error(`固化技能或 Codex / Antigravity 桥接校验失败（${findings.length} 项）：`);
   for (const f of findings) console.error('  - ' + f);
-  console.error('\n技能正文不许在项目里改。确需升级：改完运行 --update 并在同一个提交里说明来源。');
+  console.error('\n桥接问题请修复对应入口。只有按流程升级固化技能时才使用 --update。');
   process.exit(1);
 }
 
-console.log(`OK：${count} 个固化技能与 lock 一致，Antigravity 桥接配置完整`);
+console.log(`OK：${count} 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过`);
