@@ -211,3 +211,51 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 67.7 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
+
+### 5.7 第三轮返工（2026-12-21，Windows）
+
+分支 `codex/rfc-037-replay-evidence`。产品负责人批准修复 C-335、C-336，保留选中节点、可见性和缺失提示。没有新增接口或数据。C-337 涉及前序决策重试和审计，属于独立的编排层问题。依 AI-5 不从文本或其他行动借用理由。
+
+| 验收 | 修复与验证 |
+|---|---|
+| 4、5 | 首屏先查本轮发言配对，没有则查全局最早有效配对，再按 §2.3 查票和终局。卡片标题和原话取同一来源，动机仍用该条经核验的引用。首屏选中节点与另一段回顾各自署名。首个配对恰好是当前节点时无需再标另一段。主动选择后只读选中节点。 |
+| 7、8 | 点击身份、视角或推理时显式聚焦本次触发按钮，沿用抽屉的焦点循环和正常关闭归还。选择一条可跳转推理时由目标节点接收焦点，不回到菜单。保留视角、拷问和谢幕位置检查。 |
+| 1 至 3、6 | 复跑 §5.5、§5.6 的日期、旧记录、事件归属、释放局、合法视角和票权测试。未改投影、计票和快照。 |
+
+按第三轮证据从实际生成的释放快照截取到 #64，保留或移去 #65。改前两组都选中 5 号，回顾写 2 号、正文却为 5 号。原版抽屉 54 组中 WebKit 两个尺寸鼠标打开的 12 组关闭后焦点均掉到页面主体。另撤销首夜归属时原回归 3 项中 2 项失败，恢复后 3 项通过。新增回归首跑错误配对 2 项失败，补无可用动机和同条配对后共 5 项失败。浏览器首跑 WebKit 失败，Chrome 和 Firefox 通过。
+
+修复后在 360×720 和 1280×800 上用三种浏览器逐个打开三个抽屉。键盘打开后按 Escape，鼠标或触屏打开后分别用 Escape 和关闭按钮，共 90 次均回到原按钮。6 次在推理内点发言均由目标详情接收焦点。手机上逐个核对 #64 仍选中，独立回顾取 #37 和 #38 的 2 号原话及动机。重新选 #64 后只显示 5 号自己的内容，缺 #65 时明确缺少动机，两组共 6 次通过。
+
+隔离副本逐文件核对 723 个文件。分别破坏配对优先级、首份有效记录、理由、标题、同条判断、主动选择、无配对唱票、推理跳转和 WebKit 入口聚焦，9 项均触发对应断言，逐次核对字节还原。前后均通过 46 项和三种浏览器的谢幕路径（26.8 / 22.3 秒）。后续并入 012 的遗言保护，再执行下列全量检查。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/components/ReplayFocus.tsx`、`src/client/pages/ReplayPage.tsx`、`src/client/replay-evidence.ts`
+- `tests/client/replay-evidence.test.tsx`、`tests/client/replay-integrity.test.tsx`
+- `tests/e2e/replay-readability.ts`
+- `RFCS.md`、`RFCs/RFC-037-replay-evidence-and-navigation.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-037.md`
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1610 passed (1610)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 339ms
+✓ built in 111ms
+pnpm test:perf   3 passed (6.8s)
+pnpm exec vitest run (4 个复盘文件)   46 passed (46)
+pnpm test:e2e tests/e2e/browsers.spec.ts --grep 谢幕   3 passed (22.3s)
+pnpm test:e2e   43 passed (5.3m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 64.9 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。

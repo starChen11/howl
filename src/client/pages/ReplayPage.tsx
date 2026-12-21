@@ -57,6 +57,11 @@ export function ReplayPage({
   initialCurtainOpen = true,
 }: ReplayPageProps) {
   const [panel, setPanel] = useState<Panel>(null);
+  const openPanel = (next: NonNullable<Panel>, opener: HTMLButtonElement) => {
+    // WebKit 点击或触摸按钮后不一定聚焦。让抽屉记住这次的真实入口。
+    opener.focus({ preventScroll: true });
+    setPanel(next);
+  };
   const nav = useReplayNavigation(snapshot, initialCurtainOpen);
   const { curtainOpen, toggleCurtain } = nav;
   const { current, activeSeq, mobileTab, setMobileTab } = nav;
@@ -147,13 +152,25 @@ export function ReplayPage({
           >
             {curtainOpen ? '收起谢幕' : '重看谢幕'}
           </button>
-          <button type="button" className="button" onClick={() => setPanel('seats')}>
+          <button
+            type="button"
+            className="button"
+            onClick={(event) => openPanel('seats', event.currentTarget)}
+          >
             身份
           </button>
-          <button type="button" className="button" onClick={() => setPanel('perspective')}>
+          <button
+            type="button"
+            className="button"
+            onClick={(event) => openPanel('perspective', event.currentTarget)}
+          >
             视角
           </button>
-          <button type="button" className="button" onClick={() => setPanel('thoughts')}>
+          <button
+            type="button"
+            className="button"
+            onClick={(event) => openPanel('thoughts', event.currentTarget)}
+          >
             推理
           </button>
           {postmortem === undefined || playerSeat === undefined ? null : (

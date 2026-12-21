@@ -387,4 +387,5 @@ it('独立推理保留在抽屉中，错目标、降级和真人不能伪造跳�
   await user.click(jump);
   expect(active()).toContain('我来竞选');
   expect(details().textContent).toContain('有效唯一配对');
+  expect(document.activeElement).toBe(details());
 });

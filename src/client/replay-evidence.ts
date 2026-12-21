@@ -242,11 +242,13 @@ export function focusOf(
   const recent = linked ? beforeVote(linked, timeline) : [];
   const paired = (e: SpeechEntry) => recordedThought(snapshot, e, e.evidence.thoughtSeq) !== null;
   const local = initial ? recent.find(paired) : undefined;
-  const other =
-    initial && !local
-      ? timeline.find((e): e is SpeechEntry => isSpeech(e) && paired(e))
+  // 末条记录也可能是发言。首屏示例先按配对规则查找，只有主动选择才直接读该条。
+  const speech = initial
+    ? (local ?? timeline.find((e): e is SpeechEntry => isSpeech(e) && paired(e)))
+    : selected && isSpeech(selected)
+      ? selected
       : undefined;
-  const speech = selected && isSpeech(selected) ? selected : (local ?? other);
+  const other = initial && !local && speech !== undefined && speech !== selected;
   const ballot =
     initial && !speech
       ? (linked ?? timeline.find(isBallot))

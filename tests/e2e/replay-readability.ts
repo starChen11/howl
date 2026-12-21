@@ -152,6 +152,20 @@ export async function inspectReplayEntry({ page }: { page: Page }) {
     await expect(detail.getByRole('heading').first()).toHaveText(heading);
     await expectInFrame(quote, 'start');
     await expectInFrame(why, 'start');
+    // 保留实际点击路径。WebKit 鼠标点击按钮后未必让它获得焦点。
+    const menu = page.getByRole('navigation', { name: '复盘菜单' });
+    for (const name of ['身份', '视角', '推理']) {
+      const opener = menu.getByRole('button', { name, exact: true });
+      await opener.click();
+      const dialog = page.getByRole('dialog', { name, exact: true });
+      await expect(dialog).toBeFocused();
+      if (withUsage) await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+      else await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+    await page.keyboard.press('Shift+Tab');
+    await expect(menu.getByRole('button', { name: '视角', exact: true })).toBeFocused();
     if (!withUsage) {
       const timeline = page.getByRole('tab', { name: '时间线与票型' });
       await timeline.click();

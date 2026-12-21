@@ -105,7 +105,9 @@ export function ReplayFocus({
           ? '平票，进入 PK 发言'
           : '本轮票型'
         : proof?.kind === 'speech'
-          ? `${proof.seat} 号的原话`
+          ? speech === entry
+            ? `${proof.seat} 号的原话`
+            : `已选 ${proof.seat} 号发言`
           : proof?.kind === 'end'
             ? '对局结束'
             : '当前记录';
@@ -149,7 +151,7 @@ export function ReplayFocus({
         <div className="replay-focus__comparison">
           {other ? (
             <h3>
-              另一段回顾 · {entryLabel(other)} · {other.evidence.seat} 号
+              另一段回顾 · {entryLabel(speech)} · {speech.evidence.seat} 号
             </h3>
           ) : speech !== entry ? (
             <h3>投票前的发言 · {entryLabel(speech)}</h3>

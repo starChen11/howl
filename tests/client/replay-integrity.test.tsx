@@ -163,3 +163,71 @@ it('原话与投票理由之间出现同日新轮起点，不能回借上一阶�
   };
   expect(recordedThought(s, source, 8)).toBeNull();
 });
+
+it.each([true, false])(
+  '快照停在 5 号原话，首屏回顾的标题、内容和动机同属较早的 2 号，保留第 65 条动机 = %s',
+  async (withLast) => {
+    const user = userEvent.setup();
+    const early = {
+      ...line(37, 'DAY_SHERIFF_SPEECH'),
+      text: '2 号竞选：请听我说',
+      evidence: { kind: 'speech', seat: 2, text: '请听我说', thoughtSeq: 38 },
+    };
+    const last = quote(64, 65);
+    const s = ReplaySnapshotSchema.parse({
+      ...snapshot,
+      timeline: [early, last],
+      thoughts: [{ ...speech(38), seat: 2, reason: '先拿警徽' }, ...(withLast ? [speech(65)] : [])],
+    }) as ReplaySnapshot;
+    render(<ReplayPage snapshot={s} initialCurtainOpen={false} onRestart={() => undefined} />);
+    const detail = screen.getByRole('region', { name: '节点详情' });
+    const selected = screen.getByRole('button', { name: last.text });
+    expect(selected.getAttribute('aria-pressed')).toBe('true');
+    expect(detail.textContent).toContain('#64');
+    expect(detail.textContent).toContain('已选 5 号发言');
+    expect(within(detail).getByRole('heading', { name: /另一段回顾.*竞选.*2 号/ })).toBeTruthy();
+    expect(detail.textContent).toContain('请听我说');
+    expect(detail.textContent).toContain('先拿警徽');
+    expect(detail.textContent).not.toMatch(/第一天的原话|这一条动机/);
+    await user.click(selected);
+    expect(detail.textContent).not.toMatch(/另一段回顾|请听我说|先拿警徽/);
+    expect(detail.textContent).toContain('第一天的原话');
+    expect(detail.textContent).toContain(withLast ? '这一条动机' : '没有与这次发言对应');
+    expect(selected.getAttribute('aria-pressed')).toBe('true');
+  },
+);
+
+it.each([true, false])(
+  '末条是未配对发言时，先按证据展示已有票型或终局，主动选择才显示原话，含唱票 = %s',
+  async (withVote) => {
+    const last = quote(64, 65);
+    const s = ReplaySnapshotSchema.parse({
+      ...snapshot,
+      timeline: [...(withVote ? [vote(14, 8)] : []), last],
+      thoughts: [],
+    }) as ReplaySnapshot;
+    const user = userEvent.setup();
+    render(<ReplayPage snapshot={s} initialCurtainOpen={false} onRestart={() => undefined} />);
+    const detail = screen.getByRole('region', { name: '节点详情' });
+    expect(detail.textContent).toContain(
+      withVote ? '首轮放逐唱票' : '没有可核实的发言对照或放逐唱票',
+    );
+    expect(detail.textContent).not.toContain('第一天的原话');
+    await user.click(screen.getByRole('button', { name: last.text }));
+    expect(detail.textContent).toContain('第一天的原话');
+    expect(detail.textContent).toContain('没有与这次发言对应');
+  },
+);
+
+it('选中的发言就是首个有效配对时，不把它标成另一条记录', () => {
+  const s = ReplaySnapshotSchema.parse({
+    ...snapshot,
+    timeline: [quote(64, 65)],
+    thoughts: [speech(65)],
+  }) as ReplaySnapshot;
+  render(<ReplayPage snapshot={s} initialCurtainOpen={false} onRestart={() => undefined} />);
+  const detail = screen.getByRole('region', { name: '节点详情' });
+  expect(detail.textContent).toContain('第一天的原话');
+  expect(detail.textContent).toContain('这一条动机');
+  expect(detail.textContent).not.toContain('另一段回顾');
+});
