@@ -1,8 +1,16 @@
+import { useEffect, useRef } from 'react';
+
+import { charCount } from '@shared/speech';
+
+import type { SpeechInputEngine } from '../audio/speech-input';
 import { expressionForPublicState } from '../characters/expression';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { useVoiceInput } from '../use-voice-input';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
+import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
 
 const SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+const POSTMORTEM_MAX_CHARS = 500;
 
 export function PostmortemTurn({
   turnSeat,
@@ -20,6 +28,7 @@ export function PostmortemTurn({
   onQuestionChange,
   onAsk,
   onFinish,
+  voiceEngine,
 }: {
   turnSeat: number;
   playerSeat: number;
@@ -36,7 +45,39 @@ export function PostmortemTurn({
   onQuestionChange: (value: string) => void;
   onAsk: () => void;
   onFinish: () => void;
+  voiceEngine?: SpeechInputEngine;
 }) {
+  const humanAnswerRef = useRef(humanAnswer);
+  humanAnswerRef.current = humanAnswer;
+  const questionRef = useRef(question);
+  questionRef.current = question;
+
+  const voice = useVoiceInput({
+    ...(voiceEngine === undefined ? {} : { engine: voiceEngine }),
+    onAppend(segment) {
+      if (pendingQuestion !== null) {
+        const next = `${humanAnswerRef.current}${segment}`;
+        humanAnswerRef.current = next;
+        onHumanAnswerChange(next);
+      } else {
+        const next = `${questionRef.current}${segment}`;
+        questionRef.current = next;
+        onQuestionChange(next);
+      }
+    },
+  });
+  const abortVoice = voice.abort;
+  const questionKey =
+    pendingQuestion === null
+      ? `ask:${turnSeat}`
+      : `ans:${pendingQuestion.seat}:${pendingQuestion.question}`;
+
+  useEffect(() => {
+    abortVoice();
+  }, [questionKey, abortVoice]);
+
+  const answerOver = charCount(humanAnswer) > POSTMORTEM_MAX_CHARS;
+  const questionOver = charCount(question) > POSTMORTEM_MAX_CHARS;
   const banterExpression = expressionForPublicState({ phase: 'FINISHED', isPostmortem: true });
   const askerProfile =
     characters === undefined || pendingQuestion === null
@@ -86,12 +127,28 @@ export function PostmortemTurn({
             <button
               className="button button--primary"
               type="button"
-              disabled={busy || humanAnswer.trim() === ''}
-              onClick={onAnswerHuman}
+              disabled={busy || answerOver || humanAnswer.trim() === ''}
+              onClick={() => {
+                voice.abort();
+                onAnswerHuman();
+              }}
             >
               回答
             </button>
+            <VoiceInputButton
+              supported={voice.supported}
+              listening={voice.listening}
+              disabled={busy}
+              compact
+              onToggle={voice.toggle}
+            />
           </div>
+          <VoiceInputFeedback interimText={voice.interimText} error={voice.error} />
+          {answerOver ? (
+            <p className="input__error" role="alert">
+              超过 {POSTMORTEM_MAX_CHARS} 字，请删减后再回答。
+            </p>
+          ) : null}
         </>
       ) : turnSeat === playerSeat ? (
         <>
@@ -128,15 +185,39 @@ export function PostmortemTurn({
             <button
               className="button button--primary"
               type="button"
-              disabled={busy || target === null || question.trim() === ''}
-              onClick={onAsk}
+              disabled={busy || target === null || questionOver || question.trim() === ''}
+              onClick={() => {
+                voice.abort();
+                onAsk();
+              }}
             >
               提问
             </button>
-            <button className="button" type="button" disabled={busy} onClick={onFinish}>
+            <VoiceInputButton
+              supported={voice.supported}
+              listening={voice.listening}
+              disabled={busy}
+              compact
+              onToggle={voice.toggle}
+            />
+            <button
+              className="button"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                voice.abort();
+                onFinish();
+              }}
+            >
               结束我的拷问
             </button>
           </div>
+          <VoiceInputFeedback interimText={voice.interimText} error={voice.error} />
+          {questionOver ? (
+            <p className="input__error" role="alert">
+              超过 {POSTMORTEM_MAX_CHARS} 字，请删减后再提问。
+            </p>
+          ) : null}
         </>
       ) : (
         <p className="postmortem__status">{busy ? '正在思考要拷问谁…' : '等待对方发言…'}</p>

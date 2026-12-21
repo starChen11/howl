@@ -1,8 +1,17 @@
+import { useEffect, useRef } from 'react';
+
+import { charCount } from '@shared/speech';
+
+import type { SpeechInputEngine } from '../audio/speech-input';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { VoteBarItem } from '../replay-helpers';
+import { useVoiceInput } from '../use-voice-input';
 import { CharacterAvatar } from './CharacterAvatar';
 import type { PostmortemEntry } from './PostmortemPanel';
+import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
 import { VoteBarSummary } from './VoteBarSummary';
+
+const POSTMORTEM_SPEECH_MAX_CHARS = 500;
 
 export function PostmortemVoting({
   seats,
@@ -74,6 +83,7 @@ export function PostmortemResult({
   onSpeechDraftChange,
   onSubmitSpeech,
   onEnd,
+  voiceEngine,
 }: {
   winners: number[];
   votes: Record<number, number>;
@@ -85,8 +95,25 @@ export function PostmortemResult({
   onSpeechDraftChange: (value: string) => void;
   onSubmitSpeech: () => void;
   onEnd: () => void;
+  voiceEngine?: SpeechInputEngine;
 }) {
   const tallyBars = aggregatePostmortemVotes(votes);
+  const speechDraftRef = useRef(speechDraft);
+  speechDraftRef.current = speechDraft;
+  const voice = useVoiceInput({
+    ...(voiceEngine === undefined ? {} : { engine: voiceEngine }),
+    onAppend(segment) {
+      const next = `${speechDraftRef.current}${segment}`;
+      speechDraftRef.current = next;
+      onSpeechDraftChange(next);
+    },
+  });
+  const abortVoice = voice.abort;
+  const playerSpeechDone = speeches[playerSeat] !== undefined;
+  useEffect(() => {
+    if (playerSpeechDone) abortVoice();
+  }, [playerSpeechDone, abortVoice]);
+  const speechOver = charCount(speechDraft) > POSTMORTEM_SPEECH_MAX_CHARS;
 
   return (
     <div className="postmortem__result">
@@ -127,9 +154,31 @@ export function PostmortemResult({
                       maxLength={500}
                     />
                   </label>
-                  <button className="button button--primary" type="button" onClick={onSubmitSpeech}>
-                    发表感想
-                  </button>
+                  <div className="postmortem__actions">
+                    <button
+                      className="button button--primary"
+                      type="button"
+                      disabled={speechOver}
+                      onClick={() => {
+                        voice.abort();
+                        onSubmitSpeech();
+                      }}
+                    >
+                      发表感想
+                    </button>
+                    <VoiceInputButton
+                      supported={voice.supported}
+                      listening={voice.listening}
+                      compact
+                      onToggle={voice.toggle}
+                    />
+                  </div>
+                  <VoiceInputFeedback interimText={voice.interimText} error={voice.error} />
+                  {speechOver ? (
+                    <p className="input__error" role="alert">
+                      超过 {POSTMORTEM_SPEECH_MAX_CHARS} 字，请删减后再发表。
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <p>{speeches[seat]}</p>
@@ -140,7 +189,14 @@ export function PostmortemResult({
           </article>
         );
       })}
-      <button className="button" type="button" onClick={onEnd}>
+      <button
+        className="button"
+        type="button"
+        onClick={() => {
+          voice.abort();
+          onEnd();
+        }}
+      >
         结束赛后环节
       </button>
     </div>

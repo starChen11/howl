@@ -335,6 +335,13 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
     expect(voiceStage).not.toContain('console.log');
   });
 
+  it('RFC-028 AC-7：录音高亮按钮在 prefers-reduced-motion 下显式关闭脉冲动画', () => {
+    const controlsCss = readFileSync(join(STYLES_DIR, 'controls.css'), 'utf8');
+    expect(controlsCss).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*\.button--recording[\s\S]*animation:\s*none/,
+    );
+  });
+
   it('拆分后的样式文件与核心改造前端模块单文件均 ≤ 400 行（STYLE-6）', () => {
     const targets = [
       ...allCssFiles().map((file) => join(STYLES_DIR, file.name)),
@@ -344,10 +351,17 @@ describe('RFC-032 AC-11 / AC-12 · CSS 兼容、清洁度与 STYLE-6 文件行�
       'src/client/characters/roster.ts',
       'src/client/characters/expression.ts',
       'src/client/audio/sfx.ts',
+      'src/client/audio/speech-input.ts',
       'src/client/use-game-sfx.ts',
+      'src/client/use-voice-input.ts',
       'src/client/replay-helpers.ts',
       'src/client/replay-labels.ts',
       'src/client/components/CharacterAvatar.tsx',
+      'src/client/components/VoiceInputButton.tsx',
+      'src/client/components/SpeechInput.tsx',
+      'src/client/components/NightAction.tsx',
+      'src/client/components/PostmortemTurn.tsx',
+      'src/client/components/PostmortemStages.tsx',
       'src/client/components/CurtainCall.tsx',
       'src/client/components/ReplayDrawer.tsx',
       'src/client/components/ReplayInspector.tsx',
