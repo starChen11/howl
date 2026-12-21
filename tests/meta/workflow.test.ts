@@ -84,7 +84,7 @@ const VERIFY = 'scripts/verify-skills.mjs';
 
 describe('固化技能与运行时入口', () => {
   beforeAll(() => {
-    for (const path of [VERIFY, '.dsh/skills', 'docs/process', '.agents', 'AGENTS.md']) {
+    for (const path of [VERIFY, '.dsh/skills', 'docs/process', '.agents', 'AGENTS.md', 'RFCS.md']) {
       copy(path);
     }
     copy(CONFIG);
@@ -94,6 +94,22 @@ describe('固化技能与运行时入口', () => {
   it('临时目录不依赖本机安装的 Codex 或 node_modules', () => {
     const result = nodeScript(VERIFY);
     expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('同名目录不能冒充入口所需的文件', () => {
+    const path = 'docs/process/WORKFLOW.md';
+    const target = join(sandbox, path);
+    rmSync(target);
+    mkdirSync(target);
+    try {
+      const result = nodeScript(VERIFY);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain(ROUTER);
+      expect(result.stderr).toContain(path);
+    } finally {
+      rmSync(target, { recursive: true });
+      copy(path);
+    }
   });
 
   it.each([CONFIG, REVIEWER, ROUTER])('缺少 %s 会定位文件并拒绝通过', (path) => {
@@ -112,11 +128,18 @@ describe('固化技能与运行时入口', () => {
     [CONFIG, 'features.memories = false', 'features.memories = true'],
     [REVIEWER, 'howl_reviewer', 'wrong_role'],
     [REVIEWER, 'docs/process/REVIEW-PROMPT.md', 'missing.md'],
+    [REVIEWER, 'docs/process/REVIEW-PROMPT.md', 'docs/process/REVIEW-PROMPT.md.old'],
+    [REVIEWER, 'docs/process/TOOLING-TESTS.md', 'docs/process/MISSING.md'],
+    [REVIEWER, 'reviews/REVIEW-RFC-<id>.md', 'old/reviews/REVIEW-RFC-<id>.md'],
+    [REVIEWER, 'RFCS.md', 'OLD-RFCS.md'],
     [ROUTER, 'name: howl-workflow', 'name: wrong-skill'],
+    [ROUTER, 'docs/process/WORKFLOW.md', 'old/docs/process/WORKFLOW.md'],
+    [ROUTER, 'RFCS.md', 'old/RFCS.md'],
     [ROUTER, '.dsh/skills/<name>/SKILL.md', 'other/<name>/SKILL.md'],
+    [ROUTER, '.dsh/skills/<name>/SKILL.md', '.dsh/skills/<name>/SKILL.md.old'],
     ['.agents/skills.json', '.dsh/skills', 'other'],
     ['docs/process/SKILLS.lock.json', 'sha256:', 'changed:'],
-  ] as const)('识别 %s 中失效的 %s', (path, original, replacement) => {
+  ] as const)('识别 %s 中从 %s 改成 %s 的失效引用', (path, original, replacement) => {
     const target = join(sandbox, path);
     const source = readFileSync(target, 'utf8');
     expect(source).toContain(original);
