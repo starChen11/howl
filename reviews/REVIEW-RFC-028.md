@@ -185,3 +185,127 @@
 - **N6**（`src/client/components/PostmortemStages.tsx:181`）：「结束赛后环节」按钮可显式调用 `voice.abort()`（与 `PostmortemTurn` 等保持一致），并可在 `speeches[playerSeat] !== undefined` 时触发 `abort()` 防御外部写入。
 - **N7**（文档数字同步）：更新 `RFC-028 §6.2` 8 个文件实际行数（当前各少记 1–12 行，仍全部 ≤ 355 行）；`tests/client/voice-input.test.tsx` 510 行可按需拆分（当前不阻塞）。
 - **N8**（`RFC-028 §6.4`）：记录 `tests/e2e/game.spec.ts:70` 在高并行 CPU 负载下可能因语音播放未完触发 `waitForMyTurn` 超时（单跑 `37.2s` 通过，非本 RFC 回归）。
+
+
+---
+
+## Round 2 -- 2026-12-21
+
+- **复核范围**：窄复核 `3f49856..4f575cd`（提交 `4f575cd` `fix(rfc-028): 修复 Round 1 阻塞项 B1-B2 与非阻塞项 N1-N8`）
+- **评审身份**：全新上下文独立评审 subagent（未参与本 RFC 实现与修复）
+- **依据文件**：`PRD.md` v0.18（FR-45 / D2 / FR-19）、`FEATURES.md` v1.12（F61）、`RULES.md` v1.19、`RFCS.md` v2.288、`RFCs/RFC-028-player-voice-input.md`、`TEST-STRATEGY.md` v1.62（`## RFC-028`）、`reviews/REVIEW-RFC-028.md` Round 1
+- **整体结论**：**Reviewed**（Round 1 阻塞项 **B1、B2 双向验证全部 Closed**，无新阻塞项；剩余 3 个轻微断言缺口与 N5/N7 文档细节列为非阻塞项）
+- **Product Type**：同 Round 1（`game + web app`）；适用与显式跳过范围未变化（本轮零改 `src/engine/`、`src/server/`、`voice-pack/`、`package.json`）。
+
+---
+
+### 1. 实跑验证输出
+
+> 注：显式注入 `C:\Users\10713\AppData\Local\Programs\nodejs` 至 PATH（实测 `node v22.24.0`、`pnpm 10.33.0`）。
+
+| 命令 | 结果 | 关键真实输出 |
+|---|---|---|
+| `pnpm typecheck` | PASS (`exit 0`) | `tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit` |
+| `pnpm lint` | PASS (`exit 0`) | `eslint .` |
+| `pnpm format:check` | PASS (`exit 0`) | `All matched files use Prettier code style!` |
+| `pnpm build` | PASS (`exit 0`) | `dist/client/index.html 0.49 kB`, `dist/client/assets/index-CeSWu_89.css 55.67 kB \| gzip: 10.30 kB`, `ReplayPage-rcLqXuLy.js 42.97 kB`, `App-B-4XKOki.js 204.55 kB`, `index-BrlxGGjh.js 231.97 kB`, `dist/server/index.js 358.15 kB` |
+| `pnpm exec vitest run --project client` | PASS (`exit 0`) | 探针前：`Test Files 36 passed (36) / Tests 305 passed (305)`（`6.77s`）；探针后复跑：`36 passed (36) / 305 passed (305)`（`6.66s`） |
+| `pnpm exec vitest run --project unit tests/server tests/shared tests/engine tests/security` | PASS (`exit 0`) | 探针前：`Test Files 110 passed (110) / Tests 1109 passed (1109)`（`8.13s`）；探针后复跑：`110 passed (110) / 1109 passed (1109)`（`8.09s`） |
+| `pnpm exec vitest run --project meta tests/meta/build.test.ts` | PASS (`exit 0`) | 探针前：`Test Files 1 passed (1) / Tests 6 passed (6)`（`1.33s`）；探针后复跑：`1 passed (1) / 6 passed (6)`（`1.31s`） |
+| `pnpm test:perf` | PASS (`exit 0`) | `3 passed (3.7s)`；`5 次冷启动中位数 873ms`（`≤ 2000ms`） |
+| Playwright Chromium（`E2E_PORT=4297`：`browsers` / `postmortem` / `voice-input` / `voice`） | PASS (`exit 0`) | `5 passed (1.7m)`：`browsers.spec.ts` `37.7s` + `143ms`、`postmortem.spec.ts` `12.0s`、`voice-input.spec.ts` `36.9s`、`voice.spec.ts` `13.1s` |
+| `node scripts/verify-skills.mjs` | PASS (`exit 0`) | `OK：21 个固化技能与 lock 一致，Antigravity 桥接配置完整` |
+| `node scripts/trace-check.mjs .` | PASS (`exit 0`) | `71 requirements, 68 features, 90 rules, 34 RFCs / 0 failure(s), 15 warning(s)`（`RFC-028` 仍 `Implemented` 时无 fail） |
+| `git diff main --name-only -- src/engine src/server voice-pack package.json src/client/components/Notepad.tsx .dsh/skills PRD.md FEATURES.md RULES.md` | PASS（空输出） | 保护边界零改动 |
+| 未过滤 `pnpm test` / 完整 `meta` / `--coverage` | **unverified** | 既有 Windows 基线（`tests/helpers/source-scan.test.ts:60` NTFS 排序差异及缺 `py`/`ffmpeg`；`src/engine/` 零改动） |
+| `tests/e2e/voice-tts.spec.ts` / WebKit | **unverified** | 既有 Windows 时序基线与未安装 WebKit（本 RFC 未触碰 TTS 合成） |
+| Firefox `browsers.spec.ts` / Chromium `game.spec.ts` | **unverified**（Round 2 未重跑） | 窄复核范围仅涉 `speech-input.ts` / `use-voice-input.ts` / `Postmortem*` / `actions.css`（Round 1 已通过） |
+| `pnpm selfplay` | **unverified**（N/A） | 本 RFC 零改 `src/engine/` 与 `src/server/` |
+
+---
+
+### 2. 上一轮阻塞项双向验证（`REVIEW-PROMPT.md` §3）
+
+| 阻塞项 | 正向验证（原缺陷不再发生 / 套件全绿） | 反向验证（还原缺陷 → 定向测试必红 → 恢复） | 结论 |
+|---|---|---|---|
+| **B1 · AC-4 / `TEST-1` 核心回归锁缺失** | `voice-input.test.tsx`（5/5）实跑通过：覆盖 `SpeechInput` 提交按钮与 Enter 停麦、超 300 字删减后恢复可提交、`NightAction` 超 300 字禁用与红字 alert、`PostmortemTurn` 切题/结束拷问停麦与提问/回答超 500 字禁用、`PostmortemStages` 感想超 500 字禁用 | `M10-btn-and-enter` **RED**（2/5 fail）、`M10b-enter-bypass` **RED**（1/5 fail）、`M10c-speech-over-btn` **RED**（1/5 fail）、`M11-night-over-btn` **RED**（1/5 fail）、`M12-turn-switch-abort` **RED**（1/5 fail）、`M13-answer-over-btn` **RED**（1/5 fail）、`M13b-question-over-btn` **RED**（1/5 fail）、`M22-speech-result-over-btn` **RED**（1/5 fail）、`M24-finish-turn-abort` **RED**（1/5 fail） | **Closed** |
+| **B2 · 受控组件同 tick 连续 `onFinal` 丢段** | `PostmortemTurn.tsx:50-68` 引入 `humanAnswerRef`/`questionRef`、`PostmortemStages.tsx:101-110` 引入 `speechDraftRef` 同步累计草稿；`voice-input.test.tsx` 新增 `emitRawFinals` 同 tick 连发两段均完整保留（`你为什么第一天不拍身份，第二天还划水？` / `因为我看他发言真诚，所以先保了一轮。` / `这局确实站错边了，下局一定听清逻辑。`） | 分别改回 Round 1 render 闭包拼接：`B2-answer-closure` **RED**（1/5 fail）、`B2-question-closure` **RED**（1/5 fail）、`B2-speech-closure` **RED**（1/5 fail） | **Closed** |
+
+---
+
+### 3. 非阻塞项 N1–N8 核查结果
+
+| 编号 | 代码与测试核查 | 对应探针 | 状态 |
+|---|---|---|---|
+| **N1** | `use-voice-input.ts:51-56` `stop()` 保留 `sessionRef.current` 至 `onEnd`/`abort`/重开；`:88-92` `toggle()` 重开前先 `previous?.abort()` | `N1a-stop-clears-ref` **RED**（2/5 fail）、`N1b-toggle-no-prev-abort` **RED**（1/5 fail） | **Closed** |
+| **N2** | `speech-input.ts:192` `instance.onend` 已补 `if (ended) return;`；`voice-input-engine.test.ts:108-120` 锁住 `abort()` 后迟到 `onresult` 与 `onEnd` 计数，但未断言 `expect(onInterim).not.toHaveBeenCalled()` | `M17-onresult-no-ended-guard` **RED**（1/4 fail）；`N2b-onend-no-ended-guard` **GREEN**（4/4） | 代码 Closed（附 `N-R2-1`） |
+| **N3** | `voice-input-engine.test.ts:30-138` 补齐 `unknown`/`undefined`、`service-not-allowed`/`no-speech`/`audio-capture` 经适配器回调、`new Ctor()` 抛错与不支持直接调 `start()` | `M21-unknown-error-leaks` **RED**（1/4 fail） | **Closed** |
+| **N4** | `voice-input-engine.test.ts:140-151` 递归扫描全 `src/client/**/*.{ts,tsx}`（排除 `src/client/audio/speech-input.ts`）并断言 `files.length > 20` | —（已读码并实跑） | **Closed** |
+| **N5** | `actions.css:82-87` `.app__footer .night__input` 已改为 `flex: 1 1 160px; min-width: 140px;`；`voice-input.test.tsx:227-228` 已补 `NightAction` 手动 `stop()` 断言；其余 3 项（`VoiceInputButton` `aria-describedby`、e2e 狼聊与赛后 360px 视口、`PostmortemTurn`/`PostmortemStages` 手动 `stop()`）未实施 | — | 部分收口（附 `N-R2-2`） |
+| **N6** | `PostmortemStages.tsx:111-115, 195-198` 已加「结束赛后环节」显式 `voice.abort()` 及 `playerSpeechDone` `useEffect`；测试锁住前者，未构造 `speeches={{ 1: '...' }}` 变更测后者 | `N6a-end-postmortem-abort` **RED**（1/5 fail）；`N6b-player-speech-done-abort` **GREEN**（5/5） | 代码 Closed（附 `N-R2-1`） |
+| **N7** | 实测 `split(/\r?\n/).length` 精确等于 `RFC-028 §6.2`（`232 / 139 / 62 / 131 / 356 / 228 / 247 / 285 / 154 / 153 / 495`）；因文件末尾含 `\n`，换行符计数各少 1（如 `231 / 138 / ... / 494`）；`§6.5` 写「按 `\n` 统计精确行数」措辞微偏；源码最高 `NightAction.tsx` 355/356 行 ≤ 400（`STYLE-6` 达标） | — | Closed（附 `N-R2-3`） |
+| **N8** | `RFC-028 §6.4` 已记录 `tests/e2e/game.spec.ts:70` 并行高负载下 `waitForMyTurn` 波动说明 | — | **Closed** |
+
+---
+
+### 4. 变异探针清单与结果（22 项）
+
+> 全部探针通过 scratch 脚本执行：替换前断言目标文本在文件内**唯一命中（count === 1）**并校验注入后 SHA-256 变更；执行后在 `finally` 中以原始字节恢复并断言 SHA-256 完全一致。全部探针结束后 `git status --porcelain` 与 `git diff -- src tests` 均为空，并重跑 `client`（36/36，305/305）、过滤 `unit`（110/110，1109/1109）、`meta/build`（1/1，6/6）全部通过。
+
+| ID | 文件与注入改动 | 定向测试 | 结果 | 判读 |
+|---|---|---|---|---|
+| `M10-btn-and-enter` | `SpeechInput.tsx`: `submitDraft()` 移除 `voice.abort();` | `voice-input.test.tsx` | **RED** (`2 failed \| 3 passed`) | B1 双向验证通过 |
+| `M10b-enter-bypass` | `SpeechInput.tsx`: `onKeyDown` Enter 绕过 `submitDraft()` 直接 `if (!over) onSubmit(text)` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 Enter 路径独立有锁 |
+| `M10c-speech-over-btn` | `SpeechInput.tsx`: 主提交 `disabled={over}` → `false` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 超 300 字禁用有锁 |
+| `M11-night-over-btn` | `NightAction.tsx`: 狼聊 `disabled={charCount(chatDraft) > SPEECH_MAX_CHARS}` → `false` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 双向验证通过 |
+| `M12-turn-switch-abort` | `PostmortemTurn.tsx`: `useEffect([questionKey])` 去掉 `abortVoice()` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 双向验证通过 |
+| `M13-answer-over-btn` | `PostmortemTurn.tsx`: 回答按钮移除 `answerOver \|\|` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 双向验证通过 |
+| `M13b-question-over-btn` | `PostmortemTurn.tsx`: 提问按钮移除 `questionOver \|\|` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 提问超 500 字有锁 |
+| `M22-speech-result-over-btn` | `PostmortemStages.tsx`: 感想按钮 `disabled={speechOver}` → `false` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 双向验证通过 |
+| `M24-finish-turn-abort` | `PostmortemTurn.tsx`: 「结束我的拷问」移除 `voice.abort()` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B1 双向验证通过 |
+| `X-ask-submit-abort` | `PostmortemTurn.tsx`: 「提问」按钮移除 `voice.abort()` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | 后续 `askCtrl.abortCalls` 断言间接锁住 |
+| `X-ans-submit-abort` | `PostmortemTurn.tsx`: 「回答」按钮移除 `voice.abort()` | `voice-input.test.tsx` | **GREEN** (`5 passed`) | 非阻塞：`N-R2-1`（代码已调 `voice.abort()`） |
+| `X-speech-submit-abort` | `PostmortemStages.tsx`: 「发表感想」按钮移除 `voice.abort()` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | 后续 `speechCtrl.abortCalls` 断言间接锁住 |
+| `B2-answer-closure` | `PostmortemTurn.tsx`: 回答分支改回 `onHumanAnswerChange(\`${humanAnswer}${segment}\`)` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B2 双向验证通过 |
+| `B2-question-closure` | `PostmortemTurn.tsx`: 提问分支改回 `onQuestionChange(\`${question}${segment}\`)` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B2 双向验证通过 |
+| `B2-speech-closure` | `PostmortemStages.tsx`: 感想分支改回 `onSpeechDraftChange(\`${speechDraft}${segment}\`)` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | B2 双向验证通过 |
+| `N1a-stop-clears-ref` | `use-voice-input.ts`: `stop()` 改回提前清空 `sessionRef.current = null` | `voice-input.test.tsx` | **RED** (`2 failed \| 3 passed`) | N1 锁住 |
+| `N1b-toggle-no-prev-abort` | `use-voice-input.ts`: `toggle()` 移除 `previous?.abort()` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | N1 重开前中止旧会话锁住 |
+| `M17-onresult-no-ended-guard` | `speech-input.ts`: `onresult` 移除 `if (ended) return;` | `voice-input-engine.test.ts` | **RED** (`1 failed \| 3 passed`) | N2 `onresult` 迟到防护锁住 |
+| `N2b-onend-no-ended-guard` | `speech-input.ts`: `onend` 移除 `if (ended) return;` | `voice-input-engine.test.ts` | **GREEN** (`4 passed`) | 非阻塞：`N-R2-1`（`onInterim` 未断言未调用） |
+| `M21-unknown-error-leaks` | `speech-input.ts`: `default` 消息改为 `rawError ?? 'unknown'` | `voice-input-engine.test.ts` | **RED** (`1 failed \| 3 passed`) | N3 未知错误码脱敏锁住 |
+| `N6a-end-postmortem-abort` | `PostmortemStages.tsx`: 「结束赛后环节」移除 `voice.abort()` | `voice-input.test.tsx` | **RED** (`1 failed \| 4 passed`) | N6 锁住 |
+| `N6b-player-speech-done-abort` | `PostmortemStages.tsx`: `if (playerSpeechDone) abortVoice();` 置空 | `voice-input.test.tsx` | **GREEN** (`5 passed`) | 非阻塞：`N-R2-1`（代码已存在，无外部写入用例） |
+
+汇总：**22 项探针中 19 项 RED、3 项 GREEN**（B1/B2 全部 12 项双向验证探针 100% RED）。
+
+---
+
+### 5. 逐条验收标准复核结论（`3f49856..4f575cd` 变更影响面）
+
+- **AC-1 ~ AC-3**：PASS（Round 1 既有 PASS 项未退化；B2 同 tick 多段续拼三处受控分支全部打红）
+- **AC-4**：PASS（B1 全部 9 项回归探针与删减恢复全部打红；仅 `PostmortemTurn`「回答」提交按钮停麦为 `N-R2-1` 非阻塞断言建议）
+- **AC-5 ~ AC-10**：PASS（N2/N3/N4 强化适配器与递归扫描；Chromium 5/5、`test:perf` 3/3 `873ms`、`build` / `typecheck` / `lint` / `format:check` / `verify-skills` / `trace-check` 均通过；`unverified` 项如第 1 节表所述）
+
+---
+
+### 6. 各维度结论
+
+- **1. RFC ADHERENCE**: **PASS** —— Round 1 B1、B2 全部按要求修复并经双向验证关闭；`RFC-028 §6.5` 措辞略乐观（见 `N-R2-2`/`N-R2-3`），不影响规格达成。
+- **2. RULES COMPLIANCE**: **PASS** —— `ARCH-1`/`ARCH-9`/`SEC-4`/`TEST-1`/`RUL-20`/`RUL-23`/`RUL-24`/`STYLE-6`/`DOC-2` 均满足；零改 `src/engine/`、`src/server/`、`voice-pack/`、`package.json`。
+- **3. SECURITY**: **PASS** —— 无新密钥、无音频上传、错误码全中文映射且 `M21` 未知码脱敏已锁住、`Notepad` 保持纯文字且无语音入口。
+- **4. PERFORMANCE**: **PASS** —— `pnpm test:perf` 3/3 通过，5 次冷启动中位数 `873ms ≤ 2000ms`。
+- **5. MAINTAINABILITY**: **PASS** —— ref 同步累计草稿与 `stop()` 延迟清空 `sessionRef` 实现干净简洁；`voice-input-engine.test.ts` 独立拆出后职责清晰（`voice-input.test.tsx` 494/495 行仍略超 400 行，测试文件不阻塞）。
+
+---
+
+### 7. 总结与剩余非阻塞项
+
+- **Overall Risk Level**: **Low**
+- **Summary**: `4f575cd` 完整闭环了 Round 1 的两项阻塞（B1 全部 9 项 AC-4 回归探针与删减恢复、B2 三处受控组件同 tick 连续 `onFinal` 丢段均通过正向复测与反向打红），并收口了 N1、N3、N4、N8 及 N2/N5/N6/N7 的核心部分。22 项真实变异探针（19 RED / 3 GREEN）全部 SHA-256 还原且探针后复跑干净全绿，**结论为 `Reviewed`**。
+- **Blocking Issues**: 无。
+- **Remaining Non-blocking Items（后续顺手优化即可）**:
+  - **N-R2-1（3 处轻微断言缺口）**：① `tests/client/voice-input.test.tsx:389-390` 补断言 `ansCtrl.abortCalls` 递增（锁 `X-ans-submit-abort`）；② `tests/client/voice-input-engine.test.ts:118-120` 补断言 `expect(onInterim).not.toHaveBeenCalled()`（锁 `N2b` `onend` 的 `if (ended) return;`）；③ `tests/client/voice-input.test.tsx` 补 `rerender(<PostmortemHarness speeches={{ 1: '外部写入' }} />)` 断言 `speechCtrl.abortCalls` 递增（锁 `N6b`）。
+  - **N-R2-2（原 N5 未采纳部分）**：`VoiceInputButton.tsx:27-31` 不支持浏览器时补 `aria-describedby` 或紧凑可见文案；`tests/e2e/voice-input.spec.ts` 扩展验证狼队夜聊与赛后操作条 360×720 视口；`PostmortemTurn`/`PostmortemStages` 补手动点击「停止录音」调 `stop()` 的断言。
+  - **N-R2-3（文档措辞微调）**：`RFC-028 §6.5` 写「按 `\n` 统计精确行数」，实际 `§6.2` 记录为 `split(/\r?\n/).length`（含末尾空行，比 `\n` 数多 1）；`§6.5`「N1–N8 同步收口」建议注记 N5 的 3 项未实施。`tests/client/voice-input.test.tsx`（494/495 行）如后续新增用例可继续拆分。
+  - **提醒**：本评审仅更新 `reviews/REVIEW-RFC-028.md` 与 `RFCS.md`；如 `FEATURES.md` 有 Status 列，F61 状态（仅关联 RFC-028）可由后续流程同步为 `Implemented`。
