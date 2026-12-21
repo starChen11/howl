@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { dismissResultModal, passSheriffElection, startFromHome, waitForMyTurn } from './helpers';
+import { openWithShortNarration } from './short-narration';
 
 /**
  * RFC-012 §5 AC-1 / AC-8 / AC-9 / AC-10 / AC-11。
@@ -72,7 +73,7 @@ test.describe('整局界面', () => {
   }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
     await waitForMyTurn(page);
     await dismissResultModal(page);
@@ -207,7 +208,7 @@ test.describe('整局界面', () => {
 
   test('手机视口下输入区不遮挡状态条', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
 
     // 等到输入区真的出现（玩家轮）
@@ -344,7 +345,7 @@ test.describe('整局界面', () => {
 
   test('键盘：Tab 能到投票按钮，Enter 能投票', async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
 
     // 先发言，推进到投票阶段
@@ -405,7 +406,7 @@ test.describe('整局界面', () => {
   test('键盘：Tab 能到发言区，Enter 能提交', async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1100, height: 800 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
 
     // 等到轮到玩家（脚本 AI 会很快说完前面几位；夜间行动也点掉）
     await waitForMyTurn(page, 90_000);
@@ -658,7 +659,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
   }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 360, height: 720 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
 
     const drainVoice = async () => {
@@ -762,7 +763,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
   }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
     await expect(page.locator('.app')).toBeVisible();
     await waitForMyTurn(page);
     await dismissResultModal(page);
@@ -802,7 +803,7 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
   test('玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续', async ({ page }) => {
     test.setTimeout(90_000);
     // seed=2：1 号固定是猎人，并在第一夜被刀。
-    await page.goto('/?seed=2');
+    await openWithShortNarration(page, '/?seed=2');
     await expect(page.locator('.app')).toBeVisible();
     await dismissResultModal(page);
 

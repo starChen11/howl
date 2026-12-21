@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { waitForMyTurn } from './helpers';
+import { openWithShortNarration } from './short-narration';
 
 /**
  * RFC-028 AC-7 / AC-9：玩家语音输入端到端主路径（注入假 SpeechRecognition，不请求真实麦克风）。
@@ -80,7 +81,7 @@ test.describe('RFC-028 玩家语音输入（F61）', () => {
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?seed=13');
+    await openWithShortNarration(page, '/?seed=13');
     await waitForMyTurn(page, 90_000);
 
     const box = page.getByLabel('你的发言');
