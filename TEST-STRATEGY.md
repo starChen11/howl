@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.69 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.301 · 最后更新 2026-12-21
+> 版本 v1.70 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.303 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.70 | RFC-037 补真实首夜和撕徽样本，三引擎验手机谢幕进入、长原话与理由首行、键盘重看及时间线位置，修正拒绝和转场测试路径。 |
 | 2026-12-21 | v1.69 | RFC-012 补齐同批结果、长按、席位状态、两秒播报和三秒宽限，以及原生三引擎核对放逐再查票等回归。 |
 | 2026-12-21 | v1.68 | RFC-037 按首轮反例补齐旧日期、同轮投票动机、失配、长文首屏与释放局的验证位置。 |
 | 2026-12-21 | v1.67 | RFC-012 补交接、状态可见性及键盘验证，更新拆分后的狼队回归路径。 |
@@ -1103,9 +1104,11 @@ F71 · CR-030。沿用 `tests/server/replay.test.ts` 和 `tests/client/replay.te
 
 补充文件均在 `tests/` 下。AC-1 见 `server/replay-chronology.test.ts` 和 `client/replay-i18n.test.tsx`，AC-2 见 `server/replay-contract.test.ts` 和 `fixtures/finished-replay.ts`，AC-3 见 `client/replay-ownership.test.tsx`，AC-4 至 6 见 `server/replay-evidence.test.ts` 与 `client/replay-evidence.test.tsx`。AC-7、8 另见 `client/replay-release.test.tsx`、`client/postmortem-voice.test.tsx` 及 `e2e/game.spec.ts`。保留旧快照用例，明确区分有引用和无引用的样本。
 
-首轮返工补测仍按以上八项验收。AC-1 用带日期和无日期的旧公告。AC-2、4 见 `tests/server/replay-production.test.ts` 与 `tests/client/replay-integrity.test.tsx`，加入实际拒绝、同轮降级、遗言转场、错目标和跨日错配。AC-5 至 7 加入警徽移交、当前请求错序号及过期 410。AC-8 在 `tests/client/replay-release.test.tsx` 与 `tests/e2e/replay.spec.ts` 核对错过终局后的请求数、同局校验、128 字原话与理由首行同屏、键盘展开及重开。终局样本与音频替身见 `tests/fixtures/replay-view.ts` 和 `tests/helpers/postmortem-audio.ts`。
+首轮返工补测仍按以上八项验收。AC-1 用带日期和无日期的旧公告。AC-2、4 的实际拒绝见 `tests/server/replay-thoughts.test.ts`，同轮降级和遗言转场见 `tests/server/replay-evidence.test.ts`，生产快照及错目标、跨日错配见 `tests/server/replay-production.test.ts` 和 `tests/client/replay-integrity.test.tsx`。AC-5 至 7 加入警徽移交、当前请求错序号及过期 410。AC-8 在 `tests/client/replay-release.test.tsx` 与 `tests/e2e/replay.spec.ts` 核对错过终局后的请求数、同局校验、128 字原话与理由首行同屏、键盘展开及重开。终局样本与音频替身见 `tests/fixtures/replay-view.ts` 和 `tests/helpers/postmortem-audio.ts`。
 
 直接前置为 013、014、023、031、034。用可重放的事件序列和旧版快照各一套，并保留真实服务端生成快照的整合样例。复用已有赛后语音和请求替身，禁止新增模型推理。
+
+第二轮返工补测仍沿用八项验收。AC-1、6 在 `tests/server/replay-live.test.ts` 用真实局内投影对照首夜、后续夜聊与准备，另测屠城撕徽前后的唱票和旧快照正文。在 `tests/client/event-panel.test.tsx` 区分可校准的旧记录与缺少日期的片段。AC-4、5、7、8 在 `tests/client/curtain-call.test.tsx` 检查收起后的焦点，`tests/e2e/browsers.spec.ts` 调用 `tests/e2e/replay-readability.ts`，三引擎实测滚轮点入、键盘重看、时间线保位、长原话配短理由、用量摘要加独立回顾。与 `tests/e2e/replay.spec.ts` 共用真实结算、释放快照及首末行可读性断言。进入后先验两段首行及焦点，再主动滚动。
 
 ### 本批仍需人工核对
 

@@ -161,3 +161,53 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)  (In progress)
 - `tests/fixtures/finished-replay.ts`、`tests/fixtures/replay-view.ts`
 - `tests/helpers/postmortem-audio.ts`
 - `RFCS.md`、`RFCs/RFC-037-replay-evidence-and-navigation.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-037.md`
+
+### 5.6 第二轮返工（2026-12-21，Windows）
+
+分支 `codex/rfc-037-replay-evidence`。按产品负责人批准的范围处理 C-321、C-329 至 C-331，包括本人首夜私聊、进入复盘的阅读位置和新唱票文案。引擎、事件、可见范围、计票与模型调用不变。沿用 §5.2、§5.5 的重投、原话配对、旧局释放及跨会话检查。
+
+| 验收 | 复现与验证 |
+|---|---|
+| 1 | 种子 20261117，用 2 号狼在真实对局发出第一句。公开事件 0 条，仅本人可见投影中的狼队记录 #2。修复前局内为「时间未知」，同局复盘为第 1 夜。修复后界面与时间线均为第 1 夜。只在首个已知边界之前查找狼聊和准备，记录序号紧随开局、仍在首日或后续首个白天能证明首日时才校准。另验次夜、带日期公告和缺失早期边界的旧局片段，缺依据仍显示「时间未知」。 |
+| 2、3、4 | 发言的合法直接转场由共享只读表提供，两端自行查表。保留引用核验、目标和阶段限制、重复拒绝和跨日反例。视角切换不冒充发言人。重跑共享解析、服务端和客户端兼容性测试。 |
+| 4、5、7、8 | 只在明确收起谢幕后定位。读到详情时聚焦并按卡片实际高度给理由留空间。若重看前选中时间线，焦点归还可见的时间线页签，保留原列表位置，不滚到当前选中行。拷问、逐级返回、切换视角和后台恢复不重新触发定位。 |
+| 6 | 真实屠城局 0 次拒绝。#53 选出 4 号，#81 其票按 1.5 票折算。#88 撕徽后，#131、#166 都写「当时无警长」。旧快照中「本局无警长」正文原样读取。 |
+
+**浏览器复现**。360×720 滚动 850 像素点按钮中心，旧版 Firefox 与 WebKit 把两段首行都留在视口上方，Chrome 焦点回到网页。终局独立回顾还有 83 次脚本用量和换行标题，旧版 Chrome 即使在顶部也只能看到理由首行中的 14 像素。新的浏览器用例在修复前三引擎均失败，修复后覆盖鼠标进入、按键重看和时间线保位。用真实结算的两份释放快照复测，三引擎 360×720 与 1280×800 共 18 次进入后，直接检查文字首行和中心命中，焦点均在节点详情。独立回顾的手机理由首行分别为 y=682–701、682–701、683–702。保留双端长发言展开首末行、同局请求计数、拷问返回和重开测试。
+
+**反向验证**。隔离副本核对 723 个文件。逐项撤除首夜校准、把残缺记录全归首夜、恢复旧唱票、去掉详情焦点、忽略用量与标题实际高度、继承谢幕滚动量、重置时间线列表。七项分别导致目标测试失败，每次均核对原始文件摘要。恢复后复跑 94 项及三浏览器专项，全部通过。
+
+#### FILES CHANGED
+
+- `src/client/app-helpers.ts`、`src/client/event-date.ts`、`src/client/pages/ReplayPage.tsx`、`src/client/replay-evidence.ts`、`src/client/use-replay-navigation.ts`
+- `src/server/replay/decisions.ts`、`src/server/replay/timeline.ts`
+- `src/shared/replay.ts`
+- `tests/client/curtain-call.test.tsx`、`tests/client/event-panel.test.tsx`
+- `tests/e2e/browsers.spec.ts`、`tests/e2e/replay-readability.ts`、`tests/e2e/replay.spec.ts`
+- `tests/server/replay-live.test.ts`
+- `tests/fixtures/finished-replay.ts`
+- `RFCS.md`、`RFCs/RFC-037-replay-evidence-and-navigation.md`、`TEST-STRATEGY.md`、`reviews/REVIEW-RFC-037.md`
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  166 passed (166)
+      Tests  1597 passed (1597)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 188ms
+✓ built in 80ms
+pnpm test:perf   3 passed (3.5s)
+pnpm test:e2e tests/e2e/browsers.spec.ts --grep RFC-037   3 passed (14.6s)
+pnpm test:e2e   40 passed (5.0m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 67.7 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。

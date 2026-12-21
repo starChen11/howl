@@ -150,6 +150,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
     // 点击「进入完整复盘」收起谢幕板，顶部出现「重看谢幕」可再次展开
     await user.click(within(curtain).getByRole('button', { name: '进入完整复盘' }));
     expect(screen.queryByRole('region', { name: '终局翻牌谢幕' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: '节点详情' }));
     await user.click(screen.getByRole('button', { name: '重看谢幕' }));
     expect(screen.getByRole('region', { name: '终局翻牌谢幕' })).toBeTruthy();
 

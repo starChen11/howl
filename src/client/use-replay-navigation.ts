@@ -15,8 +15,24 @@ interface Visit {
 const backLabel = (e: TimelineEntry) =>
   e.evidence?.kind === 'exile' ? '放逐记录' : e.evidence?.kind === 'ballot' ? '票型' : '原记录';
 
+/** 测量实际标题和对照卡，保留顶栏能放下的部分，给理由留两行。 */
+function enterReplay(box: HTMLElement, previousY: number) {
+  box.focus({ preventScroll: true });
+  const detail = box.getBoundingClientRect();
+  const reason = box.querySelector<HTMLElement>('.os-compare__bubble--os .os-compare__body');
+  let bottom = detail.top + Math.min(detail.height, 260);
+  if (reason) {
+    const words = reason.getBoundingClientRect();
+    const line = parseFloat(getComputedStyle(reason).lineHeight) || words.height;
+    bottom = words.top + Math.min(words.height, line * 2);
+  }
+  const fit = window.scrollY + Math.min(detail.top - 12, bottom + 16 - window.innerHeight);
+  const target = Math.max(previousY, fit);
+  if (Math.abs(window.scrollY - target) > 1) window.scrollTo({ top: target, behavior: 'instant' });
+}
+
 /** 快捷索引与完整时间线引用相同条目。跟随引用才产生返回路径。 */
-export function useReplayNavigation(snapshot: ReplaySnapshot) {
+export function useReplayNavigation(snapshot: ReplaySnapshot, initialCurtainOpen: boolean) {
   const timeline = snapshot.timeline;
   const { items, preferred } = useMemo(() => keyMoments(timeline), [timeline]);
   const [mobileTab, setMobileTab] = useState<'timeline' | 'compare'>('compare');
@@ -29,6 +45,27 @@ export function useReplayNavigation(snapshot: ReplaySnapshot) {
   const activeSeq = current?.seq ?? 0;
   const list = () => workspace.current?.querySelector<HTMLElement>('.replay-timeline__list');
   const panel = () => workspace.current?.querySelector<HTMLElement>('.replay-focus');
+  const [curtainOpen, setCurtainOpen] = useState(initialCurtainOpen);
+  const timelineTab = useRef<HTMLButtonElement>(null);
+  const beforeCurtain = useRef(0);
+  const entering = useRef(false);
+  const toggleCurtain = () => {
+    if (curtainOpen) entering.current = true;
+    else beforeCurtain.current = window.scrollY;
+    setCurtainOpen(!curtainOpen);
+  };
+  // 只处理明确的谢幕切换。拷问、逐级返回、换视角和后台恢复沿用各自的焦点与读到的位置。
+  useLayoutEffect(() => {
+    if (curtainOpen || !entering.current) return;
+    entering.current = false;
+    const box = panel();
+    // 从时间线重看时还给当前页签，避免为了聚焦某条记录而滚动列表。
+    const tab = timelineTab.current;
+    if (mobileTab === 'timeline' && tab?.getClientRects().length) {
+      tab.focus({ preventScroll: true });
+      if (window.scrollY !== beforeCurtain.current) window.scrollTo(0, beforeCurtain.current);
+    } else if (box) enterReplay(box, beforeCurtain.current);
+  }, [curtainOpen, mobileTab]);
   const select = (seq: number, follow = false) => {
     if (!timeline.some((e) => e.seq === seq)) return;
     if (!follow) setVisits([]);
@@ -102,6 +139,9 @@ export function useReplayNavigation(snapshot: ReplaySnapshot) {
   }, [selection, activeSeq, mobileTab]);
   return {
     items,
+    curtainOpen,
+    timelineTab,
+    toggleCurtain,
     activeSeq,
     current,
     selection,

@@ -125,6 +125,31 @@ describe('AC-1 / AC-2 · 面板只有三类公开事件', () => {
   });
 });
 
+it('首条可见狼聊的序号可以晚于 2，第一天的公告可校准此前的首夜，残缺旧片段不套用当前日次', () => {
+  const chat = {
+    gameId: 'g',
+    seq: 12,
+    ts: 0,
+    type: 'WOLF_CHAT_POSTED',
+    visibleTo: 'wolves',
+    payload: { seat: 2, text: '先听听。' },
+  } as const;
+  const first = { ...ctx([]), privateEvents: [chat], day: 1 };
+  expect(buildEventTimes(first).get(12)).toBe('第 1 夜');
+  const later = { ...first, day: 4 };
+  expect(buildEventTimes(later).get(12)).toBe('时间未知');
+  const newDay = {
+    ...chat,
+    seq: 15,
+    type: 'DAY_STARTED',
+    visibleTo: 'public',
+    payload: { day: 1, diedLastNight: [] },
+  } as const;
+  expect(buildEventTimes({ ...later, publicEvents: [newDay] }).get(12)).toBe('第 1 夜');
+  const unproven = { ...newDay, payload: { day: 3, diedLastNight: [] } };
+  expect(buildEventTimes({ ...later, publicEvents: [unproven] }).get(12)).toBe('时间未知');
+});
+
 it('同一条记录在讨论区和面板同日，不重复计首夜，不覆盖旧公告的明确日次', () => {
   const records = [
     { ...dayStarted, type: 'GAME_STARTED', payload: {} },

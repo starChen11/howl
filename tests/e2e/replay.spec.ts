@@ -1,6 +1,7 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { ReplaySnapshotSchema } from '../../src/shared/replay-schema';
 
+import { expectInFrame, releasedSpeech } from './replay-readability';
 import { finishGameByApi } from './helpers';
 
 /**
@@ -197,83 +198,12 @@ test.describe('RFC-034 终局谢幕与双栏复盘（AC-1 / AC-2 / AC-10）', ()
   });
 });
 
-/** 检查正文的真实首行或末行是否既落在视口内，也落在每一层裁切容器内。 */
-async function expectInFrame(locator: Locator, edge?: 'start' | 'end') {
-  await expect
-    .poll(() =>
-      locator.evaluate((el, where) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const lines = Array.from(range.getClientRects());
-        const line =
-          where === 'start'
-            ? lines[0]
-            : where === 'end'
-              ? lines.at(-1)
-              : el.getBoundingClientRect();
-        if (!line || line.width <= 0 || line.height <= 0) return false;
-        let top = 0,
-          left = 0,
-          right = innerWidth,
-          bottom = innerHeight;
-        for (let parent = el.parentElement; parent; parent = parent.parentElement) {
-          const style = getComputedStyle(parent);
-          const box = parent.getBoundingClientRect();
-          if (style.overflowY !== 'visible') {
-            top = Math.max(top, box.top);
-            bottom = Math.min(bottom, box.bottom);
-          }
-          if (style.overflowX !== 'visible') {
-            left = Math.max(left, box.left);
-            right = Math.min(right, box.right);
-          }
-        }
-        return (
-          line.top >= top - 1 &&
-          line.bottom <= bottom + 1 &&
-          line.left >= left - 1 &&
-          line.right <= right + 1 &&
-          el.contains(
-            document.elementFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2),
-          )
-        );
-      }, edge),
-    )
-    .toBe(true);
-}
-
 test('RFC-037 · 释放局的长发言与动机同屏，错过终局仍能进入原局，键盘可读全文', async ({ page }) => {
-  const { finishedGame } = await import('../fixtures/finished-replay');
-  const { scriptedAgent } = await import('../../src/server/ai/agent');
-  const { project } = await import('../../src/server/project');
   const speech = '昨晚听到前面几个人都在躲开关键问题，所以今天我先听完大家再判断。'
     .repeat(4)
     .slice(0, 128);
   const reason = '我想听清前后几轮是否一致，才知道这轮要相信谁。'.repeat(6);
-  let active: unknown;
-  const { record, registry } = await finishedGame(
-    undefined,
-    async (input) => {
-      const result = await scriptedAgent(input);
-      if (result.action?.type !== 'SPEECH') return result;
-      return { ...result, action: { ...result.action, text: speech }, thought: { reason } };
-    },
-    (games, _session, game) => {
-      const state = games.stateOf(game);
-      active = {
-        view: project({ state, events: game.events, observer: game.playerSeat, pending: null }),
-        version: state.seq,
-        ai: { mode: game.aiMode },
-        timer: null,
-      };
-    },
-  );
-  const id = record.gameId;
-  const url = '**/api/games/' + id;
-  await registry.release(id);
-  const released = await registry.getGame(id);
-  expect(released?.events).toHaveLength(0);
-  const data = ReplaySnapshotSchema.parse(released?.snapshot);
+  const { id, url, data, active } = await releasedSpeech(speech, reason);
   let reads = 0,
     snapshots = 0,
     showOld = false;

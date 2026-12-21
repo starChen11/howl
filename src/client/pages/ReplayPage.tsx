@@ -56,9 +56,9 @@ export function ReplayPage({
   voicePostmortemAudio,
   initialCurtainOpen = true,
 }: ReplayPageProps) {
-  const [curtainOpen, setCurtainOpen] = useState(initialCurtainOpen);
   const [panel, setPanel] = useState<Panel>(null);
-  const nav = useReplayNavigation(snapshot);
+  const nav = useReplayNavigation(snapshot, initialCurtainOpen);
+  const { curtainOpen, toggleCurtain } = nav;
   const { current, activeSeq, mobileTab, setMobileTab } = nav;
   const [seedCopied, setSeedCopied] = useState(false);
   const seedTimerRef = useRef<number | null>(null);
@@ -143,7 +143,7 @@ export function ReplayPage({
           <button
             type="button"
             className={`button${curtainOpen ? ' button--selected' : ''}`}
-            onClick={() => setCurtainOpen((open) => !open)}
+            onClick={toggleCurtain}
           >
             {curtainOpen ? '收起谢幕' : '重看谢幕'}
           </button>
@@ -202,7 +202,7 @@ export function ReplayPage({
           snapshot={snapshot}
           characters={characters}
           restarting={restarting}
-          onEnterReplay={() => setCurtainOpen(false)}
+          onEnterReplay={toggleCurtain}
           onRestart={onRestart}
         />
       ) : null}
@@ -252,6 +252,7 @@ export function ReplayPage({
         <button
           type="button"
           role="tab"
+          ref={nav.timelineTab}
           aria-selected={mobileTab === 'timeline'}
           className={`button${mobileTab === 'timeline' ? ' button--selected' : ''}`}
           onClick={() => setMobileTab('timeline')}

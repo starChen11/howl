@@ -2,6 +2,7 @@ import { GameRegistry, type GameRecord, type SessionRecord } from '@server/store
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { scriptedAgent } from '@server/ai/agent';
 import { runGame } from '@server/orchestrator';
+import type { WinMode } from '@shared/domain';
 import type { InputChannel } from '@shared/channels';
 
 /** 跑到 FINISHED 的一局（脚本 AI，玩家用固定输入）。 */
@@ -9,12 +10,13 @@ export async function finishedGame(
   existing?: InMemoryMetaStore,
   decide = scriptedAgent,
   beforePlay?: (registry: GameRegistry, session: SessionRecord, game: GameRecord) => void,
+  mode: WinMode = 'slaughter-side',
 ) {
   const store = existing ?? new InMemoryMetaStore();
   const registry = new GameRegistry(store);
   const session = await registry.createSession();
   const initial = await registry.createGame(session, {
-    mode: 'slaughter-side',
+    mode,
     seed: 20_261_117,
     playerSeat: 1,
   });

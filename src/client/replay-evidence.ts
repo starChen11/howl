@@ -1,7 +1,7 @@
-import { SEAT_IDS, type SeatId } from '@shared/domain';
+import { SEAT_IDS, type Phase, type SeatId } from '@shared/domain';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
 import {
-  exitsAfterSpeech,
+  SPEECH_EXITS,
   type ReplayEvidence,
   type ReplaySnapshot,
   type ThoughtEntry,
@@ -60,7 +60,9 @@ export function tallyOf(ballot: Ballot): VoteBarItem[] | null {
 
 /** 旧快照可能只有部分时间线。只用已记录的日次、阶段和证据排除不可能的引用。 */
 function sameSpeechDecision(source: SpeechEntry, between: TimelineEntry[]) {
-  const exits = exitsAfterSpeech(source.phase);
+  const exits: readonly string[] | undefined = Object.hasOwn(SPEECH_EXITS, source.phase)
+    ? SPEECH_EXITS[source.phase as Phase]
+    : undefined;
   if (!exits) return false;
   if (!between.length) return true;
   const next = between[0];

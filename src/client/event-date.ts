@@ -30,6 +30,30 @@ export function eventDate(
   return previous;
 }
 
+/** 开局分配不在本人投影中。只在确有首夜依据时，从狼队可见的第一条开始标注。 */
+export function openingWolfSeq(
+  events: ProjectedContext['publicEvents'],
+  currentDay: number,
+): number | undefined {
+  let first: number | undefined;
+  for (const event of events) {
+    if (
+      first === undefined &&
+      event.visibleTo === 'wolves' &&
+      (event.type === 'WOLF_CHAT_POSTED' || event.type === 'WOLF_READY_MARKED')
+    ) {
+      // #1 为开局。整段仍在首日，或后续首个可见边界证实是首日，也能校准前缀。
+      if (event.seq === 2 || currentDay === 1) return event.seq;
+      first = event.seq;
+    }
+    const boundary = eventDate({ day: null }, event);
+    if (boundary.night !== undefined) {
+      return !boundary.night && boundary.day === 1 ? first : undefined;
+    }
+  }
+  return undefined;
+}
+
 export function dateText(entry: EventDate): string {
   return entry.day === null ? '时间未知' : dayLabel(entry.day, entry.night ? 'NIGHT' : 'DAY');
 }

@@ -1,5 +1,5 @@
 import type { EventEnvelope, GameEvent } from '@shared/events';
-import { exitsAfterSpeech } from '@shared/replay';
+import { SPEECH_EXITS } from '@shared/replay';
 import type { Phase } from '@shared/domain';
 
 type Choice = Extract<
@@ -16,7 +16,7 @@ function validTail(choice: Choice, phase: Phase, tail: GameEvent[]): boolean {
         : phase === 'DAY_SHERIFF_SPEECH' || phase === 'DAY_SHERIFF_PK'
           ? 'SHERIFF_SPEECH'
           : 'SPEECH';
-    const exits = exitsAfterSpeech(phase);
+    const exits = SPEECH_EXITS[phase];
     if (!exits || choice.type !== rightKind) return false;
     if (tail.length === 0) return true;
     const last = tail.at(-1);

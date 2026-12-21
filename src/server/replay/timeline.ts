@@ -3,14 +3,14 @@ import type { EventEnvelope, VoteRevealedPayload } from '@shared/events';
 import { causeLabel, conditionLabel, phaseLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes, tallyCountedVotes } from '@shared/votes';
-import { exitsAfterSpeech, type TimelineEntry } from '@shared/replay';
+import { SPEECH_EXITS, type TimelineEntry } from '@shared/replay';
 import { replayCalendar } from './calendar';
 import { replayEvidence, verifiedWeights } from './evidence';
 
 function degradedAction(phase: unknown, replaced: boolean) {
   if (replaced) return '发言';
   if (typeof phase !== 'string') return '操作';
-  if (exitsAfterSpeech(phase) || phase === 'NIGHT_WOLF_CHAT') return '发言';
+  if (Object.hasOwn(SPEECH_EXITS, phase) || phase === 'NIGHT_WOLF_CHAT') return '发言';
   if (phase.endsWith('_VOTE') || phase.endsWith('_RUNOFF')) return '投票';
   return '操作';
 }
@@ -180,7 +180,7 @@ export function buildTimeline(
           .join('，');
         const sheriffText =
           sheriffSeat === null || sheriffSeat === undefined
-            ? '本局无警长'
+            ? '当时无警长'
             : `警长 ${sheriffSeat} 号`;
         entries.push({
           seq: event.seq,

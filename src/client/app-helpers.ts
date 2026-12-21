@@ -3,7 +3,7 @@ import type { ProjectedContext } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
 
 import type { SpeechLine } from './components/SpeechFeed';
-import { dateText, eventDate, type EventDate } from './event-date';
+import { dateText, eventDate, openingWolfSeq, type EventDate } from './event-date';
 import { buildBoard, isSheriffElectionPhase } from './game-state';
 import type { StreamState } from './use-stream';
 
@@ -109,9 +109,10 @@ export function buildEventTimes(safeView: ProjectedContext | null): Map<number, 
   if (safeView === null) return new Map<number, string>();
   const times = new Map<number, string>();
   const all = [...safeView.publicEvents, ...safeView.privateEvents].sort((a, b) => a.seq - b.seq);
+  const opening = openingWolfSeq(all, safeView.day);
   let date: EventDate = { day: null };
   for (const event of all) {
-    date = eventDate(date, event);
+    date = event.seq === opening ? { day: 1, night: true } : eventDate(date, event);
     times.set(event.seq, dateText(date));
   }
   return times;

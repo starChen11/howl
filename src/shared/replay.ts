@@ -71,7 +71,7 @@ export interface ReplaySnapshot {
 }
 
 /** 原话结算允许的直接转场。终局生成引用和读取旧记录使用同一组边界。 */
-const speechExits: Partial<Record<Phase, Phase[]>> = {
+export const SPEECH_EXITS: Readonly<Partial<Record<Phase, readonly Phase[]>>> = {
   DAY_SPEECH: ['DAY_SHERIFF_FINAL_SPEECH', 'DAY_VOTE'],
   DAY_SHERIFF_FINAL_SPEECH: ['DAY_VOTE'],
   DAY_PK_SPEECH: ['DAY_VOTE_RUNOFF'],
@@ -86,7 +86,3 @@ const speechExits: Partial<Record<Phase, Phase[]>> = {
     'NIGHT_WOLF_CHAT',
   ],
 };
-
-export function exitsAfterSpeech(phase: string): readonly string[] | undefined {
-  return Object.hasOwn(speechExits, phase) ? speechExits[phase as Phase] : undefined;
-}

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { inspectReplayEntry } from './replay-readability';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
 /**
@@ -69,3 +70,8 @@ test.describe('能力兜底（AC-3）', () => {
     await expect(page.locator('body')).not.toBeEmpty();
   });
 });
+
+test(
+  'RFC-037 · 手机看完谢幕后能同时读到原话和理由的首行，键盘重看仍定位原节点',
+  inspectReplayEntry,
+);
