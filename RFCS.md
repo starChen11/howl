@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.284 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
+> 版本 v2.285 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
 > **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
 > 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
 
@@ -66,7 +66,7 @@
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
-| [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Planned |
+| [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Not started |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
@@ -2081,6 +2081,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.285 | 补齐 RFC-028（玩家语音输入，F61）正式规格（AC-1~AC-10，按用户 3A 拍板：先用浏览器原生识别并留 `SpeechInputEngine` 替换缝、覆盖主发言区+狼队夜聊+赛后拷问/感想、实时预览且续拼草稿不自动提交）与 `TEST-STRATEGY.md` v1.60 测试计划小节（总览 460 AC / 382 行 / 6 人工），Status `Planned → Not started`，等待 Phase 1 实现计划批准 |
 | 2026-12-21 | v2.284 | RFC-034 Round 2 独立窄复核通过（Status → `Reviewed`）：仅复核 `8a33564..9d5c01f` 修复之 B1–B3 与 N1–N8；B1–B3 双向验证全部 Closed（双态对比度白天最低 4.62:1 / 黑夜最低 5.78:1），N1–N8 全部 Closed，22 项变异探针（20 红、2 项诊断 `N-R2-1`）全部 SHA-256 还原；干净工作树复跑 `client` 34/34（295/295）、过滤 `unit` 110/110（1109/1109）、`meta/build` 6/6、`test:perf` 3/3（1.1s）、`selfplay` 2/2、Chromium 25/25、Firefox 2/2、`verify-skills`、`trace-check`（0 FAIL / 15 WARN）全绿；新增轻微非阻塞 `N-R2-1` ~ `N-R2-4`；详见 §8.154 与 [`reviews/REVIEW-RFC-034.md`](reviews/REVIEW-RFC-034.md) Round 2 |
 | 2026-12-21 | v2.283 | RFC-034 Round 1 阻塞项（B1–B3）与非阻塞项（N1–N8）修复完成（Status → `Implemented`，待 Round 2 独立窄复核）：B1 在 `replay-helpers.ts` 对齐 `PRD.md`/`engine/annotate.ts` 单一口径（`isFakeSeerClaimThought`/`isWolfAccusesWolfThought` + 最大票王）并补负/正向回归锁；B2 收紧 `pairThoughtForEntry` 与 `speechForThought` 仅匹配 `kind === 'speech'` 且向后对齐真实 `seq` 偏移，补降级发言不误配投票推理回归锁；B3 移除 `curtain.css`/`replay.css`/`roster.css` 已出局整块 `opacity`（改虚线边框与仅淡化头像）并在 `a11y.test.tsx` 补容器 `opacity` 合成对比度与后代选择器 `--accent-soft` 扫描（N3）；N1–N8 同步收口（空枪不响、音效拆步独立锁、`suspended` 不积压、`expression` 私有字段注入锁、`loadPerspective`/剪贴板/`ReplayDrawer` 稳定性、`rows[1..2]` 次序锁、`TEST-STRATEGY.md` v1.59 总览同步 450/372/6）；client 34/34（295/295）、unit 110/110（1109/1109）、build 6/6、perf 3/3（1.1s）、Chromium 定向 3/3 全绿 |
 | 2026-12-21 | v2.282 | RFC-034 Round 1 首次评审（Status → `Changes requested`）：检出 3 项阻塞（B1 客户端「悍跳/反水查杀」判定与 `PRD.md`/`engine/annotate.ts` 权威定义冲突、B2 `pairThoughtForEntry`/`speechForThought` 未限定 `kind === 'speech'` 导致真实 `seq` 偏移下跨阶段错配内心 OS、B3 白天主题下已出局卡片/席位芯片整块 `opacity` 导致对比度跌至 3.53–4.21:1）及非阻塞 N1–N8；14 项应红变异探针全红、`P15`/`P16`/`P18` 暴露测试盲区，全部 SHA-256 还原且探针后复跑全绿；详见 §8.153 与 [`reviews/REVIEW-RFC-034.md`](reviews/REVIEW-RFC-034.md) |
