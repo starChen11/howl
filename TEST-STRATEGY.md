@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.60 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.285 · 最后更新 2026-12-21
+> 版本 v1.61 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.286 · 最后更新 2026-12-21
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -588,6 +588,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v1.61 | RFC-028 实现完成回填：`## RFC-028` 10 条测试行全部改为 `existing`，指向 `tests/client/voice-input.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/a11y.test.tsx`、`tests/e2e/voice-input.spec.ts` 与既有安全/性能/E2E 回归（client 35/35 303 条、过滤 unit 110/110 1109 条、Chromium 26/26、Firefox 2/2）；引用 `RFCS.md` v2.286 |
 | 2026-12-21 | v1.60 | 补齐 `## RFC-028: 玩家语音输入`（10 条 AC / 10 行，全部 `proposed`，测试计划先于实现），总览升至 460 AC / 382 行 / 6 人工（全部 34 个 RFC 齐备）；引用 `RFCS.md` v2.285 |
 | 2026-12-21 | v1.59 | RFC-034 Round 1 阻塞项（B1–B3）与非阻塞项（N1–N8）修复同步：`## 3. 总览` 补齐 RFC-032/033/034（合计 450 AC / 372 行 / 6 人工）；`## RFC-034` 更新 B1 悍跳/反水查杀权威口径锁、B2 真实 `seq` 偏移与降级防错配锁、B3 容器 `opacity` 合成对比度与 N3 后代选择器扫描、N1/N2/N5/N6 音效拆步锁、N4 私有字段注入锁与 N7 `rows[1..2]` 锁；同步客户端 34/34（295/295）实测数字；引用 `RFCS.md` v2.283 |
 | 2026-12-21 | v1.58 | RFC-034 实现完成回填：`## RFC-034` 12 条测试行全部改为 `existing`，指向 `tests/client/curtain-call.test.tsx`、`tests/client/replay.test.tsx`、`tests/client/expression.test.tsx`、`tests/client/sfx.test.tsx`、`tests/client/a11y.test.tsx`、`tests/client/postmortem*.test.tsx`、`tests/e2e/replay.spec.ts`、`tests/e2e/postmortem.spec.ts` 与 `tests/perf/first-paint.spec.ts`；补记客户端 34/34（292/292）与 Chromium 25/25 / Firefox 2/2 实测结果；引用 `RFCS.md` v2.281 |
@@ -991,19 +992,19 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-028: 玩家语音输入
 
-> v1.60（按用户确认 3A 预先制定；计划先于实现）：10 条 AC / 10 行，全部 `proposed`；F61 为 Should。重点锁定可替换识别引擎适配层、全牌桌发言处覆盖（含主发言区、狼队夜聊与赛后拷问/感想，排除记事板）、实时预览与续拼草稿不自动提交、友好中文报错不阻塞打字，以及 `ARCH-1`/`RUL-20`/`RUL-24` 零越界。
+> v1.61（RFC-028 实现完成回填）：10 条 AC / 10 行，全部 `existing`；F61 为 Should。重点锁定可替换识别引擎适配层、全牌桌发言处覆盖（含主发言区、狼队夜聊与赛后拷问/感想，排除记事板）、实时预览与续拼草稿不自动提交、友好中文报错不阻塞打字，以及 `ARCH-1`/`RUL-20`/`RUL-24` 零越界。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
-| 1 | `tests/client/voice-input.test.tsx` + `tests/client/ux-fixes.test.tsx`：`SpeechInput`（覆盖白天发言/警长竞选/PK/归票/遗言）渲染原生「语音输入」按钮（`aria-pressed`），点击进入录音态并切为「停止录音」，再次点击调用 `stop()` 恢复 | client | proposed | Must |
-| 2 | `tests/client/voice-input.test.tsx`：`NightAction`（`pending="chat"` 狼队夜聊）与 `PostmortemTurn`（拷问提问、回答）/`PostmortemStages`（最大责任人感想）均具备语音输入入口并能追加识别文本且不自动提交；`Notepad` 不含语音输入按钮 | client | proposed | Should |
-| 3 | `tests/client/voice-input.test.tsx`：说话产生中间结果时显示 `role="status"` 实时预览且不触发 `onDraft` / 提交回调；最终识别结果**追加拼接**在已有草稿之后并同步 `onDraft`；玩家未点提交前提交回调调用次数为 0 | client | proposed | Must |
-| 4 | `tests/client/voice-input.test.tsx`：语音续拼使草稿超过 300 字时禁用提交按钮并显示超字数提示，删减后可提交；录音中点提交/跳过或卸载组件时自动调用 `stop()`/`abort()` 清理会话 | client | proposed | Must |
-| 5 | `tests/client/voice-input.test.tsx`：无 `SpeechRecognition` 时按钮禁用且有中文说明，打字提交正常；`not-allowed`/`no-speech`/`audio-capture`/`network` 及 `start()` 同步抛错均输出中文 `role="alert"`（无裸英文错误码）、保留原草稿、恢复非录音态且不阻塞打字提交；`aborted` 不弹误导错误 | client | proposed | Must |
-| 6 | `tests/client/voice-input.test.tsx`：通过静态扫描断言各组件不直接引用 `SpeechRecognition` / `webkitSpeechRecognition`，并测试 `SpeechInputEngine` 抽象与 `browserSpeechEngine` 适配器独立替换 | unit + client | proposed | Should |
-| 7 | `tests/client/a11y.test.tsx` + `tests/e2e/voice-input.spec.ts`：按钮为原生 `<button>`、键盘可达、`controls.css` `.button--recording` 含 `@media (prefers-reduced-motion: reduce)`；双态对比度 ≥ 4.5:1；360×720 与 1280×800 无横向滚动与按钮裁切 | a11y + e2e | proposed | Must |
-| 8 | `tests/security/voice-pack-isolation.test.ts` + `tests/security/no-hardcoded-terms.test.ts` + `tests/client/voice-stage.test.tsx` + `tests/client/turn-status.test.tsx` + `tests/client/a11y.test.tsx`（`STYLE-6` ≤ 400 行）：零改 `src/engine/`/`src/server/`/`package.json`，客户端零 `voice-pack`/`vpack-`，`VoiceGate`/`TurnGate` 不退化 | security + client | proposed | Must |
-| 9 | `tests/e2e/voice-input.spec.ts`：Playwright 经 `addInitScript` 注入可控假 `SpeechRecognition`，跑通真浏览器主路径（手打半句 → 点语音输入 → 实时预览 → 最终结果续拼草稿且不自动发 → 手动点「发言」提交成功；以及识别失败报错后改打字提交成功；双视口零横滚） | e2e | proposed | Must |
-| 10 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `vitest --project client` / 过滤 `unit` / `meta/build` / `pnpm build` / `pnpm test:perf` / Chromium + Firefox e2e / `verify-skills` / `trace-check`（0 FAIL）全绿 | regression | proposed | Must |
+| 1 | `tests/client/voice-input.test.tsx`（7/7）+ `tests/client/ux-fixes.test.tsx`（8/8）：`SpeechInput`（覆盖白天发言/警长竞选/PK/归票/遗言）渲染原生「语音输入」按钮（`aria-pressed`），点击进入录音态并切为「停止录音」，再次点击调用 `stop()` 恢复并保留尾句冲刷 | client | existing | Must |
+| 2 | `tests/client/voice-input.test.tsx`：`NightAction`（`pending="chat"` 狼队夜聊）与 `PostmortemTurn`（拷问提问、回答）/`PostmortemStages`（最大责任人感想）均具备语音输入入口并能追加识别文本且不自动提交；`Notepad` 不含语音输入按钮 | client | existing | Should |
+| 3 | `tests/client/voice-input.test.tsx` + `tests/e2e/voice-input.spec.ts`：说话产生中间结果时显示 `role="status"` 实时预览且不触发 `onDraft` / 提交回调；单次混合结果保留双方；最终识别结果**追加拼接**在已有草稿之后并同步 `onDraft`；玩家未点提交前提交回调调用次数为 0 | client + e2e | existing | Must |
+| 4 | `tests/client/voice-input.test.tsx`：语音续拼使草稿超过 300 字时禁用提交按钮并显示超字数提示；录音中点提交/跳过/切换阶段或卸载组件时自动调用 `abort()` 清理会话 | client | existing | Must |
+| 5 | `tests/client/voice-input.test.tsx` + `tests/e2e/voice-input.spec.ts`：无 `SpeechRecognition` 时按钮禁用且有中文说明，打字提交正常；`not-allowed`/`service-not-allowed`/`no-speech`/`audio-capture`/`network` 及 `start()` 同步抛错均输出中文 `role="alert"`（无裸英文错误码）、保留原草稿、恢复非录音态且不阻塞打字提交；`aborted` 不弹误导错误 | client + e2e | existing | Must |
+| 6 | `tests/client/voice-input.test.tsx`：通过静态扫描断言各组件与 Hook 不直接引用 `SpeechRecognition` / `webkitSpeechRecognition`，并测试 `SpeechInputEngine` 抽象与 `browserSpeechEngine` 适配器独立替换 | unit + client | existing | Should |
+| 7 | `tests/client/a11y.test.tsx`（16/16）+ `tests/e2e/voice-input.spec.ts`：按钮为原生 `<button>`、键盘可达、`controls.css` `.button--recording` 含 `@media (prefers-reduced-motion: reduce)`；双态对比度 ≥ 4.5:1；360×720 与 1280×800 无横向滚动与按钮裁切 | a11y + e2e | existing | Must |
+| 8 | `tests/security/voice-pack-isolation.test.ts`（8/8）+ `tests/security/no-hardcoded-terms.test.ts`（3/3）+ `tests/client/voice-stage.test.tsx`（14/14）+ `tests/client/turn-status.test.tsx`（3/3）+ `tests/client/a11y.test.tsx`（`STYLE-6` ≤ 400 行）：零改 `src/engine/`/`src/server/`/`package.json`，客户端零 `voice-pack`/`vpack-`，`VoiceGate`/`TurnGate` 不退化 | security + client | existing | Must |
+| 9 | `tests/e2e/voice-input.spec.ts`（Chromium 1/1）：Playwright 经 `addInitScript` 注入可控假 `SpeechRecognition`，跑通真浏览器主路径（手打半句 → 点语音输入 → 实时预览 → 最终结果续拼草稿且不自动发 → `network` 报错中文降级且保留草稿 → 手动点「发言」提交成功；双视口零横滚） | e2e | existing | Must |
+| 10 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `vitest --project client`（35/35，303/303）/ 过滤 `unit`（110/110，1109/1109）/ `meta/build`（6/6）/ `pnpm build` / `pnpm test:perf`（3/3，1.3s）/ Chromium（26/26）+ Firefox（2/2）e2e / `verify-skills` / `trace-check`（0 FAIL）全绿（Windows 既有基线记入 `RFC-028 §6.4`） | regression | existing | Must |
 
 **测试数据与替身**：单测与 e2e 均使用注入的假 `SpeechRecognition` / 自定义 `SpeechInputEngine`（不请求真实麦克风、不联网、符合 `TEST-4`）；前置：`RFC-025` 须 `Reviewed`（已满足）。

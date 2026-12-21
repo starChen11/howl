@@ -72,11 +72,37 @@
   background-color: var(--surface-2);
 }
 
+.button--compact {
+  padding: 5px 10px;
+  font-size: 0.86rem;
+}
+
 .button--recording {
   border-color: var(--danger);
   color: var(--danger);
   background-color: var(--surface);
   animation: howl-pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button--recording {
+    animation: none;
+  }
+}
+
+.voice-input__preview {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--selected-fg);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.voice-input__error {
+  margin-top: 4px;
 }
 
 .button:disabled {

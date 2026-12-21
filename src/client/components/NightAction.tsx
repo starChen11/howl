@@ -3,9 +3,12 @@ import { useEffect, useState } from 'react';
 import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
+import type { SpeechInputEngine } from '../audio/speech-input';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { useVoiceInput } from '../use-voice-input';
 import { CharacterAvatar } from './CharacterAvatar';
 import { TargetPicker } from './TargetPicker';
+import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
 
 /**
  * 夜间行动（RFC-012 / RFC-018 / RFC-019 / RFC-032 / RFC-033 AC-9）。
@@ -36,6 +39,7 @@ export function NightAction({
   onChat,
   onTarget,
   onWitch,
+  voiceEngine,
 }: {
   pending: 'chat' | 'kill' | 'wolf-vote' | 'wolf-runoff' | 'check' | 'witch';
   targets: number[];
@@ -63,17 +67,26 @@ export function NightAction({
   onChat: (text: string) => void;
   onTarget: (target: number) => void;
   onWitch: (choice: 'none' | `heal:${number}` | `poison:${number}`) => void;
+  voiceEngine?: SpeechInputEngine;
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [chatDraft, setChatDraft] = useState('');
   const [pickedTarget, setPickedTarget] = useState<number | null>(null);
+  const chatVoice = useVoiceInput({
+    ...(voiceEngine === undefined ? {} : { engine: voiceEngine }),
+    onAppend(segment) {
+      setChatDraft((previous) => `${previous}${segment}`);
+    },
+  });
+  const abortChatVoice = chatVoice.abort;
 
   useEffect(() => {
     setElapsed(0);
     setPickedTarget(null);
+    if (pending !== 'chat') abortChatVoice();
     const timer = setInterval(() => setElapsed((value) => value + 1), 1_000);
     return () => clearInterval(timer);
-  }, [pending]);
+  }, [pending, abortChatVoice]);
 
   useEffect(() => {
     if (pickedTarget !== null && !targets.includes(pickedTarget)) setPickedTarget(null);
@@ -114,6 +127,8 @@ export function NightAction({
           className="night__chat"
           onSubmit={(event) => {
             event.preventDefault();
+            if (charCount(chatDraft) > SPEECH_MAX_CHARS) return;
+            chatVoice.abort();
             if (chatDraft.trim() !== '') onChat(chatDraft);
             setChatDraft('');
           }}
@@ -127,17 +142,33 @@ export function NightAction({
             className="night__input"
             placeholder="和队友商量今晚的计划…"
             autoComplete="off"
-            maxLength={SPEECH_MAX_CHARS}
+            maxLength={SPEECH_MAX_CHARS + 50}
             value={chatDraft}
             onChange={(event) => setChatDraft(event.target.value)}
           />
           <span className="input__meta" aria-live="off">
             {charCount(chatDraft)}/{SPEECH_MAX_CHARS} 字
           </span>
-          <button type="submit" className="button button--primary">
+          <VoiceInputButton
+            supported={chatVoice.supported}
+            listening={chatVoice.listening}
+            compact
+            onToggle={chatVoice.toggle}
+          />
+          <button
+            type="submit"
+            className="button button--primary"
+            disabled={charCount(chatDraft) > SPEECH_MAX_CHARS}
+          >
             说
           </button>
         </form>
+        <VoiceInputFeedback interimText={chatVoice.interimText} error={chatVoice.error} />
+        {charCount(chatDraft) > SPEECH_MAX_CHARS ? (
+          <p className="input__error" role="alert">
+            超过 {SPEECH_MAX_CHARS} 字，请删减后再发。
+          </p>
+        ) : null}
       </section>
     );
   }
