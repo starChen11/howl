@@ -13,12 +13,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const E2E_DIR = fileURLToPath(new URL('../tests/e2e', import.meta.url));
-const PLAYWRIGHT_BIN = fileURLToPath(
-  new URL(
-    `../node_modules/.bin/playwright${process.platform === 'win32' ? '.cmd' : ''}`,
-    import.meta.url,
-  ),
-);
 
 const SPEC_PATTERN = /\.(spec|test)\.(ts|tsx|js|mjs)$/;
 
@@ -26,8 +20,9 @@ function hasSpecs(dir) {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return false;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
   }
   return entries.some((entry) =>
     entry.isDirectory() ? hasSpecs(join(dir, entry.name)) : SPEC_PATTERN.test(entry.name),
@@ -39,15 +34,12 @@ if (!hasSpecs(E2E_DIR)) {
   process.exit(0);
 }
 
-// 默认跑 chromium + firefox。WebKit 在本机（尤其是 macOS + 高负载时）偶发
-// 「按钮一直不稳定」的超时，单跑可通过；用 `E2E_ALL=1` 或 `pnpm test:e2e:all` 跑全三引擎。
-const PROJECTS = ['chromium', 'firefox'];
-if (process.env.E2E_ALL === '1') PROJECTS.push('webkit');
-const projectArgs = PROJECTS.map((name) => `--project=${name}`);
-
-const child = spawn(PLAYWRIGHT_BIN, ['test', '--pass-with-no-tests', ...projectArgs], {
+// 全量项目由 playwright.config.ts 定义。直接用 Node 启动本地 CLI，保留 --list、
+// --project 等参数边界，路径含空格时也无需 Windows 的 .cmd 或 shell 转义。
+const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
+const child = spawn(process.execPath, [cli, 'test', ...process.argv.slice(2)], {
+  cwd: fileURLToPath(new URL('..', import.meta.url)),
   stdio: 'inherit',
-  shell: process.platform === 'win32',
 });
 
 child.on('close', (code) => {
