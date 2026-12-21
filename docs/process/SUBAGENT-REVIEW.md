@@ -1,112 +1,80 @@
-# 用 subagent 跑评审：调用方式与等待策略
+# 独立评审
 
-> 本文件记录**怎么起一次评审**、**怎么等待**、**拿到结论后怎么验证**（Antigravity 优先，兼容 DSH）。
-> 评审的**输入规范**在 [`REVIEW-PROMPT.md`](REVIEW-PROMPT.md)；本文件只管**调用**。
-> 实测基线数据来自 2026-11-18 的第一次真实使用（RFC-004 Round 1）。
+主会话负责启动、等待、核验证据和[合并交付](WORKFLOW.md#合入默认分支)。RFC 评审者按 [REVIEW-PROMPT.md](REVIEW-PROMPT.md) 取得证据、追加评审轮次并维护状态。**每轮都要隔离两件事**。评审对话不含实现过程，变异探针不接触用户工作区。
 
----
+### 非产品维护评审
 
-## 1. 提示词：两行就够
+仅维护流程、配置或开发工具时，主会话把任务范围、基线、待审版本和[验证计划](TOOLING-TESTS.md)交给全新上下文的评审者。按下文 §2、§3 的方式隔离对话和副本，核对整项差异，实跑相应检查和反例。无需创建产品 RFC，也不执行 RFC 专属的报告和状态更新。
 
-subagent **不是**空白上下文：它能看到项目技能（Antigravity 经 `.agents/skills.json` 挂载、DSH 原生加载 `.dsh/skills/`，均含 `review-rfc`）与 `AGENTS.md`（自动注入）。所以不需要在提示词里复述流程、约束或交付物——那是**重复**，而且一旦与 `SKILL.md` 不一致，评审者就不知道该听谁的。
+评审者直接返回待审版本、实跑范围、未验证项、阻塞项和结论，禁止提交、推送、合并或删除任务分支。主会话核实结论并在合并说明中保留评审依据。缺少独立证据或检查失败时保留工作分支，修正后用全新上下文复核。
 
-**标准写法**（Antigravity 与 DSH 通用）：
+## 1. 启动前
 
-```text
-按 review-rfc 技能评审 RFC-004（Round N），先读 .dsh/skills/review-rfc/SKILL.md 与 docs/process/REVIEW-PROMPT.md。
-不要 git commit；变异探针改过的代码必须恢复。
-```
+1. 核对 `RFCS.md` §2 的目标状态为 `Implemented`，按对应报告最后一个 `## Round` 确定新轮次。旧报告不能代替返工后的复核。
+2. 记录仓库根目录、分支、`git rev-parse HEAD`、`git status --short --untracked-files=all` 和待审范围。已有改动和新文件属于基线，不能以工作树干净为前提。暂停对待审文件和共用产物的并发写入。
+3. 只发送任务、轮次、工作目录和仓库入口。已有未关闭项可引用编号。窄复核另给明确范围和基线。不要粘贴实现聊天、分析、已有测试结论或预期答案。
 
-- 第一行：**指针**。指明目标 RFC、轮次以及入口文件（兼容不识别 `/review-rfc` 斜杠命令的运行时）。
-- 第二行：**项目约定**，技能正文里没有的两条（评审者不提交、探针必须回滚）。
-
-### 只有这些情况才加内容
-
-| 情况 | 加什么 | 为什么 |
-|---|---|---|
-| 要指定模型/推理强度 | 见 §2（Antigravity）或 §5（DSH）的参数写法 | 不是提示词能表达的 |
-| 上一轮有**未关闭的阻塞项** | 一行：「Round N-1 的 B1/B2 必须复核，不要重查已关闭项」 | 技能是按单轮写的，跨轮次的重点需要点名 |
-| 目标不是标准评审（例如只查某个面向） | 一句话说明范围 | 技能默认全覆盖 |
-
-**不要**把 `REVIEW-PROMPT.md` 的内容抄进提示词——评审者会自己读它（技能正文与 `rfc-reviewer.md` 都指向它）。
-
-### 反例（不要学）
-
-- ❌ 逐条列出「必须做的四件事」→ 与技能正文重复，且容易漂移
-- ❌ 复述「只改文档、不改 src」→ 技能与 `AGENTS.md` 都有
-
----
-
-## 2. Antigravity 调用与等待（推荐）
-
-本仓库通过 [`.agents/plugins/howl-workflow/agents/rfc-reviewer.md`](../../.agents/plugins/howl-workflow/agents/rfc-reviewer.md) 提供了专用评审 subagent（具备读写与命令执行权限，禁止 `git commit`）。
+交给评审者的最小输入如下，替换编号和轮次即可。
 
 ```text
-invoke_subagent({
-  TypeName: "rfc-reviewer",       // 插件不可用时，仅在执行阶段退回 "self"；禁止使用只读 "research"
-  Role: "RFC-004 Round 2 Reviewer",
-  Model: "pro",                   // 有条件时优先选更强或不同模型；否则用 "inherit" 或用户指定模型
-  Workspace: "inherit",
-  Prompt: "按 review-rfc 技能评审 RFC-004（Round 2），先读 .dsh/skills/review-rfc/SKILL.md 与 docs/process/REVIEW-PROMPT.md。\n不要 git commit；变异探针改过的代码必须恢复。"
-})
+独立评审 Howl RFC-<id>（Round N）。读 AGENTS.md、.dsh/skills/review-rfc/SKILL.md、docs/process/REVIEW-PROMPT.md 和 docs/process/SUBAGENT-REVIEW.md。
+只依据仓库和实跑证据。探针仅在隔离副本执行。禁止 git commit 和 git push。
 ```
 
-### 响应式等待（禁止轮询）
+## 2. Codex
 
-- 调用 `invoke_subagent` 后，**结束本轮工具调用，等待系统自动唤醒**。
-- **不要**循环轮询状态，**不要**调 `wait_agent`（那是 DSH 专属工具），**不要**用 shell `sleep` 等待。
-- **不要**在评审中途 kill 重开：kill 会丢弃已完成的探针，而且新起的 subagent 不知道前一个做到哪。
-- 收到评审结论后，如果某条 finding 缺少证据，用 `send_message` 发给同一个评审 `conversationId` 追问，不要另起新评审。
-- 仅在需要确认存活状态时调 `manage_subagents(Action="list")`，或用只读命令 `git status --porcelain` 查看是否在跑探针。
+- 主会话明确请求全新上下文的 subagent。客户端支持自定义角色时选 [`howl_reviewer`](../../.codex/agents/howl-reviewer.toml)。没有角色选择器时，把 §1 的输入直接交给能读写评审记录和运行命令的新 subagent。工具的任务名只负责标识任务。
+- 如果当前工具提供 `fork_turns`，**显式选择 `"none"`**。下例仅适用于提供这些字段的工具，使用实际可用的调用名和参数。
 
----
-
-## 3. 拿到结论后：先验证据，再动手
-
-评审者的结论是**待核实的输入**，不是终审。按顺序抽查：
-
-1. **门禁输出**是不是它自己跑的（贴了真实输出 vs 只说"全绿"）；
-2. **阻塞项能不能复现**：自己跑一遍它给的复现路径（RFC-004 的 C-31 我就是这么确认的）；
-3. **探针结果是否双向**：它说"改回去会红"，至少挑一条自己试；
-4. **它自己承认的"没验证"部分**——那些地方要当作未验证，而不是"应该没问题"。
-
-第一次使用（RFC-004 Round 1）的实际表现，可作参考基线：六条门禁实跑、10 条探针（其中 3 条**不红**并如实报告）、200 种子 fuzz、两个只读探针；找到 2 个不在 AC 覆盖面上的阻塞项，其中一个是实现者自己漏掉的信息泄漏。
-
----
-
-## 4. 已知会失败的地方
-
-| 现象 | 原因 | 处理 |
-|---|---|---|
-| Antigravity 里评审者无法跑测试或改探针 | 误用了只读的 `TypeName: "research"`，或在未退出 Plan Mode 时误用 `"self"` | 改用 `TypeName: "rfc-reviewer"`（插件 `.agents/plugins/howl-workflow/`），或确保处于可执行阶段再用 `"self"` |
-| Antigravity 里卡在轮询或提前 kill 掉评审 | 沿用了 DSH 的 `wait_agent` 思维或 10 分钟超时强杀 | 改为响应式唤醒（完整评审实测约 20 分钟），结束后再校验 |
-| DSH 里直接传 `reasoning_effort` 报错「requires both `provider` and `model`」 | 该字段不能单独使用 | 三个一起传：`provider` + `model` + `reasoning_effort`（见 §5） |
-| 评审者不加载技能，自己发明评审流程 | 提示词没给明确入口 | 用 §1 的标准写法，显式写出 `.dsh/skills/review-rfc/SKILL.md` 与 `docs/process/REVIEW-PROMPT.md` |
-| 它在 `git status` 里留下探针改动 | 忘了回滚 | 提示词第二行就是这条约定；拿到结论后先看 `git status` |
-| 结论全是"通过"，没有一条 finding | 可能没做探针 | 追问「你改了哪几处代码、哪条测试变红」；答不出就重跑 |
-
----
-
-## 5. DSH 兼容写法（仅 DSH 环境）
-
-在 DSH 成员环境下，沿用原 `subagent` 调用与 `wait_agent` 等待节奏（完整评审实测约 20 分钟，单轮 `wait_agent(900000)` 最多三轮，超时不等于失败，不要 kill 重开）：
-
-```ts
-subagent({
-  provider: 'deepseek-account',
-  model: 'deepseek-flash',
-  reasoning_effort: 'max',      // 评审用 max；实现会话是默认档 high
-  description: 'RFC-004 Round 2 review',
-  prompt: '按 /review-rfc 004 执行（Round 2）。\n不要 git commit；变异探针改过的代码必须恢复。',
-})
+```text
+spawn_agent(
+  task_name="review_004_round_2",
+  fork_turns="none",
+  message="独立评审 Howl RFC-004（Round 2）。读 AGENTS.md、.dsh/skills/review-rfc/SKILL.md、docs/process/REVIEW-PROMPT.md 和 docs/process/SUBAGENT-REVIEW.md。只依据仓库和实跑证据。探针仅在隔离副本执行。禁止 git commit 和 git push。"
+)
 ```
 
-`reasoning_effort` 与实现会话不同档，是 DSH 单模型下这条流程的独立性来源（见 `REVIEW-PROMPT.md` §8.1）。
+- 未提供该字段时，只使用明确支持全新上下文的方式。角色名、关闭记忆、改模型、压缩历史或在原对话输入“忘记之前的内容”都不提供这项保证。无法确认隔离时，报告未评审，保留原状态。禁止由实现者补签。
+- 默认沿用主会话模型和推理档位。账户、工作区或用户的设置优先。子代理可能继承相同权限、工具和目录，角色说明本身不提供独立沙箱。
+- 等待完成通知，或使用当前客户端提供的等待工具。不要循环查状态，不把单次超时当作失败。证据不足时可让本轮评审者按原范围补证。返工后的下一轮必须另起全新上下文。
 
----
+参考 [Codex 子代理与角色配置](https://learn.chatgpt.com/docs/agent-configuration/subagents)。仅安装 Codex CLI 或静态检查通过，都不足以证明当前宿主支持新上下文和角色选择。
 
-## 6. 什么时候**不要**用 subagent
+## 3. 评审副本与变异探针
 
-- 需求裁决、规则冲突取舍 → 那是用户的事，不是评审者的事；
-- 修复阶段 → subagent 只评审，修由实现会话做（它在提示词里被禁止改 `src/`）；
-- 需要看到中间过程的调试 → subagent 只回最终结论，中间步骤看不到。
+新对话仍可能操作同一个目录。评审者在运行构建、测试和探针前，确保所有可能改动文件的操作都放在**精确反映待审版本的独立副本**中。
+
+1. 先比对 §1 的基线和目标 RFC 的 `Files changed`。区分已提交、已暂存、未暂存、被删除和未跟踪的新文件。工作区有别人的改动时，弄清哪些属于待审范围，保留原件。
+2. 从原仓库执行 `git worktree add --detach "<新临时目录>" <基线提交>`。审查未提交改动时用 §1 记录的 HEAD 作基线。目录须在工作区外且为本轮独占。记录实际路径和提交，核对 `git worktree list --porcelain`。这样既能运行依赖 `git ls-files` 的测试，也能让 Git 在结束时撤下副本。
+3. 待审内容含未提交修改时，在临时工作树叠加相对 HEAD 的已暂存和未暂存差异。从原仓库用 `git diff --binary --output="<临时补丁路径>" HEAD -- <待审路径>` 导出。补丁非空时，用 `git -C "<副本>" apply --index "<临时补丁路径>"` 应用。已暂存的新文件由补丁处理。对补丁外的待审新文件，只向副本中原本不存在的位置复制，另记相对路径和字节摘要。把补丁、摘要和新文件清单保存在本轮临时工作树之外，禁止改动原仓库索引。
+4. 按相对路径、字节摘要和文件存在性比对原件与副本，包含新增、删除及二进制资源。不要复制密钥、`.env`、私有日志或旧构建产物。副本中用 `pnpm install --frozen-lockfile` 准备依赖。若无法准确还原，停下报告缺口，禁止在原处做探针。
+5. 在副本实跑基线。每个探针先备份**当前待审字节**，只改一处，确认改动命中，运行定向测试，最后恢复备份并校验摘要。验证报告须能区分测试如期变红、仍绿、注入失败和环境失败。全部恢复后复跑全量，核对副本与待审基线一致。
+6. 回到原仓库，确认待审版本在评审中未变化。若已变化，指出哪些证据过期并重新验证。只写评审报告与 `RFCS.md`。比对交接前后的状态和原文件摘要。
+
+### 撤下本轮副本
+
+创建者在正常结束或检查失败时都按[收尾约定](WORKFLOW.md#临时目录收尾)自动执行以下步骤。先保存证据、停止占用副本的进程并恢复探针。副本中可能仍有本轮导入的补丁与新文件。
+
+1. 核对工作树的实际路径、Git 登记、HEAD、补丁摘要和待审字节清单。用 `git -C "<副本>" status --porcelain --untracked-files=all --ignored` 同时检查未跟踪文件和忽略项。逐项核对本轮导入文件与生成的产物，不能依据 `.gitignore` 判定归属。**任何一步不符就保留现场并说明，不强制移除。**
+2. 只在已确认的临时副本中撤下本轮实际应用的补丁。先运行 `git -C "<副本>" apply --reverse --check --index "<临时补丁路径>"`，成功后再运行 `git -C "<副本>" apply --reverse --index "<临时补丁路径>"`。未应用过补丁则跳过。
+3. 对照单独复制的新文件清单，逐个确认真实路径仍在副本内、文件类型和字节摘要均未改变，只撤下这些文件。禁止按目录通配清理。
+4. 确认 `git -C "<副本>" status --porcelain --untracked-files=all` 输出为空，复查忽略项仍只有本轮产物。从原仓库正常运行 `git worktree remove "<副本>"`。分别检查 `git worktree list --porcelain` 的登记和实际目录。若仍有登记，保留现场。任何失败都不要加 `--force`。
+5. **Windows 上，Git 已解除登记但目录还在时**，重新核对独占副本的绝对路径。副本根目录与其唯一子项 `node_modules` 都必须为真实目录。列清单时不跟随链接。只有确认无文件、仅剩空目录和指向本轮依赖树内部的目录联接（junction），才将副本目录整体移入系统回收站，核实回收站条目的原始位置。不要递归删除或逐个拆除联接。遇到外部目标、无法核实的链接、其他内容或回收失败时保留现场并说明。
+6. 核实副本路径和 Git 登记均已消失、原件和暂存区保持不变，再收回本轮临时补丁与清单。
+
+不要用全仓 `checkout`、`restore`、`reset`、`clean` 或 `stash` 恢复探针。未提交的新旧改动不能靠还原 HEAD 找回。
+
+## 4. 主会话收到结论后
+
+- 对照报告最后一轮、实跑输出、阻塞项和 `RFCS.md` 的状态。必跑项缺证据时不能认定通过。
+- 复现阻塞项，抽查至少一条反向探针，沿用 §3 的隔离规则。需要补证时把缺口交回本轮评审者。主会话不替评审者写判断或改评审结论。
+- 有阻塞项回到阶段 7 返工。发现产品规格变化转阶段 9。需求取舍交给产品负责人。
+
+## 5. 其他运行时
+
+| 运行时 | 启动与等待 |
+|---|---|
+| Antigravity | 用 `invoke_subagent` 选[插件](../../.agents/plugins/howl-workflow/agents/rfc-reviewer.md)的 `TypeName: "rfc-reviewer"`。不可用时仅在执行阶段退回 `"self"`，禁用只读 `"research"`。条件允许时选 `Model: "pro"` 或用户指定档。响应式唤醒，不轮询、不调用 DSH 的等待工具 |
+| DSH | 用 `subagent` 同时传实际 `provider`、`model` 和 `reasoning_effort: "max"`，用 `wait_agent` 等待。单次超时不等于失败 |
+
+以上入口统一使用 §1 的提示、§3 的隔离与 §4 的核验要求。不要把某个运行时的参数照搬给另一个运行时。

@@ -1,14 +1,14 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.289 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
-> **Status 列是唯一事实来源。** 由 `/implement-rfc`、`/review-rfc`、`/manage-changes` 维护。
-> 每个 RFC 由 `/implement-rfc <id>` 实现，例如 `/implement-rfc 003`。不要另写实现提示词文件——那会与命令正文漂移。
+> 版本 v2.290 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 · 最后更新 2026-12-21
+> **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
+> 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
 ---
 
 ## 1. 拆分思路
 
-7 个层次，16 个 RFC，按**依赖**而非「功能重要性」排序：
+最初的 16 个 RFC 按依赖分成以下六层。后续增补见 §2。
 
 1. **骨架与契约**（001）—— 目录、命令、以及**全部跨层类型的唯一归属** `src/shared/`。
 2. **内核**（002）—— 纯函数 `step` / `reduce` / `replay`、事件流、种子、效果管道。全项目唯一不可替换的地基。
@@ -17,7 +17,7 @@
 5. **服务化**（008）—— 会话、多局、刷新恢复、状态释放。
 6. **玩家体验与收尾**（009–016）—— 人格与打法、流式、通道与输入、界面、面板与观战、复盘、headless、浏览器与首屏。
 
-**关键路径**：`001 → 002 → 003 → 004 → 005 → 007 → 006 → 008 → 009 → 014`（006 依赖 007，010 从 006 分支）。
+**投影与模型的依赖路径**为 `001 → 002 → 003 → 004 → 005 → 007 → 006 → 010`。008 和 009 在各自前置满足后可以与 006 并行。
 
 ### 1.1 v1.0 → v2.0 的结构修正
 
@@ -49,8 +49,8 @@
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
 | [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
-| [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23 | Medium | Reviewed |
-| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40 | Medium | Reviewed |
+| [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
+| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Reviewed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
@@ -95,47 +95,49 @@
 
 ## 3. 依赖表
 
-| RFC | 直接前置 | 直接后继 |
-|---|---|---|
-| RFC-001 | 无 | 002 |
-| RFC-002 | 001 | 003 |
-| RFC-003 | 002 | 004 |
-| RFC-004 | 003 | 005, 006 |
-| RFC-005 | 004 | 007, 011 |
-| RFC-006 | 004, 007 | 010 |
-| RFC-007 | 005 | 008, 009, 011, 014, 015 |
-| RFC-008 | 004, 007 | 014, 015 |
-| RFC-009 | 007 | 014, 015 |
-| RFC-010 | 006 | — |
-| RFC-011 | 005, 007 | 012, 013, 015 |
-| RFC-012 | 011 | 016, 032, 033 |
-| RFC-013 | 011 | 014, 033 |
-| RFC-014 | 007, 008, 009, 013 | 023, 034 |
-| RFC-015 | 006, 007, 008, 009, 011 | — |
-| RFC-016 | 012 | 032 |
-| RFC-017 | 003, 005 | — |
-| RFC-018 | 005, 011 | — |
-| RFC-019 | 017, 018 | — |
-| RFC-020 | 004 | — |
-| RFC-021 | 012, 018, 019, 020 | — |
-| RFC-022 | 002, 003, 004, 006, 007, 012, 014, 020, 021 | — |
-| RFC-023 | 014, 022 | 031, 034 |
-| RFC-024 | 004, 022 | — |
-| RFC-025 | 011, 012, 018 | 027, 028, 029, 031, 032, 033 |
-| RFC-026 | — | 032 |
-| RFC-027 | 025 | 029, 030, 031 |
-| RFC-028 | 025 | — |
-| RFC-029 | 025, 027 | 030, 031 |
-| RFC-030 | 025, 027, 029 | 031 |
-| RFC-031 | 023, 025, 027, 029, 030 | 034 |
-| RFC-032 | 012, 016, 025, 026 | 033 |
-| RFC-033 | 012, 013, 025, 032 | 034 |
-| RFC-034 | 014, 023, 031, 033 | — |
+查后继时反查本表的直接前置列。RFC-006 的 `Forward contract` 与 §8.12 的 C-40 明确要求先做 007。RFC-026 的变更依据见 CR-021，其抬头括号列的是修正范围。
+
+| RFC | 直接前置 |
+|---|---|
+| RFC-001 | 无 |
+| RFC-002 | 001 |
+| RFC-003 | 002 |
+| RFC-004 | 003 |
+| RFC-005 | 004 |
+| RFC-006 | 004, 007 |
+| RFC-007 | 005 |
+| RFC-008 | 004, 007 |
+| RFC-009 | 007 |
+| RFC-010 | 006 |
+| RFC-011 | 005, 007 |
+| RFC-012 | 011 |
+| RFC-013 | 011 |
+| RFC-014 | 007, 008, 009, 013 |
+| RFC-015 | 006, 007, 008, 009, 011 |
+| RFC-016 | 012 |
+| RFC-017 | 003, 005 |
+| RFC-018 | 005, 011 |
+| RFC-019 | 017, 018 |
+| RFC-020 | 004 |
+| RFC-021 | 012, 018, 019, 020 |
+| RFC-022 | 002, 003, 004, 006, 007, 012, 014, 020, 021 |
+| RFC-023 | 014, 022 |
+| RFC-024 | 004, 022 |
+| RFC-025 | 011, 012, 018 |
+| RFC-026 | — |
+| RFC-027 | 025 |
+| RFC-028 | 025 |
+| RFC-029 | 025, 027 |
+| RFC-030 | 025, 027, 029 |
+| RFC-031 | 023, 025, 027, 029, 030 |
+| RFC-032 | 012, 016, 025, 026 |
+| RFC-033 | 012, 013, 025, 032 |
+| RFC-034 | 014, 023, 031, 033 |
 
 **可并行分支**（顺序实现时无意义，多人协作有用）：
 
-- 004 之后：`003→004→005` 与 `004→006` 两条线可同时推进
-- 007 之后：`008`（会话）、`009`（人格）、`011`（玩家体验）三条线可并行
+- 004 之后先完成 005、007，才可启动 006（C-40）。
+- 007 之后，检查其余前置均已满足，006（模型）、008（会话）、009（人格）、011（玩家体验）可并行。
 - 011 之后：`012`（界面）与 `013`（面板观战）可并行
 
 ---
@@ -197,7 +199,7 @@ Medium / Low 发现中，属工程约束的落在 `RULES.md` 与 RFC-008 / RFC-0
 
 ## 7. 不在计划内（Won't）
 
-F46 ~ F57 不进入任何 RFC：联机、AI 补位、语音通道、警长与警徽流、账号与存档与排行、分享回放、自选身份、原生 App、多语言、中途存档、内容安全过滤、Roguelike 元层。
+现行 Won't 范围以 [FEATURES.md](FEATURES.md) 为准，含 F46–F48、F50–F57。**F49 完整警长与警徽已列为 Must，归 RFC-022**。历史范围中的语音通道（F48）与后来单独立项的语音播报、玩家语音输入和声线（F60、F61、F65）分别追踪。
 
 其中语音的架构入口由 RFC-011 的通道抽象预留；元层入口由 RFC-008（多局与存储）、RFC-002（效果管道与种子）预留。**预留的是缝，不是功能**——实现任一 Won't 项都需要新 RFC 与 `/manage-changes`。
 
@@ -360,9 +362,9 @@ F46 ~ F57 不进入任何 RFC：联机、AI 补位、语音通道、警长与警
 
 ## 10. 交付给实现阶段的约束
 
-- **测试计划先行**：`TEST-STRATEGY.md` 已就绪，每个 RFC 都有测试小节（`AGENTS.md` 硬规则 3 的前置条件已满足）。
-- **一条 RFC 一个分支**：`rfc/<id>-<slug>`，评审通过后才合并（`WORKFLOW.md` §7）。
-- **状态由命令维护**，不要手工改 Status 列。
+- **测试计划先行**。每次开工先核对 `TEST-STRATEGY.md` 中目标 RFC 的小节（`AGENTS.md` 硬规则 3）。
+- **一条 RFC 一个分支**。按 [开发流程 §7](docs/process/WORKFLOW.md#7-分支与提交) 命名，评审通过后才合并。
+- **状态由相应阶段的技能维护**，不得凭进度描述改 Status 列。
 - **偏离必须记录**：写入该 RFC 的 `## Implementation Notes`（`RULES DOC-1`）。RFC-001 的 §8 是第一个范例。
 
 ### 8.12 RFC-006 / RFC-007 的依赖声明写反了（C-40）
@@ -2085,10 +2087,21 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 > 独立全新上下文窄复核（`3f49856..4f575cd`）；完整证据见 [`reviews/REVIEW-RFC-028.md`](reviews/REVIEW-RFC-028.md) Round 2。**B1、B2 双向验证全部 Closed**：B1 的 9 项回归探针（`M10-btn-and-enter` / `M10b-enter-bypass` / `M10c-speech-over-btn` / `M11-night-over-btn` / `M12-turn-switch-abort` / `M13-answer-over-btn` / `M13b-question-over-btn` / `M22-speech-result-over-btn` / `M24-finish-turn-abort`）与 B2 的 3 项还原探针（`B2-answer-closure` / `B2-question-closure` / `B2-speech-closure`）全部打红；N1（`N1a`/`N1b` RED）、N3（`M21` RED）、N4、N8 关闭，N2（`M17` RED）/ N6（`N6a` RED）代码闭环，N5 部分采纳（`.night__input` 宽度与 `NightAction` 手动 `stop()` 落地），N7 行数含末尾空行措辞微偏（源码均 ≤ 356 行）。22 项真实变异探针（19 RED / 3 GREEN）全部 SHA-256 还原且探针后干净工作树复跑：`typecheck` / `lint` / `format:check` / `build`（`index-CeSWu_89.css` 55.67 kB / `App-B-4XKOki.js` 204.55 kB / `server` 358.15 kB）/ `client`（36/36，305/305）/ 过滤 `unit`（110/110，1109/1109）/ `meta/build`（1/1，6/6）/ `test:perf`（3/3，中位数 873ms）/ Chromium E2E（5/5：`browsers` 2 + `postmortem` 1 + `voice-input` 1 + `voice` 1）/ `verify-skills` / `trace-check`（0 FAIL / 15 WARN）全绿；`src/engine/`、`src/server/`、`voice-pack/`、`package.json`、`Notepad.tsx`、`.dsh/skills/` 零改动。未过滤 `pnpm test` / 完整 `meta` / `--coverage` / `voice-tts.spec.ts` / WebKit 为既有 Windows 基线 `unverified`，Firefox `browsers` 与 Chromium `game.spec.ts` 本轮窄复核未重跑。剩余非阻塞 `N-R2-1`（`X-ans-submit-abort`、`N2b` `onInterim`、`N6b` `playerSpeechDone` 三处断言细化）、`N-R2-2`（N5 余 3 项）、`N-R2-3`（`§6.5` 措辞与测试文件行数）。**0 阻塞 → Status = `Reviewed`**；无 commit。
 
+### 8.157 Codex 流程接入时核对索引与验收入口（2026-12-21）
+
+| # | 差异 | 依据和处理 |
+|---|---|---|
+| C-301 | §3 手填后继漏列，例如 022 未列使用它的 023、024。旧并行建议允许 004 后直接做 006 | 以直接前置、RFC 抬头和 C-40 已有用户裁决为准。保留全部直接前置，移除重复维护的后继列，改为反查。006 先等 007 |
+| C-302 | §2 漏列 F62–F64，§7 历史范围仍含 F49 | 按 FEATURES 对应功能和 RFC-011、012、022 的 Features 补齐归属。未改变产品要求、实现或评审状态 |
+| C-303 | 原默认端到端命令遗漏 WebKit，三引擎的另一入口在 Windows 无法启动 | 依 RULES §3、TEST-5 和 RFC-016 AC-1，两个入口都默认跑配置中的三引擎。局部调试传 `--project`，不得用局部结果代替全量结果。见[工具验证计划](docs/process/TOOLING-TESTS.md) |
+| C-304 | PRD 的 FR-30、OQ-12 和本索引 §8.2 的早期假设仍写白天发言 60 秒，后续 PRD 决定 D50 是默认 120 秒 | **待同步文档**。按已接受的 [CR-015](changes/CHANGE-REQUEST-015.md)、D50 与 RUL-17 理解当前可配置的 120 秒默认值。此前 C-274、C-278 处理过 RFC 与计时接口，未消除上述文字差异。本次只登记，不修改产品规格或对局行为 |
+| C-305 | [项目基线审查](reviews/REVIEW-PROJECT-f63d24f.md) 发现 RFC-028 Round 2 报告中部分检查未验证，验收汇总仍列通过 | 依 TEST-5 及[评审输入](docs/process/REVIEW-PROMPT.md)，以后逐条标注验证范围和证据。历史结论保留，不作为当前版本全量通过的依据。基线报告另记语音解锁重试失败的产品问题，修复需另走获批计划 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-21 | v2.290 | Codex 流程接入，按既有裁决校准索引与三引擎验证入口（§8.157）。全部 Status 和直接前置保持不变 |
 | 2026-12-21 | v2.289 | RFC-028 Round 2 独立窄复核通过（Status → `Reviewed`）：复核 `3f49856..4f575cd`；B1（9 项探针全红）与 B2（3 项探针全红）双向验证全部 Closed；N1/N3/N4/N8 关闭，N2/N6 代码闭环，N5 部分采纳，N7 措辞微偏；22 项变异探针（19 RED / 3 GREEN）全部 SHA-256 还原且干净工作树复跑 `client` 36/36（305/305）、过滤 `unit` 110/110（1109/1109）、`meta/build` 6/6、`test:perf` 3/3（873ms）、Chromium E2E 5/5、`verify-skills`、`trace-check`（0 FAIL / 15 WARN）全绿；剩余轻微非阻塞 `N-R2-1` ~ `N-R2-3`；详见 §8.156 与 [`reviews/REVIEW-RFC-028.md`](reviews/REVIEW-RFC-028.md) Round 2 |
 | 2026-12-21 | v2.288 | RFC-028 Round 1 阻塞项（B1–B2）与非阻塞项（N1–N8）修复完成（Status → `Implemented`，待 Round 2 独立窄复核）：B1 补齐 AC-4 全部回归锁（`SpeechInput` 提交/Enter 停麦 `M10`、超 300 字删减恢复、`NightAction` 超 300 字禁用 `M11`、`PostmortemTurn` 切题停麦 `M12`/结束拷问停麦 `M24`/提问回答超 500 字禁用 `M13` 与 `PostmortemStages` 感想超 500 字禁用 `M22`）；B2 在 `PostmortemTurn`/`PostmortemStages` 引入 ref 同步累计草稿彻底消除同 tick 连续 `onFinal` 丢段并补回归锁；N1–N8 同步收口（`stop()` 保留 `sessionRef` 至 `onEnd`/`abort`/重开、`onend` 补 `ended` 守卫与 `M17`/`M21`/递归静态锁拆入 `voice-input-engine.test.ts`、`actions.css` 窄屏 `.night__input` 保底宽度、`PostmortemStages` 结束赛后停麦、精确行数与波动说明）；client 36/36（305/305）、unit 110/110（1109/1109）、build 6/6、perf 3/3（882ms）、Chromium 定向 2/2 全绿 |
 | 2026-12-21 | v2.287 | RFC-028 Round 1 首次评审（Status → `Changes requested`）：检出 2 项阻塞（B1 AC-4 / `TEST-1` 核心回归锁缺失且标题/`§6.3` 自述失实：M10/M11/M12/M13/M22/M24 均 GREEN 与「删减后可提交」无测试；B2 `PostmortemTurn`/`PostmortemStages` 非函数式拼接在同 tick 连续 `onFinal` 时丢段，与 AC-3 / D-3 不符）及非阻塞 N1–N8（含 M17/M21 与 `stop()` 清理时机）；26 项真实变异探针（18 RED / 8 GREEN）全部 SHA-256 还原且复跑 `client` 35/35、过滤 `unit` 110/110、`meta/build` 6/6 全绿；详见 §8.155 与 [`reviews/REVIEW-RFC-028.md`](reviews/REVIEW-RFC-028.md) |

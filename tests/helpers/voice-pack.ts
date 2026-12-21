@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import type { EventEnvelope } from '@shared/events';
 import type { GameState, Role, SeatId } from '@shared/domain';
 
 import { stateWithRoles, FIXTURE_ROLES } from '../fixtures/states';
+import { copyFixture } from './copy-fixture';
 
 export const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 export const VOICE_PACK_DIR = join(REPO_ROOT, 'voice-pack');
@@ -43,8 +44,14 @@ export function writeManifest(dir: string, manifest: Manifest): void {
 export function copyVoicePack(): { dir: string; cleanup: () => void } {
   const parent = mkdtempSync(join(tmpdir(), 'howl-voice-pack-test-'));
   const dir = join(parent, 'voice-pack');
-  cpSync(VOICE_PACK_DIR, dir, { recursive: true });
-  return { dir, cleanup: () => rmSync(parent, { recursive: true, force: true }) };
+  const cleanup = () => rmSync(parent, { recursive: true, force: true });
+  try {
+    copyFixture(VOICE_PACK_DIR, dir);
+    return { dir, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 }
 
 export const PERSONA_BY_SEAT: readonly string[] = [

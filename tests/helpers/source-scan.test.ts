@@ -57,10 +57,9 @@ describe('collectTypeScriptFiles', () => {
       'data.json': '{}',
     });
 
-    expect(collectTypeScriptFiles(root).map((file) => file.relativePath)).toEqual([
-      'B.tsx',
-      'a.ts',
-    ]);
+    // 文件系统的枚举顺序各异。排序后精确比较，仍能抓住重复、遗漏和多收。
+    const paths = collectTypeScriptFiles(root).map((file) => file.relativePath);
+    expect(paths.sort()).toEqual(['B.tsx', 'a.ts']);
   });
 
   it('隐藏的 .ts 文件会被扫到（C-22：AC-13 要的是「全部 .ts」）', () => {

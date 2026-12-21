@@ -203,6 +203,8 @@ describe('RFC-029 AC1–AC3 · 离线导入器', () => {
     const result = runImporter(root, withFakeAsr(), {
       HOWL_FAKE_ASR_LOG: logPath,
       HOWL_FAKE_ASR_MODE: 'normal',
+      // 模拟中文 Windows 默认管道编码，替身仍须按导入器约定输出 UTF-8。
+      PYTHONIOENCODING: 'gbk',
     });
     expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
 

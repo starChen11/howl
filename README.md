@@ -20,11 +20,13 @@ README 只保留**启动、操作、排障**这类需要直接看的说明。项
 
 当前代码包含：共享契约、纯函数事件流引擎、Fastify 服务端、LLM 编排与投影、React 对局界面、警长竞选、遗言、复盘和赛后拷问。具体完成到哪一步以 [`RFCS.md`](RFCS.md) 为准。
 
+在仓库根目录执行。首次运行和完整测试的依赖见[开发与测试环境](#开发与测试环境)。
+
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev        # http://localhost:5173
 pnpm test       # 单元 + 客户端 + meta
-pnpm test:e2e   # Playwright 端到端
+pnpm test:e2e   # Playwright 三引擎端到端
 ```
 
 ### 两种 AI 模式
@@ -98,24 +100,55 @@ Get-Content logs/games/<gameId>.jsonl -Tail 20
 
 ## 怎么参与开发
 
-本项目由人和 AI agent 协作完成，**同时兼容 Antigravity 与 DeepSeek Harness（DSH）**，流程与工具已固定在仓库内，不依赖个人环境。
+### 在 Codex 里开始
 
-| 先读 | 内容 |
-|------|------|
-| [`AGENTS.md`](AGENTS.md) | 硬规则：阶段门禁、技能来源、跨平台约定（每个会话自动加载） |
-| [`docs/process/WORKFLOW.md`](docs/process/WORKFLOW.md) | 完整流程：9 个阶段、RFC 状态机、完成定义、技能治理 |
-| [`docs/process/SKILLS.lock.json`](docs/process/SKILLS.lock.json) | 21 个固化技能的版本与校验和 |
-| [`.agents/skills.json`](.agents/skills.json) | Antigravity 技能挂载配置（直接引用 `.dsh/skills/`，零重复拷贝） |
-| [`.agents/plugins/howl-workflow/plugin.json`](.agents/plugins/howl-workflow/plugin.json) | Antigravity 专用评审 subagent（`rfc-reviewer`） |
+用 Codex 打开仓库根目录。检查 [项目配置](.codex/config.toml) 后，在你信任的项目中新建会话。确认模型选择器显示 **GPT-6.3 Astra**。CLI 也可用 `codex -m gpt-6.3-astra` 启动，实际可用性取决于账号和工作区。开发模型与牌局中的 DeepSeek 分开配置。
 
-用 **DSH** 打开本仓库后，`.dsh/skills/` 会自动生效并覆盖个人同名技能；用 **Antigravity** 打开本仓库后，`.agents/skills.json` 与 `.agents/plugins/howl-workflow/` 会自动挂载同一套 21 个技能与 `rfc-reviewer` 评审 subagent。
+可以直接说下面这些话，也可以用 [`$howl-workflow`](.agents/skills/howl-workflow/SKILL.md) 指定仓库工作流。
 
-常用校验与进度命令（macOS / Windows 通用，零 Python 依赖）：
+| 想做的事 | 发给 Codex 的话 | 应该看到什么 |
+|---|---|---|
+| 接手项目 | “查一下哪些功能做完了，哪些还没独立验过。先不改文件。” | 对照当前状态、测试证据和最后一轮评审的进度报告 |
+| 调整玩法 | “我想让平票时换一种投法。先评估会影响哪些局面，等我逐条决定。” | 变更评估，尚未改玩法 |
+| 做一项实现 | “为我指定的这项功能出计划，先列出要我确认的场景。” | 核对前置与测试计划，等明确批准再写代码 |
+| 评审已实现的功能 | “启动全新上下文的独立评审，核对这项功能的每条验收标准。” | 评审者自己跑验证并追加评审记录，主会话核验证据 |
 
-```bash
-node scripts/verify-skills.mjs     # 校验 21 个固化技能 lock 与 .agents/ 桥接配置
-node scripts/trace-check.mjs .     # 检查 PRD/FEATURES/RULES/RFC/review 可追踪性
+新任务开新会话，按 [AGENTS.md](AGENTS.md) 和 [开发流程](docs/process/WORKFLOW.md) 从仓库恢复上下文。项目配置关闭 Codex 记忆，不会清除已打开的对话。独立评审还要求隔离对话与探针副本，详见[评审说明](docs/process/SUBAGENT-REVIEW.md)。
+
+一项实质改进验证通过后，Codex 会[提交并同步工作分支](docs/process/WORKFLOW.md#7-分支与提交)。任务完成并通过独立评审后，主会话会自动合入远端默认分支 `main`，核实结果，再收回本次临时分支。讨论、草稿和纯排版不会触发。可以随时说明“先不提交”“只本地提交”“先别合并”或“保留分支”。
+
+若技能菜单没有列出入口，直接让 Codex 读取 `AGENTS.md` 并按路径执行对应技能。Codex、Antigravity 和 DSH 共用 [21 个固化技能](docs/process/SKILLS.lock.json)。运行时差异见[技能治理](docs/process/WORKFLOW.md#9-技能治理)。
+
+### 换电脑接手
+
+新电脑正常克隆仓库即可取得已合并的流程、技能和 Codex 配置。已有副本先运行 `git status --short --branch`，确认工作区干净且没有未同步的本地提交，再依次执行 `git switch main` 和 `git pull --ff-only origin main`。如有改动或分叉，先保留现状，别重置覆盖。想继续尚未合并的任务，使用交付记录中的工作分支。
+
+同步后，运行 `node scripts/verify-skills.mjs` 并在信任的仓库根目录新建 Codex 会话。项目配置随 Git 同步。账号登录、项目信任、推理档位和本机工具仍由每台电脑分别管理。
+
+### 开发与测试环境
+
+| 范围 | 准备工作 |
+|---|---|
+| 工程 | Git 检出的仓库、Node.js ≥ 22.13.0、pnpm 10.33.0。根目录运行 `pnpm install --frozen-lockfile`，版本见 [RULES.md §2](RULES.md) |
+| Playwright | 安装本机 Google Chrome（项目使用 `channel: 'chrome'`），再运行 `pnpm exec playwright install firefox webkit`。WebKit 用于近似 Safari |
+| 完整 `pnpm test` | meta 包含[离线声线导入测试](tests/meta/voice-pack-import.test.ts)，要求 Python 3 和同一套 FFmpeg 的 `ffmpeg` / `ffprobe` 在 PATH，支持 MP3（libmp3lame）和 AAC。测试使用替身转写，不需要下载语音模型 |
+| Python 选择 | Windows 默认 `py -3`，macOS 默认 `python3`。也可给当前终端的 `HOWL_PYTHON` 指定解释器可执行文件的绝对路径，不带参数 |
+
+### 无密钥的本机检查
+
+从仓库根目录依次执行，不必创建 `.env`。先关闭占用测试端口的本项目开发服务。同一工作区请串行运行，多个检查都会重建 `dist/`。
+
+```text
+node scripts/verify-skills.mjs
+node scripts/trace-check.mjs .
+pnpm typecheck
+pnpm lint
+pnpm format:check
+pnpm test
+pnpm build
+pnpm test:e2e
+pnpm test:perf
 ```
 
-随时查看全局进度：按 `workflow-status` 技能检查（DSH 中可跑 `/workflow-status`）。
+前两项只需 Node。完整浏览器检查与兼容入口 `pnpm test:e2e:all` 都用脚本替身，Chrome 跑全部用例，Firefox 和 WebKit 跑主路径。`pnpm test:e2e --list` 仅列清单，`pnpm test:e2e --project=webkit` 只做局部调试。首屏预算单独由 `pnpm test:perf` 验证。只查工具时可按[工具验证计划](docs/process/TOOLING-TESTS.md)定位失败。
 

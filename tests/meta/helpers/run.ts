@@ -23,6 +23,11 @@ function childEnv(extra: Record<string, string> | undefined): NodeJS.ProcessEnv 
   return { ...process.env, ...extra };
 }
 
+/** 仅批处理入口（如 pnpm.cmd）需要 cmd.exe。其余命令保留原始参数边界。 */
+function needsWindowsShell(command: string): boolean {
+  return process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command);
+}
+
 /** 跑一个命令并等它结束。子进程的 stdout/stderr 全量收集，失败时便于贴进断言消息。 */
 export function run(
   command: string,
@@ -33,8 +38,7 @@ export function run(
     const child = spawn(command, [...args], {
       cwd: options.cwd ?? REPO_ROOT,
       env: childEnv(options.env),
-      // Windows 上 pnpm 是 .cmd，不经 shell 起不来；两平台行为都对齐到「等命令结束」。
-      shell: process.platform === 'win32',
+      shell: needsWindowsShell(command),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -84,7 +88,7 @@ export function spawnBackground(
   const child = spawn(command, [...args], {
     cwd: REPO_ROOT,
     env: childEnv(env),
-    shell: process.platform === 'win32',
+    shell: needsWindowsShell(command),
     stdio: ['ignore', 'pipe', 'pipe'],
     // 独立进程组：停的时候能一次带走 vite 与 tsx。
     detached: process.platform !== 'win32',

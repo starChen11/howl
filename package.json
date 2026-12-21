@@ -19,7 +19,7 @@
     "test:e2e": "node scripts/test-e2e.mjs",
     "selfplay": "tsx scripts/selfplay.ts",
     "test:perf": "pnpm build && playwright test -c playwright.perf.config.ts",
-    "test:e2e:all": "E2E_ALL=1 node scripts/test-e2e.mjs"
+    "test:e2e:all": "node scripts/test-e2e.mjs"
   },
   "dependencies": {
     "@fastify/static": "10.1.11",

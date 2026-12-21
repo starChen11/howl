@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { pnpm } from './helpers/run';
@@ -13,14 +16,25 @@ import { pnpm } from './helpers/run';
  */
 
 describe('AC-8 · selfplay 不再是占位', () => {
-  it('以退出码 0 跑完一局，并打印汇总', async () => {
-    const result = await pnpm(
-      ['selfplay', '--games=1', '--seed=9', '--out=/tmp/howl-selfplay-meta'],
-      { env: { HOWL_FAKE_AI: '1' }, timeoutMs: 120_000 },
-    );
+  it('以退出码 0 跑完一局，在独立目录写入日志和汇总', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'howl-selfplay-'));
+    try {
+      const out = join(root, 'round 9');
+      // helper 仅在 Windows 经 cmd.exe 启动 pnpm，带空格的参数要整体加引号。
+      const outputArg = process.platform === 'win32' ? `"--out=${out}"` : `--out=${out}`;
+      const result = await pnpm(['selfplay', '--games=1', '--seed=9', outputArg], {
+        env: { HOWL_FAKE_AI: '1' },
+        timeoutMs: 120_000,
+      });
 
-    expect(result.code).toBe(0);
-    expect(result.stdout).toContain('跑完 1 局');
-    expect(result.stderr).not.toContain('未实现');
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout).toContain('跑完 1 局');
+      expect(result.stderr).not.toContain('未实现');
+      const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as unknown;
+      expect(summary).toMatchObject({ games: 1, succeeded: 1 });
+      expect(await readFile(join(out, 'game-9.jsonl'), 'utf8')).toContain('GAME_STARTED');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   }, 120_000);
 });

@@ -36,6 +36,8 @@ def main() -> int:
                 )
                 + "\n"
             )
+    # 导入器将 ASR 子进程的标准输出按 UTF-8 解码，与终端的系统编码无关。
+    sys.stdout.reconfigure(encoding="utf-8")
     print("  cafe\u0301 转写 " + str(duration_ms) + "  ")
     return 0
 
