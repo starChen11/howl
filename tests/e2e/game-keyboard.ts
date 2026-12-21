@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { checkChoiceReceipt } from './action-keys';
 import { passSheriffElection, waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
 
@@ -52,10 +53,9 @@ export async function voteByKeyboard({ page }: { page: Page }) {
     if (req.url().includes('/actions') && req.method() === 'POST') submittedEarly = true;
   };
   page.on('request', onReq);
-  await page.keyboard.press('Enter');
+  await page.keyboard.down('Enter');
   await expect(voteButton).toHaveAttribute('aria-pressed', 'true');
   await page.waitForTimeout(200);
-  page.off('request', onReq);
   expect(submittedEarly, '单点投票候选不应直接提交动作').toBe(false);
 
   // 继续 Tab 走到确认按钮并按 Enter 提交
@@ -68,6 +68,13 @@ export async function voteByKeyboard({ page }: { page: Page }) {
   }
   expect(reachedConfirm, 'Tab 到不了投票确认按钮').toBe(true);
 
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(confirmButton).toBeFocused();
+  await expect(voteButton).toHaveAttribute('aria-pressed', 'true');
+  page.off('request', onReq);
+  expect(submittedEarly, '回车没松开，不能替我投票').toBe(false);
+
   // 核对本人选中的目标，不能仅凭其他动作返回 200 判定成功（评审 C-143）。
   const target = Number((await voteButton.getAttribute('aria-label'))?.match(/\d+/)?.[0]);
   const submitted = page.waitForResponse(
@@ -78,8 +85,7 @@ export async function voteByKeyboard({ page }: { page: Page }) {
     { timeout: 25_000 },
   );
   await page.keyboard.press('Enter');
-  const request = (await submitted).request();
-  expect(request.postDataJSON().action).toMatchObject({ type: 'VOTE', target });
+  await checkChoiceReceipt(await submitted, 'VOTE', target);
 }
 
 export async function speakByKeyboard({ page }: { page: Page }) {

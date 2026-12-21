@@ -1,5 +1,22 @@
 import { useLayoutEffect } from 'react';
 
+/** Tab、指针或回合切换都能改变连发的目标，只有重新按键才能激活按钮。 */
+export function isUnintendedActivation(event: KeyboardEvent): boolean {
+  const { key, target, repeat } = event;
+  if (key !== 'Enter' && key !== ' ') return false;
+  const composing = event.isComposing || event.keyCode === 229;
+  if (target instanceof HTMLButtonElement) return repeat || composing;
+  // 狼聊等单行表单也能用回车隐式点击提交。选字、空格和多行编辑留给输入框。
+  return (
+    key === 'Enter' &&
+    repeat &&
+    !composing &&
+    target instanceof HTMLInputElement &&
+    target.type === 'text' &&
+    target.form !== null
+  );
+}
+
 /** 由牌桌持有，弹层关闭、焦点回到原操作后仍能拦住同一次按键和连击。 */
 export function useDialogInput() {
   useLayoutEffect(() => {
@@ -13,6 +30,7 @@ export function useDialogInput() {
     const onKey = (event: KeyboardEvent) => {
       previous = undefined;
       touchPoint = undefined;
+      if (isUnintendedActivation(event)) return stop(event);
       const key = event.key;
       if (key !== 'Enter' && key !== 'Escape' && key !== ' ') return;
       // 记事板允许连续输入空格和换行。离开原编辑区后，同一按键需先松开。

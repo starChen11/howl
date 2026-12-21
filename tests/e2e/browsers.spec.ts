@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
+import { checkChoiceKeys, checkChatKeys, checkExposeKeys } from './action-keys';
 import { checkLastWordsGestures } from './dialog-gestures';
 import { checkDrawerClicks, checkDrawerKeyboard } from './replay-gestures';
 import { inspectReplayEntry } from './replay-readability';
@@ -91,4 +92,14 @@ test.describe('RFC-012 · 首夜遗言的操作保护', () => {
   test('记事板换行后关菜单或松开 Shift，按住的回车不代发遗言', checkEditing);
   test('360px 帮助里的八个术语可以通过键盘和点按完整阅读', checkGlossary);
   test('手机连击死讯、按住回车关菜单、双击菜单外侧均不能代发遗言', checkLastWordsGestures);
+});
+
+test.describe('RFC-012 · 长按移焦', () => {
+  test('选择目标的按键不能代替开枪或投票确认', checkChoiceKeys);
+});
+
+test.describe('RFC-012 · 手机输入跨控件', () => {
+  test.use({ viewport: { width: 360, height: 720 } });
+  test('换行移焦不自曝，打开确认和自曝需要分别按键', checkExposeKeys);
+  test('回到狼聊不能隐式发送，保留空格和主动发送', checkChatKeys);
 });

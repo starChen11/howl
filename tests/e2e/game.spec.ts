@@ -12,6 +12,7 @@ import {
   checkFocusRing,
   checkContrast,
 } from './game-layout';
+import { chooseThenShoot } from './action-keys';
 import { doubleClickDawn, holdMenuClose } from './dialog-gestures';
 import { voteByKeyboard, speakByKeyboard, waitForDawn } from './game-keyboard';
 import {
@@ -50,7 +51,11 @@ test.describe('整局界面', () => {
     checkDesktopColumns,
   );
 
-  test('RFC-033 AC-4 · 1280×800 与 360×720 未开菜单即常驻 9 席角色阵且手机零横滚', checkSeatRoster);
+  test(
+    'RFC-033 AC-4 · 1280×800 与 360×720 未开菜单即常驻 9 席角色阵且手机零横滚',
+    { tag: '@对比度' },
+    checkSeatRoster,
+  );
 
   test('1023px 视口是单列布局（<1024px 断点）', checkSingleColumn);
 
@@ -373,12 +378,9 @@ test.describe('猎人出局（回归：曾经卡死）', () => {
     // 但还没交枪之前**不能**看真相：否则可以直接按身份挑人（用户实测发现的漏洞）
     await expect(page.getByRole('button', { name: /真相视图/ })).toHaveCount(0);
 
-    const shoot = page.getByRole('button', { name: /开枪带走 \d+ 号/ }).first();
-    await expect(shoot).toBeVisible();
-    await shoot.click();
-    await page.getByRole('button', { name: '确认开枪' }).click();
+    await chooseThenShoot(page, actions, before);
 
-    // 交枪之后才恢复观战条与真相入口；这局也可能直接结束（seed=2 常在第一晚就终局）
+    // 交枪后才出现真相入口或复盘。
     await expect(
       page
         .getByRole('button', { name: /真相视图/ })

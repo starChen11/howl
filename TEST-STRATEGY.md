@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.76 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.314 · 最后更新 2026-12-22
+> 版本 v1.77 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.317 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -470,8 +470,8 @@ pnpm test:e2e
 | 6、7 | 保留跨日、席位状态、键盘和遗言。构造牌局轮到本人但 5 号正播、交接完成和无语音三种投影，只有实际发声席位高亮，本人等待与可行动不混淆，警长及竞选标记不消失。公开出局后主桌与菜单均读到发言进度和出局文字，检查 2、9 号及遗言队列 | unit + component + e2e | existing `tests/client/game-state.test.ts`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts` | Should（F26），键盘 Must（F30） |
 | 8、10 | `tests/e2e/game.spec.ts`：360px `scrollWidth - clientWidth <= 0`；390px 输入区与状态条 / 计时器几何不重叠、`elementFromPoint` 真可点；`waitForMyTurn` 走完夜间 / 弹窗 | e2e | existing: tests/e2e/game.spec.ts | Must |
 | 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/status.spec.ts` | Must |
-| 11 | `tests/e2e/game.spec.ts`：猎人遗言中长按回车关闭菜单，松键无误发，再次主动操作只提交一次。换行后先松 Shift、输入法选字、按键连发都不得发出或跳过空白及已有遗言。按住回车或空格，从空白或已有稿件 Tab 到发表、跳过按钮，两者都不能产生原生点击或发请求。松开后再按，两键均只触发一次。真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts` 的发言框 Enter 与 `tests/client/voice-stage.test.tsx` 的语音舞台 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/voice-stage.test.tsx, tests/client/components.test.tsx, tests/client/last-words.test.tsx, tests/e2e/menu-interactions.ts, tests/e2e/browsers.spec.ts, tests/e2e/game-keyboard.ts | Must |
-| 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、正文 / 次要文字真实 computed 对比度 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts | Must |
+| 11 | `tests/e2e/game.spec.ts`：猎人遗言中长按回车关闭菜单，松键无误发，再次主动操作只提交一次。换行后先松 Shift、输入法选字、按键连发都不得发出或跳过空白及已有遗言。按住回车或空格，从空白或已有稿件 Tab 到发表、跳过按钮，两者都不能产生原生点击或发请求。松开后再按，两键均只触发一次。开枪、放逐、自曝、狼聊核对跨焦点连发和主动提交。开枪和放逐另查空格抬起、原生点击和真实动作回执。单独挂载发言框复验按钮保护。真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts` 的发言框 Enter 与 `tests/client/voice-stage.test.tsx` 的语音舞台 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/voice-stage.test.tsx, tests/client/components.test.tsx, tests/client/last-words.test.tsx, tests/client/action-keys.test.tsx, tests/e2e/action-keys.ts, tests/e2e/menu-interactions.ts, tests/e2e/browsers.spec.ts, tests/e2e/game-keyboard.ts | Must |
+| 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、昼夜顶栏、白天发言正文、座号、时间、席位和术语真实文字区域必须命中。各类有可见样本，术语触发键至少八个，逐层合成实际底色再测 4.5∶1。白天沿用席位主路径的发言阶段，筛选“对比度”同时运行昼夜两项 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts, tests/e2e/game-layout.ts | Must |
 | 15 | 已有 `role=status` 公告本人、阶段和轮次，`role=timer` 不逐秒播报，席位保留列表语义。补听时检查发声者、下一步与切换后的文字。计时单独变化不能重复播整条公告，听感见 M-3 | component | existing `tests/client/a11y.test.tsx`、`tests/client/app.test.tsx`、`tests/client/components.test.tsx`、`tests/client/turn-status.test.tsx` | Must |
 | 16 | `tests/server/game-loop.test.ts`：`POST /play` 后一局推进到 `FINISHED`、`seq` 连续、重复 `/play` 不开双循环；`tests/server/release-and-entry.test.ts`：真实路由入口 | integration | existing: tests/server/game-loop.test.ts, tests/server/release-and-entry.test.ts | Must |
 | 17 | `tests/server/channels.test.ts`：路由先写入时编排层重读后跳过；`tests/server/game-loop.test.ts`：整局事件流无重复提交 / 无 `REJECTED` | integration | existing: tests/server/channels.test.ts, tests/server/game-loop.test.ts | Must |
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.77 | RFC-012 AC-11 至 13 补跨焦点按键、单行表单、本人确认回执与可见文字对比度检查。 |
 | 2026-12-22 | v1.76 | RFC-032 AC-2、3 补充字号不变时的短屏读首尾、折叠恢复、长发言、确认区、重绘、连续定位和菜单自然落点。 |
 | 2026-12-22 | v1.75 | RFC-012 AC-2、3、11 补齐词表与释义全文、回车和空格移焦、原生点击、提交回执和松键后主动操作。 |
 | 2026-12-22 | v1.74 | RFC-037 AC-4、5、7、8 核对回顾卡作者、三引擎的抽屉连击与回车、主动重开后的新局显示。 |

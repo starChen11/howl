@@ -132,6 +132,9 @@ export async function checkSeatRoster({ page }: { page: Page }) {
       expect(snapshot.statusHeight).toBeLessThanOrEqual(84);
     }
   }
+  // 复用这局已经到达的发言阶段，原来的无菜单检查全部结束后再打开菜单。
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await test.step('白天对比度 · 发言、席位和帮助', () => checkDayContrast(page));
 }
 
 export async function checkSingleColumn({ page }: { page: Page }) {
@@ -278,43 +281,96 @@ export async function checkFocusRing({ page }: { page: Page }) {
   expect(outline?.style).not.toBe('none');
 }
 
-export async function checkContrast({ page }: { page: Page }) {
-  await page.goto('/?seed=13');
-  await expect(page.locator('.app')).toBeVisible();
-
-  const ratios = await page.evaluate(() => {
-    const parse = (value: string): [number, number, number] => {
-      const match = /rgba?\(([^)]+)\)/.exec(value);
-      const parts = (match?.[1] ?? '0,0,0')
-        .split(',')
-        .map((part) => Number.parseFloat(part.trim()));
-      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+/** 用可见文字所在的实色底面。席位等半透明背景还要叠到下一层实色。 */
+async function checkText(page: Page, selector: string, minimum = 1) {
+  const ratios = await page.locator(selector).evaluateAll((elements) => {
+    const rgb = (value: string) => {
+      const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      const [r, g, b, alpha = 1] = channels;
+      if (!value.startsWith('rgb') || r === undefined || g === undefined || b === undefined)
+        throw Error('无法核对颜色 ' + value);
+      return { r, g, b, alpha };
     };
-    const luminance = ([r, g, b]: [number, number, number]): number => {
-      const channel = (value: number): number => {
-        const scaled = value / 255;
-        return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-      };
-      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    const channel = (value: number): number => {
+      const scaled = value / 255;
+      return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
     };
-    const ratio = (a: string, b: string): number => {
-      const [x, y] = [luminance(parse(a)), luminance(parse(b))].sort((m, n) => n - m);
-      return ((x ?? 0) + 0.05) / ((y ?? 0) + 0.05);
-    };
+    const luminance = (r: number, g: number, b: number) =>
+      0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 
     const samples: number[] = [];
-    for (const selector of ['.status__facts dt', '.seat__status', '.feed__seat']) {
-      const element = document.querySelector(selector);
-      if (element === null) continue;
-      const style = getComputedStyle(element);
-      const background = getComputedStyle(
-        element.closest('section, header, article') ?? document.body,
-      ).backgroundColor;
-      samples.push(ratio(style.color, background));
+    for (const el of elements) {
+      if (!el.textContent?.trim()) continue;
+      const range = new Range();
+      range.selectNodeContents(el);
+      const visible = [...range.getClientRects()].some(
+        (r) =>
+          r.width > 0 &&
+          r.height > 0 &&
+          el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+      );
+      if (!visible) continue;
+      let r = 0,
+        g = 0,
+        b = 0;
+      let remaining = 1;
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.opacity !== '1') throw Error('文字存在额外的透明度 ' + node.className);
+        if (!remaining) continue;
+        if (style.backgroundImage !== 'none') throw Error('文字没有实色底面 ' + node.className);
+        const color = rgb(style.backgroundColor);
+        r += remaining * color.alpha * color.r;
+        g += remaining * color.alpha * color.g;
+        b += remaining * color.alpha * color.b;
+        remaining *= 1 - color.alpha;
+      }
+      if (remaining > 0) throw Error('未找到完整背景 ' + el.className);
+      const text = rgb(getComputedStyle(el).color);
+      const fg = luminance(
+        r + text.alpha * (text.r - r),
+        g + text.alpha * (text.g - g),
+        b + text.alpha * (text.b - b),
+      );
+      const bg = luminance(r, g, b);
+      samples.push((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05));
     }
     return samples;
   });
+  expect(ratios.length, selector + ' 可见文字不足').toBeGreaterThanOrEqual(minimum);
+  for (const value of ratios) expect(value, selector).toBeGreaterThanOrEqual(4.5);
+}
 
-  expect(ratios.length).toBeGreaterThan(0);
-  for (const value of ratios) expect(value).toBeGreaterThanOrEqual(4.5);
+export async function checkContrast({ page }: { page: Page }) {
+  await page.goto('/?seed=13');
+  await expect(page.locator('.app')).toBeVisible();
+  await dismissResultModal(page);
+  await expect(page.locator('.app')).toHaveAttribute('data-theme', 'night');
+  await checkText(page, '.status__facts dt');
+  await checkText(page, '.status__facts dd');
+}
+
+async function checkDayContrast(page: Page) {
+  const menu = page.getByRole('dialog', { name: '游戏菜单' });
+  await expect(page.locator('.app')).toHaveAttribute('data-theme', 'day');
+  await expect(page.getByLabel('你的发言')).toBeVisible();
+  for (const selector of [
+    '.status__facts dt',
+    '.status__facts dd',
+    '.feed__seat',
+    '.feed__text',
+    '.feed__when',
+  ]) {
+    await checkText(page, selector);
+  }
+
+  await page.keyboard.press('Escape');
+  await menu.getByRole('tab', { name: '席位' }).click();
+  await expect(menu.locator('.seat__status')).toHaveCount(9);
+  await checkText(page, '.seat__status');
+  await menu.getByRole('tab', { name: '帮助' }).click();
+  await checkText(page, '.term__trigger', 8);
+  await menu.locator('.term__trigger').first().focus();
+  await expect(menu.getByRole('tooltip')).toBeVisible();
+  await checkText(page, '.term__hint');
 }
