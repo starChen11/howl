@@ -896,3 +896,34 @@ pnpm test:e2e   177 passed (7.4m)   Chrome / Firefox / WebKit 81 / 48 / 48
 node scripts/verify-skills.mjs    OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过
 node scripts/trace-check.mjs .    0 failure(s), 15 warning(s)
 ```
+
+### CR-030 · 同步后在短屏连续翻页和回到首尾（第十五轮返工，2026-12-23，Windows）
+
+本轮只处理已批准的舞台按键、完整阅读与滚动定位（AC-2、8，C-422）。前置 012、016、025、026 均为 `Reviewed`。基于 `codex/rfc-035-turn-handoff` 的 `14f99de`，其中保留 `1cb8cbd` 的全部阅读改动。在同一份交付代码上验证，观察狼聊、补听、正常长句滚动和失效操作。没有改动服务端、时钟、合成和投票。
+
+- `src/client/components/GalgameStage.tsx` 的普通台词与流式台词共用一套键盘阅读。短句放得下，包住它的舞台仍能滚动。若交给浏览器翻页，原生滚动可能在随后 Home / End 定位完继续进行。现在按键只同步滚动对应的可滚区域。字幕可滚时照旧分行翻读，否则滚动舞台。首尾定位同时处理字幕与外层裁切。保留修饰键、输入法、Tab 和原本无滚动条时的默认行为。
+- `tests/e2e/voice-resync.ts` 在第二夜、身份展开、记录收起与同步提示同屏时，复用原有三端检查。360×480 和 500×320 连续按翻页键或方向键与首尾键，核对真实按键、焦点、可见首尾字和绘制后的滚动位置，仍检查零行动与全部播报按钮。按绘制帧检查，不新增固定睡眠。其余尺寸和长句保留。
+- `reviews/REVIEW-RFC-032.md` 原样带入上一轮独立评审，`RFCS.md` 合并 035 同期资料后按顺序登记第十五轮意见和本轮进度。此文件记录实现和证据。未调整验收要求。
+
+#### 实跑与失败记录
+
+- `pnpm test:e2e --grep '狼聊同步时收起记录'`，先只测绘制帧，Firefox 翻页后仍从 36.47 滚到 28.50。加入按键状态检查的第一版只在 WebKit 命中。改为冒泡至窗口时观察真实按键并增加横屏，旧实现三端 0/3。Chrome 方向键后仍从 37 滚到 42，Firefox 翻页后从 35.98 滚到 27.25，WebKit 的 PageDown 仍交给了浏览器。
+- 改后以同一命令加 `收起记录查看身份时出现|滚回台词后重新翻读|正常播放时，台词|浏览器拦截自动播放时，台词` 覆盖相邻场景，15/15。第一次完整 `pnpm test` 1750 项通过、1 项失败，STYLE-6 测得舞台 401 行。合并重复的首尾分支后为 394 行，单独复核 `a11y.test.tsx` 10/10，`pnpm test:e2e --grep '狼聊同步时收起记录|收起记录查看身份时出现'` 6/6。
+- 在独立副本重放第十五轮 C-422 的原始手势和时间间隔，另查反向翻页。副本以 `14f99de` 叠加上述两个源码与测试文件，摘要分别以 `8d8403b5d4ec`、`6086c5366aa0` 开头。使用模拟朗读，端口 49483，临时用例 `pnpm test:e2e tests/e2e/c422.browsers.spec.ts --workers=1` 退出 0，24 passed (3.3m)。三端各 8 项。六种原尺寸、四种间隔（60、80、100、40ms）在 PageUp 后按 Home，1.2 秒后共 72/72 组十个字完整命中。加上 499×320、500×321 验证 ArrowDown 与 PageDown 后 60ms 按 End、PageDown 后立即按 End，48/48 组在操作后及 550 或 580ms 后均完整。所有组合中焦点留在台词，主区位置不动，无提交。此为一次性延时复现，正式用例只等页面绘制和实际条件。
+
+交付检查全部退出 0。逐条核对 194 项的项目、文件、标题和顺序。原有用例全部保留。前后 599 份非文档输入摘要一致。Windows Chromium、Firefox、WebKit，未验证实体设备、独立 Safari、真人听感或付费服务。
+
+```text
+pnpm typecheck       tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+pnpm lint            eslint .
+pnpm format:check    All matched files use Prettier code style!
+pnpm test
+ Test Files  174 passed (174)
+      Tests  1751 passed (1751)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 96.9%   branches 89.35%
+pnpm build      ✓ built in 194ms   ✓ built in 78ms
+pnpm test:perf  3 passed (3.6s)
+pnpm test:e2e   194 passed (8.3m)   Chrome / Firefox / WebKit 88 / 53 / 53
+```

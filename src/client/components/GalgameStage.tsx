@@ -65,23 +65,22 @@ function readSpeech(event: KeyboardEvent<HTMLElement>) {
   const text =
     event.currentTarget.querySelector<HTMLElement>('.galgame-stage__text') ?? event.currentTarget;
   const stage = text.closest<HTMLElement>('.galgame-stage');
-  const edge = event.key === 'Home' || event.key === 'End';
-  // 短句自身不用滚动，但整块台词可能还在高度受限的舞台外。
-  if (edge && stage && stage.scrollHeight > stage.clientHeight) {
-    event.preventDefault();
-    text.scrollTop = event.key === 'Home' ? 0 : text.scrollHeight;
-    showPart(stage, text, event.key === 'End');
-    return;
-  }
-  if (text.scrollHeight <= text.clientHeight) return;
+  // 短句由舞台接管，避免原生翻页在下一次 Home / End 定位后继续滚动。
+  const scroller = text.scrollHeight > text.clientHeight ? text : stage;
+  if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
   event.preventDefault();
-  if (event.key === 'Home') text.scrollTop = 0;
-  else if (event.key === 'End') text.scrollTop = text.scrollHeight;
-  else {
+  if (event.key === 'Home' || event.key === 'End') {
+    const end = event.key === 'End';
+    text.scrollTop = end ? text.scrollHeight : 0;
+    if (stage && stage.scrollHeight > stage.clientHeight) return showPart(stage, text, end);
+  } else {
     const line = parseFloat(getComputedStyle(text).lineHeight);
-    const distance = event.key.startsWith('Page') ? Math.max(line, text.clientHeight - line) : line;
-    text.scrollTop += event.key.endsWith('Up') ? -distance : distance;
+    const distance = event.key.startsWith('Page')
+      ? Math.max(line, scroller.clientHeight - line)
+      : line;
+    scroller.scrollTop += event.key.endsWith('Up') ? -distance : distance;
   }
+  if (scroller === stage) return;
   // 舞台本身可能高于横屏剩下的空间，按键时把正文带到眼前。
   text.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
 }

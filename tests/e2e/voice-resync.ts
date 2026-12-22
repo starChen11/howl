@@ -115,6 +115,7 @@ export async function readDuringSync({ page }: { page: Page }) {
   await expect(controls.last()).toBeFocused();
   await reachable(controls.last());
   for (const [width, height] of [
+    [500, 320],
     [540, 320],
     [568, 320],
     [360, 420],
@@ -134,6 +135,39 @@ export async function readDuringSync({ page }: { page: Page }) {
       await reachable(button);
     }
     await tabTo(page, surface, 'Shift+Tab');
+    // 短句不需要滚动，外层舞台仍有滚动条。翻页的原生惯性可能在 Home / End 后才盖住字。
+    if (width === 500 || height === 480) {
+      await expect(surface).toBeFocused();
+      for (const move of ['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown']) {
+        const up = move.endsWith('Up');
+        await page.keyboard.press(up ? 'End' : 'Home');
+        await paint(page);
+        // 保留真实按键事件。即使本机这一帧还没开始惯性滚动，也不能再由浏览器接管。
+        const stroke = await page.evaluateHandle(() => {
+          let handled = false;
+          window.addEventListener(
+            'keydown',
+            (event) => {
+              handled = event.defaultPrevented;
+            },
+            { once: true },
+          );
+          return () => handled;
+        });
+        await page.keyboard.press(move);
+        await paint(page);
+        await page.keyboard.press(up ? 'Home' : 'End');
+        const handled = await stroke.evaluate((check) => check());
+        await stroke.dispose();
+        const top = await stage.evaluate((el) => el.scrollTop);
+        await paint(page);
+        await paint(page);
+        await expect(surface).toBeFocused();
+        expect(await visibleLetter(words, !up), move + ' 后台词仍能完整阅读').toBe(true);
+        expect(await stage.evaluate((el) => el.scrollTop), move + ' 后位置已稳定').toBe(top);
+        expect(handled, move + ' 不应触发第二次原生滚动').toBe(true);
+      }
+    }
     for (const key of ['Home', 'End', 'Home']) {
       await page.keyboard.press(key);
       await expect
