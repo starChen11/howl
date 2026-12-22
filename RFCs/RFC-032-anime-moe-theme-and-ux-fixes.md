@@ -520,3 +520,55 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有 156 项浏览器项目、文件、名称与相对顺序全部保留。扩充已有定位场景，三种浏览器的用例本身合计约 10.1 秒。覆盖浏览器模拟尺寸与偏好，未实测实体手机、Safari、系统读屏或真人听感。未调用付费模型和生产云语音。
+
+### CR-030 · 短屏换人时保留读者所选位置，第八轮返工（2026-12-22，Windows）
+
+基线 `e1641e5`，012、016、025、026 均已评审。沿用获批的短屏阅读、键盘和换句范围（AC-2、8、9）。本轮处理 C-410，保留 C-407 的焦点保护和 C-409 的原话定位。C-408 的浏览器语音回退提示随 035 核实。语音来源、播放顺序、计时、权限与玩家行动规则不变。
+
+#### 复现与处理
+
+- 隔离副本用种子 13、引擎和 1 号的公开视图。查到 35 后，上滚主区只看台词，键盘焦点仍留在发言列表。38 播完、39 上台时，Chromium 在 568×320 从 0 或 84 回到 167，在 720×360 从 0 回到 175。6 项中 5 项重现，留在原话处的对照通过。
+- 发言入列只恢复列表内部的阅读位置。外层响应主动阅读，不能拿列表焦点代替阅读意图。交接时连续展示队首，在绘制前完成切换，以免短暂撤下舞台、丢失控件焦点或裁切滚动位置。保留平滑定位期间的目标和读者按键、指针、滚轮中止保护。
+- WebKit 另有布局影响。568×320 主区停在 86 时，换人后会变成 63。对照限制头像、舞台、列或主区各自的滚动锚定，限制舞台与主区两种都能保持 86，选用范围较小的舞台。
+- 正式三浏览器场景仍先后从末尾查原话两次，再让 8 号播报，追加 9 号。鼠标停在公开发言频道上实际滚回舞台，保留列表焦点。核对 41 上台、40 入列、队列清空、9 号姓名与首字可见并命中。最后在重新定位中主动按 End，41 进入历史后仍跟到末尾，零行动请求。没有增加固定等待。
+
+#### 对照验证
+
+- 试验版在三端对照 Home、End、菜单查找和主动上滚等 21 项通过。补齐舞台滚动锚定后，在 568×320、720×360、360×420 交叉验证长短句互换、留在原话处、主动滚回舞台、半屏与不同焦点入口，36 项通过（49.4 秒）。WebKit 半屏为 86 → 86。长短句高度不同时检查原话的实际命中。
+- 副本树 `6ddd385`，`pnpm test:e2e tests/e2e/browsers.spec.ts --grep '翻到末尾后查' --project chromium --project webkit` 前后各 2 项通过。仅恢复尾行和长度对外层定位的触发，Chromium 在「换人后保留主动滚回舞台的位置」失败。SpeechFeed 的 SHA-256 前缀从 `2439F007` 改为 `A090263E` 再还原。
+- 单独撤掉队首显示，或连同切换时机一起撤掉，WebKit 这条浏览器检查仍能通过，不能据此证明按键焦点连续。补充「下一条」有焦点时自然换人的组件断言，副本树 `d3e69a2` 运行 `pnpm exec vitest run --project client tests/client/voice-stage.test.tsx` 前后各 14 项通过。仅撤掉队首显示，焦点落到 body，命中 1 项失败。VoiceStage 的 SHA-256 前缀从 `C320DD10` 改为 `7AA6786A` 再还原。正式文件与副本逐项比对后已回收副本。
+
+#### 首次全量的横屏输入时序
+
+- 原样全量 155 项通过、1 项失败（9.7 分钟）。三引擎 C-410 均通过。Firefox 的「手机横屏主动展开记录后直接看到原话和思考提示」第 74 行，期望收起，`aria-expanded` 仍为 `true`。保留首次输出与失败上下文（SHA-256 前缀 `678372AB`）。同一项独立重复 6 次通过。临时记录 10 轮输入、位置与实际命中，未直接重现这次失败时序。
+- 复用该用例，分开检查滚轮到达前后。568×320 改成 720×360 后，Firefox 在滚轮到达前就有一行完整正文，按钮中心纵坐标为 195.88。滚动到末尾后中心移至 179.17，按钮高度仅 25.83。此时点击旧中心仍是展开，按新中心一次即收起。Chromium 同样复现。WebKit 原位置还看不到整行。原始失败未记录坐标，无法回溯当次准确落点。
+- 现在只在收起前额外确认滚轮已把主区带到底，再检查原话与按钮中心。保留一次真实点击或触控、按键、思考提示、原文可达和展开后立即可读的全部断言。未自动重试、改等待上限或在展开后补滚。三种浏览器各验证两次，6 项通过（19.7 秒）。下方为调整后重新取得的完整结果。
+
+#### FILES CHANGED
+
+- `src/client/components/SpeechFeed.tsx` 区分主动阅读和消息更新。`src/client/components/VoiceStage.tsx`、`src/client/styles/stage.css` 保持换人期间的舞台和滚动位置。
+- `tests/e2e/record-jumps.ts`、`tests/client/voice-stage.test.tsx` 扩充主动翻读和换句焦点对照。`tests/e2e/reading-space.ts` 在换尺寸后的真实滚轮落点测量按钮。
+- `TEST-STRATEGY.md`、`RFCS.md` 和本节同步计划与结果，保留独立评审者写入的 `reviews/REVIEW-RFC-032.md` 第八轮原文。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  170 passed (170)
+      Tests  1642 passed (1642)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 195ms
+✓ built in 79ms
+pnpm test:perf   3 passed (3.8s)
+pnpm test:e2e   156 passed (9.6m)
+node scripts/verify-skills.mjs   OK，21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有 156 项浏览器项目、文件、名称与相对顺序全部保留。扩充已有定位场景，三种浏览器的用例本身合计约 11.8 秒。覆盖浏览器模拟尺寸与偏好，未实测实体手机、Safari、系统读屏或真人听感。未调用付费模型和生产云语音。

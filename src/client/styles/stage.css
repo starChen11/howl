@@ -25,6 +25,8 @@
 
 /* Galgame 半身立绘舞台（flex: none 防被下方 .feed 挤压裁切工具栏与台词） */
 .galgame-stage {
+  /* 换人时头像和台词会重排，不能让浏览器用它们重设读者的滚动位置。 */
+  overflow-anchor: none;
   position: relative;
   flex: 0 0 auto;
   display: flex;

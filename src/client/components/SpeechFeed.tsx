@@ -151,19 +151,17 @@ export function SpeechFeed({
     if (reduce && !fits) positions.current.public = readingPosition(list);
   }, [shown, collapsed, effectiveTab, jump]);
 
-  // 主动阅读时露出列表。横屏换人可能令主区暂时变短，只维持仍有焦点的列表。
-  const handledRead = useRef(0);
+  // 仅响应主动阅读。横屏收起会缩短主区，重开时还要把列表带回视野。
+  // 事件更新和自动切换频道都不能改动外层滚动或抢走输入焦点。
   const [readRequest, setReadRequest] = useState(0);
   function requestRead() {
     onRead?.();
     setReadRequest((request) => request + 1);
   }
   useLayoutEffect(() => {
+    if (readRequest === 0) return;
     const list = containerRef.current;
     if (!list) return;
-    const manual = handledRead.current !== readRequest;
-    handledRead.current = readRequest;
-    if (!manual && document.activeElement !== list) return;
     const column = list.closest<HTMLElement>('.app__stage-col');
     const area = column?.clientHeight ? column : list.closest<HTMLElement>('.app__main');
     if (!area || area.scrollHeight <= area.clientHeight) return;
@@ -180,7 +178,7 @@ export function SpeechFeed({
     if (box.height > area.clientHeight) area.scrollTop += atEnd ? below : above;
     else if (above < 0) area.scrollTop += above;
     else if (below > 0) area.scrollTop += below;
-  }, [readRequest, tail?.id, shown.length]);
+  }, [readRequest]);
 
   function selectTab(next: Tab) {
     requestRead();

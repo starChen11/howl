@@ -269,8 +269,11 @@ describe('RFC-025 · VoiceStage 队列', () => {
     };
     const view = render(<VoiceStage {...props} announcements={[]} />);
     view.rerender(<VoiceStage {...props} announcements={[first, second]} />);
+    const next = screen.getByRole('button', { name: '下一条' });
+    next.focus();
     active.length = 0;
     act(() => spoken[0]?.onend?.());
+    expect(screen.getByRole('button', { name: '下一条' })).toBe(document.activeElement);
     expect(active).not.toContain(false);
     expect(active.at(-1)).toBe(true);
   });

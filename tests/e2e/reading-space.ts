@@ -69,6 +69,10 @@ export async function readLandscapeHistory({ page }: { page: Page }) {
     });
     await page.mouse.move(...point);
     await page.mouse.wheel(0, 840);
+    // 横屏变宽时，滚轮还没生效就能看见一行。等主区真正到底，再测按钮中心。
+    await expect
+      .poll(() => main.evaluate((el) => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop)))
+      .toBeLessThan(1);
     await expect.poll(() => readableLine(page, 'any')).toBe(true);
     await toggleAtCenter(page, toggle, input);
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');

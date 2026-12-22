@@ -105,7 +105,7 @@ export function VoiceStage({
     if (fresh.length > 0) setQueue((previous) => [...previous, ...fresh]);
   }, [announcements]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (current === null && queue.length > 0) {
       const [next, ...rest] = queue;
       setQueue(rest);
@@ -302,11 +302,13 @@ export function VoiceStage({
     );
   };
 
+  // 上一句刚结束到下一句接手之间，仍然展示队首。插入空舞台会让窄横屏裁掉外层滚动位置。
+  const visible = current ?? queue[0] ?? null;
   return (
     <GalgameStage
-      current={current}
-      highlighted={current !== null && current.seq === highlightSeq}
-      queueLength={queue.length}
+      current={visible}
+      highlighted={visible !== null && visible.seq === highlightSeq}
+      queueLength={current ? queue.length : Math.max(0, queue.length - 1)}
       preparing={preparing}
       audioBlocked={audioBlocked}
       autoAdvance={autoAdvance}
