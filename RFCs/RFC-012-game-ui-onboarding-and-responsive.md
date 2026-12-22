@@ -902,3 +902,51 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 65.1 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。上一版的 84 项标题和顺序均保留。新增 3 条三引擎用例共 9 次，合计 9.36 秒。本次未调整识别长预览、播报区快捷键和公开记录跳转，按 032 的单独评审与测试计划处理。
+
+### 8.34 第十七轮复核后的横屏菜单与桌面长卡（2026-12-22，Windows）
+
+第一夜，玩家想在选人前查清楚身份和技能，或选好后再查一次余量。按已批准的同一入口、手机与桌面、短屏、键盘与触控范围处理 C-394 和 C-395。前置 011 已通过评审。未改对局时限、身份权限、提交动作、狼队讨论、语音路径和结果弹窗。正式构图按 036 验收。
+
+#### 复现与范围
+
+- 起点 `999ebc1`。独立工作树核对 736 份文件。复测第十七轮探针 P1，单独撤去按键标识，摘要 a2c81a02 → cfdccbcc，`tests/client/action-keys.test.tsx:35` 预期 true 收到 false，退出 1，按字节恢复。正例在前后均通过。
+- 从首页开离线演示，种子 13 保持 7 号第一句。到投票时 720×360 主区只有 12、10、5px。展开和收起后重新取按钮中心直接触控，三端六次均打不开。种子 15 的用药与 4 的查验只剩 24、24、17px。1024×600 的女巫卡内高 139px，内容高 271、272、271px。按旧样式滚轮到底仍差 132、133、132px。
+- 用新用例先验旧版。最初横屏检查先碰到未选择时禁用的确认按钮圆角。区分可操作与禁用后，三端横屏均在菜单的九点命中处失败，矮桌面均在滚轮后仍未到底处失败。原有目标、角色、技能、队友和可见焦点检查保留。
+
+#### 修正和实测
+
+- 固定视口的主区给菜单、吸顶标题和正文留出高度。长操作区独立滚动，矮桌面允许右侧舞台与记录超高时继续查阅。横屏收紧重复卡片和行间留白。320px 高时把确认区排到候选右侧。保留头像、座号、姓名、提示和确认。身份卡自身支持滚轮、触控与 Tab，卡片本身的 Home 和 End 不把外层菜单一起带走。
+- 最终代码树 `f0cbac1c`，两份独立副本与 738 份受控文件逐项核对。重走首页种子 13，使用受控语音保持 7 号发言，测试服务讨论 9.8 秒、狼票 60 秒。主区变为 167、167、160px，打开的卡内可用 102px。展开及收起后三端菜单各 9/9 命中，6 次浏览器模拟触控中心均能打开，Esc 聚焦原按钮，7 号仍在播报，零额外动作。
+- 另用首夜狼票、女巫、查验的引擎投影，在 Chrome、Firefox、WebKit 分别检查 568×320、640×360、720×360、844×390、360×568、360×640、360×720、1024×600、1024×700、1024×768、1280×650、1280×800。108 组都能在卡内一次读完每一段，按钮九点、横向宽度与底栏操作符合预期。自动回归另查键盘、滚轮、菜单实际点按、暂选跨尺寸保留，查验后读到本人对 2 号的记录。
+- 并查狼聊、发言、遗言、开枪、放逐、上警、警下投票七条共用路径。前六条取引擎投影，警下投票为可见字段夹具。三引擎各跑七个视口，147 组中可用控件需要滚动才命中中心的从初版 51 组降至 0。63 组输入均保留草稿，21 个页面均未代发。最小的 568×320 有 7 组保留 3 至 16px 纵向滚动，不能据此断言全部内容同时展示。尚未验证手机软键盘弹起后的实际可视高度。
+- 静态检查发现测试事件数组声明可用 const，已改正。合并短屏样式时「不用药」的圆角使三端按钮边缘断言失败。保留可用按钮的九点标准，改为短屏操作使用 10px 圆角。调整时首次单元检查正在运行，随后在同一最终版本的干净副本复跑。此前的通过数不代替最终版本证据。
+- 同版隔离副本先跑三引擎「夜间查看身份」6/6。逐项变异，移除横屏布局时六个可投目标均有边缘不命中。播放中把卡片高度改为 12px，`action-keys.ts:314` 收到 false。取消桌面卡片自身滚动，滚轮后仍差 132px。移除桌面 Tab 入口，WebKit 读到 inactive。让 End 仍留在顶端，距末尾 60px。共五次各失败 1 项，命令退出 1。逐次还原原始字节并核对摘要，最后三端 6/6。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/components/IdCard.tsx`、`src/client/styles/global.css`、`src/client/styles/layout.css`、`src/client/styles/idcard.css`、新增 `src/client/styles/short-table.css`。
+- `tests/e2e/action-keys.ts`、`tests/e2e/browsers.spec.ts`、新增 `tests/e2e/identity-window.ts`。
+- `RFCS.md`、`TEST-STRATEGY.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`。原样保留独立评审者的 `reviews/REVIEW-RFC-012.md` 第十七轮。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  168 passed (168)
+      Tests  1629 passed (1629)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 211ms
+✓ built in 86ms
+pnpm test:perf   3 passed (3.9s)
+pnpm test:e2e   99 passed (7.0m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 72.9 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。上轮 93 项标题与相对顺序保留。新增两条身份路径各跑三引擎，用例本身合计 12.9 秒。

@@ -72,7 +72,7 @@ async function openDecision(page: Page, pending: Decision) {
   };
 }
 
-async function tabTo(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
+export async function tabTo(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
   await expect(target).toBeVisible();
   for (let i = 0; i < 40; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
@@ -287,7 +287,7 @@ export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words', po
 }
 
 /** 按字检查自然落点。整块容器在视口中仍可能被台词或吸顶标题遮住。 */
-async function checkCardText(text: Locator) {
+export async function checkCardText(text: Locator) {
   await expect(text).toBeVisible();
   const readable = await text.evaluate((el) => {
     const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

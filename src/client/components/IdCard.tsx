@@ -36,7 +36,15 @@ export function IdCard({
     <section
       id="player-idcard-panel"
       ref={panelRef}
-      tabIndex={mobileOpen ? 0 : undefined}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        // 短卡已显示全文时，浏览器的 End 会把外层菜单滚出视口。
+        if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey)
+          return;
+        if (event.key !== 'Home' && event.key !== 'End') return;
+        event.preventDefault();
+        event.currentTarget.scrollTop = event.key === 'Home' ? 0 : event.currentTarget.scrollHeight;
+      }}
       className={`idcard idcard--${faction}${mobileOpen ? ' idcard--mobile-open' : ''}`}
       data-role={role}
       data-char={character?.id}

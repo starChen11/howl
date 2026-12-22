@@ -1,0 +1,245 @@
+/* 身份、菜单和操作共用矮窗口。缩减卡片边距，保留选择、确认与取消。 */
+@media (max-height: 700px), (max-width: 639px) {
+  .app__footer .shoot,
+  .app__footer .sheriff {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .app__footer .sheriff h2 {
+    margin: 0 0 4px;
+    font-size: 1rem;
+  }
+  .app__footer .sheriff__facts {
+    flex-flow: row wrap;
+    gap: 4px 12px;
+    margin-top: 4px;
+  }
+}
+
+/* 窄屏选人时，开枪与狼票一行排三个。 */
+@media (max-width: 539px) {
+  .shoot .target-picker__grid,
+  .night__buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+  }
+  .app__footer .shoot .target-card,
+  .app__footer .night__buttons .target-card {
+    width: 100%;
+    min-width: 0;
+    padding: 4px;
+    gap: 3px;
+  }
+  .shoot .target-card__seat {
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 539px) and (max-height: 700px) {
+  .app__footer .night,
+  .night .target-picker__grid,
+  .night .target-picker {
+    gap: 4px;
+  }
+  .app__footer .night .target-card {
+    padding-block: 4px;
+  }
+}
+
+/* 手机横屏。让自曝单独占一列，给当前行动和二次确认留位置。 */
+@media (min-width: 540px) and (max-width: 1023px) and (max-height: 540px) {
+  .app {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .app__top,
+  .app__main {
+    gap: 4px;
+  }
+  .status {
+    padding-block: 2px;
+  }
+  .status__facts {
+    order: 0;
+    flex: 1 1 0;
+    width: auto;
+    gap: 2px 6px;
+  }
+  .seat-roster {
+    padding-block: 2px;
+  }
+
+  .app__footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    align-items: end;
+    gap: 4px 12px;
+    padding: 4px 8px;
+  }
+  .app__footer > :only-child {
+    grid-column: 1/-1;
+  }
+  .app__footer .self-expose {
+    justify-self: end;
+    max-width: 8rem;
+  }
+  .self-expose__actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .app__footer .input,
+  .app__footer .vote {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+  .app__footer .input__box {
+    padding: 4px 8px;
+    height: 48px;
+  }
+  .app__footer .vote h2 {
+    margin: 0 0 4px;
+    font-size: 1rem;
+  }
+  .vote__hint,
+  .shoot__hint,
+  .sheriff__hint {
+    font-size: 0.83rem;
+    line-height: 1.25;
+    margin-bottom: 4px;
+  }
+  .app__footer .night {
+    padding: 0;
+    gap: 4px;
+  }
+  .app__footer .night__hint,
+  .night__chat-log {
+    font-size: 0.84rem;
+    line-height: 1.28;
+  }
+  .night__chat-log {
+    display: flex;
+    flex-wrap: wrap;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    gap: 4px 12px;
+  }
+  .night__buttons {
+    flex: 1 1 80%;
+    gap: 4px;
+  }
+
+  .app__footer .target-picker,
+  .target-picker__bar {
+    gap: 4px;
+  }
+  .app__footer .target-picker__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .app__footer :is(.night, .vote, .shoot) .target-card {
+    padding: 3px 4px;
+    gap: 3px;
+    min-height: 36px;
+    width: 100%;
+  }
+  .app__footer .night .night__buttons .target-card {
+    flex: 1 1 4.8rem;
+    min-width: 0;
+    width: auto;
+  }
+  .app__footer .target-card__seat {
+    font-size: 0.82rem;
+    word-spacing: -0.12em;
+  }
+  .app__footer .button:not(.target-card) {
+    font-size: 0.84rem;
+    padding: 4px 7px;
+    min-height: 34px;
+    border-radius: 10px;
+  }
+}
+
+/* 320px 高的横屏把确认操作放到候选人右侧，文本框与发送并排。 */
+@media (min-width: 540px) and (max-width: 1023px) and (max-height: 349px) {
+  .status__facts {
+    font-size: 0.75rem;
+    gap: 2px 4px;
+  }
+  .status__title {
+    font-size: 0.86rem;
+  }
+  .status {
+    gap: 3px;
+  }
+  .status__timer {
+    padding-inline: 4px;
+  }
+  .app__footer .input {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 6px;
+  }
+  .input > :not(.input__actions, .input__box) {
+    grid-column: 1/-1;
+  }
+  .input__actions {
+    gap: 4px;
+  }
+  .app__footer .vote:not(.vote--receipt) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 8px;
+    align-items: center;
+  }
+  .vote .target-picker {
+    grid-column: 1/-1;
+  }
+  .app__footer .target-picker {
+    flex-direction: row;
+    align-items: stretch;
+  }
+  .app__footer .target-picker__grid {
+    flex: 1;
+    min-width: 0;
+  }
+  .target-picker__bar {
+    width: 5.4rem;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+  }
+  .app__footer .button.target-picker__confirm,
+  .app__footer .target-picker__secondary .button {
+    font-size: 0.8rem;
+    padding: 3px 4px;
+    min-height: 32px;
+  }
+  .target-picker__secondary {
+    margin: 0;
+  }
+  .app__footer :is(.night, .vote, .shoot) .target-card {
+    gap: 2px;
+    padding: 1px 2px;
+    min-height: 34px;
+  }
+  .target-card .char-avatar--xs {
+    width: 22px;
+    height: 22px;
+  }
+  .app__footer .target-card__seat {
+    font-size: 0.8rem;
+  }
+  .target-card__info {
+    line-height: 1.1;
+  }
+  .app__footer .night__hint {
+    font-size: 0.8rem;
+  }
+}

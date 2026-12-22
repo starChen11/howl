@@ -4,7 +4,15 @@
 
 .idcard {
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+/* 滚动容器边缘也要能看到键盘焦点。 */
+.idcard:focus,
+.app__menu-btn:focus {
+  outline-offset: -3px;
 }
 
 .idcard::before {

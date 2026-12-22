@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.80 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.323 · 最后更新 2026-12-22
+> 版本 v1.81 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.325 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -488,6 +488,8 @@ pnpm test:e2e
 | 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在，流内前两次无全局说明、第三次页面恰有一条状态提示；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned` | component | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts | Must |
 | 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts | Must |
 
+第十七轮复核补验（AC-1、9 至 11、26）。`tests/e2e/browsers.spec.ts` 与 `identity-window.ts` 使用首夜本人投影和三引擎触控。720×360 保持 7 号第一句到狼票，展开与收起均核对菜单九点、真实触控中心、Esc 返回及当前台词。切换女巫或预言家，另验暂选后查身份、横转竖屏和已查验记录。1024×600 用滚轮和键盘查女巫技能、药剂和余量，另测 1024×700、1280×650 与两个常规桌面。逐字取非空白字符中心，先测卡片两端，再只滚动卡内阅读中段。检查可用候选和操作按钮的九点命中、焦点和未代发动作。
+
 **需人工**：屏幕阅读器的实际听感（VoiceOver 走一遍第一夜到第一次投票）。**手工检查**：VoiceOver（macOS）确认身份、阶段、轮到谁三件事都能听到。
 
 ---
@@ -616,6 +618,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.81 | RFC-012 补横屏狼票与用药、查验、桌面卡片滚动和菜单触控回焦（AC-1、9 至 11、26）。 |
 | 2026-12-22 | v1.80 | RFC-012 补首夜身份与菜单实际命中、鼠标转键盘跨回合焦点（AC-9、26）。 |
 | 2026-12-22 | v1.79 | RFC-032 新增查阅身份、短屏思考与长发言、频道切换及减少动态效果时的公开事件定位（AC-2 至 5、8、9）。 |
 | 2026-12-22 | v1.78 | RFC-012 补动态移除菜单控件、狼聊与遗言跨操作焦点、投票即时点击（AC-11、26）。 |
