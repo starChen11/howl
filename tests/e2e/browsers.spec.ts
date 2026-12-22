@@ -23,7 +23,7 @@ import {
 } from './reading-keys';
 import { playWithFallback, waitWithFallback } from './fallback-notice';
 import { findSheriffVote } from './sheriff-lines';
-import { keepReadingPosition } from './reading-position';
+import { keepReadingPosition, readAgainAfterSpeech } from './reading-position';
 import { readDesktopHistory, readLandscapeHistory } from './reading-space';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
 import {
@@ -188,6 +188,7 @@ test.describe('RFC-032 · 手机查看身份和讨论', () => {
 test.describe('RFC-032 · 播报区与菜单的快捷键', () => {
   test.use({ viewport: { width: 360, height: 720 } });
   test('发言和遗言同文时分开跳转，放弃遗言退回可见原话', findLastWords);
+  test('滚回台词后重新翻读，收起与再开仍能找到原字', readAgainAfterSpeech);
   test('播报中间有空档，仍能读原话或主动回舞台', readAcrossSilence);
   test('翻到末尾后查之前的原话，焦点和文字同时回到目标', findEarlierWords);
   test('听到一半查当前或队列原话时立即定位，保留播放位置', findDuringSpeech);

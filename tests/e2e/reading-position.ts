@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openChannels } from './channel-history';
-import { paint } from './mobile-reading';
+import { installStream, paint } from './mobile-reading';
+import { openJumpGame } from './record-jumps';
 import { reachable, readableLine } from './readable-history';
 
 type Letter = { seq: string; index: number };
@@ -140,5 +141,104 @@ export async function keepReadingPosition({ page }: { page: Page }) {
     await expect.poll(() => readableLine(page, 'last')).toBe(true);
     await expect(page.locator('#speech')).toHaveValue('');
   }
+  expect(actions).toEqual([]);
+}
+
+/** 再次翻读可能不改变已读计数。新发言、收起和重新展开后检查同一个字。 */
+export async function readAgainAfterSpeech({ page }: { page: Page }) {
+  await page.setViewportSize({ width: 568, height: 320 });
+  const emit = await installStream(page, 9);
+  const { stage, actions, queueNext } = await openJumpGame(page);
+  const finish = () => page.evaluate(() => Reflect.get(window, '__finishVoice')());
+  const list = page.locator('.feed__list');
+  const toggle = page.locator('.feed__toggle');
+  const menu = page.getByRole('button', { name: '菜单（ESC）' });
+  const speaker = stage.locator('.voice-stage__speaker strong');
+  await finish();
+  await expect(stage).toHaveAttribute('data-seq', '39');
+  await list.press('Home');
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  await page.getByRole('tab', { name: '公开发言' }).hover();
+  await page.mouse.wheel(0, -900);
+  await expect
+    .poll(() =>
+      speaker.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+    )
+    .toBe(true);
+  await finish();
+  await expect(stage).toHaveCount(0);
+  await expect(list.locator('[data-seq="39"]')).toHaveCount(1);
+  await page.mouse.move(1, 1);
+  await list.hover();
+  await page.mouse.wheel(0, 86);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(70);
+  await paint(page);
+  const mark = await visibleLetter(list);
+  if (!mark || mark.seq !== '36') throw new Error('未能重新翻到第 36 条原话');
+  queueNext(8);
+  await expect(stage).toHaveAttribute('data-seq', '40');
+  await paint(page);
+  expect(await visibleLetter(list, mark), '再次翻读后仍可读原字').toEqual(mark);
+  await expect(list).toBeFocused();
+
+  // 这个视角能进入两个频道。用实际键盘依次退回收起键。
+  for (const control of [
+    page.getByRole('tab', { name: /狼队讨论/ }),
+    page.getByRole('tab', { name: '公开发言' }),
+    toggle,
+  ]) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(control).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+  await expect(toggle, '收起后展开键仍在主区').toBeInViewport();
+  await reachable(toggle);
+  await reachable(menu);
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle).toBeFocused();
+  await paint(page);
+  expect(await visibleLetter(list, mark), '展开后仍可读原字').toEqual(mark);
+
+  await reachable(toggle);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await finish();
+  await expect(stage).toHaveCount(0);
+  await reachable(toggle);
+  queueNext(9);
+  await expect(stage).toHaveAttribute('data-seq', '41');
+  await paint(page);
+  await reachable(toggle);
+  await reachable(menu);
+  await toggle.click();
+  await paint(page);
+  expect(await visibleLetter(list, mark), '收起时换人，展开后原字可读').toEqual(mark);
+
+  // 频道、未读和同步提示同时出现时也能读到一整行。
+  await page.setViewportSize({ width: 360, height: 420 });
+  await list.press('Home');
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  await reachable(toggle);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await emit('error');
+  const status = page.locator('.feed__thinking');
+  await expect(status).toContainText('正在自动同步最新发言');
+  await reachable(status);
+  await reachable(toggle);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await paint(page);
+  await reachable(status);
+  await reachable(page.locator('.feed__new'));
+  expect(await readableLine(page, 'first'), '窄屏同步与新发言同时出现仍可读首行').toBe(true);
+  await expect(stage).toHaveAttribute('data-seq', '41');
+  expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
   expect(actions).toEqual([]);
 }

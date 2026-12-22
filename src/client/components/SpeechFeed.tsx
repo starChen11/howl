@@ -160,7 +160,7 @@ export function SpeechFeed({
   // 仅响应主动阅读。横屏收起会缩短主区，重开时还要把列表带回视野。
   // 事件更新和自动切换频道都不能改动外层滚动或抢走输入焦点。
   const [readRequest, setReadRequest] = useState(0);
-  useHistoryOrigin(containerRef, read !== null, collapsed, readRequest, jump);
+  const origin = useHistoryOrigin(containerRef, read !== null, collapsed, readRequest, jump);
   function requestRead() {
     onRead?.();
     setReadRequest((request) => request + 1);
@@ -209,6 +209,8 @@ export function SpeechFeed({
     const atStart = list.scrollTop === 0 && positions.current[effectiveTab]?.top === 0;
     const bottom = !atStart && list.scrollHeight - list.scrollTop - list.clientHeight < 2;
     positions.current[effectiveTab] = bottom ? null : readingPosition(list);
+    // 滚轮和翻页也能从舞台返回记录。已读条数可能没有变化。
+    if (!bottom && origin.leftList()) setReadRequest((request) => request + 1);
     // 暂时移上舞台的尾行回来时不重复计数。
     setReadThrough((current) => {
       const count = bottom ? null : (current[effectiveTab] ?? shown.length);
@@ -218,6 +220,7 @@ export function SpeechFeed({
 
   return (
     <section
+      ref={origin.panel}
       className={`feed${collapsed ? ' feed--collapsed' : ''}`}
       aria-label="讨论内容"
       onPointerDownCapture={stopJump}

@@ -102,7 +102,7 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   expect(actions).toEqual([]);
 }
 
-async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void>) {
+export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void>) {
   const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
   const { step } = await import('../../src/engine/step');
   const { project } = await import('../../src/server/project');

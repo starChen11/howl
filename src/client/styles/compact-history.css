@@ -142,7 +142,20 @@
       padding-inline: 2px;
     }
   }
-  /* 切频道和新增提醒都在时，四个入口各自至多占两行。 */
+  @media (width < 480px) {
+    .feed:not(.feed--collapsed) .feed__toggle {
+      max-width: 2.15rem;
+      line-height: 1.15;
+    }
+    .feed .feed__thinking {
+      line-height: 1.16;
+      padding: 0 3px;
+    }
+  }
+}
+
+/* 只要频道与未读共用一排，就让「仅狼可见」在标签内换行，别挤走正文。 */
+@container table-area (max-height: 455px) {
   @media (width < 480px) {
     .feed__tabs {
       flex-wrap: nowrap;
@@ -157,19 +170,11 @@
       margin: auto;
       line-height: 1.15;
     }
-    .feed:not(.feed--collapsed) .feed__toggle {
-      max-width: 2.15rem;
-      line-height: 1.15;
-    }
     .feed .feed__new {
       max-width: 4.4rem;
       line-height: 1.15;
       padding: 1px 2px;
       text-wrap: balance;
-    }
-    .feed .feed__thinking {
-      line-height: 1.16;
-      padding: 0 3px;
     }
   }
 }
@@ -234,5 +239,40 @@
   .app__main[data-resume-history]:not(.app__main--identity) .galgame-stage {
     order: 1;
     margin-top: 0;
+  }
+}
+
+/* 收起时展开键和菜单并排。台词过高只在下一行滚动，不能把两个入口滚出主区。 */
+@media (max-width: 1023px) {
+  .app__main[data-folded-stage]:not(.app__main--identity) .feed--collapsed {
+    grid-area: 1 / 1;
+    margin-right: calc(var(--menu-width) + 6px);
+    display: flex;
+    flex-flow: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 3px 6px;
+    min-height: var(--menu-height);
+  }
+  .app__main[data-folded-stage] .feed--collapsed .feed__head {
+    flex: none;
+  }
+  .app__main[data-folded-stage] .feed--collapsed .feed__thinking {
+    margin: 0;
+    line-height: 1.2;
+  }
+  .app__main[data-folded-stage]:not(.app__main--identity) .galgame-stage {
+    grid-area: 2 / 1;
+    margin-top: 0;
+    align-self: start;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+}
+@media (width < 540px) {
+  .app__main[data-folded-stage] .feed--collapsed h2 {
+    display: none;
   }
 }

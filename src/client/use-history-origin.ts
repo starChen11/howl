@@ -10,34 +10,33 @@ export function useHistoryOrigin(
   request: number,
   jump?: { seq: number } | null,
 ) {
+  const panel = useRef<HTMLElement>(null);
   const away = useRef(false);
   const keep = useRef(false);
   useLayoutEffect(() => {
     away.current = false;
   }, [reading, collapsed, request, jump]);
 
-  // 舞台、思考提示与记录在同一列渲染。只在空闲时决定下次从哪边展开。
+  // 折叠时列表已经卸载，保留面板入口。空档期间由最近的阅读选择决定从哪边展开。
   useLayoutEffect(() => {
-    const list = ref.current;
-    const area = list?.closest('.app__main');
-    if (!list || !area) {
-      keep.current = false;
-      return;
-    }
-    const stage = list.parentElement?.previousElementSibling;
-    if (!stage?.matches(playing)) keep.current = reading && !away.current;
-    area.toggleAttribute(
-      'data-resume-history',
-      keep.current && stage?.matches('.galgame-stage') === true,
-    );
+    const feed = panel.current;
+    const area = feed?.closest('.app__main');
+    if (!feed || !area) return;
+    const stage = feed.previousElementSibling;
+    const expanded = stage?.matches('.galgame-stage') === true;
+    if (collapsed || !stage?.matches(playing))
+      keep.current = !collapsed && reading && !away.current;
+    area.toggleAttribute('data-resume-history', keep.current && expanded);
+    area.toggleAttribute('data-folded-stage', collapsed && expanded);
   });
 
   useLayoutEffect(() => {
-    const list = ref.current;
-    const area = list?.closest('.app__main');
-    if (!list || !area) return;
+    const feed = panel.current;
+    const area = feed?.closest('.app__main');
+    if (!feed || !area) return;
     const remember = () => {
-      if (!list.parentElement?.previousElementSibling?.matches(playing)) return;
+      const list = ref.current;
+      if (!list || !feed.previousElementSibling?.matches(playing)) return;
       const outer = area.getBoundingClientRect();
       const inner = list.getBoundingClientRect();
       away.current = inner.top >= outer.bottom - 1 || inner.bottom <= outer.top + 1;
@@ -46,6 +45,8 @@ export function useHistoryOrigin(
     return () => {
       area.removeEventListener('scroll', remember);
       area.removeAttribute('data-resume-history');
+      area.removeAttribute('data-folded-stage');
     };
-  }, [ref, collapsed]);
+  }, [ref]);
+  return { panel, leftList: () => away.current };
 }
