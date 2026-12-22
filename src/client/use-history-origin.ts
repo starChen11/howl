@@ -39,15 +39,21 @@ export function useHistoryOrigin(
     const seq = stage?.getAttribute('data-seq') ?? null;
     const changed = previous.current !== null && seq !== null && previous.current !== seq;
     previous.current = seq;
-    if (
-      changed &&
-      reading &&
-      !away.current &&
-      area.scrollTop > 1 &&
-      ref.current &&
-      !showsLine(ref.current, area.getBoundingClientRect())
-    )
-      revealHistory(ref.current);
+    if (changed && reading && !away.current) {
+      // 上一句进入历史时，新增提醒可能在同一帧的下一次布局里挤低首行。
+      // 等本次更新全部提交后再量一次。已经滚回舞台或改看身份时保持原位。
+      queueMicrotask(() => {
+        const list = ref.current;
+        if (
+          list &&
+          previous.current === seq &&
+          !away.current &&
+          area.scrollTop > 1 &&
+          !showsLine(list, area.getBoundingClientRect())
+        )
+          revealHistory(list);
+      });
+    }
     if (collapsed || !stage?.matches(playing))
       keep.current = !collapsed && reading && !away.current;
     const resume = keep.current && (expanded || identity);

@@ -273,6 +273,8 @@
   }
   /* 收起记录以后，第一行放展开键、状态和菜单，下面是身份与台词。 */
   .app__main--identity[data-folded-stage] {
+    /* 同步提示换行时，身份卡可在内部滚动，舞台至少能完整露出一行按键。 */
+    grid-template-rows: auto minmax(0, auto) minmax(2.5rem, 1fr);
     row-gap: 2px;
   }
   .app__main--identity[data-folded-stage] .app__side {

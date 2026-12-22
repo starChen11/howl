@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { tabTo } from './action-keys';
 import { openChannels } from './channel-history';
 import { installStream, paint } from './mobile-reading';
+import { checkQueuedReading } from './queued-reading';
 import { firstGlyph, locateDuringPlayback, openJumpGame } from './record-jumps';
 import { reachable, readableLine } from './readable-history';
 
@@ -384,17 +385,5 @@ export async function locateFromStage({ page }: { page: Page }) {
   expect(actions).toEqual([]);
 
   // 语音已排好队时不会出现空档。短句直接换长句，也不能把原话挤出列表。
-  await page.setViewportSize({ width: 720, height: 435 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const queued = await openJumpGame(page, undefined, 'short-first');
-  await menu.click();
-  await page.getByRole('tab', { name: '公开事件' }).click();
-  await link.click();
-  await expect(list).toBeFocused();
-  await page.evaluate(() => Reflect.get(window, '__finishVoice')());
-  await expect(queued.stage).toHaveAttribute('data-seq', '39');
-  await paint(page);
-  expect(await readableLine(page, 'first'), '排队直接换人后仍能读到原话').toBe(true);
-  await expect(page.locator('.feed__new')).toContainText('1 条');
-  expect(queued.actions).toEqual([]);
+  await checkQueuedReading(page);
 }

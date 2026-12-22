@@ -862,3 +862,37 @@ node scripts/trace-check.mjs .    0 failure(s), 15 warning(s)
 ```
 
 暂停前的浏览器运行完成 81 项后由用户要求中止，未计为通过。重启后从头运行。原三项目入口只增加两条场景，保留原 171 项，新增 6 项验证狼聊同步与白天长句。浏览器模拟尺寸和触控，未实测实体手机、系统读屏或真人听感。未调用付费模型与生产配音。
+
+### CR-030 · 同步提示与连续换人时保留完整文字（第十四轮返工，2026-12-23，Windows）
+
+基线 `a251163`，分支 `codex/rfc-032-readable-discussion`。012、016、025、026 均为 Reviewed。按已批准的手机短屏、记录、键盘和交接范围，合验 C-420 与 C-421。没有改变玩法、用户选择、计时、服务器投影、声音队列或权限。C-408 的回退提示继续由 035 验证。
+
+#### 复现与修正
+
+- **C-420**。360×466 到 360×467 时，主区可用高度超过了 165 像素的紧凑布局临界值。折叠记录、展开身份且同步提示换行，静音键约高 31 像素，舞台只余 20 像素。原循环加 360×467 与 360×480，三端都在原按键边界断言失败。仅在此类折叠且打开身份的布局，第三行至少留 2.5rem，身份正文可在卡内滚动。两档最紧处舞台内高恢复到 38 像素。
+- **C-421**。脚本优化首次实跑 176/177（8.1 分钟）。WebKit 原有第 170 项在短句直接转长句后读不到第 35 条首行。额外跑 24 次自然切换，3 次换人时主区滚动位置从 109 变成 56。收齐第 38 条、播放第 39 条的更新分两次提交。当次序号变化时首行下沿为 382.54，仍在可见下缘 383 内。上一句进入历史后出现未读提醒，下沿变成 386.04。此前只在首次布局检查，之后误判为已经离开记录。已在交接分支复现相同路径。
+- 保留原始的立即切句操作。在同一项里增加贴边阅读与第 38 条终稿同时到达的检查。换句前验证高亮与首行可读，换句后仍用原来两次绘制和即时整行判定，再查列表焦点、未读、队首去重和零操作。三个引擎各跑两次，改前 6/6 在换人后整行判定失败。现在只在连续换人、仍在阅读时用微任务等本次同步提交完成，再检查同一发言、同一阅读选择和完整可见行。已经主动退回舞台、查看身份或仍能读到文字时不调位置。
+- 复核 `pnpm test:e2e --grep '从舞台查原话时播完' --repeat-each=2`，6/6 通过。相邻的查原话、查看身份、再翻读、空档、末尾查话及队列定位三端 18/18。WebKit 另外核对 8 号思考结束与语音相继或同时到达的三种顺序，9/9。五个客户端文件 `voice-stage`、`a11y`、`reading-state`、`voice`、`ux-fixes`，44/44 通过。
+- 同步布局候选单独实跑三端六条相邻操作，18/18。另用第二夜投影与可控的思考、异常、恢复、再异常组合，12 组尺寸 × 3 引擎，36/36，零行动。合并阅读与短屏修正后，`pnpm test:e2e --grep '狼聊同步时收起记录|收起记录查看身份时出现|从舞台查原话时播完|查看身份后收起、回到台词'` 为 12/12。各组检查有重叠，不计入全量总数。
+
+#### FILES CHANGED
+
+- 产品与回归涉及 `src/client/styles/compact-history.css`、`src/client/use-history-origin.ts`、`tests/e2e/voice-resync.ts`、`tests/e2e/reading-position.ts` 和新增 `tests/e2e/queued-reading.ts`。流程记录为本文件、`RFCS.md` 与评审者写入的 `reviews/REVIEW-RFC-032.md`。
+- 同版验证的浏览器脚本提速单独提交。范围和反向验证见 [脚本优化计划与证据](../docs/process/TOOLING-TESTS.md#跨浏览器主路径的单字脚本台词)，含 `docs/process/TOOLING-TESTS.md`、`playwright.config.ts`、`scripts/e2e-server.ts`、`tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts`、`tests/e2e/game-keyboard.ts`、`tests/e2e/game.spec.ts`、`tests/e2e/helpers.ts`、`tests/e2e/reading-keys.ts`、`tests/e2e/reading-position.ts`、`tests/e2e/replay-gestures.ts`、`tests/e2e/speech-fixture.ts`、`tests/e2e/voice-tts.spec.ts`、`tests/e2e/voice.spec.ts`。
+
+#### 合并后的实跑
+
+按 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm build`、`pnpm test:perf`、`pnpm test:e2e` 的顺序运行，全部退出 0。保留原有 177 项的引擎、文件、标题和顺序，增加两档尺寸和一组流式终稿与换人的组合。额外以 WebKit 检查下一位思考结束与当前语音完成的相邻顺序，9/9。校验生产构建未出现测试台词开关、控制路由或模拟朗读计数。实体设备、独立 Edge 与 Safari、系统读屏、真人听感及真实云端未实测。
+
+```text
+Test Files  170 passed (170)
+     Tests  1643 passed (1643)
+Test Files  9 passed (9)
+     Tests  70 passed (70)
+coverage-summary.json   lines 96.9%   branches 89.35%
+pnpm build      ✓ built in 205ms   ✓ built in 82ms
+pnpm test:perf  3 passed (3.7s)
+pnpm test:e2e   177 passed (7.4m)   Chrome / Firefox / WebKit 81 / 48 / 48
+node scripts/verify-skills.mjs    OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过
+node scripts/trace-check.mjs .    0 failure(s), 15 warning(s)
+```

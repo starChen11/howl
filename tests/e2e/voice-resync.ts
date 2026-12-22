@@ -118,6 +118,8 @@ export async function readDuringSync({ page }: { page: Page }) {
     [540, 320],
     [568, 320],
     [360, 420],
+    [360, 467],
+    [360, 480],
     [812, 375],
   ] as const) {
     await page.setViewportSize({ width, height });
