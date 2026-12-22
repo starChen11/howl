@@ -52,10 +52,7 @@ import { inspectReplayEntry } from './replay-readability';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
 /**
- * RFC-016 §5 AC-1 / AC-2 / AC-3 / AC-8：跨浏览器主路径、能力兜底与首屏请求。
- *
- * 这个文件在 Chromium / Firefox / WebKit 三个 project 上各跑一遍；
- * 其余 e2e 只在 Chromium 上跑，避免把总时长乘三。
+ * RFC-016 §5 AC-1 / AC-2 / AC-3 / AC-8：Google Chrome 主路径、能力兜底与首屏请求。
  */
 
 test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {

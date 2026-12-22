@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import e2e from '../../playwright.config';
+import perf from '../../playwright.perf.config';
 
 import { copyFixture } from '../helpers/copy-fixture';
 import { pnpm, REPO_ROOT, run } from './helpers/run';
@@ -43,23 +45,35 @@ function nodeScript(relative: string) {
 }
 
 describe('RFC-001 / RFC-016 · Playwright 跨平台命令', () => {
-  // --list 使用真实配置和用例，不占用端口。浏览器实跑由独立门禁负责。
-  it.each(['test:e2e', 'test:e2e:all'])('%s 默认列出三引擎的主路径', async (command) => {
-    const result = await pnpm([command, '--list']);
-    expect(result.code, result.stderr).toBe(0);
-    const acrossBrowsers = result.stdout
-      .split(/\r?\n/)
-      .filter((line) => line.includes('browsers.spec.ts'));
-    for (const project of ['[chromium]', '[firefox]', '[webkit]']) {
-      expect(acrossBrowsers.join('\n')).toContain(project);
+  it('端到端和性能测试都只用本机 Google Chrome', () => {
+    for (const config of [e2e, perf]) {
+      expect(config.projects).toHaveLength(1);
+      expect(config.projects?.[0]?.use?.channel).toBe('chrome');
     }
   });
 
-  it('显式指定 WebKit 时不会混入其他引擎', async () => {
-    const result = await pnpm(['test:e2e', '--list', '--project=webkit']);
+  // --list 使用真实配置和用例，不占用端口。浏览器实跑由独立门禁负责。
+  async function listChrome(command: string, ...options: string[]) {
+    const result = await pnpm([command, '--list', ...options]);
     expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toContain('[webkit]');
-    expect(result.stdout).not.toMatch(/\[(chromium|firefox)\]/);
+    const cases = result.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => /^\[.+?\] › /.test(line));
+    expect(cases.length).toBeGreaterThan(0);
+    expect(cases.filter((line) => !line.startsWith('[chromium] › '))).toEqual([]);
+    return cases;
+  }
+
+  it('两个入口和显式选择的 Chrome 清单一致，保留主路径和语音专项', async () => {
+    const expected = await listChrome('test:e2e');
+    const titles = expected.join('\n');
+    expect(titles).toMatch(/browsers\.spec\.ts:.*主路径：开始一局 → 发言 → 投票/);
+    expect(titles).toContain('voice.spec.ts');
+    expect(titles).toContain('voice-tts.spec.ts');
+    expect(titles).toContain('voice-input.spec.ts');
+    expect(await listChrome('test:e2e:all')).toEqual(expected);
+    expect(await listChrome('test:e2e', '--project=chromium')).toEqual(expected);
   });
 
   it('不存在的项目会让上层命令失败', async () => {

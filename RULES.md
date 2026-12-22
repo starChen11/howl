@@ -1,6 +1,6 @@
 # Howl · 工程规则（RULES）
 
-> 版本 v1.20 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `PRD-REVIEW.md` · 生成日期 2026-11-17 · 最后更新 2026-12-21
+> 版本 v1.21 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `PRD-REVIEW.md` · 生成日期 2026-11-17 · 最后更新 2026-12-23
 > 规则 ID 永久：只增不改、退役标 `[REMOVED]`。RFC、评审与变更请求以规则 ID 引用本文件。
 > **本文件同时承担 PRD 的 D40 所委托的职责：`RA-1` ~ `RA-10` 的规则歧义在此裁决（见 §6）。**
 
@@ -94,8 +94,9 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | `pnpm lint` | ESLint |
 | `pnpm format:check` | Prettier 检查 |
 | `pnpm test` | Vitest（单元 + 集成） |
-| `pnpm test:e2e` | Playwright（Chromium 全量 + Firefox/WebKit 的跨浏览器主路径） |
-| `pnpm test:perf` | 首屏预算与打包产物断言（RFC-016） |
+| `pnpm test:e2e` | Playwright 仅用本机 Google Chrome 跑全部端到端用例，含语音专项（D67） |
+| `pnpm test:e2e:all` | 与 `pnpm test:e2e` 相同的兼容入口，唯一项目为 `chromium`，通道为 `chrome` |
+| `pnpm test:perf` | 本机 Google Chrome 的首屏预算与打包产物断言（RFC-016） |
 | `pnpm selfplay --games=N --seed=S` | 无 UI 批量对局（F39） |
 
 ---
@@ -333,3 +334,4 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | 2026-12-18 | v1.18 | 按 `CHANGE-REQUEST-027` 同步 **RUL-24**：云端 10 条 Seed 声线改由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按 `vpack-01`…`vpack-10` 顺序配置，配置缺省/数量不对/空项/重复时云端 TTS 不可用并回退浏览器语音，不用单声线给 8 席兜底；来源 PRD v0.16 / FEATURES v1.10；规则总数不变（90） |
 | 2026-12-18 | v1.19 | 按 `CHANGE-REQUEST-028` 更新 **RUL-24**：本地 CosyVoice sidecar、模型与旧 12 档人格声线删除，云端 Seed TTS 3.0 为唯一 TTS 引擎；无 API key / `VOLC_TTS_VOICE_IDS` 非法 / 声线包不可用 → `voiceTts=false` + 合成 503 + 浏览器回退；保留内置声线包（20 条数据）与离线导入工具；规则总数不变（90）；来源 PRD v0.17 / FEATURES v1.11 |
 | 2026-12-21 | v1.20 | CR-030 新增 UI-6 至 UI-8、A11Y-5，约束交接、真实可见性、事件归属及阻塞焦点。90 条增至 94 条。规则裁决、服务端时限和依赖版本均未改动 |
+| 2026-12-23 | v1.21 | CR-031 按 D67 更新 §3 两个端到端入口的验收范围，保留 Chrome 全量、语音专项与首屏检查。规则总数仍为 94 条 |

@@ -208,7 +208,7 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 |---|---|
 | 基本检查 | `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm build`。完整测试含会启动服务、重新构建的 meta 测试，同一工作区串行进行 |
 | 引擎覆盖率 | 按 TEST-2 核对行 ≥ 90%、分支 ≥ 85%。完整测试包含覆盖率门禁，可单独跑 `pnpm exec vitest run --project unit --coverage` |
-| UI、端到端或兼容性 | `pnpm test:e2e` 走构建产物，Chrome 跑全量，Firefox 和 WebKit 跑跨浏览器主路径。显式 `--project` 只用于定位，`--list` 只列清单 |
+| UI、端到端或兼容性 | 实现与独立评审各自在本机 Google Chrome 上用 `pnpm test:e2e` 跑构建产物的全部用例，含桌面与手机视口、语音及回退。兼容命令 `pnpm test:e2e:all` 运行同一套用例。项目名为 `chromium`，`--list` 只列清单。其他浏览器标为未实测，详见 [CR-031](../../changes/CHANGE-REQUEST-031.md) |
 | 首屏与性能 | 涉及对应预算时运行 `pnpm test:perf` |
 | 无界面对局 | 按 RFC 用 `HOWL_FAKE_AI=1` 和新的输出目录跑 `pnpm selfplay`。真实模型可能计费，未获授权不调用，不能把替身结果写成真实模型验收 |
 

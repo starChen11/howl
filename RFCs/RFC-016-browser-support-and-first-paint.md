@@ -10,9 +10,7 @@
 
 ## 1. 摘要
 
-最后一条收尾：保证**四个浏览器都能玩**，且**首屏不等 LLM**。
-
-这两件事在开发机上几乎总是「看起来没问题」，直到把链接发给别人。
+保留四种浏览器的玩家支持目标，打开首页无需等待 LLM。按 D67，浏览器自动验收仅使用本机 Google Chrome。
 
 ## 2. 技术方案
 
@@ -49,19 +47,20 @@
 |---|---|
 | `src/client/capabilities.ts` | 能力探测与提示 |
 | `vite.config.ts` | 代码分割配置（在 RFC-001 基础上调整） |
-| `tests/e2e/browsers.spec.ts` | Playwright 多浏览器项目配置 |
-| `tests/perf/first-paint.test.ts` | 首屏预算断言 |
+| `playwright.config.ts`、`tests/meta/workflow.test.ts` | Chrome 项目配置及两个端到端命令的检查 |
+| `tests/e2e/browsers.spec.ts` | 开局、发言、投票和能力提示等浏览器场景 |
+| `tests/perf/first-paint.spec.ts` | 首屏预算断言 |
 
 ## 4. 实现要点
 
-- Playwright 用 projects 配置 4 个引擎；WebKit 即 Safari 的近似。
-- 首屏预算的测量点：`performance.now()` 到「开始一局」按钮可点击。用 Playwright 的 `page.evaluate` 取，不靠肉眼。
+- 端到端配置只注册项目 `chromium`，指定 `channel: 'chrome'` 启动本机 Google Chrome。保留项目名以兼容已有的 `--project=chromium` 命令。性能检查沿用独立的 Chrome 配置。
+- 首屏预算按 §8.2 D-6 测量从导航开始到「开始一局」按钮可点击的实际耗时。
 - 代码分割后要确认体积：首屏 chunk 不应包含复盘页与流式渲染模块。
 
 ## 5. 验收标准
 
-1. 在 Chromium、Firefox、WebKit 三个 Playwright 引擎上，「开始一局 → 发言 → 投票」主路径全部通过（WebKit 作为 Safari 的近似）
-2. Edge 按 Chromium 引擎覆盖，不单独跑；该取舍记录在本文档
+1. 仅用本机 Google Chrome 跑通「开始一局 → 发言 → 投票」，保留全部 Chrome 场景及语音专项。
+2. `pnpm test:e2e` 与 `pnpm test:e2e:all` 使用相同的完整用例清单，唯一项目为 `chromium`。显式选择该项目可用，选择已移除或不存在的项目须返回非零退出码。
 3. 能力探测失败时显示明确的中文提示，且页面不白屏（用一个强制关闭 `EventSource` 的测试注入验证）
 4. SSE 断线重连由显式 `Last-Event-ID` 管理，且重连后事件不重复、不丢失（复用 RFC-010 的断言）
 5. 首屏可交互时间 ≤ 2 秒（本机、无缓存、Playwright 测量，取 5 次中位数）
@@ -73,18 +72,20 @@
 
 - **不做**：真正的跨浏览器降级实现。目标浏览器不支持时代码路径是「告知」，不是「兼容」。
 - **不做**：移动端真机测试。响应式由 RFC-012 的视口断言覆盖，真机验证建议手工做一次。
-- **测试**：`tests/e2e/browsers.spec.ts` 用 Playwright projects；首屏预算用 `tests/perf/` 下的独立用例，不计入常规 `pnpm test`（它需要构建产物）。
+- **测试**。用 `tests/meta/workflow.test.ts` 检查两个入口和项目选择，用 `pnpm test:e2e` 实跑全部场景。首屏预算用 `pnpm test:perf` 单独执行。Chrome 结果仅代表实际运行的版本，未实测的 Edge、Safari、Firefox 不计作验证通过。
 
 ## 7. Open Questions
 
 | ID | 问题 | 假设 |
 |---|---|---|
-| Q-016-1 | 是否必须覆盖 Edge 独立测试 | **(assumption)** 不必须；Edge 与 Chrome 同引擎，按 Chromium 覆盖 |
+| Q-016-1 | 是否必须覆盖 Edge 独立测试 | D67 已裁决。只在 Google Chrome 自动验收，不据此宣称 Edge 已通过实测 |
 | Q-016-2 | 首屏预算的测量环境 | **(assumption)** 本机开发环境，与 NFR-8 一致；不设 CI 机器基准 |
 
 ---
 
 ## 8. Implementation Notes
+
+> [CR-031](../changes/CHANGE-REQUEST-031.md)（2026-12-23）已获用户批准。为减少同一场景在不同引擎上的重复执行，§5 第 1、2 项改为 Chrome 主路径与两个命令的完整用例检查。原 `Reviewed` 对应旧标准，按流程转为 `Spec changed`，须按新标准重新验证和独立评审。下方 CR-030、D-4 及前两轮记录保留当时的范围和结果。F41 的玩家支持范围及首屏预算不变。
 
 > CR-030（2026-12-21）联动说明，原验收不变。RFC-036 在原有冷启动和三引擎主路径之外增加首屏命中与短屏用例。首页允许轻量场景背景，角色资源仍只在进入对局后加载。§2 的首屏指进入首页至第一次主动点「开始一局」前。点击后先读取模式，明确选择并确认才建局，沿用 F62。
 
@@ -182,3 +183,39 @@ $ pnpm test → 89 files / 771 tests
 $ pnpm test:e2e → 17 passed
 $ pnpm test:perf → 3 passed
 ```
+
+### 8.9 CR-031 · 只用 Google Chrome 自动验收（2026-12-23）
+
+在 `codex/rfc-035-turn-handoff` 的 `8fb8d4a` 上隔离本次改动。移除另外两个 Playwright 项目，保留现有的 `chromium` 项目名与本机 `chrome` 通道。开发与独立评审均使用同一 Chrome 范围。应用能力检测、Web Speech API 兼容属性、语音和对局计时未改。玩家浏览器支持目标仍为 NFR-7，其他浏览器的兼容性本次未验证。
+
+#### FILES CHANGED
+
+- 配置和检查涉及 `playwright.config.ts`、`tests/meta/workflow.test.ts`。端到端用例仅更新 `tests/e2e/browsers.spec.ts` 顶部说明。性能配置已经指定 Chrome。
+- 同步 `changes/CHANGE-REQUEST-031.md`、`PRD.md`、`FEATURES.md`、`RULES.md`、`RFCS.md`、`TEST-STRATEGY.md`、本文及 `RFCs/RFC-036-observatory-stage-and-actions.md`。安装、运行和评审入口见 `README.md`、`docs/process/WORKFLOW.md`、`docs/process/TOOLING-TESTS.md`。
+
+#### 验证
+
+1. AC-1、2。先运行新的入口检查，原配置因多出两个项目失败。将正向命令检查合并为对比三份完整清单，保留非法项目和空目录测试。在隔离副本恢复正确配置前，分别增设项目、漏掉主路径文件、改用非 Chrome 通道，依次触发 2、1、1 个失败。每次按原字节恢复，最终四项通过。两个入口与显式选 `chromium` 的 88 项顺序相同，逐一与改前 Chrome 基线匹配。显式选 `firefox` 和 `webkit` 均以 1 退出。包含另四个未交付投票用例的主目录也按同版对比，92 项清单一致。
+2. AC-3、4。Chrome 中移除 EventSource 后仍显示中文提示。保留 `tests/server/stream.test.ts` 的 Last-Event-ID 断线续传验证。
+3. AC-5 至 8。独立性能配置仍测五次冷启动中位数和两项产物约束。保留 `tests/meta/build.test.ts` 的构建产物扫描，在开局主路径检查首页无 API 请求和角色图预加载。
+
+```text
+pnpm typecheck
+pnpm lint
+pnpm format:check
+All matched files use Prettier code style!
+pnpm test
+  Test Files  174 passed (174)
+      Tests  1751 passed (1751)
+  Test Files  9 passed (9)
+      Tests  69 passed (69)
+pnpm build
+✓ built in 222ms
+✓ built in 75ms
+pnpm test:perf
+  3 passed (4.1s)
+pnpm test:e2e
+  88 passed (3.1m)
+```
+
+以上命令均退出 0。引擎行覆盖 1129/1165（96.90%），分支覆盖 890/996（89.35%）。`tests/meta/workflow.test.ts` 原来分三项核对命令，本轮合并比较三份清单并另验 Chrome 通道。70 项工程检查变为 69 项，仍核对全部入口。未测试实体手机、系统读屏、云端语音及其他浏览器。

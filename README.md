@@ -26,7 +26,7 @@ README 只保留**启动、操作、排障**这类需要直接看的说明。项
 pnpm install --frozen-lockfile
 pnpm dev        # http://localhost:5173
 pnpm test       # 单元 + 客户端 + meta
-pnpm test:e2e   # Playwright 三引擎端到端
+pnpm test:e2e   # Playwright 使用本机 Google Chrome 跑完整端到端测试
 ```
 
 ### 两种 AI 模式
@@ -130,7 +130,7 @@ Get-Content logs/games/<gameId>.jsonl -Tail 20
 | 范围 | 准备工作 |
 |---|---|
 | 工程 | Git 检出的仓库、Node.js ≥ 22.13.0、pnpm 10.33.0。根目录运行 `pnpm install --frozen-lockfile`，版本见 [RULES.md §2](RULES.md) |
-| Playwright | 安装本机 Google Chrome（项目使用 `channel: 'chrome'`），再运行 `pnpm exec playwright install firefox webkit`。WebKit 用于近似 Safari |
+| Playwright | 安装本机 Google Chrome。端到端和首屏性能测试均使用 `channel: 'chrome'`，无需另行下载其他浏览器 |
 | 完整 `pnpm test` | meta 包含[离线声线导入测试](tests/meta/voice-pack-import.test.ts)，要求 Python 3 和同一套 FFmpeg 的 `ffmpeg` / `ffprobe` 在 PATH，支持 MP3（libmp3lame）和 AAC。测试使用替身转写，不需要下载语音模型 |
 | Python 选择 | Windows 默认 `py -3`，macOS 默认 `python3`。也可给当前终端的 `HOWL_PYTHON` 指定解释器可执行文件的绝对路径，不带参数 |
 
@@ -150,5 +150,7 @@ pnpm test:e2e
 pnpm test:perf
 ```
 
-前两项只需 Node。完整浏览器检查与兼容入口 `pnpm test:e2e:all` 都用脚本替身，Chrome 跑全部用例，Firefox 和 WebKit 跑主路径。`pnpm test:e2e --list` 仅列清单，`pnpm test:e2e --project=webkit` 只做局部调试。首屏预算单独由 `pnpm test:perf` 验证。只查工具时可按[工具验证计划](docs/process/TOOLING-TESTS.md)定位失败。
+前两项只需 Node。`pnpm test:e2e` 和兼容入口 `pnpm test:e2e:all` 都只在本机 Google Chrome 运行同一套完整用例，任选其一。对局使用脚本 AI，保留桌面和手机视口、原生朗读与语音回退检查。首屏预算由 `pnpm test:perf` 单独验证。
+
+`pnpm test:e2e --list` 仅列清单。Playwright 项目名沿用 `chromium`，例如 `pnpm test:e2e --project=chromium voice-tts.spec.ts` 只跑音频专项。排查命令问题见[工具验证计划](docs/process/TOOLING-TESTS.md)。
 
