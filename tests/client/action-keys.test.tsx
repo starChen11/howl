@@ -24,6 +24,23 @@ function Actions({ onAdvance }: { onAdvance: () => void }) {
 }
 
 describe('牌桌共用按键（C-358）', () => {
+  it('按 Esc 显示键盘焦点提示，改用指针或离开牌桌时撤下提示', () => {
+    const { unmount } = render(<Actions onAdvance={() => undefined} />);
+    const input = screen.getByLabelText('狼聊');
+    const hint = () => document.documentElement.hasAttribute('data-board-keyboard');
+    expect(hint()).toBe(false);
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    expect(hint()).toBe(false);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(hint()).toBe(true);
+    fireEvent.pointerDown(input);
+    expect(hint()).toBe(false);
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(hint()).toBe(true);
+    unmount();
+    expect(hint()).toBe(false);
+  });
+
   for (const key of ['Enter', ' ']) {
     it(`按钮拦住 ${key} 连发和选字，按钮自己的快捷键也不能先执行`, () => {
       const advance = vi.fn();

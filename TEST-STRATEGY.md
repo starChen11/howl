@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.79 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.321 · 最后更新 2026-12-22
+> 版本 v1.80 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.323 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -483,7 +483,7 @@ pnpm test:e2e
 | 23 | `tests/client/sheriff.test.tsx`：上警 / 退水 / 竞选投票 / 1.5 票 / 归票 / 警徽移交与撕徽 / 首日标签；`tests/server/sheriff-integration.test.ts`：整条警长流程 | client + integration | existing: tests/client/sheriff.test.tsx, tests/server/sheriff-integration.test.ts | Must |
 | 24 | `tests/client/last-words.test.tsx`：死者本人输入 / 跳过 / 已发言三态，核对长按与连击下空框和已有草稿的内容、动作次数及类型；`tests/server/last-words.test.ts`：首夜 / 放逐遗言归属；`tests/engine/last-words.test.ts`：先遗言再开枪 | client + server + unit | existing: tests/client/last-words.test.tsx, tests/server/last-words.test.ts, tests/engine/last-words.test.ts | Must |
 | 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后按住 Enter，焦点回到遗言后模拟自动重复，松开前后都无误操作。新按键仍可主动提交。需确认的结果不接受遮罩点击，三引擎用真实坐标对准遮在下面的跳过按钮，验证双击和连续触摸不穿透。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready。用真实投影检查同批猎人开枪、自曝、公布死讯、入夜的先后与再轮询。受控时钟核对 1999、2000 毫秒和连续渲染 | integration + component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/server/visible-results.test.ts`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts` | Must |
-| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点。补菜单与真相视图长按关闭、记事板持续输入、菜单遮罩连击。按住记事板回车，分别用 Escape、关闭和外侧点击离开，三引擎核对原草稿、零动作和松开后主动提交。记事板的空格也不带入草稿。分辨原处连点、换位置和稍后点，核对焦点和主动提交。`tests/client/playtest-ui.test.tsx`：设置开关。菜单期间原入口卸载、禁用或无法聚焦时，关闭后回常驻入口。收起引导立即聚焦帮助。三种浏览器分别用同局投影驱动狼聊转狼票和遗言转开枪，核对原入口有效时的草稿、失效后的焦点圈、中心点命中、长按零动作、再次按键才能行动。实局投票另记确认按钮原生点击次数。 | component + e2e | existing: tests/e2e/action-keys.ts, tests/e2e/game-keyboard.ts, tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx, tests/client/truth-modal.test.tsx, tests/client/last-words.test.tsx, tests/e2e/browsers.spec.ts, tests/e2e/dialog-gestures.ts, tests/e2e/menu-interactions.ts | Must |
+| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点。补菜单与真相视图长按关闭、记事板持续输入、菜单遮罩连击。按住记事板回车，分别用 Escape、关闭和外侧点击离开，三引擎核对原草稿、零动作和松开后主动提交。记事板的空格也不带入草稿。分辨原处连点、换位置和稍后点，核对焦点和主动提交。`tests/client/playtest-ui.test.tsx`：设置开关。菜单期间原入口卸载、禁用或无法聚焦时，关闭后回常驻入口。收起引导立即聚焦帮助。三种浏览器分别用同局投影驱动狼聊转狼票和遗言转开枪，核对原入口有效时的草稿、失效后的焦点圈、中心点命中、长按零动作、再次按键才能行动。实局投票另记确认按钮原生点击次数。增测首夜受控狼聊时逐字检查身份与技能、菜单九点及坐标点击。键鼠交替从输入区跨回合退出，核对可见焦点与松键后的主动操作。 | component + e2e | existing: tests/client/action-keys.test.tsx, tests/e2e/action-keys.ts, tests/e2e/game-keyboard.ts, tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx, tests/client/truth-modal.test.tsx, tests/client/last-words.test.tsx, tests/e2e/browsers.spec.ts, tests/e2e/dialog-gestures.ts, tests/e2e/menu-interactions.ts | Must |
 | 27 | `tests/server/playtest-regressions.test.ts`：AI 决策永不返回时到点合法默认结算；`tests/client/settlement.test.tsx`：计时 0 → 「时间到，正在…」，2999 毫秒无刷新，3000 毫秒可点「刷新状态」，同时保留实时时钟测试 | integration + client | existing: tests/server/playtest-regressions.test.ts, tests/client/settlement.test.tsx | Must |
 | 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在，流内前两次无全局说明、第三次页面恰有一条状态提示；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned` | component | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts | Must |
 | 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts | Must |
@@ -616,6 +616,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.80 | RFC-012 补首夜身份与菜单实际命中、鼠标转键盘跨回合焦点（AC-9、26）。 |
 | 2026-12-22 | v1.79 | RFC-032 新增查阅身份、短屏思考与长发言、频道切换及减少动态效果时的公开事件定位（AC-2 至 5、8、9）。 |
 | 2026-12-22 | v1.78 | RFC-012 补动态移除菜单控件、狼聊与遗言跨操作焦点、投票即时点击（AC-11、26）。 |
 | 2026-12-22 | v1.77 | RFC-012 AC-11 至 13 补跨焦点按键、单行表单、本人确认回执与可见文字对比度检查。 |

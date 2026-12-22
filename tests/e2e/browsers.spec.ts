@@ -2,7 +2,13 @@ import { expect, test } from '@playwright/test';
 
 import { readIdentityDuringSpeech, readWhileThinking, switchHistory } from './mobile-reading';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
-import { checkChoiceKeys, checkChatKeys, checkExposeKeys, checkMenuFocus } from './action-keys';
+import {
+  checkChoiceKeys,
+  checkChatKeys,
+  checkExposeKeys,
+  checkMenuFocus,
+  checkNightMenu,
+} from './action-keys';
 import { checkLastWordsGestures } from './dialog-gestures';
 import { checkDrawerClicks, checkDrawerKeyboard } from './replay-gestures';
 import { inspectReplayEntry } from './replay-readability';
@@ -105,6 +111,14 @@ test.describe('RFC-012 · 长按移焦', () => {
 
 test.describe('RFC-012 · 手机输入跨控件', () => {
   test.use({ viewport: { width: 360, height: 720 } });
+  test('首夜听狼聊时能读完身份，菜单按键和点击都能用', checkNightMenu);
+  for (const from of ['chat', 'last-words'] as const) {
+    test(`鼠标点${from === 'chat' ? '狼聊' : '遗言'}后用 Esc 跨回合返回时焦点可见`, async ({
+      page,
+    }) => {
+      await checkMenuFocus(page, from, true);
+    });
+  }
   test('狼聊结束后按 Esc 返回菜单入口，再按键才暂选', async ({ page }) => {
     await checkMenuFocus(page, 'chat');
   });

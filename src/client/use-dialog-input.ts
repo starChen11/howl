@@ -27,12 +27,19 @@ export function useDialogInput() {
       event.preventDefault();
       event.stopImmediatePropagation();
     };
+    // Firefox 在指针操作之后不会把 Esc 引起的聚焦判为 :focus-visible。
+    // 只在用键盘导航时补足提示，下一次点按交还浏览器判断。
+    const clearKeyboard = () => document.documentElement.removeAttribute('data-board-keyboard');
     const onKey = (event: KeyboardEvent) => {
       previous = undefined;
       touchPoint = undefined;
       if (isUnintendedActivation(event)) return stop(event);
       const key = event.key;
-      if (key !== 'Enter' && key !== 'Escape' && key !== ' ') return;
+      if (key !== 'Tab' && key !== 'Enter' && key !== 'Escape' && key !== ' ') return;
+      if (!event.repeat && !event.isComposing && event.keyCode !== 229) {
+        document.documentElement.toggleAttribute('data-board-keyboard', true);
+      }
+      if (key === 'Tab') return;
       // 记事板允许连续输入空格和换行。离开原编辑区后，同一按键需先松开。
       const editing =
         key !== 'Escape' &&
@@ -50,6 +57,7 @@ export function useDialogInput() {
     const release = (event: KeyboardEvent) => held.delete(event.key);
     // WebKit 合成的 click 可能标为 mouse 且向附近控件偏移，保留原始指尖位置。
     const trackPointer = (event: PointerEvent) => {
+      clearKeyboard();
       touchPoint =
         event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : undefined;
     };
@@ -91,6 +99,7 @@ export function useDialogInput() {
     window.addEventListener('click', onPointer, true);
     window.addEventListener('blur', reset);
     return () => {
+      clearKeyboard();
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', release, true);
       window.removeEventListener('pointerdown', trackPointer, true);

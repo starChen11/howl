@@ -856,3 +856,49 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 81.9 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。第十四轮的 69 项均保留。新增 2 条交接用例在三种浏览器合计 4.866 秒。
+
+### 8.33 第十六轮复核后的首夜身份与键鼠焦点（2026-12-22，Windows）
+
+按已批准的菜单、按键移焦、手机阅读与相邻入口范围处理 C-374 和 C-375。前置 011 已通过评审。保留第十六轮原记录、原时限、手势保护及全部玩法。这里仅校验可读性、点击和键盘路径，观星室构图仍随 036 单独验收。
+
+#### 复现与范围
+
+- 在 `efe1c93` 的独立副本用种子 13 和可控朗读保持首夜第一句。360×720，三引擎展开身份，角色、目标、技能分别只命中 0/5、0/18、0/11 个字，滚动后仍被挡住。键盘关闭菜单后按钮九点全部未命中，点击中心打不开。与 C-363 同因，直接纳入 `3d54cae` 的手机侧栏、舞台分行和身份卡内部滚动。
+- 同局鼠标进入狼聊，Esc 打开菜单，等转狼票再 Esc。Firefox 1280×800 和 360×720 在 220、550、1100 毫秒均能聚焦和实点，但看不见圈。种子 2 在桌面和手机从遗言转开枪同样复现。Tab 进狼聊或在菜单先按 Tab 的对照正常。另测点击菜单入口或帮助后用 Esc 退出，Firefox 也可能没有焦点圈。组件上原有失效入口保护仍有效。抽查第十六轮 M03，独立副本只把聚焦后的实际检查改成成功，摘要 13abcbe → c7fe42c，`game-menu.test.tsx:130` 在模拟聚焦失败时收到页面根部，1 项失败，退出 1。变异前与按字节恢复后各 7/7。
+- 牌桌原有输入监听记录键盘导航。按键触发的程序聚焦也使用同一主题的 3 像素焦点圈。浏览器原生判断保留，点按和卸载时去掉额外提示。重复按键和选字不作为新导航。没有改变聚焦顺序或新设键盘拦截。
+
+#### 改动与验证
+
+- 首夜由原引擎按种子 13 生成 7 号狼聊，只向浏览器交出 1 号的投影。用可控语音核实确有一句在播，逐字核对角色、目标、End 后的技能和队友。卡片不收起时按键打开菜单，Esc 返回检测焦点圈和九处命中，真实坐标点击中心再开菜单。另在游戏服务 100 秒讨论环境复测手机首句，三引擎角色 5/5、目标 18/18、End 后技能 11/11 和菜单九点均正常，未发动作。
+- 菜单期间继续接收同局最新投影，普通输入框与遗言框保留纯键盘路线，另加鼠标进入后用 Esc 交接。旧版组件 41/42，首次三引擎 13/15。Firefox 狼聊看不见圈，首夜从页尾一直向前 Tab 会反复经过浏览器边界和输入区。改由「准备完成」Shift+Tab 到顶栏，再正向 Tab 到菜单，另确认合成器确实开始第一句。旧版 Firefox 4/5，失败落在交接后的入口，位置正确但无圈。调试使用 tsx 直传类定义时有过运行时辅助函数缺失，未把那次当作语音证据。
+- 修复后组件 42/42，Chrome、Firefox、WebKit 定向 15/15。另从首页开真实脚本局，种子 13 用受控语音保持队友第一句，等 8 秒讨论时限结束，种子 2 用受控结束回调过竞选，等 3 秒遗言结束。狼聊共 6 局，猎人共 8 局，覆盖三端、手机与桌面、Esc、Tab 和回车对照。菜单及返回后均有 3px 实线，返回点可命中，观察区间没有玩家动作。首次用 5 秒讨论未等首句出现，Tab 对照没在时限内到达，不计入这组结果。
+- 独立副本核对 736 份文件与待交付内容相同。分别撤去键盘标记、点按清理、卸载清理，`tests/client/action-keys.test.tsx:35,37,41` 各失败一次。撤去补充的焦点样式，Firefox 在 `tests/e2e/action-keys.ts:270` 得到 `ring: false`。把展开卡片缩回菜单宽度，首夜文字检查第 335 行失败。五项退出码均为 1，逐次按字节还原和校验摘要，组前和恢复后分别为组件 42/42、Firefox 5/5。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/use-dialog-input.ts`、`src/client/styles/global.css`。
+- `tests/client/action-keys.test.tsx`、`tests/e2e/action-keys.ts`、`tests/e2e/browsers.spec.ts`。
+- `RFCS.md`、`TEST-STRATEGY.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`。保留独立评审者原文 `reviews/REVIEW-RFC-012.md` 第十六轮。起点为已包含手机阅读改动的 `3d54cae`。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  168 passed (168)
+      Tests  1629 passed (1629)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 254ms
+✓ built in 97ms
+pnpm test:perf   3 passed (4.1s)
+pnpm test:e2e   93 passed (6.6m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 65.1 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。上一版的 84 项标题和顺序均保留。新增 3 条三引擎用例共 9 次，合计 9.36 秒。本次未调整识别长预览、播报区快捷键和公开记录跳转，按 032 的单独评审与测试计划处理。

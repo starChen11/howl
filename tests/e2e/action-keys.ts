@@ -1,10 +1,12 @@
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { dismissResultModal } from './helpers';
+import { installSpeech } from './speech-fixture';
 
 type Decision = 'chat' | 'wolf-vote' | 'last-words' | 'shoot' | 'speak' | 'vote';
 
 /** 从真实首夜推进到指定动作，只把本人可见的投影交给浏览器。 */
-async function decisionAt(pending: Decision) {
+async function decisionAt(point: Decision | 'first-line') {
+  const pending = point === 'first-line' ? 'chat' : point;
   const { step } = await import('../../src/engine/step');
   const { currentSpeaker } = await import('../../src/engine/phases/day');
   const { lobbyState, startActionOf } = await import('../fixtures/states');
@@ -14,7 +16,11 @@ async function decisionAt(pending: Decision) {
   const seed = hunter ? 2 : 13;
   const lobby = lobbyState({ seed });
   let { state, events } = step(lobby, startActionOf(lobby));
-  if (pending === 'wolf-vote') {
+  if (point === 'first-line') {
+    const first = step(state, { type: 'WOLF_CHAT', ts: 1, seat: 7, text: '这晚先看看大家的意见' });
+    state = first.state;
+    events = [...events, ...first.events];
+  } else if (pending === 'wolf-vote') {
     const { nightTrace } = await import('../fixtures/night');
     ({ state, events } = nightTrace(seed));
   } else if (pending !== 'chat') {
@@ -57,7 +63,7 @@ async function openDecision(page: Page, pending: Decision) {
   await dismissResultModal(page);
   return {
     actions,
-    async show(next: 'wolf-vote' | 'shoot') {
+    async show(next: 'wolf-vote' | 'shoot' | 'first-line') {
       const updated = await decisionAt(next);
       expect(updated.seed).toBe(data.seed);
       expect(updated.version).toBeGreaterThan(data.version);
@@ -66,11 +72,11 @@ async function openDecision(page: Page, pending: Decision) {
   };
 }
 
-async function tabTo(page: Page, target: Locator) {
+async function tabTo(page: Page, target: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
   await expect(target).toBeVisible();
   for (let i = 0; i < 40; i++) {
     if (await target.evaluate((el) => el === document.activeElement)) return;
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(key);
   }
   await expect(target).toBeFocused();
 }
@@ -225,20 +231,26 @@ export async function checkKeyboardFocus(target: Locator) {
 }
 
 /** 同一局的投影交接由下一次轮询送达，避免在固定秒数内抢着按键。 */
-export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words') {
+export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words', pointer = false) {
   const wolf = from === 'chat';
   const { actions, show } = await openDecision(page, from);
   const input = wolf ? page.locator('#wolf-chat') : page.getByRole('textbox', { name: '遗言' });
   const opener = page.getByRole('button', { name: '菜单（ESC）' });
   const menu = page.getByRole('dialog', { name: '游戏菜单' });
-  await tabTo(page, input);
-  await page.keyboard.type('draft');
+  if (pointer) {
+    await input.click();
+    await input.fill('draft');
+  } else {
+    await tabTo(page, input);
+    await page.keyboard.type('draft');
+  }
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await page.keyboard.press('Escape');
   await checkKeyboardFocus(input);
   await expect(input).toHaveValue('draft');
 
+  if (pointer) await input.click();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await show(wolf ? 'wolf-vote' : 'shoot');
@@ -246,8 +258,8 @@ export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words') {
   await expect(target).toBeEnabled();
   await expect(input).toHaveCount(0);
   await expect(menu).toBeFocused();
-  const key = wolf ? 'Escape' : 'Enter';
-  if (!wolf) {
+  const key = wolf || pointer ? 'Escape' : 'Enter';
+  if (key === 'Enter') {
     await page.keyboard.press('Tab');
     await expect(menu.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
   }
@@ -259,9 +271,9 @@ export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words') {
   await expect(menu).toHaveCount(0);
   expect(actions).toEqual([]);
   await page.keyboard.press('Enter');
-  await expect(menu).toBeFocused();
+  await checkKeyboardFocus(menu);
   await page.keyboard.press('Escape');
-  await expect(opener).toBeFocused();
+  await checkKeyboardFocus(opener);
   await tabTo(page, target);
   await page.keyboard.press('Enter');
   if (wolf) {
@@ -272,4 +284,84 @@ export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words') {
     await expect(target).toHaveAttribute('aria-pressed', 'true');
     expect(actions).toEqual([]);
   }
+}
+
+/** 按字检查自然落点。整块容器在视口中仍可能被台词或吸顶标题遮住。 */
+async function checkCardText(text: Locator) {
+  await expect(text).toBeVisible();
+  const readable = await text.evaluate((el) => {
+    const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = new Range();
+    let count = 0;
+    while (nodes.nextNode()) {
+      const node = nodes.currentNode;
+      const value = node.textContent ?? '';
+      for (let i = 0; i < value.length; i++) {
+        if (!value[i]?.trim()) continue;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const r = range.getBoundingClientRect();
+        if (
+          !r.width ||
+          !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        )
+          return false;
+        count++;
+      }
+    }
+    return count > 0;
+  });
+  expect(readable).toBe(true);
+}
+
+/** 在同一条首夜狼聊停留。卡片、键盘返回和真实点击缺一不可。 */
+export async function checkNightMenu({ page }: { page: Page }) {
+  await installSpeech(page, false);
+  const { actions, show } = await openDecision(page, 'chat');
+  await show('first-line');
+  const stage = page.getByRole('region', { name: '当前发言' });
+  await expect(stage).toContainText('这晚先看看大家的意见');
+  const toggle = page.getByRole('button', { name: /我的身份/ });
+  const card = page.getByRole('region', { name: '你的身份' });
+  const opener = page.getByRole('button', { name: '菜单（ESC）' });
+  const menu = page.getByRole('dialog', { name: '游戏菜单' });
+  // 知道了之后焦点在页尾的「准备完成」。逆向到顶栏，正向到菜单，全程留在牌桌。
+  await expect
+    .poll(() => page.evaluate(() => (window as Window & { __voiceCount?: number }).__voiceCount))
+    .toBe(1);
+  await tabTo(page, toggle, 'Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(card).toBeFocused();
+  await checkCardText(card.locator('.idcard__role'));
+  await checkCardText(card.locator('.idcard__goal'));
+  await page.keyboard.press('End');
+  await expect
+    .poll(() => card.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeLessThanOrEqual(1);
+  await checkCardText(card.locator('.idcard__skills'));
+  await checkCardText(card.getByText(/队友：/));
+  await tabTo(page, opener);
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Escape');
+  await checkKeyboardFocus(opener);
+  await expect(card).toBeVisible();
+  const point = await opener.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    for (const x of [0.1, 0.5, 0.9])
+      for (const y of [0.1, 0.5, 0.9]) {
+        if (!el.contains(document.elementFromPoint(r.x + x * r.width, r.y + y * r.height)))
+          throw Error('菜单被遮住');
+      }
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Escape');
+  await checkKeyboardFocus(opener);
+  await page.keyboard.press('Escape');
+  await checkKeyboardFocus(toggle);
+  await expect(card).toBeHidden();
+  await expect(stage).toContainText('这晚先看看大家的意见');
+  expect(actions).toEqual([]);
 }
