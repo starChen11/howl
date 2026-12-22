@@ -217,3 +217,22 @@
     grid-column: 1 / -1;
   }
 }
+
+/* 读旧话时舞台可能先收起再重新出现。让主区从底部开始滚，新增舞台向上延伸。
+ * 控件和记录仍按原顺序排列，滚轮、触摸和键盘都能回到播报。 */
+@media (max-width: 1023px) {
+  .app__main[data-resume-history]:not(.app__main--identity) {
+    display: flex;
+    flex-direction: column-reverse;
+    overflow-anchor: none;
+  }
+  .app__main[data-resume-history]:not(.app__main--identity) .app__side {
+    order: 2;
+    flex: none;
+    align-self: end;
+  }
+  .app__main[data-resume-history]:not(.app__main--identity) .galgame-stage {
+    order: 1;
+    margin-top: 0;
+  }
+}

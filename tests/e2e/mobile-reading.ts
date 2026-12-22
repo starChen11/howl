@@ -34,7 +34,7 @@ export async function checkMobileIdentity(page: Page) {
   expect(await readableLine(page, 'any')).toBe(true);
 }
 
-export async function activeSpeech(page: Page, marked = false) {
+export async function installStream(page: Page, seat: number) {
   await page.addInitScript(() => {
     class Source {
       onmessage: ((event: MessageEvent) => void) | null = null;
@@ -49,19 +49,23 @@ export async function activeSpeech(page: Page, marked = false) {
     }
     Object.defineProperty(window, 'EventSource', { configurable: true, value: Source });
   });
-  const stage = await openLongSpeech(page, 'wolf', 'thinking', marked);
-  const emit = async (state: 'thinking' | 'error' | 'done') => {
+  return async (state: 'thinking' | 'error' | 'done') => {
     await page.evaluate(
-      (type) =>
+      ({ type, seat }) =>
         window.dispatchEvent(
           new CustomEvent('test-stream', {
-            detail: JSON.stringify({ type, seat: 4, id: 4, message: '连接中断', text: '' }),
+            detail: JSON.stringify({ type, seat, id: seat, message: '连接中断', text: '' }),
           }),
         ),
-      state,
+      { type: state, seat },
     );
     await paint(page);
   };
+}
+
+export async function activeSpeech(page: Page, marked = false) {
+  const emit = await installStream(page, 4);
+  const stage = await openLongSpeech(page, 'wolf', 'thinking', marked);
   await emit('thinking');
   await expect(page.locator('.feed__thinking')).toContainText('4 号正在思考');
   return { stage, emit };

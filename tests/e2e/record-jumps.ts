@@ -1,6 +1,7 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { dismissResultModal } from './helpers';
 import { installSpeech } from './speech-fixture';
+import { installStream } from './mobile-reading';
 import { playBatch } from './playback-keys';
 import { reachable, readableLine } from './readable-history';
 
@@ -101,7 +102,7 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   expect(actions).toEqual([]);
 }
 
-async function openJumpGame(page: Page) {
+async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void>) {
   const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
   const { step } = await import('../../src/engine/step');
   const { project } = await import('../../src/server/project');
@@ -148,6 +149,7 @@ async function openJumpGame(page: Page) {
   await page.goto('/?game=' + id);
   await expect(page.locator('.app')).toBeVisible();
   await dismissResultModal(page);
+  await beforeSpeech?.();
   frame = advance([6, 7]);
   const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('6号');
@@ -160,34 +162,36 @@ async function openJumpGame(page: Page) {
   };
 }
 
+const firstGlyph = (text: Locator) =>
+  text.evaluate((el) => {
+    const glyph = new Range();
+    if (!el.firstChild) return false;
+    glyph.setStart(el.firstChild, 0);
+    glyph.setEnd(el.firstChild, 1);
+    const r = glyph.getBoundingClientRect();
+    let top = 0,
+      bottom = innerHeight;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === 'visible') continue;
+      const y = p.getBoundingClientRect().top + p.clientTop;
+      top = Math.max(top, y);
+      bottom = Math.min(bottom, y + p.clientHeight);
+    }
+    return (
+      r.height > 0 &&
+      r.top >= top - 1 &&
+      r.bottom <= bottom + 1 &&
+      el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    );
+  });
+
 /** 按钮打开时还焦会拉回主栏。记录内用 Esc 打开时还焦会打断列表自身的平滑滚动。 */
 export async function findEarlierWords({ page }: { page: Page }) {
   const { stage, actions, queueNext } = await openJumpGame(page);
   const list = page.locator('.feed__list');
   const menu = page.getByRole('button', { name: '菜单（ESC）' });
   const goal = list.locator('.feed__line--highlight .feed__text');
-  const visible = (text = goal) =>
-    text.evaluate((el) => {
-      const glyph = new Range();
-      if (!el.firstChild) return false;
-      glyph.setStart(el.firstChild, 0);
-      glyph.setEnd(el.firstChild, 1);
-      const r = glyph.getBoundingClientRect();
-      let top = 0,
-        bottom = innerHeight;
-      for (let p = el.parentElement; p; p = p.parentElement) {
-        if (getComputedStyle(p).overflowY === 'visible') continue;
-        const y = p.getBoundingClientRect().top + p.clientTop;
-        top = Math.max(top, y);
-        bottom = Math.min(bottom, y + p.clientHeight);
-      }
-      return (
-        r.height > 0 &&
-        r.top >= top - 1 &&
-        r.bottom <= bottom + 1 &&
-        el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
-      );
-    });
+  const visible = (text = goal) => firstGlyph(text);
   for (const [width, height, reduce, via] of [
     [360, 720, false, 'esc'],
     [1366, 768, false, 'esc'],
@@ -296,5 +300,62 @@ export async function findEarlierWords({ page }: { page: Page }) {
     .poll(() => list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
     .toBeLessThan(2);
   expect(await visible()).toBe(false);
+  expect(actions).toEqual([]);
+}
+
+/** 停在一条旧话，队列先播完，下一位稍后才发言。主动滚回舞台后，经过思考提示仍能看到下一位。 */
+export async function readAcrossSilence({ page }: { page: Page }) {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const emit = await installStream(page, 9);
+  const { stage, actions, queueNext } = await openJumpGame(page, async () => {
+    await jump(page, /2 号放弃遗言/);
+    await expect(page.locator('.feed__line--highlight')).toHaveAttribute('data-seq', '35');
+    await expect
+      .poll(() => firstGlyph(page.locator('.feed__line--highlight .feed__text')))
+      .toBe(true);
+  });
+  const main = page.locator('.app__main');
+  const list = page.locator('.feed__list');
+  const goal = list.locator('[data-seq="35"] .feed__text');
+  const speaker = stage.locator('.voice-stage__text');
+  const finish = () => page.evaluate(() => Reflect.get(window, '__finishVoice')());
+  const position = () => main.evaluate((el) => el.scrollTop);
+  await expect(list).toBeFocused();
+  await expect.poll(() => firstGlyph(goal), { message: '桌面列表缩短仍可读选择的原话' }).toBe(true);
+  await list.press('End');
+  await page.setViewportSize({ width: 568, height: 320 });
+  await list.press('Home');
+  await expect.poll(() => firstGlyph(goal)).toBe(true);
+  await finish();
+  await expect(stage).toHaveAttribute('data-seq', '39');
+  await finish();
+  await expect(stage).toHaveCount(0);
+  await expect(list.locator('[data-seq="39"]')).toHaveCount(1);
+  await page.setViewportSize({ width: 720, height: 360 });
+  await expect.poll(() => firstGlyph(goal)).toBe(true);
+  const idle = await position();
+  queueNext(8);
+  await expect(stage).toHaveAttribute('data-seq', '40');
+  await expect(list).toBeFocused();
+  await expect.poll(() => firstGlyph(goal), { message: '空档后继续读原话' }).toBe(true);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  expect(Math.abs((await position()) - idle)).toBeLessThanOrEqual(1);
+
+  const tab = page.getByRole('tab', { name: '公开发言' });
+  await tab.hover();
+  await page.mouse.wheel(0, -900);
+  await expect.poll(() => firstGlyph(speaker)).toBe(true);
+  await expect(list).toBeFocused();
+  await emit('thinking');
+  await expect(page.locator('.feed__thinking')).toContainText('9 号正在思考');
+  await finish();
+  await expect(stage).toHaveCount(0);
+  await expect(list.locator('[data-seq="40"]')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: '当前思考' })).toBeVisible();
+  queueNext(9);
+  await expect(stage).toHaveAttribute('data-seq', '41');
+  await expect.poll(() => firstGlyph(speaker), { message: '主动滚回舞台后继续听新句' }).toBe(true);
+  await expect(list).toBeFocused();
   expect(actions).toEqual([]);
 }

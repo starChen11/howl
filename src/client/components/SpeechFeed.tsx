@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import { readingPosition, restoreReading, type FeedPosition } from '../feed-position';
+import { useHistoryOrigin } from '../use-history-origin';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
@@ -138,10 +139,15 @@ export function SpeechFeed({
     // 正在播的原话由舞台定位。不能等它播完才突然滚走。
     pendingJump.current = null;
     if (!target) return;
-    // 跳到只有一条的队列末尾时，前文还会补进来。无需滚动就能看全时仍跟随。
+    // 查到旧话后，即使目前一屏能装下，下一位开口也可能缩短列表。仍在看末条时才跟随。
     const fits = list.scrollHeight <= list.clientHeight;
-    positions.current.public = fits ? null : readingPosition(list);
-    setReadThrough((current) => ({ ...current, public: fits ? null : shown.length }));
+    const follow = fits && target === list.lastElementChild;
+    positions.current.public = follow
+      ? null
+      : fits && target !== list.firstElementChild
+        ? { top: 0, mark: { seq: Number(target.dataset.seq), index: 0, y: 0 } }
+        : readingPosition(list);
+    setReadThrough((current) => ({ ...current, public: follow ? null : shown.length }));
     // 主动查找时先交还列表焦点，再移动列表和外层视窗。反过来，浏览器聚焦会中断平滑滚动。
     if (!list.closest('[inert]') && !document.querySelector('[data-dialog-layer]'))
       list.focus({ preventScroll: true });
@@ -154,6 +160,7 @@ export function SpeechFeed({
   // 仅响应主动阅读。横屏收起会缩短主区，重开时还要把列表带回视野。
   // 事件更新和自动切换频道都不能改动外层滚动或抢走输入焦点。
   const [readRequest, setReadRequest] = useState(0);
+  useHistoryOrigin(containerRef, read !== null, collapsed, readRequest, jump);
   function requestRead() {
     onRead?.();
     setReadRequest((request) => request + 1);
