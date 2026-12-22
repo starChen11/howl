@@ -25,7 +25,7 @@
   }
 }
 
-/* 顶部包裹区（状态条 + 常驻 9 席位阵 + 可选结算提示） */
+/* 顶部包裹区（状态条和补位提示 + 常驻 9 席位阵） */
 .app__top {
   display: flex;
   flex-direction: column;
@@ -81,6 +81,16 @@
   letter-spacing: 0.02em;
   margin: 0;
   color: var(--accent);
+}
+
+.status__warning {
+  order: 4;
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
 }
 
 .status__facts {
@@ -265,6 +275,8 @@
 }
 
 .settlement {
+  grid-column: 1 / -1;
+  width: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -294,4 +306,40 @@
 .fallback h1 {
   margin-top: 0;
   color: var(--accent);
+}
+
+/* 短屏用站名所在位置显示持续告警，仍保留页标题供读屏访问。 */
+@media (max-height: 540px) {
+  .status--warning .status__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .status__warning {
+    order: 0;
+    flex: 0 1 10rem;
+    font-size: 0.78rem;
+    text-wrap: balance;
+  }
+  .status__mode dd {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app__footer :is(button, textarea) {
+    scroll-margin-block: 6px;
+  }
+  .settlement {
+    padding: 2px 4px;
+    gap: 4px;
+    font-size: 0.82rem;
+  }
+  @media (width < 540px) {
+    .status__warning {
+      flex: 1 1 0;
+    }
+  }
 }

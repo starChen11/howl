@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.85 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.333 · 最后更新 2026-12-22
+> 版本 v1.86 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.335 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -460,7 +460,7 @@ pnpm test:e2e
 
 ## RFC-012: 对局界面、新手引导与响应式
 
-> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。新增回归见 §8.26 至 §8.29 和后续各轮。近期的短屏和中段阅读记录见 §8.178、§8.179 与本 RFC 末尾的实现演示。浏览器用例在 `game.spec.ts`、`status.spec.ts`、`browsers.spec.ts` 与 `result-batches.spec.ts` 登记，布局和键盘操作详见 `tests/e2e/game-layout.ts` 及 `tests/e2e/game-keyboard.ts`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
+> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。新增回归见 §8.26 至 §8.29 和后续各轮。近期的短屏和中段阅读记录见 §8.178 至 §8.180 与本 RFC 末尾的实现演示。浏览器用例在 `game.spec.ts`、`status.spec.ts`、`browsers.spec.ts` 与 `result-batches.spec.ts` 登记，布局和键盘操作详见 `tests/e2e/game-layout.ts` 及 `tests/e2e/game-keyboard.ts`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
@@ -489,6 +489,8 @@ pnpm test:e2e
 | 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位。中段的字随原发言的序号和字符位置恢复。实际浏览器验证沿用 AC-11，覆盖单独与同时到达的两条消息、尺寸变化与交接 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts, tests/e2e/reading-position.ts | Must |
 
 第十七轮复核补验（AC-1、9 至 11、26）。`tests/e2e/browsers.spec.ts` 与 `identity-window.ts` 使用首夜本人投影和三引擎触控。720×360 保持 7 号第一句到狼票，展开与收起均核对菜单九点、真实触控中心、Esc 返回及当前台词。切换女巫或预言家，另验暂选后查身份、横转竖屏和已查验记录。1024×600 用滚轮和键盘查女巫技能、药剂和余量，另测 1024×700、1280×650 与两个常规桌面。逐字取非空白字符中心，先测卡片两端，再只滚动卡内阅读中段。检查可用候选和操作按钮的九点命中、焦点和未代发动作。
+
+第二十二轮补验（AC-1、9 至 12、18、28）。`tests/e2e/browsers.spec.ts` 与 `fallback-notice.ts` 让 4 号当选，比较连续两次与三次补位。360×320、360×361、539×320、540×320、568×320 从记录按 End 后逐次 Tab 到发言与投票确认，检查输入空间、正文末行、焦点、每一行按钮文字、提示、席位、倒计时及菜单。转到 360×720 再回到 375×320，不重新聚焦，长模型名出现后仍保留草稿或暂选。明确确认前无动作，之后发言与投票各一次。用可控时钟另测时间到、刷新状态与仍在处理的提示，不重写牌局动作。
 
 **需人工**：屏幕阅读器的实际听感（VoiceOver 走一遍第一夜到第一次投票）。**手工检查**：VoiceOver（macOS）确认身份、阶段、轮到谁三件事都能听到。
 
@@ -618,6 +620,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.86 | RFC-012 补连续降级后的完整输入与选择、按钮文字、转屏和结算刷新（AC-1、9 至 12、18、28）。 |
 | 2026-12-22 | v1.85 | RFC-012 补小于 540px 的同步、首尾和提交入口。查中段翻页、滚轮、减少动态效果、转屏和交接后的原字、未读数及焦点（AC-9、11、29）。 |
 | 2026-12-22 | v1.84 | RFC-012 补短屏同步、身份与新发言的首尾和焦点检查，以及语音交接与真实音频结束后的读请求检查（AC-9、11、20）。 |
 | 2026-12-22 | v1.83 | RFC-012 补横屏展开、换频道、最新发言的焦点和正式或流式台词键盘翻读（AC-9、11、20）。 |

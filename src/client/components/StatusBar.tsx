@@ -20,6 +20,7 @@ export function StatusBar({
   electionFailed,
   sheriffSeat,
   badge,
+  warned,
   aiMode,
   aiModel,
   roleLabel,
@@ -36,6 +37,7 @@ export function StatusBar({
   /** 竞选结束前和流选后都可能为 null，需结合当前阶段和公开事件。 */
   sheriffSeat?: number | null | undefined;
   badge?: SheriffBadgeState | undefined;
+  warned?: boolean;
   aiMode?: AiMode | undefined;
   aiModel?: string | null | undefined;
   /** 当前玩家身份展示标签（仅用于移动端顶栏快捷徽章，源自 ROLE_LABELS）。 */
@@ -45,8 +47,13 @@ export function StatusBar({
   onToggleIdCard?: ((button: HTMLButtonElement) => void) | undefined;
 }) {
   return (
-    <header className="status" aria-label="对局状态">
+    <header className={warned ? 'status status--warning' : 'status'} aria-label="对局状态">
       <h1 className="status__title">Howl</h1>
+      {warned ? (
+        <p className="status__warning" role="status">
+          模型连续 3 次回复无效，系统用短句补位。
+        </p>
+      ) : null}
       <dl className="status__facts">
         <div>
           <dt>进程</dt>
@@ -77,7 +84,9 @@ export function StatusBar({
         </div>
         <div className="status__mode">
           <dt>模式</dt>
-          <dd>{aiModeText(aiMode, aiModel)}</dd>
+          <dd key={aiModeText(aiMode, aiModel)} ref={focusWhenScrollable}>
+            {aiModeText(aiMode, aiModel)}
+          </dd>
         </div>
       </dl>
       <div className="status__right">
@@ -126,4 +135,18 @@ export function sheriffText(
   if (isSheriffElectionPhase(phase)) return '竞选中';
   if (day === 1 && phase.startsWith('NIGHT')) return '尚未产生';
   return sheriffSeat === null ? '本局无警长' : '尚未产生';
+}
+
+// 仅在模型名超过一行且处于短屏时，允许键盘左右读完。正常长度不增加 Tab 停靠点。
+function focusWhenScrollable(node: HTMLElement | null) {
+  if (!node) return;
+  const update = () => {
+    if (node.scrollWidth > node.clientWidth) node.tabIndex = 0;
+    else node.removeAttribute('tabindex');
+  };
+  update();
+  if (typeof ResizeObserver === 'undefined') return;
+  const resize = new ResizeObserver(update);
+  resize.observe(node);
+  return () => resize.disconnect();
 }

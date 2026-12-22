@@ -268,6 +268,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           sheriffSeat={sheriffSeat}
           electionFailed={display.publicEvents.some((e) => e.type === 'SHERIFF_ELECTION_FAILED')}
           badge={badge}
+          warned={stream.warned}
           aiMode={view.ai?.mode}
           aiModel={view.ai?.model}
           roleLabel={ROLE_LABELS[display.self.role] ?? display.self.role}
@@ -275,23 +276,6 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           onToggleIdCard={toggle}
         />
         <SeatRoster seats={stage.seats} characters={characters} thinkingSeat={thinkingSeat} />
-        {remaining === 0 && ctx.phase !== 'FINISHED' ? (
-          <p className="settlement" role="status">
-            时间到，正在
-            {ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF' ? '计票' : '结算'}…{' '}
-            {settlementSlow ? (
-              <button type="button" className="button" onClick={() => void retrySettlement()}>
-                刷新状态
-              </button>
-            ) : null}
-            {retryNote === null ? null : <span role="status">{retryNote}</span>}
-          </p>
-        ) : null}
-        {stream.warned ? (
-          <p className="settlement" role="status">
-            模型已连续 3 次未给出可用结果，系统用短句补位；对局会继续。
-          </p>
-        ) : null}
       </div>
       <main
         className={`app__main${voiceActive ? ' app__main--voice' : ''}${mobileIdCardOpen ? ' app__main--identity' : ''}`}
@@ -339,6 +323,11 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
         {announcement}
       </p>
       <GameFooter
+        settlement={
+          remaining === 0 && ctx.phase !== 'FINISHED'
+            ? { slow: settlementSlow, note: retryNote, retry: retrySettlement }
+            : null
+        }
         view={view}
         display={display}
         board={board}

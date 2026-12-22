@@ -8,6 +8,7 @@ import {
   readSyncByKey,
   readWithIdentityByKey,
 } from './reading-keys';
+import { playWithFallback, waitWithFallback } from './fallback-notice';
 import { keepReadingPosition } from './reading-position';
 import { readDesktopHistory, readLandscapeHistory } from './reading-space';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
@@ -153,6 +154,8 @@ test.describe('RFC-012 · 收起再展开', () => {
   test('同步时键盘翻读两个频道能看清首尾和实时提示', readSyncByKey);
   test('展开身份后键盘翻读仍能读到首尾并保留草稿和选择', readWithIdentityByKey);
   test('记录读到中段时，消息和发言框到达后仍看得见原字', keepReadingPosition);
+  test('连续补位后保留草稿和暂选，从记录按 Tab 仍能读清提交对象', playWithFallback);
+  test('补位提示和超时结算同屏时，刷新只查本局', waitWithFallback);
   test('键盘直达新发言后能继续从头翻读', readNewByKey);
   test('用键盘读完正在播报和逐字生成的长台词，保留推进操作', readStageByKey);
 });

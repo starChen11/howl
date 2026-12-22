@@ -32,6 +32,7 @@ import { SpeechInput } from './SpeechInput';
 import { VoteInput, VoteReceipt } from './VoteInput';
 
 export interface GameFooterProps {
+  settlement?: { slow: boolean; note: string | null; retry: () => Promise<void> } | null;
   view: GameViewResponse;
   display: ProjectedContext;
   board: ReturnType<typeof buildBoard>;
@@ -56,6 +57,7 @@ export interface GameFooterProps {
  * 底部专注承载发言、带头像两步决策面板、观战条与紧凑自曝入口。
  */
 export function GameFooter({
+  settlement,
   view,
   display,
   board,
@@ -124,11 +126,26 @@ export function GameFooter({
     showShoot ||
     showExpose;
 
-  if (!hasContent) return null;
+  if (!hasContent && !settlement) return null;
 
   const waiting = (showSpeech && voiceActive) || (showVote && dayVote === undefined && turnBlocked);
   return (
-    <footer className={waiting ? 'app__footer app__footer--waiting' : 'app__footer'}>
+    <footer
+      ref={watchActionArea}
+      className={waiting ? 'app__footer app__footer--waiting' : 'app__footer'}
+    >
+      {settlement ? (
+        <p className="settlement" role="status" tabIndex={-1} ref={showSettlement}>
+          时间到，正在
+          {ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF' ? '计票' : '结算'}…{' '}
+          {settlement.slow ? (
+            <button type="button" className="button" onClick={() => void settlement.retry()}>
+              刷新状态
+            </button>
+          ) : null}
+          {settlement.note === null ? null : <span role="status">{settlement.note}</span>}
+        </p>
+      ) : null}
       {showSpectator ? (
         <SpectatorBar truthEnabled={truthEnabled} onToggleTruth={onToggleTruth} />
       ) : null}
@@ -319,4 +336,50 @@ export function GameFooter({
       {showExpose ? <SelfExposeButton onExpose={() => void onExpose()} /> : null}
     </footer>
   );
+}
+
+// 转屏或上方出现提示时，浏览器不会为仍有焦点的操作重新滚动。
+// 只移动本操作区，避免带动记录或外层页面。长文本框的光标仍由浏览器处理。
+function watchActionArea(area: HTMLElement | null) {
+  if (!area || typeof ResizeObserver === 'undefined') return;
+  const reveal = () => {
+    const target = document.activeElement;
+    if (
+      !(target instanceof HTMLElement) ||
+      !area.contains(target) ||
+      !target.matches('button, textarea, input')
+    )
+      return;
+    const rect = target.getBoundingClientRect();
+    const room = area.clientHeight - rect.height;
+    if (room < 0) return;
+    const margin = Math.min(5, room / 2);
+    const offset = rect.top - area.getBoundingClientRect().top - area.clientTop;
+    if (offset < margin) area.scrollTop += offset - margin;
+    else if (offset > room - margin) area.scrollTop += offset - room + margin;
+  };
+  const resize = new ResizeObserver(reveal);
+  resize.observe(area);
+  // 原生 Tab 滚动有时只显示文本框或折行确认的一部分。等浏览器完成定位再校正。
+  let frame = 0;
+  const onFocus = () => {
+    cancelAnimationFrame(frame);
+    if (document.documentElement.hasAttribute('data-board-keyboard'))
+      frame = requestAnimationFrame(reveal);
+  };
+  area.addEventListener('focusin', onFocus);
+  return () => {
+    resize.disconnect();
+    cancelAnimationFrame(frame);
+    area.removeEventListener('focusin', onFocus);
+  };
+}
+
+// 归零时只从本轮的操作移到结算说明。弹窗、记录、身份和菜单不交出焦点。
+// 回应、刷新按钮随后出现时不再移焦，也不触发默认操作。
+function showSettlement(message: HTMLParagraphElement | null) {
+  const area = message?.parentElement;
+  if (!message || !area) return;
+  if (area.contains(document.activeElement)) message.focus({ preventScroll: true });
+  area.scrollTop = 0;
 }
