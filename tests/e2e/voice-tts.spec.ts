@@ -165,4 +165,6 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
     ['playing', 'ended'].map((event) => ({ event, seq, ...lines.get(seq) })),
   );
   expect(events).toEqual(expected);
+  // 末句播放和放行都已核实。关页前让已开始的轮询读完，保留路由中的真实错误。
+  await page.unrouteAll({ behavior: 'wait' });
 });

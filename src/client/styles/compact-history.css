@@ -1,0 +1,116 @@
+/* 输入区和新增提醒一起出现时，不能让阶段提示把整行记录和焦点推出可视区。 */
+@container table-area (max-height: 210px) {
+  @media (min-width: 540px) and (max-width: 1023px) {
+    .app__main--identity .feed:not(.feed--collapsed) {
+      min-height: min(100cqh, 144px);
+      padding-block: 4px;
+    }
+    .app__main:not(.app__main--identity)
+      .app__stage-col
+      > :is(.voice-stage--idle:not(.galgame-stage), .voice-muted-bar) {
+      grid-area: 2 / 1;
+      place-self: start end;
+      justify-content: center;
+      width: var(--menu-width);
+      margin: 0;
+      padding: 0;
+      max-height: calc(100cqh - var(--menu-height) - 4px);
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      align-items: start;
+      line-height: 1.25;
+    }
+    .app__main:not(.app__main--identity)
+      :is(.voice-stage--idle, .voice-muted-bar)
+      :is(.voice-stage__idle-label, .voice-muted-bar__text) {
+      display: none;
+    }
+    .app__main:not(.app__main--identity)
+      .app__stage-col
+      > :is(.voice-stage--idle:not(.galgame-stage), .voice-muted-bar)
+      + .feed {
+      grid-area: 1 / 1 / 3;
+      margin-right: calc(var(--menu-width) + 6px);
+    }
+  }
+  @media (min-width: 1024px) {
+    .app__main
+      .app__stage-col
+      > :is(.voice-stage--idle:not(.galgame-stage), .voice-muted-bar)
+      + .feed:not(.feed--collapsed) {
+      min-height: 78px;
+    }
+    .voice-muted-bar {
+      padding-block: 0;
+    }
+    .voice-muted-bar .button {
+      padding-block: 2px;
+    }
+  }
+}
+/* 同步或思考提示紧跟在列表之后，借用最后一行右侧，不压缩整行正文。 */
+@container table-area (max-height: 165px) {
+  @media (min-width: 540px) {
+    .app__main .feed:not(.feed--collapsed) .feed__thinking {
+      grid-area: -2 / 1 / -1 / -1;
+      justify-self: end;
+      margin: 0;
+      width: 9.4rem;
+      font-size: 0.8125rem;
+      padding: 1px 4px;
+      line-height: 1.2;
+      border-radius: 8px;
+    }
+    .app__main .feed__list:not(:last-child) {
+      grid-row: -2 / -1;
+      margin-right: 10rem;
+    }
+    @media (min-width: 1024px) {
+      .feed__list:not(:last-child) .feed__text {
+        flex-basis: 0;
+      }
+    }
+  }
+}
+
+.feed__list {
+  container: history / size;
+}
+/* 按列表本身的可用空间分行，即使同时有竞选和降级标记，也给正文留出一列。 */
+@container history (max-height: 6rem) and (max-width: 36rem) {
+  .feed__line {
+    display: grid;
+    grid-template-columns: auto max-content auto minmax(0, 1fr);
+    grid-template-rows: 1.15rem auto;
+    align-items: start;
+    gap: 0 4px;
+    padding: 1px 4px;
+    line-height: 1.3;
+  }
+  .feed__line .char-avatar {
+    width: 18px;
+    height: 18px;
+  }
+  .feed__when {
+    grid-area: 1 / 2;
+    min-height: 18px;
+  }
+  .feed__tag {
+    grid-area: 1 / 3;
+    justify-self: start;
+    padding-inline: 2px;
+  }
+  .feed__seat,
+  .feed__line > .feed__nick {
+    grid-area: 2 / 1 / 3 / 3;
+    font-size: 0.8125rem;
+  }
+  .feed__degraded {
+    grid-area: 2 / 3;
+    font-size: 0.75rem;
+  }
+  .feed__text {
+    grid-area: 1 / 4 / 3 / 5;
+    align-self: center;
+  }
+}

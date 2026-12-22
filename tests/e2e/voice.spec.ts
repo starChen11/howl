@@ -13,6 +13,27 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
   const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage).toBeVisible({ timeout: 30_000 });
+  // 两次跨进程查询可能横跨换人瞬间。让同一次 DOM 观察同时检查两个入口。
+  const guard = await page.evaluateHandle(() => {
+    const state = { stage: false, input: false, overlap: false };
+    const inspect = () => {
+      const current = document.querySelector('[role="region"][aria-label="当前发言"]');
+      const box = document.querySelector<HTMLTextAreaElement>('#speech');
+      const input = box?.labels?.[0]?.textContent?.trim() === '你的发言';
+      if (current) state.stage = true;
+      if (input) state.input = true;
+      if (current && input) state.overlap = true;
+    };
+    const observer = new MutationObserver(inspect);
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+    inspect();
+    return { state, observer, inspect };
+  });
   await expect(page.getByLabel('你的发言')).toHaveCount(0);
 
   // 回归锁：Galgame 立绘舞台不得被下方 .feed 挤压裁切，立绘与全部工具栏按钮必须完整可见且可命中
@@ -65,24 +86,18 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   }
   await page.evaluate(() => (window as unknown as { __enableAuto: () => void }).__enableAuto());
 
-  let gateLeak = false;
-  let polling = true;
-  const gateWatcher = (async () => {
-    while (polling) {
-      if ((await stage.count()) > 0 && (await page.getByLabel('你的发言').count()) > 0) {
-        gateLeak = true;
-      }
-      await page.waitForTimeout(100);
-    }
-  })();
   try {
     await waitForMyTurn(page, 45_000);
+    await expect(page.getByLabel('你的发言')).toBeVisible();
+    const observed = await guard.evaluate(({ state, inspect }) => {
+      inspect();
+      return state;
+    });
+    expect(observed).toEqual({ stage: true, input: true, overlap: false });
   } finally {
-    polling = false;
-    await gateWatcher;
+    await guard.evaluate(({ observer }) => observer.disconnect());
+    await guard.dispose();
   }
-  expect(gateLeak).toBe(false);
-  await expect(page.getByLabel('你的发言')).toBeVisible();
 });
 
 async function reachVoteWithSpeech(page: Page) {

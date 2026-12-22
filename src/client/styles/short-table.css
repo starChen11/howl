@@ -69,6 +69,18 @@
     padding-block: 3px;
     align-items: center;
   }
+
+  /* 新消息和发言框同帧出现时，让长话从署名右侧起排，保留阅读位置。 */
+  @media (min-width: 1024px) {
+    .feed__line {
+      align-items: flex-start;
+    }
+
+    .feed__text {
+      flex: 1 1 10em;
+      min-width: 0;
+    }
+  }
 }
 
 /* 身份、菜单和操作共用矮窗口。缩减卡片边距，保留选择、确认与取消。 */

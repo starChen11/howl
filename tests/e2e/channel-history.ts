@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 export async function openChannels(
   page: Page,
   mode: 'history' | 'speech' | 'vote' | 'arriving' = 'history',
+  reconnecting = false,
 ) {
   const reading = mode === 'arriving';
   const phase = mode === 'vote' ? 'DAY_VOTE' : 'DAY_SPEECH';
@@ -15,18 +16,32 @@ export async function openChannels(
     payload,
     visibleTo: type === 'WOLF_CHAT_POSTED' ? 'wolves' : 'public',
   });
+  // 重连后有时第一条是竞选发言。保留日期、署名和模型降级标记。
+  const tagged = reconnecting && mode === 'vote';
+  const opening = '我上警，请把票给我。';
+  const closing = '我先过。';
+  const dayStart = tagged ? 7 : 5;
   const publicEvents = [
-    ev(5, 'DAY_STARTED', { day: 1, diedLastNight: [9], speechStartSeat: 2 }),
+    ...(tagged
+      ? [
+          ev(5, 'SHERIFF_SPEECH', { seat: 2, text: opening }),
+          ev(6, 'DEGRADED', { seat: 2, fallbackText: opening }),
+        ]
+      : []),
+    ev(dayStart, 'DAY_STARTED', { day: 1, diedLastNight: [9], speechStartSeat: 2 }),
     ...Array.from({ length: 7 }, (_, k) =>
-      ev(6 + k, 'SPEECH', {
+      ev(dayStart + k + 1, 'SPEECH', {
         seat: k + 2,
         text:
-          '发言内容 ' +
-          k +
-          (mode !== 'history' ? '我想再听一下刚才的意见，之后再定。'.repeat(6) : '。。'),
+          tagged && k === 6
+            ? closing
+            : '发言内容 ' +
+              k +
+              (mode !== 'history' ? '我想再听一下刚才的意见，之后再定。'.repeat(6) : '。。'),
       }),
     ),
   ];
+  if (tagged) publicEvents.push(ev(dayStart + 8, 'DEGRADED', { seat: 8, fallbackText: closing }));
   const arriving = reading ? publicEvents.splice(-2) : [];
   const privateEvents = Array.from({ length: 4 }, (_, k) =>
     ev(k + 1, 'WOLF_CHAT_POSTED', {
@@ -71,6 +86,15 @@ export async function openChannels(
         })
       : r.fulfill({ status: 204 }),
   );
+  if (reconnecting) {
+    // 服务端需要客户端重取快照，此时视图轮询仍能返回。
+    await page.route(`**/api/games/${gameId}/stream`, (r) =>
+      r.fulfill({
+        contentType: 'text/event-stream',
+        body: 'id: 0\ndata: {"type":"error","id":0,"message":"SNAPSHOT_REQUIRED"}\n\n',
+      }),
+    );
+  }
   await page.goto('/?game=' + gameId);
   await page.getByRole('button', { name: '知道了' }).click();
 

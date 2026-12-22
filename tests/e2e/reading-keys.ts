@@ -87,6 +87,122 @@ export async function readChannelsByKey({ page }: { page: Page }) {
   }
 }
 
+async function prepareReading(page: Page, mode: 'speech' | 'vote', reconnecting: boolean) {
+  const records = await openChannels(page, mode, reconnecting);
+  const draft = '我再核对一次。';
+  const speech = mode === 'speech';
+  const start = speech ? page.locator('#speech') : page.getByRole('button', { name: '投 2 号' });
+  if (speech) await start.fill(draft);
+  else await start.click();
+  await start.focus();
+  return {
+    ...records,
+    async checkChoice() {
+      if (speech) await expect(start).toHaveValue(draft);
+      else {
+        await expect(start).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByRole('button', { name: '确认投给 2 号' })).toBeEnabled();
+      }
+    },
+  };
+}
+
+export async function readSyncByKey({ page }: { page: Page }) {
+  for (const mode of ['speech', 'vote'] as const) {
+    await page.setViewportSize({ width: 640, height: 360 });
+    const { list, chat, publicTab, checkChoice } = await prepareReading(page, mode, true);
+    const sync = page.locator('.feed__thinking--error');
+    await expect(sync).toContainText('正在自动同步最新发言');
+    await tabTo(page, list, 'Shift+Tab');
+    const readBoth = async () => {
+      for (const edge of ['first', 'last'] as const) {
+        await goToEdge(page, list, edge);
+        await focusedLine(page, list, edge);
+        await reachable(sync);
+        if (mode === 'vote' && (await publicTab.getAttribute('aria-selected')) === 'true') {
+          const lines = list.locator('.feed__line');
+          const row = edge === 'first' ? lines.first() : lines.last();
+          if (edge === 'first') await reachable(row.getByText('竞选发言'));
+          await reachable(row.locator('.feed__seat'));
+          await reachable(row.locator('.feed__degraded'));
+        }
+      }
+    };
+    for (const [width, height] of [
+      [640, 360],
+      [540, 320],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await readBoth();
+      const toggle = page.locator('.feed__toggle');
+      await tabTo(page, toggle, 'Shift+Tab');
+      await page.keyboard.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await reachable(sync);
+      await page.keyboard.press('Enter');
+      await focusedLine(page, toggle, 'last');
+      for (const tab of [chat, publicTab]) {
+        await tabTo(page, tab, tab === chat ? 'Tab' : 'Shift+Tab');
+        await page.keyboard.press('Enter');
+        await expect(tab).toHaveAttribute('aria-selected', 'true');
+        await tabTo(page, list);
+        await readBoth();
+      }
+      await checkChoice();
+    }
+    const id = page.locator('.status__id-btn');
+    await tabTo(page, id, 'Shift+Tab');
+    await page.keyboard.press('Enter');
+    await tabTo(page, list);
+    if (mode === 'vote') await page.setViewportSize({ width: 360, height: 640 });
+    await readBoth();
+    await expect(id).toHaveAttribute('aria-expanded', 'true');
+    await checkChoice();
+    if (mode === 'vote') {
+      await tabTo(page, publicTab, 'Shift+Tab');
+      await page.keyboard.press('Enter');
+      await expect(id).toHaveAttribute('aria-expanded', 'false');
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page.keyboard.press('Escape');
+      await page.getByRole('tab', { name: '设置' }).click();
+      await page.getByRole('checkbox', { name: '语音播报', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await reachable(page.getByRole('button', { name: '开启语音' }));
+      await reachable(sync);
+      await reachable(list);
+      expect(await readableLine(page, 'last')).toBe(true);
+      await checkChoice();
+    }
+  }
+}
+
+export async function readWithIdentityByKey({ page }: { page: Page }) {
+  for (const mode of ['speech', 'vote'] as const) {
+    await page.setViewportSize({ width: 360, height: 568 });
+    const { list, checkChoice } = await prepareReading(page, mode, false);
+    const id = page.locator('.status__id-btn');
+    await tabTo(page, id, 'Shift+Tab');
+    await page.keyboard.press('Enter');
+    await expect(id).toHaveAttribute('aria-expanded', 'true');
+    await tabTo(page, list);
+    for (const [width, height] of [
+      [360, 568],
+      [375, 639],
+      [360, 640],
+      [720, 360],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      for (const edge of ['last', 'first'] as const) {
+        await goToEdge(page, list, edge);
+        await focusedLine(page, list, edge);
+        await expect(id).toHaveAttribute('aria-expanded', 'true');
+      }
+      await checkChoice();
+    }
+  }
+}
+
 export async function readNewByKey({ page }: { page: Page }) {
   await page.addInitScript(() =>
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined }),
@@ -109,6 +225,9 @@ export async function readNewByKey({ page }: { page: Page }) {
     observer.observe(header, { childList: true });
     return { state, observer };
   });
+  const offsets = () =>
+    page.evaluate(() => [scrollY, document.querySelector('.app__main')?.scrollTop]);
+  const before = await offsets();
   finishSpeaking();
   await expect(latest).toContainText('2 条');
   await expect(page.locator('#speech')).toBeVisible();
@@ -119,6 +238,9 @@ export async function readNewByKey({ page }: { page: Page }) {
   });
   expect(count, '同批新发言只显示一次提醒').toBe(1);
   await expect(list).toBeFocused();
+  await focusedLine(page, list, 'first');
+  expect(await offsets()).toEqual(before);
+  await reachable(latest);
   await tabTo(page, latest, 'Shift+Tab');
   await checkKeyboardFocus(latest);
   await page.keyboard.press('Space');

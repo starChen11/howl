@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test';
 
 import { readIdentityDuringSpeech, readWhileThinking, switchHistory } from './mobile-reading';
-import { readChannelsByKey, readNewByKey, readStageByKey } from './reading-keys';
+import {
+  readChannelsByKey,
+  readNewByKey,
+  readStageByKey,
+  readSyncByKey,
+  readWithIdentityByKey,
+} from './reading-keys';
 import { readDesktopHistory, readLandscapeHistory } from './reading-space';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
 import {
@@ -143,6 +149,8 @@ test.describe('RFC-012 · 收起再展开', () => {
   test.use({ hasTouch: true });
   test('手机横屏主动展开记录后直接看到原话和思考提示', readLandscapeHistory);
   test('横屏发言和投票时键盘展开、换频道能同时看清焦点和首尾行', readChannelsByKey);
+  test('同步时键盘翻读两个频道能看清首尾和实时提示', readSyncByKey);
+  test('展开身份后键盘翻读仍能读到首尾并保留草稿和选择', readWithIdentityByKey);
   test('键盘直达新发言后能继续从头翻读', readNewByKey);
   test('用键盘读完正在播报和逐字生成的长台词，保留推进操作', readStageByKey);
 });

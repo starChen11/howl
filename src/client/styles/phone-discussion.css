@@ -150,7 +150,35 @@
     max-height: 2lh;
   }
 
+  /* 查身份时，思考提示在最上方，频道和收起共用一行。 */
+  .app__main--identity .feed:not(.feed--collapsed) {
+    display: grid;
+    min-height: 144px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .app__main--identity .feed:not(.feed--collapsed) .feed__head {
+    grid-area: 2 / 2;
+    gap: 3px;
+  }
+
+  .app__main--identity .feed:not(.feed--collapsed) h2 {
+    display: none;
+  }
+
+  .app__main--identity .feed__tabs {
+    grid-area: 2 / 1;
+    gap: 3px;
+  }
+
+  .app__main--identity .feed__list {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+
   .app__main--identity .feed__thinking {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: start;
     order: -1;
     margin: 0 0 2px;
   }
@@ -183,6 +211,7 @@
   }
 
   .feed__text {
+    order: 1;
     flex-basis: 100%;
     min-width: 0;
   }
