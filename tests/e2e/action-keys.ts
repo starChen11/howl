@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, type Response } from '@playwright/test
 import { dismissResultModal } from './helpers';
 import { installSpeech } from './speech-fixture';
 
-type Decision = 'chat' | 'wolf-vote' | 'last-words' | 'shoot' | 'speak' | 'vote';
+type Decision = 'chat' | 'wolf-vote' | 'last-words' | 'shoot' | 'speak' | 'vote' | 'sheriff-speech';
 
 /** 从真实首夜推进到指定动作，只把本人可见的投影交给浏览器。 */
 async function decisionAt(point: Decision | 'first-line') {
@@ -10,7 +10,8 @@ async function decisionAt(point: Decision | 'first-line') {
   const { step } = await import('../../src/engine/step');
   const { currentSpeaker } = await import('../../src/engine/phases/day');
   const { lobbyState, startActionOf } = await import('../fixtures/states');
-  const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
+  const { sheriffSignupTrace, skipSheriffElection, signupSeats } =
+    await import('../fixtures/sheriff');
   const { project } = await import('../../src/server/project');
   const hunter = pending === 'shoot' || pending === 'last-words';
   const seed = hunter ? 2 : 13;
@@ -25,7 +26,10 @@ async function decisionAt(point: Decision | 'first-line') {
     ({ state, events } = nightTrace(seed));
   } else if (pending !== 'chat') {
     const trace = sheriffSignupTrace(hunter ? { seed, killTarget: 1 } : { seed });
-    const day = skipSheriffElection(trace.state, { skipLastWords: pending !== 'last-words' });
+    const day =
+      pending === 'sheriff-speech'
+        ? signupSeats(trace.state, [1, 3])
+        : skipSheriffElection(trace.state, { skipLastWords: pending !== 'last-words' });
     state = day.state;
     events = [...trace.events, ...day.events];
     for (let i = 0; i < 9 && state.phase === 'DAY_SPEECH'; i++) {
@@ -45,7 +49,7 @@ async function decisionAt(point: Decision | 'first-line') {
   };
 }
 
-async function openDecision(page: Page, pending: Decision) {
+export async function openDecision(page: Page, pending: Decision) {
   const game = 'keys-' + pending;
   let data = await decisionAt(pending);
   const actions: unknown[] = [];

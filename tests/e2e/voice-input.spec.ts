@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { installRecognition, type MockSpeechControl } from './speech-fixture';
 import { waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
 
@@ -10,75 +11,13 @@ import { openWithShortNarration } from './short-narration';
  * 识别网络报错给出中文提示且保留草稿不阻塞打字 → 手动提交成功；1280×800 与 360×720 零横滚。
  */
 
-interface MockSpeechControl {
-  emitInterim(text: string): void;
-  emitFinal(text: string): void;
-  emitError(error: string): void;
-}
-
 test.describe('RFC-028 玩家语音输入（F61）', () => {
   test('真浏览器主路径：实时预览、续拼草稿不自动提交、报错中文降级且不阻塞打字，双视口零横滚', async ({
     page,
   }) => {
     test.setTimeout(120_000);
 
-    await page.addInitScript(() => {
-      type RecognitionLike = {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((event: unknown) => void) | null;
-        onerror: ((event: { error: string }) => void) | null;
-        onend: (() => void) | null;
-        start(): void;
-        stop(): void;
-        abort(): void;
-      };
-      const instances: RecognitionLike[] = [];
-      class FakeSpeechRecognition implements RecognitionLike {
-        lang = '';
-        interimResults = false;
-        continuous = false;
-        onresult: ((event: unknown) => void) | null = null;
-        onerror: ((event: { error: string }) => void) | null = null;
-        onend: (() => void) | null = null;
-        start() {
-          instances.push(this);
-        }
-        stop() {
-          this.onend?.();
-        }
-        abort() {
-          this.onend?.();
-        }
-      }
-      const w = window as unknown as {
-        SpeechRecognition?: unknown;
-        __howlMockSpeech?: MockSpeechControl;
-      };
-      w.SpeechRecognition = FakeSpeechRecognition;
-      w.__howlMockSpeech = {
-        emitInterim(text: string) {
-          instances.at(-1)?.onresult?.({
-            resultIndex: 0,
-            results: [{ isFinal: false, 0: { transcript: text } }],
-          });
-        },
-        emitFinal(text: string) {
-          const active = instances.at(-1);
-          active?.onresult?.({
-            resultIndex: 0,
-            results: [{ isFinal: true, 0: { transcript: text } }],
-          });
-          active?.onend?.();
-        },
-        emitError(error: string) {
-          const active = instances.at(-1);
-          active?.onerror?.({ error });
-          active?.onend?.();
-        },
-      };
-    });
+    await installRecognition(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await openWithShortNarration(page, '/?seed=13');

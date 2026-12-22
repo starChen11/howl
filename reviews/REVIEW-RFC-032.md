@@ -507,3 +507,172 @@ B1 额外对照只撤一处导入，`239DF6A2→550FEA3C`，记录 `card-menu-cl
 **N/A**。纯浏览器回合制，无商店认证、实时帧预算、手柄、存档迁移、账号系统、跨账号资源授权、SEO、离线同步或数据库迁移。本轮不改引擎与裁决，`git diff --exit-code HEAD^ HEAD -- src/engine src/server src/shared package.json pnpm-lock.yaml` 为 0，不另跑无界面自对局。未调用付费模型或生产语音，实体手机、真实 Safari、独立 Edge、系统读屏与真人听感未验证，不能用三引擎结果替代。
 
 **收尾。** 全量后再核 729 个文件的合并摘要和原件 HEAD，均未变。副本无受控差异和额外未跟踪文件。核对依赖、构建、覆盖率、脚本局日志及 Playwright 产物，未见未知内容，测试端口已释放。`git worktree remove` 退出 0 后登记消失。Windows 剩下的 `node_modules` 只有 353 个目录和 675 个本树内部联接。核实后整体移入回收站，原路径匹配 1 项，原目录已不存在。原件只追加本轮报告及维护 `RFCS.md`，未暂存或提交。
+
+## Round 5 -- 2026-12-22
+
+**Changes requested · High**。仓库全量门禁通过，上轮原场景和反向验证均有证据。另在三种浏览器复现短屏文字被截、播报中 Esc 打开菜单、遗言跳转落空和录音预览挤掉讨论区，影响 AC-2、AC-8、AC-9。按 C-384 至 C-387 退回阶段 7，C-388 为非阻塞建议。
+
+### 范围和可复现输入
+
+独立上下文，未参与实现。核对 PRD 的 game + web app、FR-7、FR-9、FR-51、FR-54、D63 至 D65、F66 及相关功能、RULES、测试计划和四轮旧报告。§2 入口为 `Implemented`，§3 直接前置与 RFC 抬头一致，012 为 `Implemented`，016、025、026 为 `Reviewed`。按 C-308 查真实文字、裁切祖先及命中，按 C-310 以点击“开始一局”前作为首屏零请求区间。按 C-366 将 A11Y-5 的减少动态效果要求用于公开事件定位。
+
+分支 `codex/rfc-032-readable-discussion`，待审 `3d54cae78a5f4466617d59038b1930479d9b8416`。对照最新 Files Changed 与 `git diff --name-status HEAD^ HEAD`（`efe1c93..3d54cae`），7 个客户端、7 个测试及 4 个文档文件一致，含 4 个新文件。另反查上次评审 `897f760` 至本轮的相邻焦点处理和键盘回归。无暂存、未暂存、删除或未跟踪待审差异。评审只改原件的本报告和索引。
+
+系统临时目录 `C:\Users\10713\AppData\Local\Temp` 下，原件为 `howl-r32-read-c83e`，本轮用 `git worktree add --detach` 在 `hr325-7afd\f` 跑全量、在 `hr325-7afd\p` 反向验证和追加观察，未叠加补丁。三处 HEAD 一致，`git ls-files --stage -z` 的 SHA-256 为 `400d715b59dd5ac3b8b4e26648bbafefbe622f92025b6266845c8c57b9ffcd98`。按 `git ls-files -z` 顺序将 736 组路径与文件字节 SHA-256 对组成紧凑 JSON，再取 SHA-256 为 `c4db0e98755f5d66693b325095c5bcdcb1530096b4e308cc9fa6425bd5080928`。锁文件摘要 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。
+
+Windows，两个副本同用 Node `v22.24.0`、pnpm `10.33.0`、Playwright `1.65.1`、Python `3.12.16`、FFmpeg/ffprobe `9.0.2`。各自从锁安装和构建，复用本机依赖来源与只读工具。临时目录、编译及测试缓存分别落在 `tf` / `tp` 和各自工作树内，独立的 node_modules、构建产物、覆盖率、Playwright 输出与脚本局。E2E_PORT、PERF_PORT 分别为 49320、49321 和 49322、49323，完整测试的固定端口及原生朗读与其他任务错开。浏览器服务器按仓库设置使用脚本 AI，未改全量配置、时限和断言。
+
+
+### 独立实跑
+
+以下无过滤命令均为全量，定向实跑另标过滤条件。输出取关键原文，退出码逐项列出。Node 的代理环境实验性警告与 Playwright 的颜色变量警告未改变检查结果。
+
+| 命令 | 退出码 | 结果 |
+|---|---|---|
+| `pnpm install --frozen-lockfile` | 两处均 0 | `resolved 281, reused 281, downloaded 0, added 281, done` |
+| `pnpm exec vitest run --project client tests/client/{reading-state,ux-fixes,ux-fixes-home,a11y,playtest-ui,spectator}.test.tsx --maxWorkers=2` | 0 | 实传展开后的 6 个文件。`Test Files 6 passed (6)`、`Tests 64 passed (64)` |
+| `pnpm typecheck` | 0 | `tsc -p tsconfig.json --noEmit`、`tsconfig.server.json`、`tsconfig.client.json` 均无诊断 |
+| `pnpm lint`、`pnpm format:check` | 0、0 | `eslint .` 无诊断，`All matched files use Prettier code style!` |
+| `pnpm test` | 0 | unit + client `Test Files 168 passed (168)`、`Tests 1628 passed (1628)`、`87.59s`。meta `Test Files 9 passed (9)`、`Tests 70 passed (70)`、`89.88s` |
+| meta 输出 `coverage/coverage-summary.json` | 0 | 引擎行覆盖 `1129/1165 96.9%`，分支 `890/996 89.35%`。均超过 TEST-2 |
+| `pnpm build` | 0 | `index-CNv10YEG.css 66.23 kB │ gzip: 12.45 kB`，`App-CyuHrHAy.js 215.51 kB`，`dist/server/index.js 368.56 kB`，`built in 234ms`、`built in 89ms` |
+| `pnpm test:perf` | 0 | `3 passed (3.8s)`。5 个全新上下文的用例合计 910ms，断言中位数 ≤ 2 秒、每次冷载入传输 > 50,000 B、首页零接口与角色图、全产物无模型调用标识 |
+| `pnpm exec vitest run --project unit tests/security/no-hardcoded-terms.test.ts` | 0 | `Tests 3 passed (3)` |
+| `pnpm test:e2e tests/e2e/browsers.spec.ts tests/e2e/game.spec.ts tests/e2e/voice.spec.ts --grep '手机查看身份和讨论\|AC-2 / AC-4 ·\|AC-3 · 1280\|RFC-032 · 狼人\|RFC-032 · 村民'` | 0 | 定向 `13 passed (1.1m)`，含 9 项三引擎组合、实局两态与两档桌面、狼人和村民长发言 |
+| `pnpm test:e2e --list`、`pnpm test:e2e` | 0、0 | `Total: 84 tests in 9 files`。实跑 `84 passed (6.6m)`，Chromium 50、Firefox 17、WebKit 17，含三引擎主路径、语音队列、系统朗读与替身合成 |
+| `node scripts/verify-skills.mjs`、`node scripts/trace-check.mjs .` | 0、0 | `OK：21 个固化技能与 lock 一致`。追踪 `74 requirements, 71 features, 94 rules, 37 RFCs`、`0 failure(s), 15 warning(s)`，14 项跨 RFC 与 F45 延后 |
+| `git diff --check HEAD^ HEAD`、`git diff --exit-code HEAD^ HEAD -- src/engine src/server src/shared package.json pnpm-lock.yaml`、`git diff main --name-only -- src/engine` | 均 0 | 空输出 |
+
+
+### 逐项核对
+
+文件别名均以仓库相对路径为准。在 `tests/client` 中，A、U、H、R、P、S 分别指 `a11y.test.tsx`、`ux-fixes.test.tsx`、`ux-fixes-home.test.tsx`、`reading-state.test.tsx`、`playtest-ui.test.tsx`、`spectator.test.tsx`。在 `tests/e2e` 中，G、V、D、L 分别指 `game.spec.ts`、`voice.spec.ts`、`mobile-reading.ts`、`readable-history.ts`。
+
+| AC | 结论 | 退化时会失败的断言与剩余缺口 |
+|---|---|---|
+| 1 | PASS | U:80–95 查昼夜容器与根节点，A:142–308 查正文、次要文字、边框、强调色与渐变和透明叠色的 AA 下限。C11 |
+| 2 | FAIL | G:201–290、V:214–238、D:14–177、L:4–200 从自然落点量字形与祖先交集、按钮中心、滚轮到首条与 End 到末条。P:169–237、R:30–104 查跟随、折叠位置和分栏新增。上轮原样通过，新增反例见 B1、B4 |
+| 3 | PASS | G:293–328、L:4–43 在 1280×800 与 1100×800 的菜单检查完整裁切范围、中心命中、实际打开和 Esc 回焦。M01 |
+| 4 | PASS | G:240–246 查引导可见、display 和未代填，V:109–140 查播放积压的等待文字与无选票，A:311–330 查隐藏规则。C12 |
+| 5 | PASS | U:97–114、R:52–63、D:102–176 查 4 号思考、结束消失、折叠、异常、恢复及静音。C01、C02、B03 |
+| 6 | PASS | U:116–189 查 18 秒、选中类、全局规则、狼聊样式、剩余和起点两路计算，H:136–160 查字数。C13、C14 |
+| 7 | PASS | U:191–231 查录音后不禁用并二次点击调用 stop。C15。预览的版面另按 AC-2 评估 |
+| 8 | FAIL | U:233–332 查结果层与台词按钮，H:162–203 查双层优先。C16、C17。工具栏及拦截自动播放时见 B2 |
+| 9 | FAIL | U:334–386、S:94–149 查关菜单、序号与重复跳转，R:106–133、D:269–310 查动效与首帧，高亮原话。H:25–49 查 5 号提问。C03、C09、C18、B04。事件与原话的对应见 B3 |
+| 10 | PASS | H:52–112 查默认项、禁用卡和请求体，G:175–196 选屠城后验证 `slaughter-all` 与 `scripted`。Home 取 TERMS。C19 |
+| 11 | PASS | A:62、311–340 扫全部 CSS 和弹窗硬编码色，检查焦点、旧类、PhaseClock 与 VoiceStage 调试输出。C20 |
+| 12 | PASS，覆盖建议见 N1 | `tests/security/no-hardcoded-terms.test.ts:33–77` 扫术语，A:345–388 扫样式和显式列出的模块。本轮另按相同方法数 14 个变更代码与测试文件，最长 G 398 行，App 394 行。C21、C22 |
+| 13 | PASS | `tests/perf/first-paint.spec.ts:15,35,45` 的分块、冷启动和零请求断言。M02。相对上个提交和 main 的引擎差异均为空 |
+| 14 | PASS | 原版完整命令与额外场景分列，见上表。所有门禁均已实跑 |
+
+
+### 上轮复核
+
+下列原路径均有修正前后对照，可以关闭 C-363 至 C-367。新增的 C-384 与 C-387 仍影响同一项验收。
+
+| 上轮问题 | 正向实测 | 反向与恢复 |
+|---|---|---|
+| C-363 展开身份 | 三引擎 360×720，长发言中角色和菜单通过 L 的命中检查。另在 `seed=13` 自己发言、选票已选两态核验角色和目标，打开菜单再按 Esc 回到身份入口，重复 Esc 收起，草稿与选票保留。卡宽 342、342、335px，主区和页面偏移均为 0 | B01、B06、B07 分别检出裁切、展开正文不全和焦点丢失，恢复后 3/3 |
+| C-364 待确认时展开记录 | 复用上轮第二天 2 号说“这局我先聊一下轮次。”、3 号播报长句 18 次、EventSource 发 4 号思考的顺序。高 568、640、720 × 有无自曝确认 × 三引擎，18/18 展开后可读，未修改正文判断 | B02 与下述 B08，分别恢复后 3/3 |
+| C-365 折叠隐藏实时状态 | 同局收起仍可命中“4 号正在思考”，再静音、注入 error，仍有自动同步提示，done 后消失 | C01、C02 与 B03，恢复 64/64、3/3 |
+| C-366 减少动态效果 | `seed=13` 自己发言，reduce 下从公开事件点第 1 天上警，菜单关闭、高亮 #32，三个引擎前六帧均 `[0,0,0,0,0,0]`。D:269–310 还覆盖折叠后再跳 | C03、C09 与 B04，恢复 64/64、3/3 |
+| C-367 切频道误报 | D:179–268 同份视图，4 条狼聊上翻后切到 7 条公开记录，无新增按钮。R:64–104 查各自位置、真实新增与尾行变化 | C04、C05、B05，恢复 64/64、3/3 |
+
+B08 的目的在于越过 B02 已检出的初始状态，单独回退上轮待确认时的可读性。用下文相同的临时用例路径，只留原 C-364 操作，`pnpm test:e2e tests/e2e/r532-7afd-browsers.spec.ts` 前中后三次，均跑三引擎。首次退出 0、`3 passed (10.8s)`。同 B02 在第 130 行撤短屏思考条规则（`6965318c`），退出 1，三次均在 `C364 readable body` 收到 false，列表高 22.88、22.85、16.45px。单独校验 `B08 RESTORED` 后退出 0、`3 passed (10.5s)`，恢复到 44.44、44.43、38.02px，与首次相同。共 32 次单点注入，31 次按预期变红，C22 已查明漏检。没有注入或环境失败。
+
+### 阻塞项
+
+以下均使用原实现。补充用例只在 `p` 下临时新增 `tests/e2e/r532-7afd-browsers.spec.ts`，每次核对待写位置不存在、写入与撤下前字节一致，撤下后确认不存在。命令为 `pnpm test:e2e tests/e2e/r532-7afd-browsers.spec.ts`，未过滤项目。两批观察分别退出 0、`18 passed (1.0m)` 与 `12 passed (1.3m)`，表示场景走完、下列数据成功采集。第三批把 B1 和 B4 的预期直接写为断言，三引擎共 `6 failed`、`3 passed (52.0s)`、退出 1，失败项分别为 `B1 readable body` 和 `B4 menu & toggle`，三个无降级对照均通过。以下数值按 Chromium、Firefox、WebKit 排列。
+
+#### B1 · C-384 · AC-2 · 手机短屏展开记录，降级标记或首条信息挤掉正文
+
+1. 按 C-364 的连续发言与自曝待确认路径，360×568，1 号存活狼人，第二天发言，2 号说“我先过。”，公开事件再给一条 `DEGRADED`（seat 2、fallbackText 与原话一致、phase DAY_SPEECH、reason timeout）。3 号长发言播报中，4 号思考。点自曝身份但不确认，收起再展开。使用脚本注入视图和流事件，无付费调用。生产端对应 `src/server/llm/degrade.ts:24` 和 `src/server/orchestrator.ts:700–712`。
+2. L:45–87 用真实字形、逐层裁切与三点命中检查。列表纵向范围为 427.63–472.06、427.65–472.08、434.11–472.13，唯一实际文字为 419.05–439.05、419.60–439.60、420.02–440.02，顶部被截去 8–14px。相同模型标识、相同文字、仅去掉降级事件，三个 `CHECK1` 均从 `true 1 false` 变为 `false 0 true`（降级、标记数、可读）。640 和 720 高的跟随态也能读。
+3. 不带标记时另有相同版面风险。在原 C-364 例中先聚焦记录按 Home 到顶，再进待确认并收起、展开。此时 scrollTop 保持 0，文字从 472.05、471.55、478.02 开始，三者都看不全。跟随末尾时同一例可读。单纯加大容器最小高度或强制滚底都会漏掉一种落点。
+4. `src/client/app-helpers.ts:130–164` 关联降级标记，`components/SpeechFeed.tsx:239–244` 将其放在正文后，`styles/phone-discussion.css:180–189,275–310` 使正文独占一行。上一行的身份资料和下一行的标记都可能吃掉阅读空间。按 FR-51、UI-7、C-308 和 AC-2 保留座号、提示以及一整行可命中的正文，在 D 中分别覆盖首条、跟随、折叠后恢复与降级。
+
+#### B2 · C-385 · AC-8 · 播报工具栏或声音被浏览器拦截时，Esc 打开了菜单
+
+用 `installSpeech(page,false)` 保持两条真实组件台词，区域显示 2 号和“还有 1 条”。依次聚焦“下一条”“快进本轮”“自动推进”“静音”，逐次核实焦点，按 Escape，再按一次关掉误开的菜单。三种浏览器共 12 次均 `opened:true`，台词仍为 2 号。改为聚焦台词面按一次，三者均 `surface opened false` 且推进到 3 号。另让替身音频的 play 拒绝并给出 NotAllowedError，出现“点击开启声音”后在台词面按 Escape，三者也都是 `menu true speaker 2号`。
+
+`src/client/components/GalgameStage.tsx:183–212,252–279` 只在台词面处理按键，声音被拦时又提前返回，Esc 继续传给 `App.tsx:180–190` 的菜单监听。U:320–326 只测正常台词面。按 §2.3 和 AC-8，在有当前台词且焦点位于播报区域时统一消费 Escape，复用 `VoiceStage.tsx:258–283` 的单步操作。保留弹窗、菜单优先，空闲态菜单入口、按钮原有回车/空格与防连按约束。补四个按钮及自动播放拦截分支。
+
+#### B3 · C-386 · AC-9 · 遗言事件按钮指向不存在的记录
+
+- 脚本实局 `/?seed=2`，首夜 1 号猎人确认天亮后跳过遗言，POST 200 返回 `LAST_WORDS_SKIPPED #61`。停在开枪前，收起记录，菜单 → 公开事件 → “1 号放弃遗言”。按钮可用，菜单关闭，三引擎均为 `seq:[37,38,39,40,62], highlight:null`。点相邻“首夜遗言”能定位 #40，再点 #61 仍无高亮。选择发表遗言时两次都定位 #61。
+- 另用仓库 `sheriffSignupTrace()`、`skipSheriffElection`，由真实 `step` 顺序结算，首位存活村民 7 号说“我坚持刚刚说的。”，其他人跳过。除本人弃票外全票放逐 7 号，遗言再说同一句。`project` 后确有 `SPEECH #35` 和 `LAST_WORDS #57`，三引擎均只渲染 #35。点 #57 关菜单无高亮，点 #54 被放逐能定位 #35。更早的 #33 放弃遗言尚无此前发言，却也可点且无目标。
+- `src/client/components/EventPanel.tsx:42–56,106–124,292–294` 把放弃遗言的序号当作发言。`app-helpers.ts:145–169` 不渲染放弃事件，还把相邻同席同文的两次已提交发言合并。`SpeechFeed.tsx:102–112` 找不到节点就返回，`App.tsx:153–160` 已关菜单。与 RFC-013 AC-4、C-135 一起落实本轮 AC-9。放弃事件复用 anchorFor，优先此前最近发言，保留已有的首条回退，完全无原话时禁用。不同已提交序号分别保留，流式临时文字单独判重。给 U、S 与 `tests/client/last-words.test.tsx:385–397` 补点击后定位和禁用断言。
+
+#### B4 · C-387 · AC-2 · 录音预览把讨论区压到零高
+
+脚本实局 `/?seed=13` 等自己发言，打开语音输入。通过浏览器识别替身持续返回 `isFinal:false` 的中文句子，未提交。360×720 时 15 字正文可读，150 字后 L 的整行判断已经失败，240 字时展开控件中心无法命中，290 字预览高 332px，三引擎 main 高度都为 0，菜单与记录按钮均点不到。360×568 时 150 字即只余 15、15、9px，两个按钮均未命中。另从空白草稿直接录音，先收起记录再给预览，三者同样失败，原始样本 `CHECK4 chromium [[0,false,false],[15,false,false]]`。清掉预览后可正常点击停止、展开和阅读。带草稿时停止也保留原文，AC-7 的停止操作仍然通过。
+
+`src/client/audio/speech-input.ts:160–180` 拼接临时结果，`components/SpeechInput.tsx:128` 和 `VoiceInputButton.tsx:39–60` 全量显示。`styles/controls.css:93–102` 未限定预览高度，`styles/layout.css:5–13` 的顶部和底部自动占满后中间行可缩至零。`tests/e2e/voice-input.spec.ts:97–131` 在预览前切回桌面。按 AC-2、UI-7 限制预览可见高度并保留查阅、停止和草稿，测录音中更新、收起、展开与短屏键鼠命中。
+
+### 非阻塞建议
+
+**N1 · C-388**。A:345–388 的模块清单漏掉 `src/client/use-mobile-identity.ts` 和 `components/SpeechFeed.tsx`。C21 能拦截超长样式，C22 同样超过 400 行却仍绿，额外计数明确检出。原件分别为 39 行和 270 行，AC-12 当前满足。按 TEST-1、STYLE-6 纳入拆出的模块或由目录生成受检清单，确保新增文件有相同约束。
+
+### 反向验证
+
+仅在 `p` 中逐条处理。先将当前文件读入内存并与基线摘要比对，要求待换片段唯一，写入后回读整文件比对。表中给出命中行号和改后 SHA-256 前八位。每条在 finally 确认现值等于注入内容，按字节恢复，再比对原件快照，逐项输出 `RESTORED`。
+
+C 组在前后实跑 `pnpm exec vitest run --project client <文件> --maxWorkers=2`，六个文件 A、R、U、H、P、S 两次均退出 0、`6 passed (6)`、`64 passed (64)`。变异时只传各行断言对应的文件集。以下文件相对 `src/client`，未标目录的 React 组件在 `components/`。
+
+| 探针 | 注入文件、行号、摘要 | 单点回退或破坏 | 预期断言与实跑结果 |
+|---|---|---|---|
+| C01 | SpeechFeed.tsx:256 `035dec13` | 折叠隐藏思考 | R:56 找不到 4 号正在思考。退出 1，1 failed |
+| C02 | SpeechFeed.tsx:262 `c3bd8155` | 折叠隐藏错误 | R:58 找不到正在自动同步最新发言。退出 1，1 failed |
+| C03 | SpeechFeed.tsx:111 `e41c105a` | 始终 smooth | R:127 最后一次滚动参数不符。退出 1，1 failed |
+| C04 | SpeechFeed.tsx:74 `42fa6324` | 共用两个频道的已读值 | R:70、98 应无新增按钮。退出 1，2 failed |
+| C05 | SpeechFeed.tsx:90 `8ebfdaaa` | 记忆位置改为 0 | P:180 期望 72，R:73、102、129 期望 30、84、19。退出 1，4 failed |
+| C06 | SpeechFeed.tsx:167 `52407651` | 反转展开时的阅读通知 | R:39 收起时误调用一次。退出 1，1 failed |
+| C07 | SpeechFeed.tsx:121 `df81c201` | 切换频道不通知 | R:44 期望 3 次，仅 1 次。退出 1，1 failed |
+| C08 | SpeechFeed.tsx:152 `eebefab2` | 看新增不通知 | R:49 期望 4 次，仅 3 次。退出 1，1 failed |
+| C09 | SpeechFeed.tsx:84 `92699a5d` | 只看 jump.seq | S:144 第二次跳转缺少 2，R:126 只滚 1 次。退出 1，2 failed |
+| C10 | SpeechFeed.tsx:117 `94830faf` | 新尾项一律滚底 | P:180、198、230 丢失阅读位置。退出 1，3 failed |
+| C11 | styles/global.css:34 `1363badb` | 昼间正文改白 | A:155 1.0533 < 4.5。退出 1，1 failed |
+| C12 | styles/game.css:149 `5199c4f6` | 隐藏 .input__hint | A:320 命中隐藏规则。退出 1，1 failed |
+| C13 | NightAction.tsx:230 `a38ea0c1` | 狼票固定 10 秒 | U:135 找不到还剩 18 秒。退出 1，1 failed |
+| C14 | NightAction.tsx:100 `e1dee9d9` | 已过准备时间置零 | U:165 找不到 5 秒后可点。退出 1，1 failed |
+| C15 | VoiceInputButton.tsx:27 `16e1c282` | 录音中禁用 | U:222 disabled 为 true。退出 1，1 failed |
+| C16 | ResultModal.tsx:33 `292ef100` | Esc 只聚焦按钮 | U:241 结果层未关。退出 1，1 failed |
+| C17 | GalgameStage.tsx:207 `e2baa103` | 台词面移除 Esc | U:325 仍为第一条语音台词。退出 1，1 failed |
+| C18 | PostmortemTurn.tsx:112 `5efe9e98` | 问题前缀用目标 | H:46 1 号代替 5 号。退出 1，1 failed |
+| C19 | pages/Home.tsx:46 `0266570c` | 建局固定屠边 | H:107 mode 仍为 slaughter-side。退出 1，1 failed |
+| C20 | styles/phone-discussion.css:7 `442f56b2` | 加入 :has() | A:315 命中不兼容选择器。退出 1，1 failed |
+| C21 | styles/phone-discussion.css:7 `60f2c047` | 补至 405 行 | A:385 超 400 行。退出 1，1 failed |
+| C22 | use-mobile-identity.ts:4 `c7134529` | 补至 404 行 | A:345–388 漏检，额外计数输出 `FAIL >400`。退出 0，16 passed (16) |
+
+B 组前后同跑 `pnpm test:e2e tests/e2e/browsers.spec.ts --project=chromium --grep '手机查看身份和讨论'`，退出 0、`3 passed (13.1s)` 和 `3 passed (12.7s)`。变异仅替换筛选词。B01、B07 用“听长发言能查身份”，B02、B03、B06 用“下一位思考或同步异常”，B04、B05 用“切频道不会误报新增”。M01 前中后均跑 `pnpm test:e2e tests/e2e/game.spec.ts --project=chromium --grep 'AC-3 · 1280'`，M02 跑 `pnpm test:perf`。M01 前后退出 0、`1 passed`，M02 前后退出 0、`3 passed (4.0s)`。下列各次注入均退出 1。
+
+| 探针 | 注入文件、行号、摘要 | 单点回退或破坏 | 预期断言与实跑结果 |
+|---|---|---|---|
+| B01 | styles/phone-discussion.css:76 `bee41cd0` | 手机身份区宽度退回菜单宽度 | D:24 → L:31，身份文字底端 440.34 超过裁切线 363.89 |
+| B02 | styles/phone-discussion.css:130 `6965318c` | 撤销短屏思考条压缩 | D:117 → L:91，“尚未操作，就应能读到正文”收到 false。待确认时的单独实测见 B08 |
+| B03 | SpeechFeed.tsx:256 `035dec13` | 收起隐藏思考 | D:137 找不到“4 号正在思考” |
+| B04 | SpeechFeed.tsx:111 `e41c105a` | 强制平滑 | D:300 首帧期望 0，实际 335 |
+| B05 | SpeechFeed.tsx:74 `42fa6324` | 跨频道共用已读值 | D:260 新增按钮期望 0，实际 1 |
+| B06 | App.tsx:329 `825dd62a` | 主动展开不收身份 | D:152 “查身份时主动展开也要能看全正文”收到 false |
+| B07 | use-mobile-identity.ts:12 `db24e948` | 不归还身份焦点 | D:29 收到 inactive |
+| M01 | styles/layout.css:202 `d63fd241` | 菜单禁用指针命中 | G:309 → L:31 收到 covered |
+| M02 | pages/Home.tsx:13 `361169b3` | 首屏添加一次健康检查 | first-paint.spec.ts:78 收到 `/api/health`，另 2 项通过 |
+
+### 五维结论与边界
+
+| 维度 | 结论 | 发现与建议 |
+|---|---|---|
+| RFC 符合度 | FAIL | 14 项中 AC-2、8、9 未满足，B1–B4 所列组合均可复现。按现有约束补齐，不转为后续美术调整。其余行为没有发现新接口或越界功能 |
+| 规则合规 | NEEDS WORK | UI-7 的可读性和 A11Y 键盘路径受 B1、B2、B4 影响。未改规则状态机、事件和投影接口，B3 的合法输入未触发拒绝。无新 RULES §6 待裁决分支。按 ARCH-1、ARCH-11 保持引擎边界，在客户端修正 |
+| 安全 | PASS | App:87、197–202 取已处理视图，app-helpers:145、197–198 分开公开与本人可见狼聊，SpeechFeed:240 使用文本渲染。实跑无狼聊跨栏及新增敏感输出。无新账号鉴权、输入接口、模型调用或复盘推理提取路径。保留 FR-9、SEC-5、SEC-8 与 AI-5 的投影和结构化 reason 约束 |
+| 性能 | PASS | 冷启动和 M02 表明首屏零接口有实际检查。SpeechFeed:86–99 在列表变化后断开 ResizeObserver，App:197–202 缓存计算，未新增逐条网络读取。保留冷启动和首屏请求双检查 |
+| 可维护性 | NEEDS WORK | 现有读取、焦点和动效测试能拦截原退化。B3 的事件与发言各自构造序号，建议复用同一份已提交发言锚点。B1–B4 补常设断言，N1 补文件清单 |
+
+- **未验证**。真实手机、实体麦克风、真人听感、原生 Safari 与 Edge、辅助技术和真实付费模型、云端合成。浏览器证据来自 Playwright 和脚本局，识别预览、拒绝播放、思考和降级等边界使用受控输入。未据此宣称真机或付费服务通过。
+- **N/A**。本次是浏览器回合制游戏 UI，未改引擎、持久化、服务器、鉴权和部署。没有独立新增的规则自对局、存档迁移、负载或账号验收，脚本自对局与引擎覆盖随 meta 执行。原生商店、手柄、实时帧率、SEO、离线安装不在本次范围。
+
+### 版本复核与收尾
+
+按 SUBAGENT-REVIEW §3 的双副本条款省去第二次全量。先在 `f` 完成全部门禁且未在该处做变异，`p` 各组前后均通过，B1、B4 追加反例与 C22 的已知漏检单列。收尾三处再次输出 `3 WAY MATCH`，同一 HEAD、索引、736 项路径及摘要、依赖锁，`git status --short --untracked-files=all` 为空。未改全量断言，未用补测覆盖失败结果。
+
+端口已释放。按 `git status --porcelain --untracked-files=all --ignored` 和实际目录核实依赖、两处各 98 项构建产物、脚本局、测试结果及全量覆盖率。含空格的依赖夹具由 Git 加引号，按不转义的路径复核归属后，两次 `git worktree remove` 均退出 0 且已解除登记。Windows 各余唯一真实子目录 node_modules，逐项核实各 354 个目录、675 个只指向各自依赖树的目录联接，文件数 0。分别将残余目录整体移入回收站，确认原位置。复核原件 `ORIGINAL MATCH` 后，核验并回收独占缓存、自对局临时输出与清单，回收站原位置相符，原路径均已消失。无提交、推送或合并。

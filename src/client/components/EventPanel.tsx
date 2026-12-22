@@ -1,3 +1,4 @@
+import { isSpeechEvent } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/votes';
 
@@ -39,12 +40,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
   let date: EventDate = { day: null };
 
   // 发言事件按 seq 递增，方便「找此前的最后一条」。
-  const speeches = ctx.publicEvents
-    .filter(
-      (event) =>
-        event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
-    )
-    .map((event) => event.seq);
+  const speeches = ctx.publicEvents.filter(isSpeechEvent).map((event) => event.seq);
 
   const anchorFor = (seq: number): number | null => {
     let found: number | null = null;
@@ -120,7 +116,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
         ...date,
         kind: 'last-words',
         text: `${payload.seat} 号放弃遗言`,
-        anchor: event.seq,
+        anchor: anchorFor(event.seq),
       });
       continue;
     }

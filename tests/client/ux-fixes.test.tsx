@@ -242,93 +242,104 @@ describe('RFC-032 AC-8 · Escape 键分层优先级', () => {
     expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();
   });
 
-  it('焦点在 VoiceStage 按 Escape 推进下一条且不弹出 GameMenu', async () => {
-    const speakSpy = vi.fn();
-    const cancelSpy = vi.fn();
-    const origSynth = window.speechSynthesis;
-    const origUtt = globalThis.SpeechSynthesisUtterance;
-    Object.defineProperty(window, 'speechSynthesis', {
-      configurable: true,
-      value: {
-        speak: speakSpy,
-        cancel: cancelSpy,
-        getVoices: () => [],
-        speaking: true,
-      },
-    });
-    class FakeUtterance {
-      text: string;
-      lang = '';
-      rate = 1;
-      pitch = 1;
-      onend: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      constructor(text: string) {
-        this.text = text;
-      }
-    }
-    globalThis.SpeechSynthesisUtterance =
-      FakeUtterance as unknown as typeof SpeechSynthesisUtterance;
-
-    try {
-      const initial = baseCtx({
-        publicEvents: [
-          {
-            gameId: 'g',
-            seq: 1,
-            ts: 0,
-            type: 'DAY_STARTED',
-            visibleTo: 'public',
-            payload: { day: 2, diedLastNight: [], speechStartSeat: 2 },
-          } as never,
-        ],
-        pending: null,
+  it.each(['当前发言台词', '下一条', '快进本轮', '自动推进', '静音'])(
+    '焦点在 VoiceStage 的 %s 按 Escape 推进下一条且不弹出 GameMenu',
+    async (name) => {
+      const speakSpy = vi.fn();
+      const cancelSpy = vi.fn();
+      const origSynth = window.speechSynthesis;
+      const origUtt = globalThis.SpeechSynthesisUtterance;
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: {
+          speak: speakSpy,
+          cancel: cancelSpy,
+          getVoices: () => [],
+          speaking: true,
+        },
       });
-      const { client, setView } = makeClient(initial);
-      render(<App gameId="g" client={client} />);
-      await screen.findByRole('heading', { name: '你的身份' });
-      // 先关掉可能存在的结果弹窗
-      const okBtn = screen.queryByRole('button', { name: '知道了' });
-      if (okBtn !== null) fireEvent.click(okBtn);
+      class FakeUtterance {
+        text: string;
+        lang = '';
+        rate = 1;
+        pitch = 1;
+        onend: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(text: string) {
+          this.text = text;
+        }
+      }
+      globalThis.SpeechSynthesisUtterance =
+        FakeUtterance as unknown as typeof SpeechSynthesisUtterance;
 
-      setView(
-        baseCtx({
+      try {
+        const initial = baseCtx({
           publicEvents: [
-            ...initial.publicEvents,
             {
               gameId: 'g',
-              seq: 2,
-              ts: 1,
-              type: 'SPEECH',
+              seq: 1,
+              ts: 0,
+              type: 'DAY_STARTED',
               visibleTo: 'public',
-              payload: { seat: 2, text: '第一条语音台词' },
-            } as never,
-            {
-              gameId: 'g',
-              seq: 3,
-              ts: 2,
-              type: 'SPEECH',
-              visibleTo: 'public',
-              payload: { seat: 3, text: '第二条语音台词' },
+              payload: { day: 2, diedLastNight: [], speechStartSeat: 2 },
             } as never,
           ],
           pending: null,
-        }),
-      );
+        });
+        const { client, setView } = makeClient(initial);
+        render(<App gameId="g" client={client} />);
+        await screen.findByRole('heading', { name: '你的身份' });
+        // 先关掉可能存在的结果弹窗
+        const okBtn = screen.queryByRole('button', { name: '知道了' });
+        if (okBtn !== null) fireEvent.click(okBtn);
 
-      const stage = await screen.findByRole('region', { name: '当前发言' });
-      expect(stage.textContent).toContain('第一条语音台词');
-      const surface = stage.querySelector('.galgame-stage__surface') as HTMLElement;
-      surface.focus();
-      fireEvent.keyDown(surface, { key: 'Escape' });
+        setView(
+          baseCtx({
+            publicEvents: [
+              ...initial.publicEvents,
+              {
+                gameId: 'g',
+                seq: 2,
+                ts: 1,
+                type: 'SPEECH',
+                visibleTo: 'public',
+                payload: { seat: 2, text: '第一条语音台词' },
+              } as never,
+              {
+                gameId: 'g',
+                seq: 3,
+                ts: 2,
+                type: 'SPEECH',
+                visibleTo: 'public',
+                payload: { seat: 3, text: '第二条语音台词' },
+              } as never,
+            ],
+            pending: null,
+          }),
+        );
 
-      await waitFor(() => expect(stage.textContent).toContain('第二条语音台词'));
-      expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();
-    } finally {
-      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: origSynth });
-      globalThis.SpeechSynthesisUtterance = origUtt;
-    }
-  });
+        const stage = await screen.findByRole('region', { name: '当前发言' });
+        expect(stage.textContent).toContain('第一条语音台词');
+        const surface = screen.getByRole('button', { name: new RegExp('^' + name) });
+        surface.focus();
+        fireEvent.keyDown(surface, { key: 'Escape', isComposing: true });
+        expect(stage.textContent).toContain('第一条语音台词');
+        expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();
+        fireEvent.keyDown(surface, { key: 'Escape' });
+        fireEvent.keyDown(surface, { key: 'Escape', repeat: true });
+
+        await waitFor(() =>
+          expect(screen.getByRole('region', { name: '当前发言' }).textContent).toContain(
+            '第二条语音台词',
+          ),
+        );
+        expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();
+      } finally {
+        Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: origSynth });
+        globalThis.SpeechSynthesisUtterance = origUtt;
+      }
+    },
+  );
 });
 
 describe('RFC-032 AC-9 · 菜单跳转自动关菜单', () => {

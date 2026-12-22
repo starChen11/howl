@@ -209,6 +209,7 @@
   overflow-wrap: anywhere;
 }
 
+.galgame-stage[aria-current='true'],
 .feed__line--highlight {
   border-color: var(--accent);
   outline: 2px solid var(--accent);

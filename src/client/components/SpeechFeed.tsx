@@ -109,10 +109,13 @@ export function SpeechFeed({
     const list = containerRef.current;
     if (!list || pendingJump.current === null || effectiveTab !== 'public') return;
     const target = list.querySelector<HTMLElement>(`[data-seq="${pendingJump.current}"]`);
-    if (!target) return;
+    // 正在播的原话由舞台定位。不能等它播完才突然滚走。
     pendingJump.current = null;
-    positions.current.public = readingPosition(list);
-    setReadThrough((current) => ({ ...current, public: shown.length }));
+    if (!target) return;
+    // 跳到只有一条的队列末尾时，前文还会补进来。无需滚动就能看全时仍跟随。
+    const fits = list.scrollHeight <= list.clientHeight;
+    positions.current.public = fits ? null : readingPosition(list);
+    setReadThrough((current) => ({ ...current, public: fits ? null : shown.length }));
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     target.scrollIntoView?.({ block: 'center', behavior: reduce ? 'instant' : 'smooth' });
   }, [shown, collapsed, effectiveTab, jump]);

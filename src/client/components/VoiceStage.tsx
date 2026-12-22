@@ -41,6 +41,7 @@ export function VoiceStage({
   gameId,
   api,
   announcements,
+  highlightSeq,
   phase,
   phaseHint,
   autoAdvance = true,
@@ -57,6 +58,7 @@ export function VoiceStage({
   gameId: string;
   api: ApiClient;
   announcements: Announcement[];
+  highlightSeq?: number | null;
   /** 当前公开阶段（仅用于公开表情差分映射）。 */
   phase?: string;
   phaseHint?: string;
@@ -289,11 +291,12 @@ export function VoiceStage({
     if (audio === null) return;
     void audio.play().then(
       () => {
+        if (audioRef.current !== audio) return;
         blockedRef.current = false;
         setAudioBlocked(false);
       },
       (error: unknown) => {
-        if (isAutoplayBlocked(error)) return;
+        if (audioRef.current !== audio || isAutoplayBlocked(error)) return;
         setAudioBlocked(false);
       },
     );
@@ -302,6 +305,7 @@ export function VoiceStage({
   return (
     <GalgameStage
       current={current}
+      highlighted={current !== null && current.seq === highlightSeq}
       queueLength={queue.length}
       preparing={preparing}
       audioBlocked={audioBlocked}

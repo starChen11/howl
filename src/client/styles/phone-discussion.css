@@ -225,7 +225,7 @@
 /* 发言和投票不再套第二张卡，腾出阅读高度。保留目标头像、座号和姓名。 */
 @media (max-width: 639px) {
   .app__stage-col > .feed {
-    min-height: 144px;
+    min-height: clamp(112px, 100cqh - 46px, 144px);
   }
 
   .feed__new {
@@ -329,7 +329,7 @@
   }
 
   .app__stage-col > .feed {
-    min-height: 118px;
+    min-height: clamp(112px, 100cqh - 42px, 118px);
     padding-block: 4px;
   }
 

@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test';
 
-import { readIdentityDuringSpeech, readWhileThinking, switchHistory } from './mobile-reading';
+import {
+  readIdentityDuringSpeech,
+  readShortHistory,
+  readWhileThinking,
+  switchHistory,
+} from './mobile-reading';
+import { readWhileRecording, recordOtherTurns } from './recording-layout';
+import { findLastWords, findDuringSpeech } from './record-jumps';
+import { advanceWithEscape } from './playback-keys';
 import {
   readChannelsByKey,
   readNewByKey,
@@ -164,7 +172,24 @@ test.describe('RFC-012 · 收起再展开', () => {
 
 test.describe('RFC-032 · 手机查看身份和讨论', () => {
   test.use({ viewport: { width: 360, height: 720 } });
+  test('口述三百字时能滚动预览、读正文和停止，草稿不被替换', readWhileRecording);
+  test('猎人遗言、竞选和狼聊的录音预览不会挤走操作', recordOtherTurns);
+  test('短屏展开时降级标记和座位都不挤掉短句正文', readShortHistory);
   test('听长发言能查身份、开关菜单并返回原记录', readIdentityDuringSpeech);
   test('下一位思考或同步异常时，展开能读正文，收起仍有提示', readWhileThinking);
   test('切频道不会误报新增，减少动态效果时首帧跳到原话', switchHistory);
+});
+
+test.describe('RFC-032 · 播报区与菜单的快捷键', () => {
+  test.use({ viewport: { width: 360, height: 720 } });
+  test('发言和遗言同文时分开跳转，放弃遗言退回可见原话', findLastWords);
+  test('听到一半查当前或队列原话时立即定位，保留播放位置', findDuringSpeech);
+  for (const blocked of [false, true]) {
+    test(
+      (blocked ? '浏览器拦截自动播放' : '正常播放') + '时，台词和四个按钮按住 Esc 都只推进一句',
+      async ({ page }) => {
+        await advanceWithEscape(page, blocked);
+      },
+    );
+  }
 });

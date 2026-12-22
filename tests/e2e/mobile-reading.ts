@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { checkVisibleHistory, openVisibleMenu, reachable, readableLine } from './readable-history';
-import { openChannels } from './channel-history';
+import { checkDesktopArrival, openChannels } from './channel-history';
 import { openLongSpeech } from './speech-fixture';
 
 export const paint = (page: Page) =>
@@ -34,7 +34,7 @@ export async function checkMobileIdentity(page: Page) {
   expect(await readableLine(page, 'any')).toBe(true);
 }
 
-export async function activeSpeech(page: Page) {
+export async function activeSpeech(page: Page, marked = false) {
   await page.addInitScript(() => {
     class Source {
       onmessage: ((event: MessageEvent) => void) | null = null;
@@ -49,7 +49,7 @@ export async function activeSpeech(page: Page) {
     }
     Object.defineProperty(window, 'EventSource', { configurable: true, value: Source });
   });
-  const stage = await openLongSpeech(page, 'wolf', 'thinking');
+  const stage = await openLongSpeech(page, 'wolf', 'thinking', marked);
   const emit = async (state: 'thinking' | 'error' | 'done') => {
     await page.evaluate(
       (type) =>
@@ -103,6 +103,53 @@ export async function readIdentityDuringSpeech({ page }: { page: Page }) {
   await expect(stage).toContainText('我观察到前后两轮');
 }
 
+export async function readShortHistory({ page }: { page: Page }) {
+  await activeSpeech(page, true);
+  // 360×720 收起身份前就能看到带降级标记的短句，也能看到说话人。
+  const identity = page.getByRole('button', { name: /我的身份/ });
+  await identity.click();
+  await expect(identity).toHaveAttribute('aria-expanded', 'true');
+  await paint(page);
+  expect(await readableLine(page, 'last'), '查身份时短句和降级标记同时可读').toBe(true);
+  await reachable(page.locator('.feed__seat'));
+  await reachable(page.locator('.feed__degraded'));
+  await reachable(page.locator('.feed__thinking'));
+  await reachable(page.getByRole('button', { name: '收起记录' }));
+  await page.locator('.feed__list').press('Home');
+  await paint(page);
+  expect(await readableLine(page, 'first'), '查身份时从头读短句').toBe(true);
+  await page.locator('.feed__list').press('End');
+  await identity.click();
+  await expect(identity).toHaveAttribute('aria-expanded', 'false');
+  await page.setViewportSize({ width: 360, height: 568 });
+  await page.getByRole('button', { name: /自曝身份/ }).click();
+  await expect(page.locator('.feed__degraded')).toHaveText('（模型降级）');
+  await page.getByRole('button', { name: '收起记录' }).click();
+  await page.getByRole('button', { name: /^展开记录/ }).click();
+  await paint(page);
+  expect(await readableLine(page, 'last'), '短句后有降级标记也能看清正文').toBe(true);
+  await reachable(page.locator('.feed__seat'));
+  await reachable(page.locator('.feed__degraded'));
+  await reachable(page.locator('.feed__thinking'));
+  await openVisibleMenu(page);
+  await reachable(page.getByRole('group', { name: '确认自曝' }));
+}
+
+async function readFromStart(page: Page) {
+  const list = page.locator('.feed__list');
+  await list.press('Home');
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.getByRole('button', { name: /自曝身份/ }).click();
+  await page.getByRole('button', { name: '收起记录' }).click();
+  await page.getByRole('button', { name: /^展开记录/ }).click();
+  await paint(page);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+  expect(await readableLine(page, 'first'), '展开留在首条时就能读第一行').toBe(true);
+  await page.getByRole('group', { name: '确认自曝' }).getByRole('button', { name: '取消' }).click();
+  await list.press('End');
+  await expect.poll(() => readableLine(page, 'last')).toBe(true);
+}
+
 export async function readWhileThinking({ page }: { page: Page }) {
   const { stage, emit } = await activeSpeech(page);
   const live = page.locator('.feed__thinking');
@@ -112,6 +159,7 @@ export async function readWhileThinking({ page }: { page: Page }) {
     await page.setViewportSize({ width: 360, height });
     await paint(page);
     await checkVisibleHistory(page);
+    if (height === 568) await readFromStart(page);
     await page.getByRole('button', { name: /自曝身份/ }).click();
     const confirm = page.getByRole('group', { name: '确认自曝' });
     await reachable(confirm);
@@ -262,4 +310,34 @@ export async function switchHistory({ page }: { page: Page }) {
   await paint(page);
   expect(await readableLine(page, 'last'), '横屏发言切回公开页后看全末行').toBe(true);
   expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+
+  // 首行也要测。贴齐整块记录的底部能保住末行，却会盖住正在读的开头。
+  for (const [width, height] of [
+    [568, 320],
+    [720, 360],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await paint(page);
+    for (const [current, other] of [
+      [publicTab, chat],
+      [chat, publicTab],
+    ] as const) {
+      await current.click();
+      await list.press('Home');
+      await expect.poll(top).toBe(0);
+      await page.getByRole('button', { name: '收起记录' }).click();
+      await page.getByRole('button', { name: /^展开记录/ }).click();
+      await paint(page);
+      expect(await readableLine(page, 'first'), '横屏发言重开记录后看全首行').toBe(true);
+      await other.click();
+      await current.click();
+      await paint(page);
+      expect(await top()).toBe(0);
+      expect(await readableLine(page, 'first'), '横屏发言切回频道后看全首行').toBe(true);
+      await expect(latest).toHaveCount(0);
+      expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+    }
+  }
+
+  await checkDesktopArrival(page);
 }

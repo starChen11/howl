@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EventPanel, buildPanelEntries } from '@client/components/EventPanel';
-import { buildEventTimes } from '@client/app-helpers';
+import { buildEventTimes, buildSpeechLines, LIVE_STREAM_LINE_ID } from '@client/app-helpers';
 import { SpectatorBar } from '@client/components/SpectatorBar';
+import { initialStreamState } from '@client/use-stream';
 import { toggleTruth, initialTruthState } from '@client/state/truth-view';
 import type { ProjectedContext } from '@shared/project';
 
@@ -342,4 +343,56 @@ describe('C-149 · 同天两名死者不会触发重复 key 告警', () => {
       console.error = original;
     }
   });
+});
+
+it('跳过遗言只定位可见的原话，既没有前文也没有后文时禁用', async () => {
+  const skipped = { ...died, type: 'LAST_WORDS_SKIPPED', seq: 6, payload: { seat: 1 } };
+  const prior = { ...speech, seq: 5, type: 'SHERIFF_SPEECH' };
+  const after = { ...speech, seq: 7, type: 'LAST_WORDS' };
+  const user = userEvent.setup();
+  const jumps: number[] = [];
+  const panel = (events: unknown[]) => (
+    <EventPanel entries={buildPanelEntries(ctx(events))} onJump={(seq) => jumps.push(seq)} />
+  );
+  const { rerender } = render(panel([skipped]));
+  const trigger = () => screen.getByRole('button', { name: /1 号放弃遗言/ });
+  expect(trigger().hasAttribute('disabled')).toBe(true);
+  await user.click(trigger());
+  expect(jumps).toEqual([]);
+  rerender(panel([skipped, after]));
+  await user.click(trigger());
+  rerender(panel([speech, prior, skipped, after]));
+  await user.click(trigger());
+  expect(jumps).toEqual([7, 5]);
+});
+
+it('同一席位重复原话，发言、遗言各留一条，重复事件和流式尾声不再追加', () => {
+  const words = { ...speech, seq: 7, type: 'LAST_WORDS' };
+  const view = ctx([speech, speech, words]);
+  const lines = buildSpeechLines(view, buildEventTimes(view), {
+    ...initialStreamState,
+    phase: 'done',
+    seat: 2,
+    text: speech.payload.text,
+  });
+  expect(lines.map((line) => [line.id, line.tag])).toEqual([
+    [4, undefined],
+    [7, '遗言'],
+  ]);
+  const later = buildSpeechLines(view, buildEventTimes(view), {
+    ...initialStreamState,
+    phase: 'speaking',
+    seat: 2,
+    speechId: 9,
+    text: speech.payload.text,
+  });
+  expect(later.map((line) => line.id)).toEqual([4, 7, LIVE_STREAM_LINE_ID]);
+  const degraded = buildSpeechLines(view, buildEventTimes(view), {
+    ...initialStreamState,
+    phase: 'degraded',
+    seat: 2,
+    lastId: 8,
+    fallbackText: speech.payload.text,
+  });
+  expect(degraded.filter((line) => line.degraded).map((line) => line.id)).toEqual([7]);
 });

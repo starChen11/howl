@@ -61,10 +61,77 @@ export async function installSpeech(page: Page, startAuto: boolean) {
   }, startAuto);
 }
 
+export interface MockSpeechControl {
+  emitInterim(text: string): void;
+  emitFinal(text: string): void;
+  emitError(error: string): void;
+}
+
+export async function installRecognition(page: Page) {
+  await page.addInitScript(() => {
+    type RecognitionLike = {
+      lang: string;
+      interimResults: boolean;
+      continuous: boolean;
+      onresult: ((event: unknown) => void) | null;
+      onerror: ((event: { error: string }) => void) | null;
+      onend: (() => void) | null;
+      start(): void;
+      stop(): void;
+      abort(): void;
+    };
+    const instances: RecognitionLike[] = [];
+    class FakeSpeechRecognition implements RecognitionLike {
+      lang = '';
+      interimResults = false;
+      continuous = false;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror: ((event: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        instances.push(this);
+      }
+      stop() {
+        this.onend?.();
+      }
+      abort() {
+        this.onend?.();
+      }
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: unknown;
+      __howlMockSpeech?: MockSpeechControl;
+    };
+    w.SpeechRecognition = FakeSpeechRecognition;
+    w.__howlMockSpeech = {
+      emitInterim(text: string) {
+        instances.at(-1)?.onresult?.({
+          resultIndex: 0,
+          results: [{ isFinal: false, 0: { transcript: text } }],
+        });
+      },
+      emitFinal(text: string) {
+        const active = instances.at(-1);
+        active?.onresult?.({
+          resultIndex: 0,
+          results: [{ isFinal: true, 0: { transcript: text } }],
+        });
+        active?.onend?.();
+      },
+      emitError(error: string) {
+        const active = instances.at(-1);
+        active?.onerror?.({ error });
+        active?.onend?.();
+      },
+    };
+  });
+}
+
 export async function openLongSpeech(
   page: Page,
   role: 'wolf' | 'villager',
   next: 'self' | 'thinking' = 'self',
+  marked = false,
 ) {
   await installSpeech(page, false);
   await page.setViewportSize({ width: 360, height: 720 });
@@ -76,14 +143,25 @@ export async function openLongSpeech(
     visibleTo: 'public',
     payload: { seat, text },
   });
+  const previous = marked
+    ? '我先过。'
+    : '我先说我的判断。昨天 8 号出局，我想听听 1 号接下来怎么说。';
   const events = [
+    speech(2, next === 'self' ? 5 : 2, previous),
+    ...(marked
+      ? [
+          {
+            gameId: 'long-speech',
+            seq: 3,
+            ts: 3,
+            visibleTo: 'public',
+            type: 'DEGRADED',
+            payload: { seat: 2, fallbackText: previous, phase: 'DAY_SPEECH', reason: 'timeout' },
+          },
+        ]
+      : []),
     speech(
-      2,
-      next === 'self' ? 5 : 2,
-      '我先说我的判断。昨天 8 号出局，我想听听 1 号接下来怎么说。',
-    ),
-    speech(
-      3,
+      marked ? 4 : 3,
       next === 'self' ? 4 : 3,
       '我观察到前后两轮站边有很明显的变化，想请一号重新解释一下昨天那一票是怎么想的。'.repeat(6),
     ),
@@ -93,7 +171,7 @@ export async function openLongSpeech(
     if (!route.request().url().endsWith('/long-speech')) return route.fulfill({ status: 204 });
     return route.fulfill({
       json: {
-        version: ready ? 3 : 1,
+        version: ready ? 1 + events.length : 1,
         seed: 13,
         ai: { mode: 'scripted', model: null },
         timer: { phase: 'DAY_SPEECH', totalSeconds: 120, remainingSeconds: 89 },
@@ -136,9 +214,7 @@ export async function openLongSpeech(
   const stage = page.getByRole('region', { name: '当前发言' });
   await stage.getByRole('button', { name: '下一条' }).click();
   await expect(stage).toContainText('我观察到前后两轮');
-  await expect(page.locator('.feed__text')).toHaveText([
-    '我先说我的判断。昨天 8 号出局，我想听听 1 号接下来怎么说。',
-  ]);
+  await expect(page.locator('.feed__text')).toHaveText([previous]);
   await page.evaluate(() => document.fonts.ready);
   if (role === 'wolf')
     await expect(page.getByRole('button', { name: /自曝身份/ })).toBeInViewport({ ratio: 1 });

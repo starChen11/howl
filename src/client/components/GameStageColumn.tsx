@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 import type { ProjectedContext } from '@shared/project';
 
 import type { ApiClient, GameViewResponse } from '../api';
@@ -56,9 +58,13 @@ export function GameStageColumn({
   // 播完/跳过后平滑入 Log；静音模式下由 SpeechFeed 直接呈现流式正文。
   const { enabled: voiceOn, current: voiceCurrent, historyBefore } = voice;
   const stageHasLiveStream = voiceOn && voiceCurrent === null && liveStream !== null;
+  const column = useRef<HTMLDivElement>(null);
+  // 同一句只显示一处。主动查阅已公开、排队中的原话，不改变播报位置。
   const visibleLines =
     historyBefore !== undefined
-      ? lines.filter((line) => line.id < historyBefore)
+      ? lines.filter(
+          (line) => line.id < historyBefore || (line.id === jump?.seq && line.id > historyBefore),
+        )
       : stageHasLiveStream
         ? lines.filter((line) => line.id !== LIVE_STREAM_LINE_ID)
         : lines;
@@ -70,13 +76,29 @@ export function GameStageColumn({
   const selfExposedSeat =
     lastExpose === undefined ? null : ((lastExpose.payload as { seat?: number }).seat ?? null);
 
+  useEffect(() => {
+    if (!jump) return;
+    // 等菜单交还焦点。后续轮询和队列推进都不能再次把读者拉回来。
+    queueMicrotask(() => {
+      const stage = column.current?.querySelector<HTMLElement>(
+        '.galgame-stage[aria-current="true"]',
+      );
+      if (!stage || stage.closest('[inert]') || document.querySelector('[data-dialog-layer]'))
+        return;
+      const text = stage.querySelector<HTMLElement>('.voice-stage__text');
+      if (text) text.scrollTop = 0;
+      stage.querySelector<HTMLButtonElement>('.galgame-stage__surface')?.focus();
+    });
+  }, [jump]);
+
   return (
-    <div className="app__stage-col">
+    <div className="app__stage-col" ref={column}>
       {voiceOn ? (
         <VoiceStage
           gameId={gameId}
           api={api}
           announcements={voice.announcements}
+          highlightSeq={jump?.seq ?? null}
           phase={display.phase}
           phaseHint={phaseHintOf(display, board)}
           autoAdvance={autoAdvance}

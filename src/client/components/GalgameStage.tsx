@@ -68,6 +68,7 @@ export interface LiveStreamLine {
  */
 export function GalgameStage({
   current,
+  highlighted = false,
   queueLength,
   preparing,
   audioBlocked,
@@ -85,6 +86,7 @@ export function GalgameStage({
   onAutoAdvanceToggle,
 }: {
   current: Announcement | null;
+  highlighted?: boolean;
   queueLength: number;
   preparing: boolean;
   audioBlocked: boolean;
@@ -238,11 +240,26 @@ export function GalgameStage({
   return (
     <section
       key="playback"
-      ref={followStageFocus}
       className="galgame-stage voice-stage"
       role="region"
       aria-label="当前发言"
       data-char={profile.id}
+      data-seq={current.seq}
+      aria-current={highlighted || undefined}
+      ref={followStageFocus}
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          event.defaultPrevented ||
+          document.querySelector('[data-dialog-layer]')
+        )
+          return;
+        event.stopPropagation();
+        // 选字时将 Esc 的默认行为留给输入法。
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        if (!event.repeat) onAdvance();
+      }}
     >
       <button
         type="button"
@@ -262,18 +279,12 @@ export function GalgameStage({
         aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End"
         onKeyDown={(event) => {
           readSpeech(event);
-          if (audioBlocked) {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              onResumeBlocked();
-            }
-            return;
-          }
-          if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            onAdvance();
-          }
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (audioBlocked) onResumeBlocked();
+          else onAdvance();
         }}
       >
         <span className="galgame-stage__portrait-slot" key={current.seat}>

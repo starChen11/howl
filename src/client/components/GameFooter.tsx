@@ -347,7 +347,7 @@ function watchActionArea(area: HTMLElement | null) {
     if (
       !(target instanceof HTMLElement) ||
       !area.contains(target) ||
-      !target.matches('button, textarea, input')
+      !target.matches('button, textarea, input, .voice-input__preview')
     )
       return;
     const rect = target.getBoundingClientRect();

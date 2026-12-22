@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { reachable, readableLine } from './readable-history';
 
 export async function openChannels(
   page: Page,
@@ -111,4 +112,37 @@ export async function openChannels(
     view.pending = 'speak';
   }
   return { list, top, chat, publicTab, latest, addSpeech, finishSpeaking };
+}
+
+/** 静音看首条长发言。新消息和输入框同时出现也别把正在读的话挤走。 */
+export async function checkDesktopArrival(page: Page) {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined }),
+  );
+  const { list, top, chat, publicTab, latest, finishSpeaking } = await openChannels(
+    page,
+    'arriving',
+  );
+  await expect(page.locator('.feed__text')).toHaveCount(5);
+  await expect(page.locator('#speech')).toHaveCount(0);
+  await list.press('Home');
+  await expect.poll(top).toBe(0);
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  const offsets = () =>
+    page.evaluate(() => [scrollY, document.querySelector('.app__stage-col')?.scrollTop]);
+  const before = await offsets();
+  finishSpeaking();
+  await expect(page.locator('#speech')).toBeVisible();
+  await expect(latest).toContainText('2 条');
+  await reachable(latest);
+  await reachable(list);
+  await reachable(publicTab);
+  await reachable(chat);
+  expect(await top()).toBe(0);
+  expect(await offsets()).toEqual(before);
+  expect(await readableLine(page, 'first'), '1024×600 输入框出现后仍能看到首条长话').toBe(true);
+  await latest.click();
+  await expect(latest).toHaveCount(0);
+  await expect.poll(() => readableLine(page, 'last')).toBe(true);
 }
