@@ -1,6 +1,7 @@
 /* 输入区和新增提醒一起出现时，不能让阶段提示把整行记录和焦点推出可视区。 */
-@container table-area (max-height: 210px) {
-  @media (min-width: 540px) and (max-width: 1023px) {
+/* 540px 横屏扣除两侧各 8px。更矮时，窄屏也将菜单与讨论并排。 */
+@container table-area (max-height: 165px) or ((min-width: 524px) and (max-height: 210px)) {
+  @media (width < 1024px) {
     .app__main--identity .feed:not(.feed--collapsed) {
       min-height: min(100cqh, 144px);
       padding-block: 4px;
@@ -75,6 +76,7 @@
 
 .feed__list {
   container: history / size;
+  overflow-anchor: none;
 }
 /* 按列表本身的可用空间分行，即使同时有竞选和降级标记，也给正文留出一列。 */
 @container history (max-height: 6rem) and (max-width: 36rem) {
@@ -112,5 +114,87 @@
   .feed__text {
     grid-area: 1 / 4 / 3 / 5;
     align-self: center;
+  }
+}
+
+/* 单列窄窗口放不下并排的同步文案。下方保留两行提示和一条完整记录。 */
+@media (width < 540px) and (max-height: 620px) {
+  .app {
+    grid-template-rows: auto minmax(124px, 1fr) auto;
+  }
+}
+@container table-area (max-height: 165px) {
+  @media (width < 540px) {
+    .app__main .app__side,
+    .app__main .app__stage-col {
+      --menu-width: 5.5rem;
+    }
+    .app__menu-btn {
+      padding-inline: 2px;
+      font-size: 0.8rem;
+    }
+    .app__stage-col > .feed {
+      padding-inline: 4px;
+    }
+    .feed__tabs .feed__tab,
+    .feed .feed__toggle,
+    .feed__tabs .feed__tag {
+      padding-inline: 2px;
+    }
+  }
+  /* 切频道和新增提醒都在时，四个入口各自至多占两行。 */
+  @media (width < 480px) {
+    .feed__tabs {
+      flex-wrap: nowrap;
+    }
+    .feed .feed__tab {
+      padding: 1px 2px;
+      line-height: 1.15;
+    }
+    .feed .feed__tag--wolf {
+      display: block;
+      width: max-content;
+      margin: auto;
+      line-height: 1.15;
+    }
+    .feed:not(.feed--collapsed) .feed__toggle {
+      max-width: 2.15rem;
+      line-height: 1.15;
+    }
+    .feed .feed__new {
+      max-width: 4.4rem;
+      line-height: 1.15;
+      padding: 1px 2px;
+      text-wrap: balance;
+    }
+    .feed .feed__thinking {
+      line-height: 1.16;
+      padding: 0 3px;
+    }
+  }
+}
+
+/* 极矮的单列窗口，把栏间距留给底部按钮和键盘焦点。 */
+@media (width < 540px) and (max-height: 360px) {
+  .app {
+    padding-block: 2px;
+    gap: 2px;
+  }
+  .app__top {
+    gap: 2px;
+  }
+  .status {
+    padding-block: 1px;
+  }
+  .app__footer :is(button, textarea) {
+    scroll-margin-block: 5px;
+  }
+}
+
+/* 减少动态效果时，换行和字号直接生效，避免中间帧再改变正文高度。 */
+@media (prefers-reduced-motion: reduce) {
+  .feed__list,
+  .feed__list * {
+    transition-property: none;
   }
 }

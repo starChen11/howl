@@ -103,9 +103,12 @@ export async function openChannels(
   const chat = page.getByRole('tab', { name: /狼队讨论/ });
   const publicTab = page.getByRole('tab', { name: '公开发言' });
   const latest = page.getByRole('button', { name: /有新发言/ });
+  function addSpeech() {
+    publicEvents.push(...arriving.splice(0, 1));
+  }
   function finishSpeaking() {
     publicEvents.push(...arriving);
     view.pending = 'speak';
   }
-  return { list, top, chat, publicTab, latest, finishSpeaking };
+  return { list, top, chat, publicTab, latest, addSpeech, finishSpeaking };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { readingPosition, restoreReading, type FeedPosition } from '../feed-position';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
@@ -63,14 +64,14 @@ export function SpeechFeed({
   const effectiveTab = tab === 'wolf' && wolfLines.length === 0 ? 'public' : tab;
   const shown = effectiveTab === 'wolf' ? wolfLines : lines;
   // 两个频道分别记位置和已读条数。位置为 null 时跟随末行。
-  const positions = useRef<Record<Tab, number | null>>({ public: null, wolf: null });
+  const positions = useRef<Record<Tab, FeedPosition | null>>({ public: null, wolf: null });
   const [readThrough, setReadThrough] = useState<Record<Tab, number | null>>({
     public: null,
     wolf: null,
   });
   const pendingJump = useRef<number | null>(null);
   const containerRef = useRef<HTMLOListElement>(null);
-  const listHeight = useRef<number | null>(null);
+  const layout = useRef<{ width: number; height: number; top: number } | null>(null);
   const read = readThrough[effectiveTab];
   const newCount = read === null ? 0 : Math.max(0, shown.length - read);
   const tail = shown.at(-1);
@@ -86,18 +87,23 @@ export function SpeechFeed({
   useLayoutEffect(() => {
     const list = containerRef.current;
     if (!list) return;
-    const top = positions.current[effectiveTab];
-    if (top !== null) list.scrollTop = top;
-    if (typeof ResizeObserver === 'undefined') return;
-    // 手机地址栏和二次确认会改变可读高度，只有正在跟随的人需要继续看末行。
-    listHeight.current = list.clientHeight;
+    // 同一批记录轮询重绘时不调整位置。真正换行、换频道或恢复展开才重新找字。
+    const restore = () => {
+      restoreReading(list, positions.current[effectiveTab]);
+      layout.current = { width: list.clientWidth, height: list.clientHeight, top: list.scrollTop };
+    };
+    restore();
+    if (typeof ResizeObserver === 'undefined') {
+      layout.current = null;
+      return;
+    }
     const resize = new ResizeObserver(() => {
-      listHeight.current = list.clientHeight;
-      if (positions.current[effectiveTab] === null) list.scrollTop = list.scrollHeight;
+      const size = layout.current;
+      if (size?.width !== list.clientWidth || size.height !== list.clientHeight) restore();
     });
     resize.observe(list);
     return () => resize.disconnect();
-  }, [collapsed, effectiveTab]);
+  }, [tail?.id, tail?.text, shown.length, collapsed, effectiveTab]);
 
   useLayoutEffect(() => {
     const list = containerRef.current;
@@ -105,17 +111,11 @@ export function SpeechFeed({
     const target = list.querySelector<HTMLElement>(`[data-seq="${pendingJump.current}"]`);
     if (!target) return;
     pendingJump.current = null;
-    positions.current.public = list.scrollTop;
+    positions.current.public = readingPosition(list);
     setReadThrough((current) => ({ ...current, public: shown.length }));
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     target.scrollIntoView?.({ block: 'center', behavior: reduce ? 'instant' : 'smooth' });
   }, [shown, collapsed, effectiveTab, jump]);
-
-  useLayoutEffect(() => {
-    // 轮询产生新数组，只有末条真正变化时才跟随，避免抢先于滚动事件复位。
-    const list = containerRef.current;
-    if (list && positions.current[effectiveTab] === null) list.scrollTop = list.scrollHeight;
-  }, [tail?.id, tail?.text, shown.length, collapsed, effectiveTab]);
 
   // 仅响应主动阅读。横屏收起会缩短主区，重开时还要把列表带回视野。
   // 事件更新和自动切换频道都不能改动外层滚动或抢走输入焦点。
@@ -153,16 +153,21 @@ export function SpeechFeed({
   }
 
   function remember(list: HTMLOListElement) {
-    // 收起确认时，浏览器可能先发出裁切导致的 scroll，下一帧才报告新高度。
-    if (
-      positions.current[effectiveTab] === null &&
-      listHeight.current !== null &&
-      listHeight.current !== list.clientHeight
-    )
-      return;
-    const atStart = list.scrollTop === 0 && positions.current[effectiveTab] === 0;
+    // 浏览器有时先发出布局裁切导致的 scroll，下一帧才报告新尺寸。
+    // 恢复原字引起的滚动也不代表玩家主动回到末行。
+    const size = layout.current;
+    if (size) {
+      if (
+        size.width !== list.clientWidth ||
+        size.height !== list.clientHeight ||
+        size.top === list.scrollTop
+      )
+        return;
+      size.top = list.scrollTop;
+    }
+    const atStart = list.scrollTop === 0 && positions.current[effectiveTab]?.top === 0;
     const bottom = !atStart && list.scrollHeight - list.scrollTop - list.clientHeight < 2;
-    positions.current[effectiveTab] = bottom ? null : list.scrollTop;
+    positions.current[effectiveTab] = bottom ? null : readingPosition(list);
     // 暂时移上舞台的尾行回来时不重复计数。
     setReadThrough((current) => {
       const count = bottom ? null : (current[effectiveTab] ?? shown.length);
@@ -255,7 +260,7 @@ export function SpeechFeed({
               // 只差一像素就能显示整段时，仍须记住用户主动回到开头的选择。
               const list = event.currentTarget;
               const first = event.key === 'Home';
-              positions.current[effectiveTab] = first ? 0 : null;
+              positions.current[effectiveTab] = first ? { top: 0 } : null;
               list.scrollTop = first ? 0 : list.scrollHeight;
               setReadThrough((current) => ({
                 ...current,

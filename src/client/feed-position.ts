@@ -1,0 +1,74 @@
+/** 每个频道分别记住正在读的原话。没有可量的正文时仍能恢复列表的像素位置。 */
+export interface FeedPosition {
+  top: number;
+  mark?: { seq: number; index: number; y: number };
+}
+
+// 记录按时间垂直排列。先定位视口内第一条，再只在可见的记录里找字。
+function firstVisible(list: HTMLElement, top: number) {
+  let lo = 0;
+  let hi = list.children.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const row = list.children[mid];
+    if (row && row.getBoundingClientRect().bottom <= top) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function letter(range: Range, text: Text, index: number) {
+  range.setStart(text, index);
+  range.setEnd(text, index + 1);
+  return range.getBoundingClientRect();
+}
+
+export function readingPosition(list: HTMLElement): FeedPosition {
+  const top = list.scrollTop;
+  if (top <= 0 || !list.clientHeight) return { top };
+  const bounds = list.getBoundingClientRect();
+  const range = document.createRange();
+  if (!range.getBoundingClientRect) return { top };
+  for (let i = firstVisible(list, bounds.top); i < list.children.length; i++) {
+    const row = list.children[i];
+    if (!row || row.getBoundingClientRect().top >= bounds.bottom) break;
+    const text = row.querySelector('.feed__text')?.firstChild;
+    if (!(text instanceof Text)) continue;
+    // 单条长话也只需对分换行位置。允许浏览器取整带来的 1px 误差。
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (letter(range, text, mid).top < bounds.top - 1) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let index = lo; index < text.length; index++) {
+      const rect = letter(range, text, index);
+      if (rect.bottom > bounds.bottom + 1) break;
+      if (!rect.width || !rect.height) continue;
+      const seq = Number(row.getAttribute('data-seq'));
+      return { top, mark: { seq, index, y: rect.top - bounds.top } };
+    }
+  }
+  return { top };
+}
+
+export function restoreReading(list: HTMLElement, position: FeedPosition | null) {
+  if (!position) {
+    list.scrollTop = list.scrollHeight;
+    return;
+  }
+  const { mark, top } = position;
+  if (mark) {
+    const text = list.querySelector(`[data-seq="${mark.seq}"] .feed__text`)?.firstChild;
+    if (text instanceof Text && mark.index < text.length) {
+      const rect = letter(document.createRange(), text, mark.index);
+      if (rect.height && list.clientHeight) {
+        const y = Math.max(0, Math.min(mark.y, list.clientHeight - rect.height));
+        list.scrollTop += rect.top - list.getBoundingClientRect().top - y;
+        return;
+      }
+    }
+  }
+  list.scrollTop = top;
+}

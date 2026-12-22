@@ -44,7 +44,6 @@ async function goToEdge(page: Page, list: Locator, edge: 'first' | 'last') {
       ),
     )
     .toBeLessThanOrEqual(1);
-  await paint(page);
 }
 
 export async function readChannelsByKey({ page }: { page: Page }) {
@@ -60,6 +59,7 @@ export async function readChannelsByKey({ page }: { page: Page }) {
     const toggle = page.locator('.feed__toggle');
     for (const edge of ['last', 'first'] as const) {
       await goToEdge(page, list, edge);
+      await paint(page);
       await tabTo(page, toggle, 'Shift+Tab');
       await page.keyboard.press(key);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -131,10 +131,13 @@ export async function readSyncByKey({ page }: { page: Page }) {
     for (const [width, height] of [
       [640, 360],
       [540, 320],
+      [539, 360],
+      [512, 320],
       [568, 320],
     ] as const) {
       await page.setViewportSize({ width, height });
       await readBoth();
+      await reachable(page.locator('.app__menu-btn'));
       const toggle = page.locator('.feed__toggle');
       await tabTo(page, toggle, 'Shift+Tab');
       await page.keyboard.press('Enter');
@@ -151,12 +154,32 @@ export async function readSyncByKey({ page }: { page: Page }) {
       }
       await checkChoice();
     }
+    // 最矮的单列窗口，讨论和底部提交按钮都能用键盘访问。
+    await page.setViewportSize({ width: 360, height: 320 });
+    await readBoth();
+    const submit = page.getByRole('button', {
+      name: mode === 'speech' ? '发言' : '确认投给 2 号',
+      exact: true,
+    });
+    await tabTo(page, submit);
+    await paint(page);
+    await reachable(submit);
+    await checkChoice();
+    await page.setViewportSize({ width: 568, height: 320 });
     const id = page.locator('.status__id-btn');
     await tabTo(page, id, 'Shift+Tab');
     await page.keyboard.press('Enter');
     await tabTo(page, list);
-    if (mode === 'vote') await page.setViewportSize({ width: 360, height: 640 });
-    await readBoth();
+    const sizes: [number, number][] = [
+      [539, 360],
+      [512, 320],
+      [568, 320],
+    ];
+    if (mode === 'vote') sizes.push([360, 640]);
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await readBoth();
+    }
     await expect(id).toHaveAttribute('aria-expanded', 'true');
     await checkChoice();
     if (mode === 'vote') {
@@ -212,6 +235,7 @@ export async function readNewByKey({ page }: { page: Page }) {
   await expect(page.locator('.feed__text')).toHaveCount(5);
   await list.focus();
   await goToEdge(page, list, 'first');
+  await paint(page);
   // 朗读不可用时，同批事件不能先挂上提示、撤回播报、再重建提示。
   const arrivals = await page.locator('.feed__head').evaluateHandle((header) => {
     const state = { shown: 0 };
