@@ -475,3 +475,48 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有 153 项浏览器项目、文件、名称与相对顺序全部保留。新增跳转场景在三种引擎各一次，合计用例时间约 8.3 秒。覆盖浏览器模拟尺寸与偏好，未实测实体手机、Safari、系统读屏或真人听感。未调用付费模型和生产云语音。
+
+### CR-030 · 查原话时播报换句，第七轮返工（2026-12-22，Windows）
+
+基线 `933555f`，前置 012、016、025、026 均已评审。沿用已批准的公开记录、动效与播放交接范围（AC-2、8、9）。本轮处理 C-409，保留 C-407 的两处焦点修复。C-408 音频回退提示仍随 035 验证。未改时限、队列、可见范围、服务端或游戏动作。
+
+#### 复现与修复
+
+- 基线隔离副本复用种子 13 的引擎和玩家投影，从记录末尾查找发言 35。用列表初次向上滚动触发浏览器夹具完成 6 号的朗读。Chromium 的 360×720、360×568、568×320 和 1366×768 都看不到高亮首字。以 360×720 为例，列表纵坐标 542 至 646，首字在 118 至 138。等滚完再换人、减少动态效果、主动按 End 三组对照均通过。
+- 播完的记录插入历史时，原来会把滚动半途的字当成目标还原。现在只在平滑查找尚未完成时记住目标，在列表变化或浏览器提前结束滚动时核对位置。只修正目标仍在可视区之外的情况。按键、指针或滚轮交还读者控制，减少动态效果时直接保存落点。
+- 横屏另有一处。568×320 下舞台切换使主区短暂收缩，WebKit 的主区内容高度从 333 到 160 再回 333，列表本身已到开头，首字却在屏幕外的 369 至 389。现在只在读者主动请求或列表仍有焦点时保持正文可见，不接管其他控件的焦点。
+- 同一局在三种引擎验证两次换人。360×720 查 35 时 38 入列、39 上台，再追加 8 号并转为 568×320，查 35 时 39 入列、40 上台。核对队列、已读列表、正文首字和焦点。第三次定位中按 End，40 入列后留在末尾。动作用浏览器真实滚动触发，不等待固定时长。保留普通关窗、原先五种入口组合和零动作请求断言。
+
+#### 反向验证
+
+- 未加正式用例前的临时探针在 Chromium 先得 4 失败、3 对照通过。首次扩到另两引擎时文件名没有命中配置，不计为实跑。修正名称后，试验版暴露 WebKit 提前结束滚动和矮横屏主区重排，合并修复后全部 21 项通过（51.5 秒）。Chromium 360×720 首字回到 587 至 607，WebKit 568×320 首字回到 196 至 216，均能点中。
+- 候选树 `3760079` 中 `pnpm test:e2e tests/e2e/browsers.spec.ts --grep '翻到末尾后查' --project chromium --project webkit` 前后各 2 项通过。仅撤去目标保持，Chromium 在「换人后原话仍可读」失败。仅撤去记录变化时的外层可见性检查，WebKit 在「横屏换人后原话仍可读」失败。原文件 SHA-256 前缀 `81C84E21`，两次分别改为 `19F30244`、`4DD3ACE1` 后还原一致。正式文件与副本逐一比对，已回收该副本。
+
+#### FILES CHANGED
+
+- `src/client/components/SpeechFeed.tsx` 保持定位和当前阅读区域，尊重用户后续操作。
+- `tests/e2e/record-jumps.ts` 复用现有三引擎入口，增加连续换人、矮横屏和主动翻页。
+- `TEST-STRATEGY.md`、`RFCS.md` 和本节同步验证计划及结果，保留独立评审者写入的 `reviews/REVIEW-RFC-032.md` 第七轮原文。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  170 passed (170)
+      Tests  1642 passed (1642)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 206ms
+✓ built in 74ms
+pnpm test:perf   3 passed (3.8s)
+pnpm test:e2e   156 passed (9.6m)
+node scripts/verify-skills.mjs   OK，21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有 156 项浏览器项目、文件、名称与相对顺序全部保留。扩充已有定位场景，三种浏览器的用例本身合计约 10.1 秒。覆盖浏览器模拟尺寸与偏好，未实测实体手机、Safari、系统读屏或真人听感。未调用付费模型和生产云语音。

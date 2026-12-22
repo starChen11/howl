@@ -115,7 +115,7 @@ async function openJumpGame(page: Page) {
     seed: 13,
     ai: { mode: 'scripted' },
   });
-  const advance = (seats: readonly (3 | 4 | 5 | 6 | 7)[]) => {
+  const advance = (seats: readonly (3 | 4 | 5 | 6 | 7 | 8)[]) => {
     for (const seat of seats) {
       const next = step(state, {
         type: 'SPEECH',
@@ -151,12 +151,18 @@ async function openJumpGame(page: Page) {
   frame = advance([6, 7]);
   const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('6号');
-  return { actions, stage };
+  return {
+    actions,
+    stage,
+    queueLast: () => {
+      frame = advance([8]);
+    },
+  };
 }
 
 /** 按钮打开时还焦会拉回主栏。记录内用 Esc 打开时还焦会打断列表自身的平滑滚动。 */
 export async function findEarlierWords({ page }: { page: Page }) {
-  const { stage, actions } = await openJumpGame(page);
+  const { stage, actions, queueLast } = await openJumpGame(page);
   const list = page.locator('.feed__list');
   const menu = page.getByRole('button', { name: '菜单（ESC）' });
   const goal = list.locator('.feed__line--highlight .feed__text');
@@ -219,5 +225,53 @@ export async function findEarlierWords({ page }: { page: Page }) {
   await page.keyboard.press('Escape');
   await expect(list).toBeFocused();
   expect(await visible()).toBe(true);
+  // 平滑滚动还在前往原话，当前语音恰好播完，上一句进入历史。用真实滚动事件对齐，不猜毫秒数。
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const locateDuringPlayback = async (finish: boolean) => {
+    await list.press('End');
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: '公开事件' }).click();
+    await list.evaluate((el, change) => {
+      const start = el.scrollTop;
+      delete el.dataset.reading;
+      const advance = () => {
+        if (!el.querySelector('.feed__line--highlight') || el.scrollTop >= start) return;
+        el.removeEventListener('scroll', advance);
+        el.dataset.reading = 'started';
+        if (change) Reflect.get(window, '__finishVoice')();
+      };
+      el.addEventListener('scroll', advance);
+    }, finish);
+    await page.getByRole('button', { name: /2 号放弃遗言/ }).click();
+    await expect(list).toHaveAttribute('data-reading', 'started');
+  };
+  await locateDuringPlayback(true);
+  await expect(stage).toHaveAttribute('data-seq', '39');
+  await expect(stage).toContainText('还有 0 条');
+  await expect(list.locator('[data-seq="38"]')).toHaveCount(1);
+  await expect.poll(visible, { message: '换人后原话仍可读' }).toBe(true);
+  await expect(list).toBeFocused();
+  await expect(list.locator('.feed__line--highlight')).toHaveAttribute('data-seq', '35');
+  // 矮横屏换句时，舞台会先收起再长高。列表自身回到顶端时仍应能读到原话。
+  queueLast();
+  await expect(stage).toContainText('还有 1 条');
+  await page.setViewportSize({ width: 568, height: 320 });
+  await locateDuringPlayback(true);
+  await expect(stage).toHaveAttribute('data-seq', '40');
+  await expect(stage).toContainText('还有 0 条');
+  await expect(list.locator('[data-seq="39"]')).toHaveCount(1);
+  await expect(list).toBeFocused();
+  await expect.poll(visible, { message: '横屏换人后原话仍可读' }).toBe(true);
+  // 主动按 End 回到末尾后，下一次更新不应把人拖回刚才的高亮。
+  await locateDuringPlayback(false);
+  await list.press('End');
+  await page.evaluate(() => Reflect.get(window, '__finishVoice')());
+  await expect(stage).toHaveCount(0);
+  await expect(list.locator('[data-seq="40"]')).toHaveCount(1);
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeLessThan(2);
+  expect(await visible()).toBe(false);
   expect(actions).toEqual([]);
 }
