@@ -1,0 +1,227 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { checkKeyboardFocus, tabTo } from './action-keys';
+import { openChannels } from './channel-history';
+import { activeSpeech, paint } from './mobile-reading';
+import { reachable, readableLine } from './readable-history';
+
+/** 不借助定位器重滚主栏。检查焦点轮廓、实际命中位置和当前正文。 */
+async function focusedLine(page: Page, target: Locator, edge: 'first' | 'last' | 'any') {
+  await paint(page);
+  await checkKeyboardFocus(target);
+  await reachable(target);
+  const clipped = await target.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    let past = Math.max(-box.top, box.bottom - innerHeight, -box.left, box.right - innerWidth);
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const rect = p.getBoundingClientRect();
+      if (getComputedStyle(p).overflowY !== 'visible') {
+        const top = rect.top + p.clientTop;
+        past = Math.max(past, top - box.top, box.bottom - top - p.clientHeight);
+      }
+      if (getComputedStyle(p).overflowX !== 'visible') {
+        const left = rect.left + p.clientLeft;
+        past = Math.max(past, left - box.left, box.right - left - p.clientWidth);
+      }
+    }
+    return past + ring;
+  });
+  expect(clipped, '焦点轮廓不能被主栏裁掉').toBeLessThanOrEqual(1);
+  expect(await readableLine(page, edge), '焦点操作后能直接读原话 ' + edge).toBe(true);
+  expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+}
+
+async function goToEdge(page: Page, list: Locator, edge: 'first' | 'last') {
+  await expect(list).toBeFocused();
+  await page.keyboard.press(edge === 'last' ? 'End' : 'Home');
+  await expect
+    .poll(() =>
+      list.evaluate(
+        (el, end) =>
+          end ? Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) : el.scrollTop,
+        edge === 'last',
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  await paint(page);
+}
+
+export async function readChannelsByKey({ page }: { page: Page }) {
+  for (const mode of ['speech', 'vote'] as const) {
+    const speech = mode === 'speech';
+    const key = speech ? 'Enter' : 'Space';
+    await page.setViewportSize(speech ? { width: 720, height: 360 } : { width: 568, height: 320 });
+    const { list, chat, publicTab } = await openChannels(page, mode);
+    const start = speech ? page.locator('#speech') : page.getByRole('button', { name: '投 2 号' });
+    if (speech) await start.fill('我再看一眼前面的发言。');
+    await start.focus();
+    await tabTo(page, list, 'Shift+Tab');
+    const toggle = page.locator('.feed__toggle');
+    for (const edge of ['last', 'first'] as const) {
+      await goToEdge(page, list, edge);
+      await tabTo(page, toggle, 'Shift+Tab');
+      await page.keyboard.press(key);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await page.keyboard.press(key);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await focusedLine(page, toggle, edge);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press(key);
+      await focusedLine(page, publicTab, edge);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press(key);
+      await expect(chat).toHaveAttribute('aria-selected', 'true');
+      await focusedLine(page, chat, 'any');
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press(key);
+      await expect(publicTab).toHaveAttribute('aria-selected', 'true');
+      await focusedLine(page, publicTab, edge);
+      await tabTo(page, list);
+      await focusedLine(page, list, edge);
+      await goToEdge(page, list, edge);
+      await focusedLine(page, list, edge);
+    }
+    if (speech) await expect(start).toHaveValue('我再看一眼前面的发言。');
+    else await expect(page.getByRole('button', { name: /^确认投给/ })).toHaveCount(0);
+  }
+}
+
+export async function readNewByKey({ page }: { page: Page }) {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined }),
+  );
+  await page.setViewportSize({ width: 720, height: 360 });
+  const { list, latest, finishSpeaking } = await openChannels(page, 'arriving');
+  await expect(page.locator('.feed__text')).toHaveCount(5);
+  await list.focus();
+  await goToEdge(page, list, 'first');
+  // 朗读不可用时，同批事件不能先挂上提示、撤回播报、再重建提示。
+  const arrivals = await page.locator('.feed__head').evaluateHandle((header) => {
+    const state = { shown: 0 };
+    const observer = new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const node of change.addedNodes) {
+          if (node instanceof Element && node.classList.contains('feed__new')) state.shown++;
+        }
+      }
+    });
+    observer.observe(header, { childList: true });
+    return { state, observer };
+  });
+  finishSpeaking();
+  await expect(latest).toContainText('2 条');
+  await expect(page.locator('#speech')).toBeVisible();
+  await paint(page);
+  const count = await arrivals.evaluate(({ state, observer }) => {
+    observer.disconnect();
+    return state.shown;
+  });
+  expect(count, '同批新发言只显示一次提醒').toBe(1);
+  await expect(list).toBeFocused();
+  await tabTo(page, latest, 'Shift+Tab');
+  await checkKeyboardFocus(latest);
+  await page.keyboard.press('Space');
+  await expect(latest).toHaveCount(0);
+  await focusedLine(page, list, 'last');
+  for (const edge of ['first', 'last'] as const) {
+    await goToEdge(page, list, edge);
+    await focusedLine(page, list, edge);
+  }
+}
+
+async function visibleLetter(words: Locator, last: boolean) {
+  return words.evaluate((el, end) => {
+    const node = el.firstChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+    const range = document.createRange();
+    const i = end ? (node.textContent?.length ?? 0) - 1 : 0;
+    range.setStart(node, i);
+    range.setEnd(node, i + 1);
+    const letter = range.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return (
+      letter.height > 0 &&
+      letter.top >= box.top - 1 &&
+      letter.bottom <= box.bottom + 1 &&
+      [letter.top + 1, letter.bottom - 1].every((y) =>
+        el.contains(document.elementFromPoint(letter.x + letter.width / 2, y)),
+      )
+    );
+  }, last);
+}
+
+async function readWords(page: Page, words: Locator, focus: Locator) {
+  const offset = () => words.evaluate((el) => el.scrollTop);
+  await expect(focus).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect.poll(() => visibleLetter(words, false)).toBe(true);
+  expect(await visibleLetter(words, true)).toBe(false);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(offset).toBeGreaterThan(0);
+  const line = await offset();
+  await page.keyboard.press('PageDown');
+  await expect.poll(offset).toBeGreaterThan(line);
+  await page.keyboard.press('End');
+  await expect.poll(() => visibleLetter(words, true)).toBe(true);
+  const end = await offset();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(offset).toBeLessThan(end);
+  const up = await offset();
+  await page.keyboard.press('PageUp');
+  await expect.poll(offset).toBeLessThan(up);
+  await page.keyboard.press('Home');
+  await expect.poll(() => visibleLetter(words, false)).toBe(true);
+  await expect(focus).toBeFocused();
+  expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+}
+
+export async function readStageByKey({ page }: { page: Page }) {
+  const receipts: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/long-speech/voice') && request.method() === 'POST') {
+      const { status, seq } = request.postDataJSON() as { status: string; seq: number };
+      receipts.push(status + '-' + seq);
+    }
+  });
+  const { stage, emit } = await activeSpeech(page);
+  await expect.poll(() => receipts).toContain('playing-3');
+  const start = receipts.indexOf('playing-3');
+  const words = stage.locator('.galgame-stage__text');
+  const surface = stage.locator('.galgame-stage__surface');
+  for (const [width, height] of [
+    [1024, 600],
+    [720, 360],
+    [360, 720],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await paint(page);
+    await surface.focus();
+    await readWords(page, words, surface);
+    await expect(stage).toContainText('3号');
+    await expect(page.locator('.feed__text')).toHaveCount(1);
+  }
+  expect(receipts.slice(start).every((r) => r === 'playing-3')).toBe(true);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => receipts.slice(start)).toContain('played-0');
+  await expect(surface).toHaveCount(0);
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent('test-stream', {
+        detail: JSON.stringify({
+          type: 'delta',
+          seat: 4,
+          id: 4,
+          text: '我听完了前面的发言，发现其中的两个问题。'.repeat(11),
+        }),
+      }),
+    );
+  });
+  await expect(stage).toContainText('实时发言');
+  await stage.getByRole('button').first().focus();
+  await page.keyboard.press('Shift+Tab');
+  await readWords(page, words, words);
+  await emit('done');
+  await expect(stage).toHaveCount(0);
+  await checkKeyboardFocus(page.locator('.app__menu-btn'));
+}

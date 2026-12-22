@@ -160,7 +160,8 @@ export function SpeechFeed({
       listHeight.current !== list.clientHeight
     )
       return;
-    const bottom = list.scrollHeight - list.scrollTop - list.clientHeight < 2;
+    const atStart = list.scrollTop === 0 && positions.current[effectiveTab] === 0;
+    const bottom = !atStart && list.scrollHeight - list.scrollTop - list.clientHeight < 2;
     positions.current[effectiveTab] = bottom ? null : list.scrollTop;
     // 暂时移上舞台的尾行回来时不重复计数。
     setReadThrough((current) => {
@@ -177,12 +178,17 @@ export function SpeechFeed({
           <button
             type="button"
             className="feed__new"
-            onClick={() => {
+            onClick={(event) => {
               requestRead();
               positions.current[effectiveTab] = null;
               setReadThrough((current) => ({ ...current, [effectiveTab]: null }));
               const container = containerRef.current;
-              if (container !== null) container.scrollTop = container.scrollHeight;
+              if (!container) return;
+              container.scrollTop = container.scrollHeight;
+              // 仅把将被移除的入口上的焦点交给列表。到达新记录本身不抢焦点。
+              if (event.currentTarget === document.activeElement) {
+                container.focus({ preventScroll: true });
+              }
             }}
           >
             有新发言 · {newCount} 条 ↓
@@ -231,6 +237,31 @@ export function SpeechFeed({
             aria-label={effectiveTab === 'wolf' ? '狼队发言记录' : '公开发言记录'}
             aria-live="polite"
             onScroll={(event) => remember(event.currentTarget)}
+            onKeyDown={(event) => {
+              if (
+                (event.key !== 'Home' && event.key !== 'End') ||
+                event.altKey ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229
+              )
+                return;
+              // 列表到边后继续按键也只定位列表，避免滚动传到外层。
+              event.preventDefault();
+              setReadRequest((request) => request + 1);
+              // 只差一像素就能显示整段时，仍须记住用户主动回到开头的选择。
+              const list = event.currentTarget;
+              const first = event.key === 'Home';
+              positions.current[effectiveTab] = first ? 0 : null;
+              list.scrollTop = first ? 0 : list.scrollHeight;
+              setReadThrough((current) => ({
+                ...current,
+                [effectiveTab]: first ? (current[effectiveTab] ?? shown.length) : null,
+              }));
+            }}
           >
             {shown.map((line) => {
               const character =

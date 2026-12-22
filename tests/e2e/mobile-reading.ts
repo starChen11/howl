@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { checkVisibleHistory, openVisibleMenu, reachable, readableLine } from './readable-history';
+import { openChannels } from './channel-history';
 import { openLongSpeech } from './speech-fixture';
 
 export const paint = (page: Page) =>
@@ -178,69 +179,7 @@ export async function readWhileThinking({ page }: { page: Page }) {
 
 export async function switchHistory({ page }: { page: Page }) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const gameId = 'two-channels';
-  const ev = (seq: number, type: string, payload: object) => ({
-    gameId,
-    seq,
-    ts: seq,
-    type,
-    payload,
-    visibleTo: type === 'WOLF_CHAT_POSTED' ? 'wolves' : 'public',
-  });
-  const publicEvents = [
-    ev(5, 'DAY_STARTED', { day: 1, diedLastNight: [9], speechStartSeat: 2 }),
-    ...Array.from({ length: 7 }, (_, k) =>
-      ev(6 + k, 'SPEECH', { seat: k + 2, text: '发言内容 ' + k + '。'.repeat(2) }),
-    ),
-  ];
-  const privateEvents = Array.from({ length: 4 }, (_, k) =>
-    ev(k + 1, 'WOLF_CHAT_POSTED', {
-      seat: k % 2 ? 7 : 8,
-      text: '狼队讨论 ' + k + '。听过第一位的发言以后，再确定最后的选择。',
-      round: 'night-chat',
-    }),
-  );
-  const view = {
-    self: { seat: 1, role: 'wolf', alive: true, personaId: null },
-    phase: 'DAY_SPEECH',
-    day: 1,
-    aliveSeats: [1, 2, 3, 4, 5, 6, 7, 8],
-    deadSeats: [9],
-    sheriffSeat: 6,
-    badge: 'held',
-    pending: 'speak',
-    publicEvents,
-    privateEvents,
-    legalTargets: [],
-    knowledge: {
-      teammates: [7, 8],
-      checks: [],
-      potions: { heal: 'used', poison: 'used' },
-      canShoot: false,
-      knownKillTarget: null,
-    },
-  };
-  await page.route('**/api/games/two-channels**', (r) =>
-    r.request().url().endsWith('/two-channels')
-      ? r.fulfill({
-          json: {
-            view,
-            version: 12,
-            seed: 13,
-            ai: { mode: 'scripted', model: null },
-            timer: { phase: 'DAY_SPEECH', totalSeconds: 120, remainingSeconds: 91 },
-          },
-        })
-      : r.fulfill({ status: 204 }),
-  );
-  await page.goto('/?game=' + gameId);
-  await page.getByRole('button', { name: '知道了' }).click();
-
-  const list = page.locator('.feed__list');
-  const top = () => list.evaluate((el) => el.scrollTop);
-  const chat = page.getByRole('tab', { name: /狼队讨论/ });
-  const publicTab = page.getByRole('tab', { name: '公开发言' });
-  const latest = page.getByRole('button', { name: /有新发言/ });
+  const { list, top, chat, publicTab, latest } = await openChannels(page);
   await expect(page.locator('.feed__text')).toHaveCount(7);
   const identity = page.getByRole('button', { name: /我的身份/ });
   await identity.click();
@@ -309,7 +248,7 @@ export async function switchHistory({ page }: { page: Page }) {
     await expect.poll(() => readableLine(page, 'last')).toBe(true);
   }
 
-  // 横屏写发言时，整个记录框比主区高。重开或切回公开页也要直接看到末行。
+  // 横屏写发言时，重开或切回公开页也要直接看到末行。
   await page.setViewportSize({ width: 568, height: 320 });
   await paint(page);
   await list.press('End');

@@ -54,16 +54,16 @@ export function GameStageColumn({
 }) {
   // AC-7：正在舞台播报（已提交或实时流式）的当前发言不在下方历史记录区重复渲染，
   // 播完/跳过后平滑入 Log；静音模式下由 SpeechFeed 直接呈现流式正文。
-  const { enabled: voiceOn, current: voiceCurrent } = voice;
+  const { enabled: voiceOn, current: voiceCurrent, historyBefore } = voice;
   const stageHasLiveStream = voiceOn && voiceCurrent === null && liveStream !== null;
   const visibleLines =
-    voiceCurrent !== null
-      ? lines.filter((line) => line.id < voiceCurrent.seq)
+    historyBefore !== undefined
+      ? lines.filter((line) => line.id < historyBefore)
       : stageHasLiveStream
         ? lines.filter((line) => line.id !== LIVE_STREAM_LINE_ID)
         : lines;
   const visibleWolfLines =
-    voiceCurrent === null ? wolfLines : wolfLines.filter((line) => line.id < voiceCurrent.seq);
+    historyBefore === undefined ? wolfLines : wolfLines.filter((line) => line.id < historyBefore);
   const lastExpose = [...display.publicEvents]
     .reverse()
     .find((event) => event.type === 'SELF_EXPOSE');

@@ -21,6 +21,12 @@ export function useVoiceHandoff(display: ProjectedContext | null) {
     if (!active) setIdleThrough(through ?? null);
   }, []);
   const latest = announcements.at(-1)?.seq ?? 0;
+  // 首句尚未挂上舞台时，先界定历史的截止位置。避免提醒先出现、被播报撤下再出现。
+  const historyBefore =
+    current?.seq ??
+    (idleThrough !== null && latest > idleThrough
+      ? announcements.find((line) => line.seq > idleThrough)?.seq
+      : undefined);
   const active = enabled && (current !== null || (idleThrough !== null && latest > idleThrough));
   // 狼聊和狼票与播报并行，不能用转入日间选票时的等待去暂停它们的独立时限。
   const parallelWolfAction =
@@ -33,6 +39,7 @@ export function useVoiceHandoff(display: ProjectedContext | null) {
     enabled,
     setEnabled,
     current,
+    historyBefore,
     setCurrent,
     announcements,
     onActiveChange,

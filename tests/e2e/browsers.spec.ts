@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { readIdentityDuringSpeech, readWhileThinking, switchHistory } from './mobile-reading';
+import { readChannelsByKey, readNewByKey, readStageByKey } from './reading-keys';
 import { readDesktopHistory, readLandscapeHistory } from './reading-space';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
 import {
@@ -141,6 +142,9 @@ test('RFC-012 · 矮桌面听长发言时，之前的原话和实时状态同时
 test.describe('RFC-012 · 收起再展开', () => {
   test.use({ hasTouch: true });
   test('手机横屏主动展开记录后直接看到原话和思考提示', readLandscapeHistory);
+  test('横屏发言和投票时键盘展开、换频道能同时看清焦点和首尾行', readChannelsByKey);
+  test('键盘直达新发言后能继续从头翻读', readNewByKey);
+  test('用键盘读完正在播报和逐字生成的长台词，保留推进操作', readStageByKey);
 });
 
 test.describe('RFC-032 · 手机查看身份和讨论', () => {

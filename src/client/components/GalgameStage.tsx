@@ -1,7 +1,55 @@
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+
+import { restoreBoardFocus } from '../board-focus';
 import { expressionForPublicState } from '../characters/expression';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { Announcement } from '../voice';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
+
+/** 本句或整个舞台消失时才处理失焦，保留已经转入对话框和输入区的焦点。 */
+function followStageFocus(stage: HTMLElement | null) {
+  if (!stage) return;
+  return () => {
+    if (!stage.contains(document.activeElement)) return;
+    queueMicrotask(() => {
+      if (document.activeElement !== document.body) return;
+      restoreBoardFocus(
+        document.querySelector(
+          '.galgame-stage__surface, .galgame-stage--streaming .galgame-stage__text, .voice-muted-bar button',
+        ),
+        'menu',
+      );
+    });
+  };
+}
+
+/** WebKit 不会把推进按钮内的滚动正文列为 Tab 停靠点。直接在按钮上读，不嵌套控件。 */
+function readSpeech(event: KeyboardEvent<HTMLElement>) {
+  if (
+    event.defaultPrevented ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)
+  )
+    return;
+  const text =
+    event.currentTarget.querySelector<HTMLElement>('.galgame-stage__text') ?? event.currentTarget;
+  if (text.scrollHeight <= text.clientHeight) return;
+  event.preventDefault();
+  if (event.key === 'Home') text.scrollTop = 0;
+  else if (event.key === 'End') text.scrollTop = text.scrollHeight;
+  else {
+    const line = parseFloat(getComputedStyle(text).lineHeight);
+    const distance = event.key.startsWith('Page') ? Math.max(line, text.clientHeight - line) : line;
+    text.scrollTop += event.key.endsWith('Up') ? -distance : distance;
+  }
+  // 舞台本身可能高于横屏剩下的空间，按键时把正文带到眼前。
+  text.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
 
 /** 实时 SSE 流式台词（AI 正在逐字生成但尚未提交为正式事件，UI-3）。 */
 export interface LiveStreamLine {
@@ -55,6 +103,12 @@ export function GalgameStage({
   onMuteToggle?: () => void;
   onAutoAdvanceToggle?: () => void;
 }) {
+  const words = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    // 逐字到达时保留阅读位置。正式切到下一句，从新句开头读。
+    if (words.current) words.current.scrollTop = 0;
+  }, [current?.seq]);
+
   if (current === null) {
     if (liveStream !== null && liveStream.text.length > 0) {
       const liveProfile = characterForSeat(characters, liveStream.seat);
@@ -64,6 +118,8 @@ export function GalgameStage({
       });
       return (
         <section
+          key="streaming"
+          ref={followStageFocus}
           className="galgame-stage galgame-stage--streaming voice-stage"
           role="region"
           aria-label="当前发言"
@@ -95,7 +151,12 @@ export function GalgameStage({
                   <i />
                 </span>
               </span>
-              <span className="galgame-stage__text voice-stage__text" aria-live="polite">
+              <span
+                className="galgame-stage__text voice-stage__text"
+                aria-live="polite"
+                tabIndex={0}
+                onKeyDown={readSpeech}
+              >
                 {liveStream.text}
                 <span className="galgame-stage__stream-caret" aria-hidden="true">
                   ▍
@@ -176,6 +237,8 @@ export function GalgameStage({
 
   return (
     <section
+      key="playback"
+      ref={followStageFocus}
       className="galgame-stage voice-stage"
       role="region"
       aria-label="当前发言"
@@ -196,7 +259,9 @@ export function GalgameStage({
           }
           onAdvance();
         }}
+        aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End"
         onKeyDown={(event) => {
+          readSpeech(event);
           if (audioBlocked) {
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
@@ -232,7 +297,7 @@ export function GalgameStage({
               <i />
             </span>
           </span>
-          <span className="galgame-stage__text voice-stage__text" aria-live="polite">
+          <span ref={words} className="galgame-stage__text voice-stage__text" aria-live="polite">
             {current.text}
             <span className="galgame-stage__cursor" aria-hidden="true">
               ▾

@@ -316,3 +316,17 @@
     font-size: 0.8rem;
   }
 }
+
+/* 十几行记录只剩一两行空间时，频道、焦点框和当前一行仍能同屏。 */
+@container table-area (max-height: 150px) {
+  .app__main:not(.app__main--identity) .app__stage-col > .feed:not(.feed--collapsed) {
+    min-height: 100cqh;
+    padding-block: 4px;
+  }
+  .feed__text {
+    flex: 1 1 8em;
+  }
+  .feed__line {
+    align-items: flex-start;
+  }
+}
