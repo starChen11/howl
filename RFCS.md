@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.337 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-22
+> 版本 v2.338 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-22
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -50,7 +50,7 @@
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
 | [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
-| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Implemented |
+| [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Reviewed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
@@ -2357,10 +2357,20 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 |---|---|---|
 | C-406 | 阻塞。警长最后发言后归票，两次同为“我先过。”，真实投影有 #63、#65 两次发言。只降级归票时三端都丢 #65，实时及重载误标 #63，只有快照时标记也消失。公开票型 #77 可点却跳不到 #65。两次都成功也丢行。隔开发言时，同文竞选发言也会被实时流错标 | 按 FR-35、46、54，F19、F62、F69，UI-5、UI-7、UI-8 和 012 AC-28 保留每次原话的事件序号，区分同一次发言的流与提交。补同文、异文、间隔、正常和仅前句或仅后句降级的断言。逐行核对刷新、标记与相邻 013 AC-4 票型跳转，不改玩法和三次提示阈值 |
 
+### 8.182 RFC-012 Round 24 独立评审（2026-12-22）
+
+待审 `df43ccb0`。同席同文仍保留各自原话。必跑项通过，C-406 双向复核关闭，012 从 `Implemented` 改为 `Reviewed`。详见[第 24 轮评审](reviews/REVIEW-RFC-012.md#round-24----2026-12-22)。
+
+| 编号 | 发现 | 依据与处理 |
+|---|---|---|
+| C-406 | 已关闭。三端 18 局、54 次实况与刷新核对及 18 次票型定位全部通过。撤回后 7 个客户端断言失败，浏览器应见 3 行只见 2 行，恢复后通过 | 按 012 AC-28、UI-5、UI-8 保留每条原话的序号和对应标记。仅补归票、仅补普通、均正常、两次补位、间隔同文及同文遗言均已核对 |
+| 关联 013 AC-4、032 AC-9 | 仍需在 032 复核。放逐后点“4 号放弃遗言”传入跳过公告 #81，关闭菜单却找不到正文。首夜无发言时按钮也错误启用 | 见 C-135 与 032 工作分支的 C-386。按 012 §6 归入事件面板。保留跳过公告编号，跳转取最近的发言，无发言时禁用。此处不变更 013、032 状态 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v2.338 | RFC-012 第二十四轮独立评审关闭 C-406，置 `Reviewed`。另记录相邻公开事件放弃遗言的定位问题，由 032 复核，见 §8.182。 |
 | 2026-12-22 | v2.337 | RFC-012 修复 C-406。警长同文归票保留原序号，补位对应到原话，票型可定位。置 `Implemented` 待复审。 |
 | 2026-12-22 | v2.336 | RFC-012 第二十三轮独立评审关闭 C-405。同文归票被合并，补位标错且票型跳转失效，登记 C-406，置 `Changes requested`，见 §8.181。 |
 | 2026-12-22 | v2.335 | RFC-012 修复 C-405。短屏叠加补位提醒、警徽、计时或结算时，保留本人草稿和确认目标。置 `Implemented` 待复审。 |
