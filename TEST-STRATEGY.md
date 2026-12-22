@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.86 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.335 · 最后更新 2026-12-22
+> 版本 v1.87 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.337 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -485,7 +485,7 @@ pnpm test:e2e
 | 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后按住 Enter，焦点回到遗言后模拟自动重复，松开前后都无误操作。新按键仍可主动提交。需确认的结果不接受遮罩点击，三引擎用真实坐标对准遮在下面的跳过按钮，验证双击和连续触摸不穿透。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready。用真实投影检查同批猎人开枪、自曝、公布死讯、入夜的先后与再轮询。受控时钟核对 1999、2000 毫秒和连续渲染 | integration + component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/server/visible-results.test.ts`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts` | Must |
 | 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点。补菜单与真相视图长按关闭、记事板持续输入、菜单遮罩连击。按住记事板回车，分别用 Escape、关闭和外侧点击离开，三引擎核对原草稿、零动作和松开后主动提交。记事板的空格也不带入草稿。分辨原处连点、换位置和稍后点，核对焦点和主动提交。`tests/client/playtest-ui.test.tsx`：设置开关。菜单期间原入口卸载、禁用或无法聚焦时，关闭后回常驻入口。收起引导立即聚焦帮助。三种浏览器分别用同局投影驱动狼聊转狼票和遗言转开枪，核对原入口有效时的草稿、失效后的焦点圈、中心点命中、长按零动作、再次按键才能行动。实局投票另记确认按钮原生点击次数。增测首夜受控狼聊时逐字检查身份与技能、菜单九点及坐标点击。键鼠交替从输入区跨回合退出，核对可见焦点与松键后的主动操作。 | component + e2e | existing: tests/client/action-keys.test.tsx, tests/e2e/action-keys.ts, tests/e2e/game-keyboard.ts, tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx, tests/client/truth-modal.test.tsx, tests/client/last-words.test.tsx, tests/e2e/browsers.spec.ts, tests/e2e/dialog-gestures.ts, tests/e2e/menu-interactions.ts | Must |
 | 27 | `tests/server/playtest-regressions.test.ts`：AI 决策永不返回时到点合法默认结算；`tests/client/settlement.test.tsx`：计时 0 → 「时间到，正在…」，2999 毫秒无刷新，3000 毫秒可点「刷新状态」，同时保留实时时钟测试 | integration + client | existing: tests/server/playtest-regressions.test.ts, tests/client/settlement.test.tsx | Must |
-| 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在，流内前两次无全局说明、第三次页面恰有一条状态提示；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned` | component | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts | Must |
+| 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在，流内前两次无全局说明、第三次页面恰有一条状态提示；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned`。同席同文的竞选、普通发言、归票和遗言按原序号逐行核对。只合并同一事件的流式正文和提交。对照异文、间隔、两次正常、仅前或后补位、晚到的投影、正常刷新与仅快照，核对公开票型点击后目标原话、标记、可见与高亮。先读列表开头，再从票型找到 #50，不能高亮同文的 #27（C-406） | component + e2e | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts, tests/client/speech-lines.test.ts, tests/e2e/browsers.spec.ts, tests/e2e/sheriff-lines.ts | Must |
 | 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位。中段的字随原发言的序号和字符位置恢复。实际浏览器验证沿用 AC-11，覆盖单独与同时到达的两条消息、尺寸变化与交接 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts, tests/e2e/reading-position.ts | Must |
 
 第十七轮复核补验（AC-1、9 至 11、26）。`tests/e2e/browsers.spec.ts` 与 `identity-window.ts` 使用首夜本人投影和三引擎触控。720×360 保持 7 号第一句到狼票，展开与收起均核对菜单九点、真实触控中心、Esc 返回及当前台词。切换女巫或预言家，另验暂选后查身份、横转竖屏和已查验记录。1024×600 用滚轮和键盘查女巫技能、药剂和余量，另测 1024×700、1280×650 与两个常规桌面。逐字取非空白字符中心，先测卡片两端，再只滚动卡内阅读中段。检查可用候选和操作按钮的九点命中、焦点和未代发动作。
@@ -620,6 +620,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.87 | RFC-012 补同席同文的事件序号、流与投影交接、补位标记与票型跳转检查（AC-23、28、29）。 |
 | 2026-12-22 | v1.86 | RFC-012 补连续降级后的完整输入与选择、按钮文字、转屏和结算刷新（AC-1、9 至 12、18、28）。 |
 | 2026-12-22 | v1.85 | RFC-012 补小于 540px 的同步、首尾和提交入口。查中段翻页、滚轮、减少动态效果、转屏和交接后的原字、未读数及焦点（AC-9、11、29）。 |
 | 2026-12-22 | v1.84 | RFC-012 补短屏同步、身份与新发言的首尾和焦点检查，以及语音交接与真实音频结束后的读请求检查（AC-9、11、20）。 |

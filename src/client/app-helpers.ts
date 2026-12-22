@@ -142,11 +142,10 @@ export function buildSpeechLines(
       }
     }
   });
-  const committed = safeView.publicEvents
-    .filter(
-      (event) =>
-        event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
-    )
+  // 发言、归票和遗言可以逐字相同。按时间排好的日志只合并同一事件的重放。
+  const committed: SpeechLine[] = safeView.publicEvents
+    .filter(isSpeechEvent)
+    .filter((event, index, list) => list[index - 1]?.seq !== event.seq)
     .map((event) => {
       const payload = event.payload as { seat: number; text: string };
       const when = eventTimes.get(event.seq);
@@ -162,10 +161,6 @@ export function buildSpeechLines(
             : {}),
         ...(degradedSeqs.has(event.seq) ? { degraded: true } : {}),
       };
-    })
-    .filter((line, index, list) => {
-      const previous = list[index - 1];
-      return previous === undefined || previous.seat !== line.seat || previous.text !== line.text;
     });
   const liveText =
     stream.phase === 'degraded'
@@ -180,12 +175,17 @@ export function buildSpeechLines(
     text: liveText,
     ...(stream.phase === 'degraded' ? { degraded: true } : {}),
   };
-  const matchesLive = (line: SpeechLine) =>
-    line.seat === liveLine.seat && line.text === liveLine.text;
-  if (committed.some(matchesLive)) {
-    return liveLine.degraded === true
-      ? committed.map((line) => (matchesLive(line) ? { ...line, degraded: true } : line))
-      : committed;
+  // 正文的流式片段与终稿共用序号。补位公告有自己的序号，和原话之间还可能有阶段变化。
+  const matchId = stream.phase !== 'degraded' && stream.speechId !== null;
+  for (let i = committed.length - 1; i >= 0; i -= 1) {
+    const line = committed[i];
+    if (line === undefined || line.seat !== liveLine.seat) continue;
+    // 投影尚未跟上新一句时保留临时行。重播旧公告时也不能标记它之后的同文发言。
+    if (stream.speechId !== null && line.id < stream.speechId) break;
+    if (stream.lastId !== null && line.id > stream.lastId) continue;
+    if (matchId ? line.id !== stream.speechId : line.text !== liveText) continue;
+    if (liveLine.degraded) line.degraded = true;
+    return committed;
   }
   return [...committed, liveLine];
 }
