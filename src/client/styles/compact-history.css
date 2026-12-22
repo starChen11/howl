@@ -294,3 +294,46 @@
     display: none;
   }
 }
+
+/* 收起记录后，固定标题下有时只剩几像素。让标题与滚动的正文分列。 */
+@container table-area (max-height: 210px) and (width < 500px) {
+  .app__main--identity[data-folded-stage] .idcard--mobile-open {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    padding-block: 2px;
+    max-height: clamp(2.75rem, 100cqh - 5rem, 45cqh);
+  }
+  .app__main--identity[data-folded-stage] .idcard__head {
+    top: 0;
+    align-self: start;
+  }
+  .app__main--identity[data-folded-stage] .idcard > :not(.idcard__head) {
+    grid-column: 2;
+  }
+}
+
+/* 横屏的发言或投票占用下方时，身份和舞台并排。右侧仍保留菜单和展开。 */
+@container table-area (max-height: 260px) and (min-width: 500px) {
+  .app__main--identity[data-folded-stage] .idcard--mobile-open {
+    grid-area: 1 / 1 / -1;
+    justify-self: start;
+    width: 44%;
+    max-height: 100cqh;
+    padding-block: 2px;
+  }
+  .app__main--identity[data-folded-stage] .idcard__head {
+    top: 0;
+  }
+  .app__main--identity[data-folded-stage] .idcard__hero {
+    margin-top: 0;
+  }
+  .app__main--identity[data-folded-stage] .feed--collapsed,
+  .app__main--identity[data-folded-stage] .app__stage-col > :is(.voice-stage, .voice-muted-bar) {
+    width: auto;
+    margin-left: 45%;
+  }
+  .app__main--identity[data-folded-stage] .feed--collapsed h2 {
+    display: none;
+  }
+}

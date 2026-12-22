@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
-import { readingPosition, restoreReading, type FeedPosition } from '../feed-position';
+import {
+  readingPosition,
+  restoreReading,
+  revealHistory,
+  type FeedPosition,
+} from '../feed-position';
 import { useHistoryOrigin } from '../use-history-origin';
 import { CharacterAvatar } from './CharacterAvatar';
 
@@ -151,6 +156,7 @@ export function SpeechFeed({
     // 主动查找时先交还列表焦点，再移动列表和外层视窗。反过来，浏览器聚焦会中断平滑滚动。
     if (!list.closest('[inert]') && !document.querySelector('[data-dialog-layer]'))
       list.focus({ preventScroll: true });
+    revealHistory(list);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     movingTo.current = reduce || fits || !outsideList(list, target) ? null : target;
     target.scrollIntoView?.({ block: 'center', behavior: reduce ? 'instant' : 'smooth' });
@@ -169,22 +175,7 @@ export function SpeechFeed({
     if (readRequest === 0) return;
     const list = containerRef.current;
     if (!list) return;
-    const column = list.closest<HTMLElement>('.app__stage-col');
-    const area = column?.clientHeight ? column : list.closest<HTMLElement>('.app__main');
-    if (!area || area.scrollHeight <= area.clientHeight) return;
-
-    // 能容纳整块时连同标题和实时提示一起露出，否则优先显示正文。
-    // 只移动本栏，不让 scrollIntoView 滚动整页或列表内部。
-    const panel = list.parentElement;
-    const target = panel && panel.offsetHeight <= area.clientHeight ? panel : list;
-    const box = target.getBoundingClientRect();
-    const top = area.getBoundingClientRect().top + area.clientTop;
-    const above = box.top - top;
-    const below = box.bottom - (top + area.clientHeight);
-    const atEnd = list.scrollHeight - list.clientHeight - list.scrollTop < 2;
-    if (box.height > area.clientHeight) area.scrollTop += atEnd ? below : above;
-    else if (above < 0) area.scrollTop += above;
-    else if (below > 0) area.scrollTop += below;
+    revealHistory(list);
   }, [readRequest]);
 
   function selectTab(next: Tab) {

@@ -94,3 +94,23 @@ export function restoreReading(list: HTMLElement, position: FeedPosition | null)
   }
   list.scrollTop = top;
 }
+
+/** 只响应主动查阅。先把本栏带回屏内，再让列表内部定位原话。 */
+export function revealHistory(list: HTMLElement) {
+  const column = list.closest<HTMLElement>('.app__stage-col');
+  const area = column?.clientHeight ? column : list.closest<HTMLElement>('.app__main');
+  if (!area || area.scrollHeight <= area.clientHeight) return;
+
+  // 能容纳整块时连同标题和实时提示一起露出，否则优先显示正文。
+  // 只移动本栏，不让 scrollIntoView 滚动整页或列表内部。
+  const panel = list.parentElement;
+  const target = panel && panel.offsetHeight <= area.clientHeight ? panel : list;
+  const box = target.getBoundingClientRect();
+  const top = area.getBoundingClientRect().top + area.clientTop;
+  const above = box.top - top;
+  const below = box.bottom - (top + area.clientHeight);
+  const atEnd = list.scrollHeight - list.clientHeight - list.scrollTop < 2;
+  if (box.height > area.clientHeight) area.scrollTop += atEnd ? below : above;
+  else if (above < 0) area.scrollTop += above;
+  else if (below > 0) area.scrollTop += below;
+}

@@ -1,6 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { checkCardText, checkKeyboardFocus, tabTo } from './action-keys';
+import { checkCardText, checkKeyboardFocus, openDecision, tabTo } from './action-keys';
 import { dismissResultModal } from './helpers';
+import { firstGlyph } from './record-jumps';
+import { reachable } from './readable-history';
 import { installSpeech } from './speech-fixture';
 
 type Night = 'wolf-vote' | 'witch' | 'check';
@@ -204,5 +206,95 @@ export async function checkDesktopIdentity({ page }: { page: Page }) {
     await hitPoints(page.locator('.night button:enabled'));
     await expect(pick).toHaveAttribute('aria-pressed', 'true');
   }
+  expect(actions).toEqual([]);
+}
+
+/** 收起记录后主区只有约 90px。身份标题不能盖住角色或队友，操作区保留本人选择。 */
+export async function readFoldedIdentity({ page }: { page: Page }) {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await installSpeech(page, false);
+  for (const kind of ['speak', 'vote'] as const) {
+    const { actions } = await openDecision(page, kind);
+    const toggle = page.locator('.feed__toggle');
+    const identity = page.getByRole('button', { name: /我的身份/ });
+    const card = page.getByRole('region', { name: '你的身份' });
+    const words = page.getByRole('textbox', { name: '你的发言' });
+    const choice = page.getByRole('button', { name: '投 9 号', exact: true });
+    if (kind === 'speak') await words.fill('看完身份再继续');
+    else await choice.click();
+    if (kind === 'speak') {
+      await tabTo(page, toggle, 'Shift+Tab');
+      await page.keyboard.press('Enter');
+      await identity.tap();
+    } else {
+      await identity.tap();
+      await toggle.tap();
+    }
+    await expect(identity).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveAccessibleName(/^展开记录/);
+    const role = card.locator('.idcard__role');
+    const team = card.getByText(/队友：/);
+    const close = card.getByRole('button', { name: '收起', exact: true });
+    for (const [width, height] of [
+      [568, 320],
+      [360, 420],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      if (width === 360) await card.press('Home');
+      await reachable(role);
+      await checkCardText(role);
+      // 在卡片内依次滚到中间的目标和技能，逐字核对，避免仅靠首尾可见通过。
+      for (const part of ['goal', 'skills']) {
+        const section = card.locator('.idcard__' + part);
+        await section.evaluate((el) => {
+          const panel = el.closest('.idcard');
+          if (!panel) throw new Error('缺少身份卡');
+          panel.scrollTop +=
+            el.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom + 2;
+        });
+        await checkCardText(section);
+      }
+      await card.press('End');
+      await reachable(team);
+      await checkCardText(team);
+      await reachable(close);
+      await reachable(toggle);
+    }
+    await page.setViewportSize({ width: 568, height: 320 });
+    await touchMenu(page);
+    await reachable(toggle);
+    if (kind === 'vote') {
+      await close.tap();
+      await expect(identity).toBeFocused();
+      await reachable(toggle);
+    }
+    await toggle.tap();
+    await expect(identity).toHaveAttribute('aria-expanded', 'false');
+    if (kind === 'speak') await expect(words).toHaveValue('看完身份再继续');
+    else await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    expect(actions).toEqual([]);
+  }
+
+  // 首夜仍在播报时，从展开键反向回到台词。每个声音按钮和首字都能完整读到。
+  const { actions, show } = await openDecision(page, 'chat');
+  await show('first-line');
+  const stage = page.getByRole('region', { name: '当前发言' });
+  await expect(stage).toContainText('这晚先看看大家的意见');
+  await page.getByRole('button', { name: /我的身份/ }).tap();
+  const toggle = page.locator('.feed__toggle');
+  await tabTo(page, toggle);
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAccessibleName(/^展开记录/);
+  const controls = stage.locator('button:not(.galgame-stage__surface)');
+  await expect(controls).toHaveCount(4);
+  for (const button of (await controls.all()).reverse()) {
+    await tabTo(page, button, 'Shift+Tab');
+    await reachable(button);
+  }
+  await tabTo(page, stage.locator('.galgame-stage__surface'), 'Shift+Tab');
+  await page.keyboard.press('Home');
+  await expect.poll(() => firstGlyph(stage.locator('.voice-stage__text'))).toBe(true);
+  await reachable(toggle);
+  await reachable(page.locator('.app__menu-btn'));
   expect(actions).toEqual([]);
 }

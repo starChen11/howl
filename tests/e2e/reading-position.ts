@@ -326,3 +326,71 @@ export async function chooseAcrossPauses({ page }: { page: Page }) {
   expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
   expect(actions).toEqual([]);
 }
+
+/** 从舞台直接开菜单时，查旧话同时涉及主区和列表两个滚动位置。 */
+export async function locateFromStage({ page }: { page: Page }) {
+  await page.setViewportSize({ width: 568, height: 320 });
+  const { stage, actions, queueNext } = await openJumpGame(page, undefined, false);
+  const list = page.locator('.feed__list');
+  const menu = page.getByRole('button', { name: '菜单（ESC）' });
+  const trigger = page.getByRole('button', { name: /我的身份/ });
+  const checkAfterGap = async (seat: 7 | 8) => {
+    await expect(stage).toHaveCount(0);
+    await expect(list).toBeFocused();
+    await expect.poll(() => readableLine(page, 'first')).toBe(true);
+    await paint(page);
+    queueNext(seat);
+    await expect(stage.locator('.voice-stage__speaker strong')).toHaveText(seat + '号');
+    await paint(page);
+    await expect(list.locator('.feed__line--highlight')).toHaveAttribute('data-seq', '35');
+    expect(await readableLine(page, 'first'), '从舞台查原话，下一位开口后首行仍可读').toBe(true);
+    await expect(page.locator('.feed__new')).toContainText('1 条');
+    await reachable(page.locator('.feed__new'));
+    await expect(list).toBeFocused();
+  };
+
+  await reachable(menu);
+  expect(await firstGlyph(stage.locator('.voice-stage__text'))).toBe(true);
+  expect(await readableLine(page, 'first')).toBe(false);
+  await locateDuringPlayback(page, true, 'stage');
+  await checkAfterGap(7);
+
+  // 之前收起了记录，又打开身份。查原话应展开公开页，下一句不抢回台词。
+  await page.setViewportSize({ width: 360, height: 420 });
+  await list.press('End');
+  await expect(page.locator('.feed__new')).toHaveCount(0);
+  await page.getByRole('button', { name: '收起记录' }).click();
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await reachable(menu);
+  await menu.press('Enter');
+  await page.getByRole('tab', { name: '公开事件' }).click();
+  const link = page.getByRole('button', { name: /2 号放弃遗言/ });
+  await link.evaluate((el) => {
+    el.addEventListener(
+      'click',
+      () => requestAnimationFrame(() => Reflect.get(window, '__finishVoice')()),
+      { once: true },
+    );
+  });
+  await link.press('Enter');
+  await checkAfterGap(8);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+  expect(actions).toEqual([]);
+
+  // 语音已排好队时不会出现空档。短句直接换长句，也不能把原话挤出列表。
+  await page.setViewportSize({ width: 720, height: 435 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const queued = await openJumpGame(page, undefined, 'short-first');
+  await menu.click();
+  await page.getByRole('tab', { name: '公开事件' }).click();
+  await link.click();
+  await expect(list).toBeFocused();
+  await page.evaluate(() => Reflect.get(window, '__finishVoice')());
+  await expect(queued.stage).toHaveAttribute('data-seq', '39');
+  await paint(page);
+  expect(await readableLine(page, 'first'), '排队直接换人后仍能读到原话').toBe(true);
+  await expect(page.locator('.feed__new')).toContainText('1 条');
+  expect(queued.actions).toEqual([]);
+}

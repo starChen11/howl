@@ -102,7 +102,11 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   expect(actions).toEqual([]);
 }
 
-export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void>, queued = true) {
+export async function openJumpGame(
+  page: Page,
+  beforeSpeech?: () => Promise<void>,
+  queued: boolean | 'short-first' = true,
+) {
   const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
   const { step } = await import('../../src/engine/step');
   const { project } = await import('../../src/server/project');
@@ -122,7 +126,12 @@ export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void
         type: 'SPEECH',
         seat,
         ts: 300 + seat,
-        text: seat === 3 ? '第一句是三号发言。' : (seat + ' 号的原话。').repeat(24),
+        text:
+          seat === 3
+            ? '第一句是三号发言。'
+            : seat === 6 && queued === 'short-first'
+              ? '短句。'
+              : (seat + ' 号的原话。').repeat(24),
       });
       expect(next.events.some((event) => event.type === 'REJECTED')).toBe(false);
       state = next.state;
@@ -163,12 +172,17 @@ export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void
 }
 
 // 平滑滚动还在前往原话，当前语音恰好播完，上一句进入历史。用真实滚动事件对齐，不猜毫秒数。
-export async function locateDuringPlayback(page: Page, finish: boolean) {
+export async function locateDuringPlayback(
+  page: Page,
+  finish: boolean,
+  from: 'list' | 'stage' = 'list',
+) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const list = page.locator('.feed__list');
-  await list.press('End');
+  if (from === 'list') await list.press('End');
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  await page.keyboard.press('Escape');
+  if (from === 'list') await page.keyboard.press('Escape');
+  else await page.getByRole('button', { name: '菜单（ESC）' }).click();
   await page.getByRole('tab', { name: '公开事件' }).click();
   await list.evaluate((el, change) => {
     const start = el.scrollTop;

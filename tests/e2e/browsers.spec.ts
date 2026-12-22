@@ -23,7 +23,12 @@ import {
 } from './reading-keys';
 import { playWithFallback, waitWithFallback } from './fallback-notice';
 import { findSheriffVote } from './sheriff-lines';
-import { keepReadingPosition, readAgainAfterSpeech, chooseAcrossPauses } from './reading-position';
+import {
+  keepReadingPosition,
+  readAgainAfterSpeech,
+  chooseAcrossPauses,
+  locateFromStage,
+} from './reading-position';
 import { readDesktopHistory, readLandscapeHistory } from './reading-space';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
 import {
@@ -33,7 +38,11 @@ import {
   checkMenuFocus,
   checkNightMenu,
 } from './action-keys';
-import { checkDesktopIdentity, checkLandscapeIdentity } from './identity-window';
+import {
+  checkDesktopIdentity,
+  checkLandscapeIdentity,
+  readFoldedIdentity,
+} from './identity-window';
 import { checkLastWordsGestures } from './dialog-gestures';
 import { checkDrawerClicks, checkDrawerKeyboard } from './replay-gestures';
 import { inspectReplayEntry } from './replay-readability';
@@ -177,6 +186,10 @@ test.describe('RFC-012 · 收起再展开', () => {
 
 test.describe('RFC-032 · 手机查看身份和讨论', () => {
   test.use({ viewport: { width: 360, height: 720 } });
+  test.describe('手机横屏', () => {
+    test.use({ hasTouch: true });
+    test('收起记录后能读清身份和队友，保留发言草稿和暂选', readFoldedIdentity);
+  });
   test('口述三百字时能滚动预览、读正文和停止，草稿不被替换', readWhileRecording);
   test('猎人遗言、竞选和狼聊的录音预览不会挤走操作', recordOtherTurns);
   test('短屏展开时降级标记和座位都不挤掉短句正文', readShortHistory);
@@ -188,6 +201,7 @@ test.describe('RFC-032 · 手机查看身份和讨论', () => {
 test.describe('RFC-032 · 播报区与菜单的快捷键', () => {
   test.use({ viewport: { width: 360, height: 720 } });
   test('发言和遗言同文时分开跳转，放弃遗言退回可见原话', findLastWords);
+  test('从舞台查原话时播完，换人后仍停在原话', locateFromStage);
   test('查看身份后收起、回到台词或跳转时，换人保留最近的选择', chooseAcrossPauses);
   test('滚回台词后重新翻读，收起与再开仍能找到原字', readAgainAfterSpeech);
   test('播报中间有空档，仍能读原话或主动回舞台', readAcrossSilence);

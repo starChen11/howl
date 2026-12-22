@@ -1,6 +1,6 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react';
 
-import { showsLine } from './feed-position';
+import { revealHistory, showsLine } from './feed-position';
 
 // WebKit 的 scroll 通知可能迟于播报结束。布局收起前再读取一次真实位置。
 export const BEFORE_STAGE_HIDE = 'howl:before-stage-hide';
@@ -19,6 +19,7 @@ export function useHistoryOrigin(
   const away = useRef(false);
   const keep = useRef(false);
   const viewingCard = useRef(false);
+  const previous = useRef<string | null>(null);
   useLayoutEffect(() => {
     away.current = false;
   }, [reading, collapsed, request, jump]);
@@ -33,6 +34,20 @@ export function useHistoryOrigin(
     const identity = area.classList.contains('app__main--identity');
     if (identity && !viewingCard.current) away.current = true;
     viewingCard.current = identity;
+    // 直接换人时主区可能短暂缩矮，挤走正在读的正文。回到舞台顶端后即使
+    // WebKit 还没派发滚动事件，也不把玩家拉回记录。
+    const seq = stage?.getAttribute('data-seq') ?? null;
+    const changed = previous.current !== null && seq !== null && previous.current !== seq;
+    previous.current = seq;
+    if (
+      changed &&
+      reading &&
+      !away.current &&
+      area.scrollTop > 1 &&
+      ref.current &&
+      !showsLine(ref.current, area.getBoundingClientRect())
+    )
+      revealHistory(ref.current);
     if (collapsed || !stage?.matches(playing))
       keep.current = !collapsed && reading && !away.current;
     const resume = keep.current && (expanded || identity);
