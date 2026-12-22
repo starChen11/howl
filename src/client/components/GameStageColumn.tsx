@@ -26,6 +26,7 @@ export function GameStageColumn({
   wolfLines,
   wolfActive,
   jump,
+  onReadHistory,
   thinkingSeat,
   liveStream = null,
   streamError,
@@ -43,6 +44,7 @@ export function GameStageColumn({
   wolfLines: SpeechLine[];
   wolfActive: boolean;
   jump: { seq: number } | null;
+  onReadHistory: () => void;
   thinkingSeat: number | null;
   liveStream?: LiveStreamLine | null;
   streamError: boolean;
@@ -101,6 +103,7 @@ export function GameStageColumn({
         wolfLines={visibleWolfLines}
         wolfActive={wolfActive}
         jump={jump}
+        onRead={onReadHistory}
         thinkingSeat={thinkingSeat}
         streamError={streamError}
         characters={characters}

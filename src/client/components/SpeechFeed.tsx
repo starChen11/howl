@@ -19,11 +19,14 @@ export interface SpeechLine {
   when?: string;
 }
 
+type Tab = 'public' | 'wolf';
+
 export function SpeechFeed({
   lines,
   wolfLines = [],
   wolfActive = false,
   jump,
+  onRead,
   thinkingSeat = null,
   streamError = false,
   characters,
@@ -35,6 +38,8 @@ export function SpeechFeed({
   wolfActive?: boolean;
   /** 每次从公开事件跳转都是一次请求，允许连续两次选中同一条。 */
   jump?: { seq: number } | null;
+  /** 用户主动要求阅读正文。轮询、思考和自动切换频道都不改变当前打开的身份卡。 */
+  onRead?: () => void;
   /** 当前正在思考发言的席位号（UI-5 / F18）；非思考态为 null。 */
   thinkingSeat?: number | null;
   /** SSE 流异常时的可见回退提示（UI-5）。 */
@@ -42,7 +47,7 @@ export function SpeechFeed({
   /** 9 位萌系角色映射（可选，传入时每条记录展示角色迷你头像与装饰昵称）。 */
   characters?: CharacterAssignment;
 }) {
-  const [tab, setTab] = useState<'public' | 'wolf'>('public');
+  const [tab, setTab] = useState<Tab>('public');
   const [collapsed, setCollapsed] = useState(false);
   const manualTab = useRef(false);
 
@@ -57,19 +62,21 @@ export function SpeechFeed({
 
   const effectiveTab = tab === 'wolf' && wolfLines.length === 0 ? 'public' : tab;
   const shown = effectiveTab === 'wolf' ? wolfLines : lines;
-  const savedTop = useRef<number | null>(null);
+  // 两个频道分别记位置和已读条数。位置为 null 时跟随末行。
+  const positions = useRef<Record<Tab, number | null>>({ public: null, wolf: null });
+  const [readThrough, setReadThrough] = useState<Record<Tab, number | null>>({
+    public: null,
+    wolf: null,
+  });
   const pendingJump = useRef<number | null>(null);
   const containerRef = useRef<HTMLOListElement>(null);
-  const following = useRef(true);
   const listHeight = useRef<number | null>(null);
-  // 以离开列表底部时的记录数为准，播报期间暂时移走的尾行回到列表时不重复计数。
-  const [readThrough, setReadThrough] = useState<number | null>(null);
-  const newCount = readThrough === null ? 0 : Math.max(0, shown.length - readThrough);
+  const read = readThrough[effectiveTab];
+  const newCount = read === null ? 0 : Math.max(0, shown.length - read);
   const tail = shown.at(-1);
 
   useLayoutEffect(() => {
     if (!jump) return;
-    savedTop.current = null;
     pendingJump.current = jump.seq;
     manualTab.current = true;
     setTab('public');
@@ -77,44 +84,61 @@ export function SpeechFeed({
   }, [jump]);
 
   useLayoutEffect(() => {
-    if (collapsed || savedTop.current === null) return;
     const list = containerRef.current;
-    if (list && !following.current) list.scrollTop = savedTop.current;
-    savedTop.current = null;
-  }, [collapsed]);
-
-  useLayoutEffect(() => {
-    if (pendingJump.current === null || effectiveTab !== 'public') return;
-    const target = containerRef.current?.querySelector<HTMLElement>(
-      `[data-seq="${pendingJump.current}"]`,
-    );
-    if (!target) return;
-    pendingJump.current = null;
-    following.current = false;
-    setReadThrough(shown.length);
-    target.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-  }, [shown, collapsed, effectiveTab, jump]);
-
-  // 手机地址栏和二次确认会改变可读高度，只有正在跟随的人需要继续看末行。
-  useLayoutEffect(() => {
-    const list = containerRef.current;
-    if (!list || typeof ResizeObserver === 'undefined') return;
+    if (!list) return;
+    const top = positions.current[effectiveTab];
+    if (top !== null) list.scrollTop = top;
+    if (typeof ResizeObserver === 'undefined') return;
+    // 手机地址栏和二次确认会改变可读高度，只有正在跟随的人需要继续看末行。
     listHeight.current = list.clientHeight;
     const resize = new ResizeObserver(() => {
       listHeight.current = list.clientHeight;
-      if (following.current) list.scrollTop = list.scrollHeight;
+      if (positions.current[effectiveTab] === null) list.scrollTop = list.scrollHeight;
     });
     resize.observe(list);
     return () => resize.disconnect();
-  }, [collapsed]);
+  }, [collapsed, effectiveTab]);
 
   useLayoutEffect(() => {
-    // 同一批记录每次轮询都是新数组。只在末条真正变化时跟随，不抢先于滚动事件复位。
-    const container = containerRef.current;
-    if (container && following.current) {
-      container.scrollTop = container.scrollHeight;
-    }
+    const list = containerRef.current;
+    if (!list || pendingJump.current === null || effectiveTab !== 'public') return;
+    const target = list.querySelector<HTMLElement>(`[data-seq="${pendingJump.current}"]`);
+    if (!target) return;
+    pendingJump.current = null;
+    positions.current.public = list.scrollTop;
+    setReadThrough((current) => ({ ...current, public: shown.length }));
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    target.scrollIntoView?.({ block: 'center', behavior: reduce ? 'instant' : 'smooth' });
+  }, [shown, collapsed, effectiveTab, jump]);
+
+  useLayoutEffect(() => {
+    // 轮询产生新数组，只有末条真正变化时才跟随，避免抢先于滚动事件复位。
+    const list = containerRef.current;
+    if (list && positions.current[effectiveTab] === null) list.scrollTop = list.scrollHeight;
   }, [tail?.id, tail?.text, shown.length, collapsed, effectiveTab]);
+
+  function selectTab(next: Tab) {
+    onRead?.();
+    manualTab.current = true;
+    setTab(next);
+  }
+
+  function remember(list: HTMLOListElement) {
+    // 收起确认时，浏览器可能先发出裁切导致的 scroll，下一帧才报告新高度。
+    if (
+      positions.current[effectiveTab] === null &&
+      listHeight.current !== null &&
+      listHeight.current !== list.clientHeight
+    )
+      return;
+    const bottom = list.scrollHeight - list.scrollTop - list.clientHeight < 2;
+    positions.current[effectiveTab] = bottom ? null : list.scrollTop;
+    // 暂时移上舞台的尾行回来时不重复计数。
+    setReadThrough((current) => {
+      const count = bottom ? null : (current[effectiveTab] ?? shown.length);
+      return current[effectiveTab] === count ? current : { ...current, [effectiveTab]: count };
+    });
+  }
 
   return (
     <section className={`feed${collapsed ? ' feed--collapsed' : ''}`} aria-label="讨论内容">
@@ -125,8 +149,9 @@ export function SpeechFeed({
             type="button"
             className="feed__new"
             onClick={() => {
-              following.current = true;
-              setReadThrough(null);
+              onRead?.();
+              positions.current[effectiveTab] = null;
+              setReadThrough((current) => ({ ...current, [effectiveTab]: null }));
               const container = containerRef.current;
               if (container !== null) container.scrollTop = container.scrollHeight;
             }}
@@ -139,8 +164,8 @@ export function SpeechFeed({
           className="button feed__toggle"
           aria-expanded={!collapsed}
           onClick={() => {
-            if (!collapsed) savedTop.current = containerRef.current?.scrollTop ?? 0;
-            setCollapsed((value) => !value);
+            if (collapsed) onRead?.();
+            setCollapsed(!collapsed);
           }}
         >
           {collapsed ? `展开记录（${shown.length}）` : '收起记录'}
@@ -154,10 +179,7 @@ export function SpeechFeed({
               role="tab"
               aria-selected={effectiveTab === 'public'}
               className={`feed__tab${effectiveTab === 'public' ? ' feed__tab--active' : ''}`}
-              onClick={() => {
-                manualTab.current = true;
-                setTab('public');
-              }}
+              onClick={() => selectTab('public')}
             >
               公开发言
             </button>
@@ -167,10 +189,7 @@ export function SpeechFeed({
                 role="tab"
                 aria-selected={effectiveTab === 'wolf'}
                 className={`feed__tab${effectiveTab === 'wolf' ? ' feed__tab--active' : ''}`}
-                onClick={() => {
-                  manualTab.current = true;
-                  setTab('wolf');
-                }}
+                onClick={() => selectTab('wolf')}
               >
                 狼队讨论 <span className="feed__tag feed__tag--wolf">仅狼可见</span>
               </button>
@@ -182,20 +201,7 @@ export function SpeechFeed({
             tabIndex={0}
             aria-label={effectiveTab === 'wolf' ? '狼队发言记录' : '公开发言记录'}
             aria-live="polite"
-            onScroll={(event) => {
-              const container = event.currentTarget;
-              // 确认区收起时浏览器可能先发出裁切导致的 scroll，下一帧才报告新高度。
-              if (
-                following.current &&
-                listHeight.current !== null &&
-                listHeight.current !== container.clientHeight
-              )
-                return;
-              const bottom =
-                container.scrollHeight - container.scrollTop - container.clientHeight < 2;
-              following.current = bottom;
-              setReadThrough((count) => (bottom ? null : (count ?? shown.length)));
-            }}
+            onScroll={(event) => remember(event.currentTarget)}
           >
             {shown.map((line) => {
               const character =
@@ -245,19 +251,19 @@ export function SpeechFeed({
               </li>
             ) : null}
           </ol>
-          {thinkingSeat === null ? null : (
-            <p className="feed__thinking" aria-live="polite">
-              <span className="feed__thinking-dot" aria-hidden="true" />
-              <span>{thinkingSeat} 号正在思考…</span>
-            </p>
-          )}
-          {streamError ? (
-            <p className="feed__thinking feed__thinking--error" aria-live="polite">
-              实时连接出现波动，正在自动同步最新发言…
-            </p>
-          ) : null}
         </>
       )}
+      {thinkingSeat === null ? null : (
+        <p className="feed__thinking" aria-live="polite">
+          <span className="feed__thinking-dot" aria-hidden="true" />
+          <span>{thinkingSeat} 号正在思考…</span>
+        </p>
+      )}
+      {streamError ? (
+        <p className="feed__thinking feed__thinking--error" aria-live="polite">
+          实时连接出现波动，正在自动同步最新发言…
+        </p>
+      ) : null}
     </section>
   );
 }

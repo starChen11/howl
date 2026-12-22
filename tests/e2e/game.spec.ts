@@ -12,6 +12,7 @@ import {
   checkFocusRing,
   checkContrast,
 } from './game-layout';
+import { checkMobileIdentity } from './mobile-reading';
 import { chooseThenShoot } from './action-keys';
 import { doubleClickDawn, holdMenuClose } from './dialog-gestures';
 import { voteByKeyboard, speakByKeyboard, waitForDawn } from './game-keyboard';
@@ -255,6 +256,8 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     // 2. 提交发言推进到投票态（DAY_VOTE），复测 360×720 无横滚与讨论区裁剪后可视
     await readOlder(page);
     await speechBox.fill('我来说一句。');
+    await checkMobileIdentity(page);
+    await expect(speechBox).toHaveValue('我来说一句。');
     await speechBox.press('Enter');
     await dismissResultModal(page);
     await drainVoice();
@@ -270,6 +273,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     await page.setViewportSize({ width: 360, height: 640 });
     await readHistory(page);
     await voteButton.click();
+    await checkMobileIdentity(page);
     await checkConfirmHistory(page);
     await page.setViewportSize({ width: 360, height: 568 });
     await readHistory(page);

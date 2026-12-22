@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { readIdentityDuringSpeech, readWhileThinking, switchHistory } from './mobile-reading';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
 import { checkChoiceKeys, checkChatKeys, checkExposeKeys, checkMenuFocus } from './action-keys';
 import { checkLastWordsGestures } from './dialog-gestures';
@@ -109,4 +110,11 @@ test.describe('RFC-012 · 手机输入跨控件', () => {
   });
   test('换行移焦不自曝，打开确认和自曝需要分别按键', checkExposeKeys);
   test('回到狼聊不能隐式发送，保留空格和主动发送', checkChatKeys);
+});
+
+test.describe('RFC-032 · 手机查看身份和讨论', () => {
+  test.use({ viewport: { width: 360, height: 720 } });
+  test('听长发言能查身份、开关菜单并返回原记录', readIdentityDuringSpeech);
+  test('下一位思考或同步异常时，展开能读正文，收起仍有提示', readWhileThinking);
+  test('切频道不会误报新增，减少动态效果时首帧跳到原话', switchHistory);
 });

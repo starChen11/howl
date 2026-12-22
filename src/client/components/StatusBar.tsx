@@ -42,7 +42,7 @@ export function StatusBar({
   roleLabel?: string | undefined;
   /** 移动端身份卡展开态。 */
   idCardOpen?: boolean | undefined;
-  onToggleIdCard?: (() => void) | undefined;
+  onToggleIdCard?: ((button: HTMLButtonElement) => void) | undefined;
 }) {
   return (
     <header className="status" aria-label="对局状态">
@@ -87,7 +87,7 @@ export function StatusBar({
             className={`button status__id-btn${idCardOpen === true ? ' button--selected' : ''}`}
             aria-expanded={idCardOpen === true}
             aria-controls="player-idcard-panel"
-            onClick={onToggleIdCard}
+            onClick={(event) => onToggleIdCard(event.currentTarget)}
           >
             {roleLabel === undefined ? '我的身份' : `我的身份 · ${roleLabel}`}
           </button>

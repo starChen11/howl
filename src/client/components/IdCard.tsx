@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import type { ProjectedContext } from '@shared/project';
 
 import { dayLabel } from '@shared/phase-labels';
@@ -17,12 +18,14 @@ export function IdCard({
   ctx,
   character,
   mobileOpen = false,
+  panelRef,
   onCloseMobile,
 }: {
   ctx: ProjectedContext;
   character?: CharacterProfile;
   /** 移动端（< 1024px）是否由顶栏「我的身份」按钮展开。 */
   mobileOpen?: boolean;
+  panelRef?: Ref<HTMLElement>;
   onCloseMobile?: () => void;
 }) {
   const role = ctx.self.role;
@@ -32,6 +35,8 @@ export function IdCard({
   return (
     <section
       id="player-idcard-panel"
+      ref={panelRef}
+      tabIndex={mobileOpen ? 0 : undefined}
       className={`idcard idcard--${faction}${mobileOpen ? ' idcard--mobile-open' : ''}`}
       data-role={role}
       data-char={character?.id}

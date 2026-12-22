@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /** 不让自动滚动帮按钮过关。先看自然布局，再由真实键鼠来操作。 */
-async function reachable(target: Locator) {
+export async function reachable(target: Locator) {
   await expect(target).toBeVisible();
   const result = await target.evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -43,7 +43,7 @@ export async function openVisibleMenu(page: Page) {
 }
 
 /** 命中的是正文的一整行，排除只看到头像、昵称、日期或字形上半截。 */
-async function readableLine(page: Page, which: 'any' | 'first' | 'last') {
+export async function readableLine(page: Page, which: 'any' | 'first' | 'last') {
   return page.locator('.feed__text').evaluateAll((items, edge) => {
     const visible = (element: Element) => {
       const range = document.createRange();

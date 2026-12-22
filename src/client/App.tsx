@@ -35,6 +35,7 @@ import {
   shouldHideDeaths,
 } from './game-state';
 import { useDialogInput } from './use-dialog-input';
+import { useMobileIdentity } from './use-mobile-identity';
 import { useKeyResult } from './use-key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
 import { useGameSession } from './use-game-session';
@@ -76,7 +77,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const [jump, setJump] = useState<{ seq: number } | null>(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [mobileIdCardOpen, setMobileIdCardOpen] = useState(false);
+  const { open: mobileIdCardOpen, toggle, close, hide, panel } = useMobileIdentity();
 
   const characters = useMemo(
     () => assignCharacters(resolveCharacterSeed(view?.seed, gameId)),
@@ -149,10 +150,14 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
     [safeView],
   );
 
-  const jumpTo = useCallback((seq: number) => {
-    setMenuOpen(false);
-    setJump({ seq });
-  }, []);
+  const jumpTo = useCallback(
+    (seq: number) => {
+      setMenuOpen(false);
+      hide();
+      setJump({ seq });
+    },
+    [hide],
+  );
 
   const closeTruth = useCallback(() => {
     setTruth({ enabled: false });
@@ -172,16 +177,17 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
   const truthModalOpen =
     view !== null && !shouldHideDeaths(view.view) && truth.enabled && truthData !== null;
 
-  // Escape 分层优先级：ResultModal > TruthModal > GameMenu > GalgameStage > 打开菜单。
+  // Escape 分层优先级：ResultModal > TruthModal > GameMenu > GalgameStage > 展开的身份卡 > 打开菜单。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (blockingOpen || truthModalOpen || menuOpen) return;
-      setMenuOpen(true);
+      if (blockingOpen || truthModalOpen || menuOpen || event.repeat) return;
+      if (mobileIdCardOpen) close();
+      else setMenuOpen(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [blockingOpen, truthModalOpen, menuOpen]);
+  }, [blockingOpen, truthModalOpen, menuOpen, mobileIdCardOpen, close]);
 
   const stage = board && safeView ? presentTurn(board, safeView, voice) : null;
   const notice = safeView && !blockingOpen ? boardAnnouncement(safeView, stage?.notice) : '';
@@ -266,7 +272,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           aiModel={view.ai?.model}
           roleLabel={ROLE_LABELS[display.self.role] ?? display.self.role}
           idCardOpen={mobileIdCardOpen}
-          onToggleIdCard={() => setMobileIdCardOpen((open) => !open)}
+          onToggleIdCard={toggle}
         />
         <SeatRoster seats={stage.seats} characters={characters} thinkingSeat={thinkingSeat} />
         {remaining === 0 && ctx.phase !== 'FINISHED' ? (
@@ -287,13 +293,16 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           </p>
         ) : null}
       </div>
-      <main className={`app__main${voiceActive ? ' app__main--voice' : ''}`}>
+      <main
+        className={`app__main${voiceActive ? ' app__main--voice' : ''}${mobileIdCardOpen ? ' app__main--identity' : ''}`}
+      >
         <div className="app__side">
           <IdCard
             ctx={display}
             character={selfCharacter}
             mobileOpen={mobileIdCardOpen}
-            onCloseMobile={() => setMobileIdCardOpen(false)}
+            panelRef={panel}
+            onCloseMobile={close}
           />
           <button
             type="button"
@@ -317,6 +326,7 @@ export function App({ gameId, client }: { gameId: string; client?: ApiClient }) 
           wolfLines={wolfLines}
           wolfActive={ctx.phase === 'NIGHT' && ctx.pending === 'chat'}
           jump={jump}
+          onReadHistory={hide}
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
           streamError={stream.phase === 'error'}
