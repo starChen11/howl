@@ -2129,3 +2129,88 @@ C-421 在 720×435 减少动态效果下先让 8 号思考，菜单跳到「2 �
 逐项对照 `git status --porcelain --ignored --untracked-files=all -z`，f、p、o 清单分别为 `284392d0cb2e`、`856306f1a534`、`cc5f7bfdadc6`。均保留安装时的 51,584 项，98 个 dist 文件路径和字节摘要同为 `ed48434d5854`。各有对局日志 55、23、3 和测试结果 1、12、1，f 另有 Vite 缓存 19、Vitest 缓存 480、覆盖率 1。首次读取 f 因 Git 归属检查被拒，回到建副本的上下文核实，未修改全局设置。无未归类项。
 
 核实绝对路径与登记后，从原件正常执行 `git worktree remove` 撤下三份工作树。解除登记后各剩 node_modules，不跟随链接核实各有 354 个真实目录、675 个指向本轮内部的联接、0 文件。复核原件和暂存区无改动，辅助目录 322 个目录、2,216 个文件、无链接，清单 `a936f6d8bfbf`。逐项比对清单后整目录移入系统回收站，四个条目的原始位置均一致，原路径均已消失。交接仅追加本报告并更新索引，未提交、推送、合并或删除任务分支。
+
+## Round 16 -- 2026-12-23
+
+**Reviewed · Low（本轮 032 范围）**。前一轮短句在翻页结束后移出舞台的路径已关闭，解码回退后多余的开启声音提示也已消失。十四项验收通过，交接版本仍须解决 [035 首审](REVIEW-RFC-035.md#round-1----2026-12-23) 的三项独立阻塞。
+
+本轮为第十五轮 `1cb8cbdf` 后的窄复核。原状态 Implemented，§3 与 RFC 抬头直接前置 012、016、025、026 均 Reviewed。第十五轮只余 C-422 阻塞和 C-408 建议。核对全部差异，扩查同版 035 的队列、历史、身份、投票和计时。032 AC-6 指定倒计时数值、选中样式和准备门槛，按其原文验收。035 独立约束实际提交及超时行为。
+
+### 取证版本与共用检查
+
+独立上下文，未参与实现、未接收实现会话或预期结论。Windows，原件为 `C:/Users/10713/AppData/Local/Temp/howl-handoff-35-88c1`，分支 `codex/rfc-035-turn-handoff`，`git status --short --branch --untracked-files=all` 仅分支行。核对 `git merge-base --is-ancestor 1cb8cbdf HEAD` 退出 0。自 `1cb8cbdfd8bc002d1c6ebc40d9f9dd4d2858c1c6` 至 `1c4ec2fbe33ad7e026c27602df536f6c3af02304` 两个提交共 56 个文件。按各自 Implementation Notes 的清单复核 035 的 `14f99de` 及 032 的 `1c4ec2f`，包括共享的 App、播报组件、会话、投票和阅读。两份评审在同一输入上共用我本轮亲自执行的一次全量，不引用开发或早期轮次的通过数字。
+
+用 `git worktree add --detach` 在同一临时根目录创建 `rv3532-d7af-full`（F，全量）和 `rv3532-d7af-probe`（P，定向与探针），核对 `git worktree list --porcelain`。起初原件 Git 归属检查和创建工作树登记受权限限制，采用单进程目录信任及本轮临时授权后成功，没有写全局配置。三处 Git 状态干净、HEAD 相同，无补丁、额外输入或复制的环境文件。766 个受控文件，`git ls-files -s -z` 的 SHA-256 均为 `6de6109538f09182ddf55602fb4e0185a0dc8a0258da4859086f49edd1d5a1fd`。按 `git ls-files -z` 顺序连接各路径 UTF-8 和该文件原始字节 SHA-256 的 32 字节，再取 SHA-256，均为 `bb043a01569b95469b3e9d6ef9a0e9cc6c27dc99c39202191d3e917a7839fa70`，含二进制文件、锁和构建测试配置。
+
+Node v22.24.0、pnpm 10.33.0、Playwright 1.65.1，HOWL_PYTHON 指向 CPython 3.12.16，PATH 增加 FFmpeg 目录。F 端口 49450、49451，P 49452、49453。两处独立安装，项目缓存、构建、对局输出分开，P 专用 TEMP/TMP 在其 node_modules/.cache/review-temp。浏览器按配置使用 HOWL_FAKE_AI=1。Node 报 UNDICI-EHPA、颜色变量提示。
+
+| 命令 | 退出码与实际输出节选 |
+|---|---|
+| F、P 各 `pnpm install --frozen-lockfile`（P 另加 `--reporter=silent`） | 0，F `reused 281, downloaded 0, added 281, done` |
+| F `pnpm typecheck`、`pnpm lint`、`pnpm format:check` | 各 0，tsconfig.json、tsconfig.server.json、tsconfig.client.json 均无诊断，`eslint .` 无诊断，`All matched files use Prettier code style!` |
+| F `pnpm test` | 0，`Test Files  174 passed (174)`、`Tests  1751 passed (1751)`，72.30s。meta `Test Files  9 passed (9)`、`Tests  70 passed (70)`，72.07s |
+| F meta 覆盖率，读 `coverage/coverage-summary.json` | `lines {total:1165,covered:1129,skipped:0,pct:96.9}`，`branches {total:996,covered:890,skipped:0,pct:89.35}`，通过 TEST-2 |
+| F `node scripts/verify-skills.mjs`、`node scripts/trace-check.mjs .` | 各 0，`OK：21 个固化技能与 lock 一致`，`74 requirements, 71 features, 94 rules, 37 RFCs`，`0 failure(s), 16 warning(s)`，14 项跨 RFC、F45 延后及 035 待评审 |
+| F `git diff --check 1cb8cbdf HEAD`、`git diff --exit-code main -- src/engine`、`git diff --exit-code 1cb8cbdf HEAD -- src/engine src/shared src/server pnpm-lock.yaml package.json` | 各 0，无输出 |
+| F `pnpm build` | 0，`index-CfoCJ9bl.css 79.79 kB`、`App-B2q3Oat5.js 232.88 kB`、`dist/server/index.js 368.56 kB`，`built in 207ms`、`built in 79ms` |
+| F `pnpm test:perf` | 0，`3 passed (3.7s)`，五次首屏测试合计 829ms，未输出冷启动中位数，已断言不超过 2s |
+| F `pnpm test:e2e` | 0，`Running 194 tests using 1 worker`，`194 passed (8.3m)`，Chromium 88、Firefox 53、WebKit 53，无跳过 |
+
+PRD Product Type 为 game + web app。按 FR-9、18、47、51、54，F30、40、66、69，D63–65 及 C-306、308、310、313 保留九席、开始前不取接口和角色图、听完放票及狼队独立时限。没有新增需要裁决的规格矛盾。平台上架、实时帧预算、手柄、存档迁移、账号、商城、联网多人和 SEO 不适用。032、035 均无单列 headless selfplay 验收，已跑含自动对局的 meta。Windows 三引擎、模拟视口和触摸，音频使用替身及受控 WAV。未测独立 Edge、Safari、实体手机、系统读屏和麦克风、真人听感、真实云端合成及付费模型。
+
+
+### 对应测试计划与逐条验收
+
+以下均由本轮全量实际执行。组件见 `tests/client`，浏览器路径见 `tests/e2e`。核对 §032 的基准表及第四至十三轮扩展。历史条数和耗时按表下说明仅为旧版样本。
+
+| AC | 本轮判断 | 退化时会失败的检查 |
+|---|---|---|
+| 1 | 通过 | a11y:113–158、197–237 从实际 CSS 取双态六位色值、边框、三层底色、渐变及透明叠色，低于 4.5 或使用不合规选中搭配即失败。ux-fixes:81–95 查应用与根节点昼夜属性。 |
+| 2 | 通过 | game.spec:198–288 走 360×720 同局发言、投票。readable-history:4–105 检查横向溢出、字形与祖先裁切交集、命中、滚到首尾。voice.spec:252–273 狼人和村民均查长句、展开与静音。identity-window、reading-position、queued-reading 检查开合、换人、真实滚轮、记录和焦点，voice-resync:89–182 约束短屏字形、四键可达及翻页后位置。 |
+| 3 | 通过 | game.spec:290–330 在 1280×800、1100×800 测菜单入口完整矩形和中心点，实点、Escape 与回焦，祖先裁切亦会失败。 |
+| 4 | 通过 | game.spec:198–288 要求发言提示真实显示，计算样式未隐藏，输入不代填。a11y:282–301 守隐藏规则，voice.spec 查待听状态、清空队列前后输入或选票。 |
+| 5 | 通过 | ux-fixes:98–113 要求思考时显示 4 号，done 后消失。reading-state、voice-resync:185 起核对已折叠、思考至同步的可见文字。 |
+| 6 | 通过（计时和样式） | ux-fixes:117–189 查 18 秒、排除 10 秒、选中类、狼聊样式和准备剩余 5 秒及已可准备两态。wolf-chat、server/phase-timer 核对自定义余时和默认配置。狼票跨轮状态和归零后写入按 035 AC-6 登记 C-424、425，本项验证倒计时显示、选中样式和准备门槛。 |
+| 7 | 通过 | ux-fixes:192–227 断言录音中按钮可点，第二次点击只触发一次停止。recording-layout 对长预览、横竖屏切换、失败、草稿和焦点设断言。 |
+| 8 | 通过 | ux-fixes:234–336、ux-fixes-home:162–202 检查结果、菜单同开及逐层 Escape。playback-keys 在台词及四键连按、松开、按下时核对只换一人、迟到回调不抢音频、菜单未开且无操作。 |
+| 9 | 通过 | ux-fixes:346 起查关菜单和原话定位，ux-fixes-home:25–48 查提问名为 5 号并排除 1 号。event-panel、record-jumps、queued-reading 用同文、跳过遗言、换句查第 35 条内容、焦点、未读和序号。 |
+| 10 | 通过 | ux-fixes-home:52–114 查默认屠边、屠城与禁用样式。game.spec:177–195 核对创建请求确含 slaughter-all 及 scripted。 |
+| 11 | 通过 | a11y:33–52、282–314 扫无替代焦点、:has()、night__stage、旧硬编码色、PhaseClock 与调试输出，另查录音减弱动态效果。 |
+| 12 | 通过 | tests/security/no-hardcoded-terms.test.ts 约束术语，a11y:316–330 扫客户端和样式文件 400 行上限。 |
+| 13 | 通过 | tests/perf/first-paint.spec.ts:15–91 查分包和客户端产物，五次独立冷启动、开始前零接口及角色图请求，中位数上限 2s。引擎与 main 无差异。 |
+| 14 | 通过 | 见共用检查表，含类型、静态、格式、完整测试、构建、性能、三引擎及追踪。 |
+
+### 双副本定向复跑
+
+F 正式全量通过后只在 P 注入变异。P 基线与还原后均跑以下两组。逐条以当前文件原始字节备份，比对 HEAD 后单处变异。用 `git diff --name-only` 核对仅目标文件不同。每次从备份恢复并重新比对字节、SHA-256、Git 状态。表中摘要均为 SHA-256 前 12 位，箭头左边同时是恢复后的实测值。变异命令退出 1 为预期断言失败。补充场景只临时添加独占文件，核实字节后逐个撤下。
+
+- `pnpm exec vitest run --project client tests/client/ballot-session.test.tsx tests/client/ballot-refresh.test.tsx tests/client/ballot-release.test.tsx tests/client/voice-handoff.test.tsx tests/client/api.test.ts tests/client/shoot.test.tsx tests/client/ux-fixes.test.tsx tests/client/ux-fixes-home.test.tsx tests/client/wolf-vote.test.tsx tests/client/voice-stage.test.tsx tests/client/turn-status.test.tsx --maxWorkers=2`，前后退出 0，`Test Files  11 passed (11)`、`Tests  175 passed (175)`，12.15s / 11.06s。
+- `node scripts/test-e2e.mjs --grep '狼聊同步时收起记录|重开声音和轮到本人|只听不点，狼队讨论|浏览器拦截后音频解码|收起记录查看身份时出现'`，前后退出 0，`13 passed`，46.8s / 44.8s。
+
+
+### C-422 双向核实与 C-408
+
+- **正向**。在 P 扩展 `tests/e2e/voice-resync.ts:89–182` 的操作。种子 13，第二夜 7 号发十字台词，开启可控语音，1 号打开身份并收起记录，SSE 释放后等自动同步提示。Shift+Tab 逐一确认四个控制可达，再停在台词。End 稳定 480ms 后 PageUp，隔 60、80、100、40ms 各按 Home。立即和 1200ms 后查首字。反向 Home、ArrowDown、PageDown 后 60ms 按 End，或 Home、PageDown 后立即 End，立即和 550、580ms 后查末字。查 Range 上下缘中点十字命中、主区滚动位置不变、台词焦点及零动作。三引擎 × 360×467、360×480、500×320、375×390、540×320、568×320、499×320、500×321。临时文件摘要 `244f14bd673e`，`node scripts/test-e2e.mjs rv3532-c422.browsers.spec.ts --workers=3 --fully-parallel` 退出 0，`24 passed (1.5m)`，正向 96 组、反向 48 组。
+- **反向**。仅令 `src/client/components/GalgameStage.tsx:53–86` 所在文件退回 1cb8cbdf 的字节，SHA-256 前缀 `8d8403b5d4ec → f98feb232b1a → 8d8403b5d4ec`。运行 `node scripts/test-e2e.mjs --grep '狼聊同步时收起记录'` 退出 1，`2 failed`、`1 passed (12.6s)`。Firefox 的 voice-resync:167 翻页预期 38.400001525878906，实际 47.86666488647461，WebKit 第 168 行预期截获翻页而 defaultPrevented 为 false。Chromium 即时检查仍绿，故单独检查延时后的真实可读性。
+- **反向直接复现与恢复**。另取 360×480、500×320、499×320 三视口重复上述延时读字，`node scripts/test-e2e.mjs rv3532-mini.browsers.spec.ts --fully-parallel --workers=3`（文件 `e36d615584be`）。待审版 0，`9 passed (38.8s)`。按同一路径再撤上述单文件，退出 1，三个尺寸均有 `MISSED`，首尾读字分别出现 `false 0`、`true 0`，实际命中从十字变为零。部分引擎未重现，截取输出未保留完整失败总数。按字节还原后 0，`9 passed (38.4s)`。正式 13 项前后通过，覆盖长句首尾与思考、同步切换。短句在可滚舞台处理翻页，长句保留正文内部滚动。C-422 关闭，上一轮已关闭的 C-420、421 相邻动作本轮也通过。
+- **C-408 关闭**。正式 `tests/e2e/playback-keys.ts` 三引擎经真实无效音频解码回退受控朗读，2 号时开启提示消失、累计一次，推进到 3 号余四条、累计两次，零决定。在 P 对 `VoiceStage.tsx` 单独保留提示或撤同句去重，SHA-256 分别为 `450b4e87189c → 4fb2fc1a2456 → 450b4e87189c`、`450b4e87189c → 8451cbfed703 → 450b4e87189c`。各次执行 `node node_modules/vitest/vitest.mjs run --project client tests/client/voice-handoff.test.tsx` 均退出 1，分别 2/15、3/15 失败，提示仍在或 5 号念两次。前后 175 项均含该文件。
+
+### 五维结论与后续
+
+| 维度 | 判断 | 发现与建议 |
+|---|---|---|
+| RFC 符合度 | PASS | GalgameStage:53–86 和 voice-resync:89–182 满足 AC-2。保留纵横边界和长短句的两种按键路径。 |
+| 规则遵循 | PASS | UI-7、A11Y 与 FR-18、51 均由读字和键盘可达性验证。GalgameStage:53–66 避开组合键与输入法。无需调整时限、ARCH-11 分支或引擎。 |
+| 安全 | PASS | GalgameStage:53–86 只移动已显示节点，未扩展投影、日志、外放或请求权限。同版 voice-handoff:143–195、342–392 限制私聊和查验，保留这些负例。 |
+| 性能 | PASS | 键盘处理局部读取几何，无额外轮询或新资源依赖。first-paint.spec:15–91 及构建通过。继续按开始前请求与冷启动中位数验收。 |
+| 可维护性 | PASS | 短句和长句共用一个按键入口。voice-resync:167–168 可抓默认滚动，延迟后字形命中对单引擎偶现更有价值。 |
+
+**阻塞项**　032 无。033 的舞台、035 的交接与记录共用该入口，本轮未改接口。036 仍有 035 前置未通过，不能据本轮结论放行。
+
+**非阻塞建议**　将至少一个 360×480 连续翻页后等待滚动稳定的读字断言保留在长期浏览器用例。覆盖变更后的几何结果，兼顾不触发默认滚动和文字可读。
+
+### 还原和收尾
+
+采用 [SUBAGENT-REVIEW §3](../docs/process/SUBAGENT-REVIEW.md#何时可以省去恢复后的第二次全量) 的双副本规则。F 先完成全量且未改动，P 前后定向检查均通过，额外发现的行为问题由未变异版本复现。恢复后原件、F、P 均为同一 HEAD，索引、766 个受控文件及字节汇总与起初逐项一致，三处状态为空。无补丁需要撤下。只省去恢复后的第二次全量。
+
+核对端口无监听及两处 detached 登记。按 `git status --porcelain --untracked-files=all --ignored` 清点 F 52,252、P 52,355 项，只有本轮依赖、Vitest/Vite 缓存、P 专属临时项、构建产物、测试对局日志、覆盖率和运行结果。清单 SHA-256 前缀分别为 `6139fbfe4519ac5a`、`23ef195c59f73f71`，两处 dist 均为 98 项且摘要一致。初次路径过滤对带空格的 Git 引号停下，确认均为包内测试资源后重新核对。两次普通 `git worktree remove` 均退出 0，无残余登记。分别核对根目录只余真实 node_modules，不跟随链接清点，各 354 个实目录、675 个仅指向内部依赖树的目录联接、零文件。整体移入回收站并核实两条原位置均在 `C:/Users/10713/AppData/Local/Temp`，原路径和登记已消失。落笔前复核原件 HEAD 与状态、暂存区无变化。

@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.361 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-23
+> 版本 v2.362 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -70,7 +70,7 @@
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
 | [RFC-030](RFCs/RFC-030-seed-tts-cloud-provider.md) | 火山引擎 Seed TTS 3.0 云端语音 provider | F65 | Medium | Reviewed |
 | [RFC-031](RFCs/RFC-031-postmortem-cloud-voice.md) | 赛后拷问沿用云端克隆声线（CR-026） | F58, F65 | Medium | Reviewed |
-| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Implemented |
+| [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Implemented |
@@ -2491,10 +2491,20 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-421 | 关闭。真实滚轮定位第 35 条，流式结束与 38 换到 39 同时发生，三端原话首行仍完整。撤回延后复查后均失败 | 032 AC-2、9。保留主动离开原话及相邻时序检查 |
 | C-422 | 阻塞。短屏同步时收起记录，PageUp 后立即 Home 或 PageDown 后立即 End，焦点仍在，原本可读的台词随后被裁甚至整行消失 | FR-18、51、NFR-6、F40、UI-7、032 AC-2。协调翻页和首尾定位，在滚动结束后复查最后一次按键要求的首字或末字 |
 
+### 8.193 RFC-032 Round 16 独立复核（2026-12-23）
+
+待审 `1c4ec2fb`，自第十五轮 `1cb8cbdf` 核对全部增量。十四项验收通过，置 `Reviewed`。详见[第十六轮评审](reviews/REVIEW-RFC-032.md#round-16----2026-12-23)。
+
+| 编号 | 发现 | 依据与处理 |
+|---|---|---|
+| C-422 | 关闭。短屏连续翻页和首尾定位，三引擎八尺寸即时及延迟检查均可读。仅撤回 GalgameStage 修复可再现十字全失，还原通过 | 032 AC-2。保留长短句及临界尺寸回归 |
+| C-408 | 关闭。无效音频解码后回退朗读，开启声音提示撤下，每句只念一次。分别撤掉两项保护均有断言失败 | 025、027、035 AC-3。三引擎回退与播放控制验证通过 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.362 | RFC-032 第十六轮独立复核关闭 C-422 和建议 C-408，十四项验收通过，置 `Reviewed`。 |
 | 2026-12-23 | v2.361 | RFC-032 处理 C-422 连续翻页时的短句滚动与首尾定位，交接版三端复跑后置 `Implemented` 待复核。 |
 | 2026-12-23 | v2.360 | RFC-032 第十五轮独立评审关闭 C-420、421 原路径，保留 C-408 建议。新增 C-422 连续翻页与首尾定位后台词移出播报区，置 `Changes requested`。 |
 | 2026-12-23 | v2.359 | RFC-035 按本人可见台词交接，普通与警长投票按轮次确认回执，丢响应时只读核对。补查 C-408 的声音提示，置 `Implemented` 待独立评审。 |
