@@ -21,7 +21,8 @@ export function useMobileIdentity() {
     }
     const card = panel.current;
     if (card && !card.closest('[inert]')) {
-      card.scrollTop = 0;
+      // 查验结果在卡片末尾，只在本人打开时定位。轮询不能重置读到的位置。
+      card.scrollTop = card.querySelector('.idcard__star-note') ? card.scrollHeight : 0;
       card.focus({ preventScroll: true });
       card.scrollIntoView?.({ behavior: 'instant', block: 'nearest' });
     }

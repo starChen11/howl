@@ -54,10 +54,10 @@ export async function openLastWords(page: Page) {
   });
   expect(view.lastWords?.current).toBe(1);
   const actions: string[] = [];
-  const path = '**/api/games/gestures';
+  const path = '**/api/games/' + state.gameId;
   await page.route(path + '**', (route) => {
     const request = route.request();
-    if (request.url().endsWith('/gestures'))
+    if (request.url().endsWith('/' + state.gameId))
       return route.fulfill({
         json: {
           view,
@@ -70,7 +70,7 @@ export async function openLastWords(page: Page) {
     if (request.url().endsWith('/actions')) actions.push(request.postDataJSON().action.type);
     return route.fulfill({ status: 204 });
   });
-  await page.goto('/?game=gestures');
+  await page.goto('/?game=' + state.gameId);
   const confirm = page.getByRole('button', { name: '知道了', exact: true });
   await expect(confirm).toBeFocused();
   return { confirm, actions };

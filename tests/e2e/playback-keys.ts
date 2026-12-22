@@ -3,9 +3,9 @@ import { installSpeech } from './speech-fixture';
 import { reachable } from './readable-history';
 import { checkKeyboardFocus } from './action-keys';
 
-export async function playBatch(page: Page, blocked: boolean) {
+export async function playBatch(page: Page, blocked: boolean | 'invalid') {
   await installSpeech(page, false);
-  if (blocked) {
+  if (blocked === true) {
     await page.addInitScript(() => {
       class Blocked {
         attempts = 0;
@@ -59,7 +59,7 @@ export async function playBatch(page: Page, blocked: boolean) {
     return route.fulfill({
       json: {
         version: ready ? 8 : 1,
-        voiceTts: blocked,
+        voiceTts: blocked !== false,
         seed: 13,
         ai: { mode: 'scripted', model: null },
         timer: { phase: 'DAY_SPEECH', totalSeconds: 120, remainingSeconds: 89 },
@@ -149,5 +149,38 @@ export async function advanceWithEscape(page: Page, blocked: boolean) {
   await expect(stage).toHaveCount(0);
   await expect(menu).toHaveCount(0);
   await checkKeyboardFocus(trigger);
+  expect(actions).toEqual([]);
+}
+
+// 只替身首次 play 的自动播放限制。无效音频解码、error 的派发均交给浏览器。
+export async function recoverInvalidAudio({ page }: { page: Page }) {
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      HTMLMediaElement.prototype.play = play;
+      document.documentElement.dataset.playAttempt = 'blocked';
+      this.addEventListener(
+        'error',
+        () => {
+          document.documentElement.dataset.playAttempt = 'blocked-error';
+        },
+        { once: true },
+      );
+      return Promise.reject(new DOMException('需要点击', 'NotAllowedError'));
+    };
+  });
+  const { stage, actions } = await playBatch(page, 'invalid');
+  const marker = page.locator('html');
+  await expect(marker).toHaveAttribute('data-play-attempt', 'blocked-error');
+  const count = () =>
+    page.evaluate(() => (window as Window & { __voiceCount?: number }).__voiceCount);
+  await expect.poll(count).toBe(1);
+  await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('2号');
+  await expect(stage).not.toContainText('开启声音');
+  await expect(stage.getByRole('button', { name: /开启声音/ })).toHaveCount(0);
+  await stage.getByRole('button', { name: '下一条' }).click();
+  await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('3号');
+  await expect(stage).toContainText('还有 4 条');
+  await expect.poll(count).toBe(2);
   expect(actions).toEqual([]);
 }

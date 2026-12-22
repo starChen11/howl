@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import {
+  outsideList,
   readingPosition,
   restoreReading,
   revealHistory,
@@ -28,21 +29,11 @@ export interface SpeechLine {
 
 type Tab = 'public' | 'wolf';
 
-function outsideList(list: HTMLElement, row: HTMLElement) {
-  const box = list.getBoundingClientRect(),
-    item = row.getBoundingClientRect();
-  const top = box.top + list.clientTop,
-    bottom = top + list.clientHeight;
-  return (
-    (item.top < top - 1 && item.bottom < bottom - 1) ||
-    (item.bottom > bottom + 1 && item.top > top + 1)
-  );
-}
-
 export function SpeechFeed({
   lines,
   wolfLines = [],
   wolfActive = false,
+  spectator = false,
   jump,
   onRead,
   thinkingSeat = null,
@@ -54,6 +45,7 @@ export function SpeechFeed({
   wolfLines?: SpeechLine[];
   /** 当前是否处于狼队讨论阶段；白天要自动回到公开发言。 */
   wolfActive?: boolean;
+  spectator?: boolean;
   /** 每次从公开事件跳转都是一次请求，允许连续两次选中同一条。 */
   jump?: { seq: number } | null;
   /** 用户主动要求阅读正文。轮询、思考和自动切换频道都不改变当前打开的身份卡。 */
@@ -68,18 +60,26 @@ export function SpeechFeed({
   const [tab, setTab] = useState<Tab>('public');
   const [collapsed, setCollapsed] = useState(false);
   const manualTab = useRef(false);
+  // 出局后只有本人主动查阅时才取一次狼聊，禁止后续私聊自动出现在观战画面上。
+  const [privateThrough, setPrivateThrough] = useState<number | null>(null);
 
-  useEffect(() => {
-    if (!wolfActive) {
+  useLayoutEffect(() => {
+    if (spectator || !wolfActive) {
       manualTab.current = false;
       setTab('public');
-      return;
+      setPrivateThrough(null);
     }
-    if (!manualTab.current && wolfLines.length > 0) setTab('wolf');
-  }, [wolfActive, wolfLines.length]);
+  }, [wolfActive, spectator]);
 
-  const effectiveTab = tab === 'wolf' && wolfLines.length === 0 ? 'public' : tab;
-  const shown = effectiveTab === 'wolf' ? wolfLines : lines;
+  useEffect(() => {
+    if (wolfActive && !spectator && !manualTab.current && wolfLines.length > 0) setTab('wolf');
+  }, [wolfActive, spectator, wolfLines.length]);
+
+  const privateLines = spectator
+    ? wolfLines.filter((line) => privateThrough !== null && line.id <= privateThrough)
+    : wolfLines;
+  const effectiveTab = tab === 'wolf' && privateLines.length === 0 ? 'public' : tab;
+  const shown = effectiveTab === 'wolf' ? privateLines : lines;
   // 两个频道分别记位置和已读条数。位置为 null 时跟随末行。
   const positions = useRef<Record<Tab, FeedPosition | null>>({ public: null, wolf: null });
   const [readThrough, setReadThrough] = useState<Record<Tab, number | null>>({
@@ -103,7 +103,8 @@ export function SpeechFeed({
   }
   const layout = useRef<{ width: number; height: number; top: number } | null>(null);
   const read = readThrough[effectiveTab];
-  const newCount = read === null ? 0 : Math.max(0, shown.length - read);
+  const newCount =
+    read === null || (spectator && effectiveTab === 'wolf') ? 0 : Math.max(0, shown.length - read);
   const tail = shown.at(-1);
 
   useLayoutEffect(() => {
@@ -181,6 +182,7 @@ export function SpeechFeed({
   function selectTab(next: Tab) {
     requestRead();
     manualTab.current = true;
+    setPrivateThrough(spectator && next === 'wolf' ? (wolfLines.at(-1)?.id ?? null) : null);
     setTab(next);
   }
 
@@ -248,6 +250,7 @@ export function SpeechFeed({
           aria-expanded={!collapsed}
           onClick={() => {
             if (collapsed) requestRead();
+            if (spectator) setTab('public');
             setCollapsed(!collapsed);
           }}
         >
@@ -283,7 +286,7 @@ export function SpeechFeed({
             ref={containerRef}
             tabIndex={0}
             aria-label={effectiveTab === 'wolf' ? '狼队发言记录' : '公开发言记录'}
-            aria-live="polite"
+            aria-live={effectiveTab === 'wolf' && spectator ? 'off' : 'polite'}
             onScrollEnd={(event) => finishJump(event.currentTarget)}
             onScroll={(event) => remember(event.currentTarget)}
             onKeyDown={(event) => {

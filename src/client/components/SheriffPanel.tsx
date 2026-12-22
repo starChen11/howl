@@ -8,7 +8,8 @@ import type { SheriffOrderOption } from '../game-state';
 import { directionLabel, rotateAlive } from '../game-state';
 import { CharacterAvatar } from './CharacterAvatar';
 import { TargetPicker } from './TargetPicker';
-import { VoteInput } from './VoteInput';
+import { sheriffTargets } from '../ballot';
+import { VoteInput, sheriffVoteCopy } from './VoteInput';
 
 /**
  * RFC-022 §7 / RFC-033 §2.5 的警长竞选与警徽操作面板。
@@ -145,22 +146,10 @@ export function SheriffVoteInput({
   characters?: CharacterAssignment;
 }) {
   const runoff = election.phase === 'runoff' || election.runoff.length > 0;
-  const eligible = runoff
-    ? election.runoff
-    : election.candidates.filter((seat) => !election.withdrawn.includes(seat));
-  const targets = eligible
-    .filter((seat) => seat !== selfSeat)
-    .slice()
-    .sort((a, b) => a - b);
-
+  const targets = sheriffTargets(election, selfSeat, runoff);
   return (
     <VoteInput
-      title={runoff ? '警长重投' : '警下投票'}
-      hint={
-        runoff
-          ? '平票重投：只能投并列者，且不能弃权。'
-          : '只有没上警的玩家能投票；候选人不可投，也可以弃权。'
-      }
+      {...sheriffVoteCopy(runoff)}
       targets={targets}
       allowAbstain={!runoff}
       onVote={onVote}

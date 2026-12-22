@@ -1,6 +1,7 @@
 import type { ProjectedContext } from '@shared/project';
 
 import type { GameViewResponse } from '../api';
+import type { Ballot } from '../ballot';
 import {
   canSelfExpose,
   currentNightWolfEvents,
@@ -10,9 +11,7 @@ import {
 import type { CharacterAssignment } from '../characters/roster';
 import {
   buildBoard,
-  hasCastSheriffVote,
   lastWordsViewOf,
-  ownDayVote,
   ownWithdrawalDecision,
   sheriffElectionOf,
   sheriffOrderOptions,
@@ -23,15 +22,16 @@ import {
   BadgeTransferPanel,
   SheriffOrderPicker,
   SheriffSignup,
-  SheriffVoteInput,
   SheriffWithdraw,
 } from './SheriffPanel';
 import { ShootInput } from './ShootInput';
 import { SpectatorBar } from './SpectatorBar';
 import { SpeechInput } from './SpeechInput';
-import { VoteInput, VoteReceipt } from './VoteInput';
+import { BallotPanel } from './VoteInput';
 
 export interface GameFooterProps {
+  ballot: Ballot | null;
+  onRecheck: () => Promise<void>;
   settlement?: { slow: boolean; note: string | null; retry: () => Promise<void> } | null;
   view: GameViewResponse;
   display: ProjectedContext;
@@ -57,6 +57,8 @@ export interface GameFooterProps {
  * 底部专注承载发言、带头像两步决策面板、观战条与紧凑自曝入口。
  */
 export function GameFooter({
+  ballot,
+  onRecheck,
   settlement,
   view,
   display,
@@ -82,8 +84,6 @@ export function GameFooter({
     ctx.phase === 'DAY_BADGE_TRANSFER' && sheriffSeat === selfSeat && !ctx.self.alive;
   const orderMine = ctx.phase === 'DAY_SHERIFF_ORDER' && sheriffSeat === selfSeat && ctx.self.alive;
   const withdrawalDecision = ownWithdrawalDecision(ctx);
-  const castSheriffVote = hasCastSheriffVote(ctx);
-  const dayVote = ownDayVote(ctx);
   const myTurn = board.speakingSeat === selfSeat;
   const lastWords = lastWordsViewOf(display);
   const lastWordsMine = lastWords !== null && lastWords.current === selfSeat;
@@ -100,16 +100,11 @@ export function GameFooter({
     ctx.pending === 'witch' ||
     ctx.wolfVoteOpen === true;
   const showVote =
-    display.self.alive &&
-    (ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF') &&
-    (dayVote !== undefined || ctx.legalTargets.length > 0);
+    ballot !== null &&
+    ballot.stage !== 'inactive' &&
+    (!settlement || ballot.stage === 'received' || ballot.stage === 'checking');
   const showSheriffSignup = ctx.phase === 'DAY_SHERIFF_SIGNUP' && display.self.alive;
   const showSheriffWithdraw = ctx.phase === 'DAY_SHERIFF_WITHDRAW';
-  const showSheriffVote =
-    (ctx.phase === 'DAY_SHERIFF_VOTE' || ctx.phase === 'DAY_SHERIFF_RUNOFF') &&
-    election.isVoter &&
-    display.self.alive &&
-    !castSheriffVote;
   const showShoot = ctx.pending === 'shoot';
   const showExpose = display.self.alive && ctx.self.role === 'wolf' && canSelfExpose(ctx.phase);
 
@@ -120,7 +115,6 @@ export function GameFooter({
     showVote ||
     showSheriffSignup ||
     showSheriffWithdraw ||
-    showSheriffVote ||
     orderMine ||
     badgeTransferMine ||
     showShoot ||
@@ -128,7 +122,8 @@ export function GameFooter({
 
   if (!hasContent && !settlement) return null;
 
-  const waiting = (showSpeech && voiceActive) || (showVote && dayVote === undefined && turnBlocked);
+  const waiting =
+    (showSpeech && voiceActive) || (showVote && ballot.stage === 'ready' && turnBlocked);
   return (
     <footer
       ref={watchActionArea}
@@ -163,16 +158,6 @@ export function GameFooter({
           selfSeat={selfSeat}
           decided={withdrawalDecision}
           onWithdraw={(withdraw) => void onSubmitAction({ type: 'SHERIFF_WITHDRAW', withdraw })}
-        />
-      ) : null}
-      {showSheriffVote ? (
-        <SheriffVoteInput
-          election={election}
-          selfSeat={selfSeat}
-          characters={characters}
-          onVote={(target) =>
-            void onSubmitAction({ type: 'SHERIFF_VOTE', target: target < 0 ? 'abstain' : target })
-          }
         />
       ) : null}
       {orderMine ? (
@@ -308,30 +293,14 @@ export function GameFooter({
         />
       ) : null}
       {showVote ? (
-        dayVote !== undefined ? (
-          <VoteReceipt target={dayVote.target} characters={characters} />
-        ) : turnBlocked ? (
-          <p className="input__hint" role="status">
-            {voiceActive ? '听完或快进后，就能投票' : '关闭结果提示后，就能投票'}
-          </p>
-        ) : (
-          <VoteInput
-            key={`${ctx.day}:${ctx.phase}:${selfSeat}`}
-            targets={ctx.legalTargets
-              .filter(
-                (target) =>
-                  typeof target === 'number' &&
-                  target !== selfSeat &&
-                  ctx.aliveSeats.includes(target),
-              )
-              .map((target) => Number(target))}
-            allowAbstain={ctx.phase === 'DAY_VOTE' && ctx.legalTargets.includes('abstain')}
-            characters={characters}
-            onVote={(target) =>
-              onSubmitAction({ type: 'VOTE', target: target < 0 ? 'abstain' : target })
-            }
-          />
-        )
+        <BallotPanel
+          ballot={ballot}
+          characters={characters}
+          voiceActive={voiceActive}
+          blocked={turnBlocked}
+          onSubmit={onSubmitAction}
+          recheck={onRecheck}
+        />
       ) : null}
       {showExpose ? <SelfExposeButton onExpose={() => void onExpose()} /> : null}
     </footer>

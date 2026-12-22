@@ -41,6 +41,7 @@ async function decisionAt(point: Decision | 'first-line') {
     }
   }
   return {
+    gameId: state.gameId,
     seed,
     view: project({ state, events, observer: 1, pending }),
     version: state.seq,
@@ -50,8 +51,8 @@ async function decisionAt(point: Decision | 'first-line') {
 }
 
 export async function openDecision(page: Page, pending: Decision) {
-  const game = 'keys-' + pending;
   let data = await decisionAt(pending);
+  const game = data.gameId;
   const actions: unknown[] = [];
   await page.route('**/api/games/' + game + '**', (route) => {
     const request = route.request();
@@ -95,7 +96,7 @@ export async function watchClicks(button: Locator) {
   return () => clicks.evaluate((state) => state.count);
 }
 
-async function holdChoice(page: Page, pick: Locator, confirm: Locator) {
+export async function holdChoice(page: Page, pick: Locator, confirm: Locator) {
   await tabTo(page, pick);
   await page.keyboard.down('Enter');
   await expect(pick).toHaveAttribute('aria-pressed', 'true');

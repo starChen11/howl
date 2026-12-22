@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.358 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-23
+> 版本 v2.359 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -73,7 +73,7 @@
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Implemented |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
-| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Not started |
+| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Implemented |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Not started |
 | [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Reviewed |
 
@@ -2484,6 +2484,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.359 | RFC-035 按本人可见台词交接，普通与警长投票按轮次确认回执，丢响应时只读核对。补查 C-408 的声音提示，置 `Implemented` 待独立评审。 |
 | 2026-12-23 | v2.358 | RFC-032 在同步提示换行时保留声音键的高度，换人和未读提醒都到达后再核对阅读位置。C-420 与 C-421 的返工置 `Implemented` 待复审。 |
 | 2026-12-23 | v2.357 | RFC-032 第十四轮独立评审关闭 C-419 原路径，保留 C-408 建议。C-420 竖屏同步裁切和 C-421 换人后原话首行被裁，置 `Changes requested`。 |
 | 2026-12-23 | v2.356 | RFC-032 调整 C-419 的同步提示换行与播报区焦点，保留长句首尾。C-408 随 035 核实。置 `Implemented` 待复审。 |

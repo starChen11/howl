@@ -178,7 +178,11 @@ export async function finishGameByApi(page: Page, seed = 13): Promise<string> {
 }
 
 /** 沿用建局页的会话。每轮通过同一套合法动作推进，明确收到终局才返回。 */
-export async function playUntilFinished(page: Page, gameId: string): Promise<string> {
+export async function playUntilFinished(
+  page: Page,
+  gameId: string,
+  activeTable = false,
+): Promise<string> {
   const path = `/api/games/${gameId}`;
   let preparedNight: number | undefined;
   let lastVersion: number | undefined;
@@ -194,13 +198,21 @@ export async function playUntilFinished(page: Page, gameId: string): Promise<str
     const res = await page.request.get(path, { failOnStatusCode: true });
     const body = (await res.json()) as GameViewResponse;
     if (body.view.phase === 'FINISHED') return gameId;
+    // 从真人交票接着打时，牌桌仍在轮询。结果卡可能晚于接口响应出现，
+    // 同一版本也要在页面上确认。界面自行报告是否可操作，脚本不与它抢报。
+    if (activeTable) await dismissResultModal(page);
     if (body.version === lastVersion) {
       // 对局没有推进时让出一帧，避免重复上报和重复操作。
       await nextFrame(page);
       continue;
     }
     lastVersion = body.version;
-    await page.request.post(`${path}/turn`, { data: { status: 'ready' }, failOnStatusCode: true });
+    if (!activeTable) {
+      await page.request.post(`${path}/turn`, {
+        data: { status: 'ready' },
+        failOnStatusCode: true,
+      });
+    }
 
     const seat = body.view.self.seat;
     const target = body.view.legalTargets.find(

@@ -4,6 +4,8 @@ import type { PostmortemRequest } from '@shared/postmortem';
 import type { ReplaySnapshot } from '@shared/replay';
 
 import { ApiClient, type GameViewResponse } from './api';
+import { TableReads, type Ballot } from './ballot';
+import { isSeat } from './ballot-receipt';
 import { canSelfExpose } from './app-helpers';
 import { initialStreamState, streamReducer, type StreamState } from './use-stream';
 
@@ -18,22 +20,32 @@ export function useGameSession(gameId: string, client?: ApiClient) {
   if (clientRef.current === null) clientRef.current = client ?? new ApiClient();
   const api = clientRef.current;
 
+  const [reads] = useState(() => new TableReads(gameId));
+  const [ballot, setBallot] = useState<Ballot | null>(null);
+  const [released, setReleased] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [view, setView] = useState<GameViewResponse | null>(null);
   const [stream, setStream] = useState<StreamState>(initialStreamState);
   const [remaining, setRemaining] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    at: number;
+    checking: string | undefined;
+  } | null>(null);
   const [replay, setReplay] = useState<ReplaySnapshot | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [settlementSlow, setSettlementSlow] = useState(false);
   const [retryNote, setRetryNote] = useState<string | null>(null);
 
-  const voiceResetPhase = useRef<string | null>(null);
   const timerPhase = useRef<string | null>(null);
-  const errorAt = useRef(0);
-
-  const reportError = useCallback((message: string) => {
-    errorAt.current = Date.now();
-    setError(message);
+  const reportError = useCallback((message: string, checking?: string) => {
+    setError({ message, at: Date.now(), checking });
   }, []);
 
   const finished = useRef<string | null>(null);
@@ -59,40 +71,59 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     }
   }, [api, gameId]);
 
+  const release = useCallback(() => {
+    reads.released = true;
+    setReleased(true);
+    setView(null);
+    setBallot(null);
+    setRemaining(null);
+    reportError('本局已结束，正在读取复盘。');
+  }, [reads, reportError]);
+
   const refresh = useCallback(async () => {
-    if (finished.current === gameId || readingReplay.current === gameId) return;
+    if (!mounted.current || finished.current === gameId || readingReplay.current === gameId) return;
+    if (reads.released) {
+      await loadReplay();
+      return;
+    }
+    const id = reads.begin();
     try {
       const next = await api.game(gameId);
-      if (finished.current === gameId) return;
+      if (!mounted.current || finished.current === gameId || !reads.receive(id, next)) return;
       setView(next);
-      setError((current) =>
-        current !== null && Date.now() - errorAt.current > 3_000 ? null : current,
-      );
-      const timerKey =
-        next.timer === null || next.timer === undefined
-          ? `${next.view.phase}|none`
-          : `${next.view.phase}|${next.timer.phase}|${next.timer.totalSeconds}`;
+      setBallot(reads.ballot);
+      const now = Date.now();
+      setError((current) => (current && now - current.at > 3_000 ? null : current));
+      const { timer } = next;
+      const timerKey = [
+        next.view.day,
+        next.view.phase,
+        timer?.phase,
+        timer?.totalSeconds,
+        timer?.startedAt,
+      ].join('|');
       const phaseChanged = timerPhase.current !== timerKey;
       timerPhase.current = timerKey;
-      if (voiceResetPhase.current !== next.view.phase) {
-        voiceResetPhase.current = null;
-        setRemaining((current) => {
-          if (next.timer === null || next.timer === undefined) return null;
-          const server = Math.max(0, next.timer.remainingSeconds);
-          return phaseChanged ||
-            current === null ||
-            server === next.timer.totalSeconds ||
-            Math.abs(current - server) > 5
-            ? server
-            : current;
-        });
-      }
+      setRemaining((current) => {
+        if (!timer) return null;
+        const server = Math.max(0, timer.remainingSeconds);
+        // 同一时限内可提前结束，不能因重复轮询延长或撤回结算。
+        if (phaseChanged || current === null || server === 0) return server;
+        return Math.min(current, server);
+      });
       if (next.view.phase === 'FINISHED' && !(await loadReplay())) reportError('读取复盘失败');
     } catch (cause) {
-      if (!(await loadReplay()))
+      if (!mounted.current || reads.stale(id) || finished.current === gameId) return;
+      if (cause instanceof Error && 'status' in cause && cause.status === 410) {
+        release();
+      } else if (reads.ballot?.stage === 'checking' || reads.ballot?.stage === 'sending') {
+        reportError('尚未核实是否收票，请稍后重新核对。', reads.ballot.key);
+        return;
+      }
+      if (!(await loadReplay()) && !reads.stale(id))
         reportError(cause instanceof Error ? cause.message : '读取对局失败');
     }
-  }, [api, gameId, loadReplay, reportError]);
+  }, [api, gameId, loadReplay, reads, release, reportError]);
 
   // 快照已接管页面。终局不再轮询局内视图，避免已释放的对局反复读取整份记录。
   const replayReady =
@@ -156,7 +187,39 @@ export function useGameSession(gameId: string, client?: ApiClient) {
 
   const submitAction = useCallback(
     async (action: Record<string, unknown>) => {
-      if (view === null) return;
+      if (view === null || reads.released) return;
+      const { type, target } = action;
+      if (type === 'VOTE' || type === 'SHERIFF_VOTE') {
+        if (target !== 'abstain' && !isSeat(target)) return;
+        const sent = reads.send(type, target, view);
+        if (!sent) {
+          if (reads.ballot?.stage === 'ready')
+            reportError('牌局已更新，这一票没有送出。请核对当前进度。');
+          return;
+        }
+        setError((current) => (current?.checking ? null : current));
+        setBallot(reads.ballot);
+        const result = await api
+          .submit(gameId, {
+            action: { type, target, ts: Date.now(), seat: view.view.self.seat },
+            expectedVersion: view.version,
+          })
+          .catch(() => ({
+            ok: false as const,
+            uncertain: true,
+            error: { message: '连接中断，尚未确认投票结果。' },
+          }));
+        if (!mounted.current) return;
+        if (reads.finish(sent, result)) {
+          setBallot(reads.ballot);
+          if (!result.ok && 'released' in result && result.released) release();
+          else if (!result.ok)
+            reportError(result.error.message, result.uncertain ? sent.key : undefined);
+          else setError(null);
+        }
+        await refresh();
+        return;
+      }
       const result = await api.submit(gameId, {
         action: { ...action, ts: Date.now(), seat: view.view.self.seat } as never,
         expectedVersion: view.version,
@@ -165,7 +228,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       else setError(null);
       await refresh();
     },
-    [api, gameId, refresh, reportError, view],
+    [api, gameId, reads, refresh, release, reportError, view],
   );
 
   const expose = useCallback(async () => {
@@ -208,18 +271,34 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     }
   }, [api, gameId, refresh, reportError]);
 
+  function errorMessage() {
+    // 只有“尚未确认”随本轮票据变化。明确的拒绝、冲突等错误仍按原时长显示。
+    if (!error?.checking) return error?.message ?? null;
+    if (
+      ballot?.key !== error.checking ||
+      ballot.stage === 'received' ||
+      ballot.stage === 'inactive'
+    )
+      return null;
+    if (ballot.stage === 'ready')
+      return remaining === 0 ? null : '本轮未收到你的票，请重新选择并确认。';
+    return error.message;
+  }
+
   return {
     api,
+    ballot,
+    released,
+    refresh,
     view,
     stream,
     remaining,
     setRemaining,
-    error,
+    error: errorMessage(),
     replay,
     restarting,
     settlementSlow,
     retryNote,
-    voiceResetPhase,
     syncDraft,
     postmortem,
     voicePostmortemAudio,
@@ -228,4 +307,42 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     expose,
     retrySettlement,
   };
+}
+
+/** 播报和结果都结束后才能上报可操作。狼队并行操作只等结果层。 */
+export function useTurnStatus({
+  api,
+  gameId,
+  deciding,
+  turnBlocked,
+  version,
+  setRemaining,
+}: {
+  api: ApiClient;
+  gameId: string;
+  deciding: boolean;
+  turnBlocked: boolean;
+  version: number | undefined;
+  setRemaining: React.Dispatch<React.SetStateAction<number | null>>;
+}) {
+  useEffect(() => {
+    if (!deciding) return;
+    const status = turnBlocked ? 'blocked' : 'ready';
+    const report = (): void => {
+      if (typeof api.turnStatus === 'function') void api.turnStatus(gameId, status);
+    };
+    report();
+    if (status === 'ready') return;
+    const timer = setInterval(report, 5_000);
+    return () => clearInterval(timer);
+  }, [api, gameId, deciding, turnBlocked, version]);
+
+  useEffect(() => {
+    if (deciding && turnBlocked) return;
+    const timer = setInterval(
+      () => setRemaining((value) => (value === null ? null : Math.max(0, value - 1))),
+      1_000,
+    );
+    return () => clearInterval(timer);
+  }, [turnBlocked, deciding, setRemaining]);
 }

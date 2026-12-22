@@ -1,5 +1,6 @@
 import type { SpeechDirection } from '@shared/domain';
 import type { LastWordsView, ProjectedContext } from '@shared/project';
+import { projectedReceipt } from './ballot-receipt';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
 import {
   allKnownSeats,
@@ -68,18 +69,8 @@ export interface BoardView {
 export function ownDayVote(
   ctx: ProjectedContext,
 ): { seat: number; target: number | 'abstain' } | undefined {
-  let roundStart = 0;
-  for (const event of ctx.publicEvents) {
-    if (event.type === 'DAY_STARTED' || event.type === 'VOTE_REVEALED') {
-      roundStart = Math.max(roundStart, event.seq);
-    }
-  }
-  for (const event of ctx.privateEvents) {
-    if (event.seq <= roundStart || event.type !== 'VOTE_CAST') continue;
-    const vote = event.payload as { seat: number; target: number | 'abstain' };
-    if (vote.seat === ctx.self.seat) return vote;
-  }
-  return undefined;
+  const receipt = projectedReceipt(ctx, 'VOTE');
+  return receipt === undefined ? undefined : { seat: ctx.self.seat, target: receipt.target };
 }
 
 /**

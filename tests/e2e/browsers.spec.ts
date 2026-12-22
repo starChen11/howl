@@ -14,7 +14,9 @@ import {
   findDuringSpeech,
 } from './record-jumps';
 import { readDuringSync, readFoldedSpeech } from './voice-resync';
-import { advanceWithEscape } from './playback-keys';
+import { readThroughHandoff, checkPrivateClue } from './handoff-history';
+import { checkHandoff } from './ballot-handoff';
+import { advanceWithEscape, recoverInvalidAudio } from './playback-keys';
 import {
   readChannelsByKey,
   readNewByKey,
@@ -223,4 +225,12 @@ test.describe('RFC-032 · 播报区与菜单的快捷键', () => {
       },
     );
   }
+});
+
+test.describe('RFC-035 · 播报交接', () => {
+  test('浏览器拦截后音频解码失败，回退本机朗读时不再提示开启声音', recoverInvalidAudio);
+  test('重开声音和轮到本人时记录仍能找回，记事板选区和草稿不动', readThroughHandoff);
+  test('仅本人能查看最近的查验结果，打开后仍能阅读', checkPrivateClue);
+  test('听完再投放逐票，断网核对与重投', async ({ page }) => checkHandoff(page, false));
+  test('听完再投警长票，断网核对与重投', async ({ page }) => checkHandoff(page, true));
 });

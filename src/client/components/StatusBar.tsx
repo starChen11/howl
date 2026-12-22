@@ -24,6 +24,7 @@ export function StatusBar({
   aiMode,
   aiModel,
   roleLabel,
+  hasChecks,
   idCardOpen,
   onToggleIdCard,
 }: {
@@ -42,6 +43,7 @@ export function StatusBar({
   aiModel?: string | null | undefined;
   /** 当前玩家身份展示标签（仅用于移动端顶栏快捷徽章，源自 ROLE_LABELS）。 */
   roleLabel?: string | undefined;
+  hasChecks?: boolean;
   /** 移动端身份卡展开态。 */
   idCardOpen?: boolean | undefined;
   onToggleIdCard?: ((button: HTMLButtonElement) => void) | undefined;
@@ -99,6 +101,7 @@ export function StatusBar({
             onClick={(event) => onToggleIdCard(event.currentTarget)}
           >
             {roleLabel === undefined ? '我的身份' : `我的身份 · ${roleLabel}`}
+            {hasChecks ? ' · 查验结果' : ''}
           </button>
         )}
         {remaining === null ? null : (

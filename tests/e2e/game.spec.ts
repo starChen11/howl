@@ -19,9 +19,8 @@ import {
   checkContrast,
 } from './game-layout';
 import { checkMobileIdentity } from './mobile-reading';
-import { chooseThenShoot } from './action-keys';
-import { doubleClickDawn, holdMenuClose } from './dialog-gestures';
-import { voteByKeyboard, speakByKeyboard, waitForDawn } from './game-keyboard';
+import { hunterByKeyboard, hunterByTouch } from './hunter-handoff';
+import { voteByKeyboard, speakByKeyboard } from './game-keyboard';
 import {
   checkWhileReading,
   readOlder,
@@ -331,65 +330,9 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
 });
 
 test.describe('猎人出局（回归：曾经卡死）', () => {
-  test('玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续', async ({ page }) => {
-    test.setTimeout(90_000);
-    const actions: string[] = [];
-    page.on('request', (request) => {
-      if (request.method() === 'POST' && request.url().endsWith('/actions')) {
-        actions.push(request.postDataJSON().action.type);
-      }
-    });
-    // seed=2：1 号固定是猎人，并在第一夜被刀。
-    await openWithShortNarration(page, '/?seed=2');
-    await expect(page.locator('.app')).toBeVisible();
-    // 保留天亮结果，用真实按键复现“反向 Tab 两次后误跳过遗言”。
-    const dawn = await waitForDawn(page);
-    const confirm = dawn.getByRole('button', { name: '知道了' });
-    await expect(confirm).toBeFocused();
-    const before = actions.length;
-    await doubleClickDawn(page);
-    await page.keyboard.press('Shift+Tab');
-    await expect(confirm).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(confirm).toBeFocused();
-    await page.keyboard.down('Enter');
-    await expect(dawn).toBeHidden();
-    await expect(page.locator('#speech')).toBeFocused();
-    // 同一次长按产生的 repeat 不能被当作第二次回车，松开后照常输入。
-    await page.keyboard.down('Enter');
-    await page.keyboard.up('Enter');
-
-    // RFC-024：首夜猎人先遗言，再决定是否开枪。死者本人也能输入。
-    const lastWords = page.getByRole('textbox', { name: '遗言' });
-    await expect(lastWords).toBeVisible({ timeout: 30_000 });
-    await expect(lastWords).toBeFocused();
-    expect(actions.slice(before)).toEqual([]);
-    await expect(page.getByText('遗言').first()).toBeVisible();
-    await holdMenuClose(page);
-    expect(actions.slice(before), '按住回车关闭菜单时遗言仍为空').toEqual([]);
-    await lastWords.fill('我先走一步，3 号像狼。');
-    await holdMenuClose(page);
-    expect(actions.slice(before)).toEqual([]);
-    await page.getByRole('button', { name: '发表遗言', exact: true }).click();
-    await expect(page.getByText('我先走一步，3 号像狼。')).toBeVisible({ timeout: 10_000 });
-
-    expect(actions.slice(before)).toEqual(['SPEECH']);
-    // 出局后出现开枪选择（不是只剩「打开真相视图」）
-    await expect(page.getByRole('button', { name: '不开枪' })).toBeVisible({ timeout: 30_000 });
-
-    // 但还没交枪之前**不能**看真相：否则可以直接按身份挑人（用户实测发现的漏洞）
-    await expect(page.getByRole('button', { name: /真相视图/ })).toHaveCount(0);
-
-    await chooseThenShoot(page, actions, before);
-
-    // 交枪后才出现真相入口或复盘。
-    await expect(
-      page
-        .getByRole('button', { name: /真相视图/ })
-        .or(page.getByRole('heading', { name: '复盘' })),
-    ).toBeVisible({ timeout: 30_000 });
-
-    // 对局继续推进并走到终局（seed=2 这局会在第一天结束，所以不能只等「第 2 天」）
-    await expect(page.getByRole('heading', { name: '复盘' })).toBeVisible({ timeout: 60_000 });
+  test('玩家是猎人、夜里被杀后先发表遗言，再自己选开枪，且对局继续', hunterByKeyboard);
+  test.describe('手机触屏', () => {
+    test.use({ hasTouch: true, viewport: { width: 360, height: 720 } });
+    test('猎人确认死讯、留下原话、开枪后回到观战', hunterByTouch);
   });
 });

@@ -17,6 +17,38 @@ import { hunterView } from '../fixtures/player-views';
 afterEach(cleanup);
 
 describe('ShootInput', () => {
+  it('遗言结束后先读开枪区域，回车不选人；已经在查记录就保留原焦点', async () => {
+    const user = userEvent.setup();
+    const picked: (number | null)[] = [];
+    const choice = <ShootInput targets={[3]} onShoot={(seat) => picked.push(seat)} />;
+    const { rerender } = render(
+      <>
+        <button>记录</button>
+        {choice}
+      </>,
+    );
+    const area = screen.getByRole('region', { name: '开枪' });
+    expect(document.activeElement).toBe(area);
+    await user.keyboard('{Enter}');
+    expect(picked).toEqual([]);
+    expect(screen.getByRole('button', { name: '开枪带走 3 号' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+    rerender(
+      <>
+        <button>记录</button>
+      </>,
+    );
+    const history = screen.getByRole('button', { name: '记录' });
+    history.focus();
+    rerender(
+      <>
+        <button>记录</button>
+        {choice}
+      </>,
+    );
+    expect(document.activeElement).toBe(history);
+  });
   it('开枪目标先确认；取消不提交，确认才提交', async () => {
     const user = userEvent.setup();
     const picked: (number | null)[] = [];

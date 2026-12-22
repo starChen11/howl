@@ -1,3 +1,4 @@
+import { verifyTicketAtReplay } from './ticket-at-replay';
 import { checkConfirmHistory, checkVisibleHistory } from './readable-history';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -175,6 +176,7 @@ test('RFC-026 · 手机到投票时仍有发言，快进只放行，改选并确
   );
   await expect(page.getByRole('region', { name: '投票' })).toHaveCount(0);
   expect(votes).toEqual([choice]);
+  await verifyTicketAtReplay(page, result, choice, '等最后几位说完我再投。');
 });
 
 test('RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有代投', async ({ page }) => {

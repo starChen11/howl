@@ -168,7 +168,7 @@ export function buildSpeechLines(
       : stream.phase === 'speaking' || stream.phase === 'done'
         ? stream.text
         : null;
-  if (liveText === null) return committed;
+  if (!liveText?.trim()) return committed;
   const liveLine: SpeechLine = {
     id: LIVE_STREAM_LINE_ID,
     seat: stream.seat ?? 0,
@@ -196,7 +196,7 @@ export function buildWolfLines(
 ): SpeechLine[] {
   if (safeView === null || safeView.self.role !== 'wolf') return [];
   return safeView.privateEvents
-    .filter((event) => event.type === 'WOLF_CHAT_POSTED')
+    .filter((event) => event.type === 'WOLF_CHAT_POSTED' && event.visibleTo === 'wolves')
     .map((event) => {
       const payload = event.payload as { seat: number; text: string };
       return {

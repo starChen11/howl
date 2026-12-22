@@ -1,6 +1,7 @@
 import type { SeatId, SheriffBadgeState, SpeechDirection } from '@shared/domain';
 import type { ProjectedContext, SheriffElectionStep, SheriffElectionView } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
+import { projectedReceipt } from './ballot-receipt';
 
 /** RFC-022 新增的竞选子阶段。 */
 export function isSheriffElectionPhase(phase: string): boolean {
@@ -230,16 +231,7 @@ export function ownWithdrawalDecision(ctx: ProjectedContext): boolean | undefine
 
 /** 自己这一轮是否已经投过警长票（`SHERIFF_VOTE_CAST` 只对自己可见）。 */
 export function hasCastSheriffVote(ctx: ProjectedContext): boolean {
-  // 首轮唱票后会进入 PK/重投；首轮那张票不能把重投的输入也一起藏掉。
-  const events = [...ctx.publicEvents, ...ctx.privateEvents].sort((a, b) => a.seq - b.seq);
-  let lastReveal = 0;
-  for (const event of events) {
-    if (event.type === 'SHERIFF_VOTE_REVEALED') lastReveal = event.seq;
-  }
-  return events.some((event) => {
-    if (event.seq <= lastReveal || event.type !== 'SHERIFF_VOTE_CAST') return false;
-    return (event.payload as { seat: number }).seat === ctx.self.seat;
-  });
+  return projectedReceipt(ctx, 'SHERIFF_VOTE') !== undefined;
 }
 
 /** 是否正轮到自己做警长专属决定（用于锁定真相视图，避免挑人时偷看身份）。 */

@@ -17,6 +17,7 @@ import type {
   PostmortemVoiceRequest,
 } from '@shared/postmortem';
 import type { AiMode } from '@shared/api';
+import { ballotResult, type BallotReceipt } from './ballot-receipt';
 
 /**
  * 浏览器侧的 HTTP 客户端（RFC-011 §3）。
@@ -47,7 +48,15 @@ export interface GameViewResponse {
   voiceTts?: boolean;
 }
 
-type SubmitResult = { ok: true } | { ok: false; error: ApiError | { message: string } };
+export type SubmitResult =
+  | { ok: true; version?: number; receipt?: BallotReceipt }
+  | {
+      ok: false;
+      version?: number;
+      released?: boolean;
+      uncertain?: boolean;
+      error: ApiError | { message: string };
+    };
 
 /** 动作响应含整段本人可见历史。只核对本次提交产生的事件，避免旧拒绝盖住新结果。 */
 function exposureResult(
@@ -103,7 +112,9 @@ export class ApiClient {
     });
     if (!response.ok) {
       // 410（已释放）必须抛错，调用方才能退到复盘；把错误体当视图会在渲染层崩。
-      throw new Error(`读取对局失败：${response.status}`);
+      throw Object.assign(new Error(`读取对局失败：${response.status}`), {
+        status: response.status,
+      });
     }
     return (await response.json()) as GameViewResponse;
   }
@@ -117,7 +128,25 @@ export class ApiClient {
       body: JSON.stringify(body),
     });
 
-    if (!response.ok) return { ok: false, error: (await response.json()) as ApiError };
+    const { action } = body;
+    const ballot = action.type === 'VOTE' || action.type === 'SHERIFF_VOTE';
+    if (!response.ok) {
+      // 对局释放是终态。接下来的网络中断不能把残局恢复成可投的一轮。
+      if (ballot && response.status === 410)
+        return { ok: false, released: true, error: { message: '本局已结束。' } };
+      const error = (await response.json()) as ApiError;
+      if (ballot && error.version !== undefined)
+        return { ok: false, error, version: error.version };
+      return { ok: false, error };
+    }
+    if (ballot)
+      return ballotResult(
+        gameId,
+        action.type,
+        action.seat,
+        body.expectedVersion,
+        await response.json(),
+      );
     if (body.action.type === 'SELF_EXPOSE') {
       return exposureResult(gameId, body.action.seat, body.expectedVersion, await response.json());
     }

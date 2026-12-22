@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import type { GameViewResponse } from '../../src/client/api';
-import { startFromHome } from './helpers';
+import { dismissResultModal, startFromHome } from './helpers';
 
 const SAMPLE_RATE = 8000;
 
@@ -39,6 +39,7 @@ interface Playback extends Line {
 interface Release {
   status: 'played' | 'ready';
   endedSeq: number | null;
+  wolfPanel: string | null;
   ok?: boolean;
 }
 
@@ -46,6 +47,7 @@ interface Trace {
   events: Playback[];
   lastPlaying: number;
   releases: Release[];
+  blocked: number;
 }
 
 /**
@@ -54,9 +56,17 @@ interface Trace {
  */
 test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async ({ page }) => {
   test.setTimeout(120_000);
+  await checkNativeAudio(page, 'wolf');
+});
+
+test('fake TTS 白天交接：末句音频结束后才能放票', async ({ page }) => {
+  await checkNativeAudio(page, 'day');
+});
+
+async function checkNativeAudio(page: Page, scene: 'wolf' | 'day') {
   // Audio 不挂在 DOM 上。保留原生 play 和结束回调，在页面内记录短暂的真实播放事件。
-  await page.addInitScript(() => {
-    const trace: Trace = { events: [], lastPlaying: 0, releases: [] };
+  await page.addInitScript((day: boolean) => {
+    const trace: Trace = { events: [], lastPlaying: 0, releases: [], blocked: 0 };
     Object.defineProperty(window, '__howlPlayback', { value: trace });
     // 在发送前记录播放进度。网络返回时最后一句可能已经播完，无法判断是否提前放行。
     const send = window.fetch.bind(window);
@@ -68,10 +78,18 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
       ) {
         const { status, seq } = JSON.parse(init.body);
         if (status === 'playing') trace.lastPlaying = seq;
-        // 忽略开局时空队列的 played / ready，保留本批每次上报，避免晚到的正确上报掩盖提前放行。
-        if (trace.lastPlaying > 0 && (status === 'played' || status === 'ready')) {
+        if (status === 'blocked') trace.blocked++;
+        // 开局空队列会报 played。白天从非本人回合起步，连首句 playing 之前误发的 ready 也要抓住。
+        if (
+          (status === 'played' && trace.lastPlaying > 0) ||
+          (status === 'ready' && (day || trace.lastPlaying > 0))
+        ) {
           const last = trace.events.at(-1);
-          const release: Release = { status, endedSeq: last?.event === 'ended' ? last.seq : null };
+          const release: Release = {
+            status,
+            wolfPanel: document.querySelector('.night')?.getAttribute('aria-label') ?? null,
+            endedSeq: last?.event === 'ended' ? last.seq : null,
+          };
           trace.releases.push(release);
           return send(input, init).then((response) => {
             release.ok = response.ok;
@@ -103,35 +121,55 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
       }
       return play.call(this);
     };
-  });
-  // 这个种子首夜有两位狼队友发言。按玩家可见的事件确定内容与顺序，不能用预取到达顺序。
+  }, scene === 'day');
+  // 按本人投影确定内容与顺序，不能用预取到达顺序。
   const lines = new Map<number, Line>();
   const seqs: number[] = [];
-  await page.route('**/api/games/*', async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.method() === 'GET' && /^\/api\/games\/[^/]+$/.test(url.pathname)) {
-      const response = await route.fetch();
-      const json = (await response.json()) as GameViewResponse;
-      for (const event of json.view.privateEvents) {
-        if (event.type !== 'WOLF_CHAT_POSTED') continue;
-        const { seat, text } = event.payload as Line;
-        if (seat !== json.view.self.seat) lines.set(event.seq, { seat, text });
-      }
-      await route.fulfill({ response, json: { ...json, voiceTts: true } });
-      return;
-    }
-    await route.continue();
-  });
   await page.route('**/api/games/*/voice/synthesize', async (route) => {
     const { seq } = route.request().postDataJSON() as { seq: number };
     seqs.push(seq);
     await route.fulfill({ status: 200, contentType: 'audio/wav', body: silentWav(seq) });
   });
 
-  await page.goto('/?home=1&seed=13');
-  await startFromHome(page);
-  await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
+  if (scene === 'wolf') {
+    await page.route('**/api/games/*', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === 'GET' && /^\/api\/games\/[^/]+$/.test(url.pathname)) {
+        const response = await route.fetch();
+        const json = (await response.json()) as GameViewResponse;
+        for (const event of json.view.privateEvents) {
+          if (event.type !== 'WOLF_CHAT_POSTED') continue;
+          const { seat, text } = event.payload as Line;
+          if (seat !== json.view.self.seat) lines.set(event.seq, { seat, text });
+        }
+        await route.fulfill({ response, json: { ...json, voiceTts: true } });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto('/?home=1&seed=13');
+    await startFromHome(page);
+    await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
+  } else {
+    const { ballotRounds } = await import('../fixtures/ballot-rounds');
+    const { gameId, startSpeech, initial } = ballotRounds(false);
+    let frame = startSpeech;
+    for (const event of initial.view.publicEvents) {
+      if (event.type !== 'SPEECH' || event.seq <= startSpeech.version) continue;
+      const { seat, text } = event.payload as Line;
+      if (seat !== initial.view.self.seat) lines.set(event.seq, { seat, text });
+    }
+    expect(lines.size).toBe(5);
+    const url = '**/api/games/' + gameId;
+    await page.route(url, (route) => route.fulfill({ json: { ...frame, voiceTts: true } }));
+    await page.route(url + '/{turn,voice}', (route) => route.fulfill({ status: 204 }));
+    await page.goto('/?game=' + gameId);
+    await expect(page.locator('.app')).toBeVisible();
+    await dismissResultModal(page);
+    frame = initial;
+  }
   const unlock = page.getByRole('button', { name: '点击开启声音', exact: true });
   const playback = () =>
     page.evaluate(() => {
@@ -155,10 +193,22 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
       { timeout: 30_000, intervals: [16, 32, 50, 100] },
     )
     .toBe(true);
-  const { releases, events } = await playback();
+  const { releases, events, blocked } = await playback();
   const ordered = [...lines.keys()].sort((a, b) => a - b);
   for (const release of releases) {
-    expect(release).toMatchObject({ endedSeq: ordered.at(-1), ok: true });
+    // 只有实际处于狼队并行面板的操作回执能早于末句。两种场景都不能提前报 played。
+    if (scene === 'wolf' && release.status === 'ready' && release.endedSeq !== ordered.at(-1)) {
+      expect(release).toMatchObject({ wolfPanel: /^狼人队(讨论|投票)$/, ok: true });
+    } else {
+      expect(release, JSON.stringify(releases)).toMatchObject({
+        endedSeq: ordered.at(-1),
+        ok: true,
+      });
+    }
+  }
+  if (scene === 'day') {
+    expect(blocked).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: '弃权', exact: true })).toBeEnabled();
   }
   expect([...seqs].sort((a, b) => a - b)).toEqual(ordered);
   const expected = ordered.flatMap((seq) =>
@@ -167,4 +217,4 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
   expect(events).toEqual(expected);
   // 末句播放和放行都已核实。关页前让已开始的轮询读完，保留路由中的真实错误。
   await page.unrouteAll({ behavior: 'wait' });
-});
+}

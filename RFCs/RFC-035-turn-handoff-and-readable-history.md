@@ -44,3 +44,70 @@ RFC-012 先校准轮次、模式与弹窗，RFC-026 先分开普通放逐的投�
 ## 4. 验证边界
 
 按 [测试计划](../TEST-STRATEGY.md) 同名小节执行。计时用可控时钟，投票看请求与最终状态，几何取视口和裁切祖先交集。先观察自然落点，再滚动验证历史。脚本和模拟语音覆盖顺序与失败，无法据此判断真人听感。无新增待决产品问题。具体组件拆分、状态表示和测试夹具由实施者选择。
+
+## Implementation Notes
+
+### 实现范围
+
+工作分支 `codex/rfc-035-turn-handoff`。按已批准的听完再接手、投票失败先核对方案实施。九份直接前置符合要求。C-408 在本轮一并验证。保留原有服务端、时限、游戏规则和投影权限，不涉及观星室视觉资产。
+
+| 验收 | 实现与回归入口 |
+| --- | --- |
+| 1–3 谁在说话，何时交接 | 从本人可见且去重的台词判断当前发言与余数。收到最后一句和投票的同一帧就挡住交票，语音与结果卡都解除后才开放。四种投票都在 360×720、390×844、1366×768 核对播报人、正文、计数和控制键。另测空终稿、回退、点按、静音及重开，见 `voice-handoff`、`ballot-handoff`、`playback-keys`。 |
+| 4–5 一票与回执 | 以局、日、轮次和本人区分选票。确认立即锁定，比较最新版本、目标、资格和截止时间。只认本人当轮可见票据。断线或结果不明时只读核对，过时轮询不能放票。见 `api`、`ballot-refresh`、`ballot-session`、`ballot-release`。 |
+| 6 并行行动 | 仅有声音时狼聊、狼票和重投继续计时。保留自曝、失联和超时逻辑。检查实际暂选及截止点，沿用 `turn-gate`、`wolf-chat-room`、`wolf-vote` 和 `voice.spec`。 |
+| 7–8 记录与权限 | 讨论页展开、翻读与笔记选区独立于播报。只有预言家能从身份卡查看自己的查验。狼出局时清掉狼聊播报和计数，默认看公开记录，仍可主动回查。见 `handoff-history`、`voice-handoff`。 |
+| 9 连续操作 | 猎人从确认死讯到遗言、选人、开枪和观战的焦点随阶段交接。活人从本人输入开始，对照请求、同局终局票型与原话。见 `hunter-handoff`、`ticket-at-replay`。 |
+
+为复用四种表决和相同的切轮过程，将测试计划中的组合拆到同目录专题用例，仍从原有三浏览器、手机和键盘入口执行。猎人手机和键盘都校验真实动作。后续用合法请求打完同一局，再在页面确认谢幕与复盘。浏览器只控制输入、网络和播放条件，真人听感没有据此验收。
+
+### FILES CHANGED
+
+- `RFCS.md`、`TEST-STRATEGY.md` 和本文件。
+- `RFCs/` 下的 `RFC-035-turn-handoff-and-readable-history.md`。
+- `src/client/` 下的 `App.tsx`、`api.ts`、`app-helpers.ts`、`ballot-receipt.ts`、`ballot.ts`、`board-presentation.ts`、`feed-position.ts`、`game-state.ts`、`sheriff-state.ts`、`use-game-session.ts`、`use-mobile-identity.ts`、`use-stream.ts`、`use-voice-handoff.ts`、`voice.ts`。
+- `src/client/components/` 下的 `GameFooter.tsx`、`GameStageColumn.tsx`、`IdCard.tsx`、`SheriffPanel.tsx`、`ShootInput.tsx`、`SpeechFeed.tsx`、`StatusBar.tsx`、`VoiceStage.tsx`、`VoteInput.tsx`。
+- `src/client/styles/` 下的 `idcard.css`、`phone-discussion.css`。
+- `tests/client/` 下的 `api.test.ts`、`ballot-refresh.test.tsx`、`ballot-release.test.tsx`、`ballot-session.test.tsx`、`expired-day-vote.test.tsx`、`handoff-table.tsx`、`shoot.test.tsx`、`voice-handoff.test.tsx`、`voice.test.ts`。
+- `tests/e2e/` 下的 `action-keys.ts`、`ballot-handoff.ts`、`browsers.spec.ts`、`dialog-gestures.ts`、`game-keyboard.ts`、`game.spec.ts`、`handoff-history.ts`、`helpers.ts`、`hunter-handoff.ts`、`identity-window.ts`、`playback-keys.ts`、`ticket-at-replay.ts`、`voice-tts.spec.ts`、`voice.spec.ts`。
+- `tests/fixtures/` 下的 `ballot-rounds.ts`。
+
+### 开发时的复现和反例
+
+- 首轮私聊和查验 3 失败、43 通过，出局后的私聊、空终稿和查验找回均能复现。读取与释放组 11 失败、62 通过。修正后以同帧交票、网络恢复、换轮、权限变化和原视图继续阅读作交叉验证。
+- 在 `933555f` 基础的隔离副本核对 762 个输入，七文件组改前和复原后各 116 项通过。逐个撤掉 18 处保护，累计触发 37 个失败。含错误署名、首帧放票、旧版本解锁、轮询倒退、票据消失、到期延时、播报暂停狼队、查验权限和观战自动播报等。顶栏两个反例各失败 4 项，恢复后 8 项通过。合入原话定位后另一次同帧确认验证，改前与复原后各 61 项通过，故意比较响应对象、忽略截止、放开旧版本、撤掉反馈、接受迟到轮询和继续跟踪私聊分别命中 4、2、2、2、2、1 项失败。
+- 末票响应同时带有本人私票和下一条公开唱票。以真实引擎分别生成普通票和警下票，先复现 8 失败、47 通过。按序号辨认同轮结算，再补查进入重投后残留提示，55 通过、2 失败。将核对提醒限定在同轮、未收票且仍有资格的情况下，明确拒绝另有反馈，接口与释放测试 57/57。
+- 首夜猎人键盘、触屏和存活玩家交票四条实局首轮 3 通过、1 失败，补齐遗言结束后的开枪焦点。沿用现有第 2 夜观战检查，放行前读结果，失败时也释放。两条猎人用例各跑两次通过。观战检查不改变生产局的截止时间。
+- 基于 `a251163` 的三浏览器交接、查验、长句、焦点和阅读专项 48/48。锁票后立即查过时的重交提醒，放逐与警下两类再跑 6/6。验证涉及实际合成降级、脚本和可控播放，不能据此评估声音的主观质量。
+- 本轮复查客户端 13 文件 181/181，服务端 `turn-gate` 与 `wolf-chat-room` 18/18。以上为不同阶段的定向检查，有交集，不与完整测试相加。
+
+### 整合与交付验证
+
+- 在 `1cb8cbd` 上整合浏览器脚本提速、同步布局与阅读定位。投票开发的 49 个文件中 43 个逐字节保留，索引与 5 个相同入口逐处核实两边增量。首轮 `pnpm test:e2e --project=chromium --grep '猎人确认死讯|玩家是猎人|键盘：Tab 能到投票按钮|快进只放行|从舞台查原话时播完|狼聊同步时收起记录|听完再投|仅本人能查看|重开声音和轮到本人|浏览器拦截后音频解码'` 9 通过、2 失败。两条第一天交票后接着打到复盘的用例在第 2 夜停在 1/3 准备。牌桌仍有结果卡，测试接口已报告可操作，游戏页面又合法地报告等待。把从牌桌接续的场景与纯接口打局分开。前者由页面接手确认结果、上报可操作，不重复替页面报告。同一版本新出现的卡片也要确认。后者仍走原接口。原超时、步数上限和本人票型、发言、动作顺序等断言保留。
+- 第一次完整浏览器检查 193 项跑完，192 项通过，8.7 分钟。唯一失败在 Chromium 的真实 WAV 播放。跟踪发送时的界面和浏览器事件，狼队讨论可操作时上报 `ready`，当时音频尚未结束。实际的 `played` 已在末句（序号 3）结束后上报。RFC-026 要求狼队并行，不能把讨论与狼票的可操作上报当作白天放票。保留首夜实局路径和所有逐句合成、原生开始结束、席位、正文、响应与整批播完断言。只在核实有狼队讨论或投票面板时允许提前上报操作就绪。新增真实规则生成的白天五句放逐场景，要求有阻塞上报，首句播放前也不得提前放票，所有就绪和完成都在末句原生结束后。两类音频均为受控静音 WAV，在 Chromium 播放，白天使用投影与接口替身。两项定向通过，另以 `--repeat-each=3` 运行 6/6。
+- 仅调整这份浏览器测试后重跑类型、静态、格式、差异与完整浏览器组。第二轮包含原 193 项和新增一项，按项目、文件和标题逐条对照。Chrome 88、Firefox 与 WebKit 各 53。运行前后 599 个非文档输入的逐字节清单摘要相同。
+
+以下是同一客户端和服务端的串行实跑节选。每条通过命令均退出 0。
+
+```text
+pnpm typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+pnpm lint
+> eslint .
+pnpm format:check
+All matched files use Prettier code style!
+pnpm test
+ Test Files  174 passed (174)
+      Tests  1751 passed (1751)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+pnpm build
+✓ built in 197ms
+✓ built in 75ms
+pnpm test:perf
+  3 passed (3.8s)
+pnpm test:e2e
+  194 passed (9.0m)
+```
+
+引擎行覆盖 1129/1165（96.90%），分支 890/996（89.35%）。首屏五次冷启动中位数检查通过。使用构建产物从入座走到终局，未改引擎，无独立自对局验收项。Windows 浏览器视口模拟不代表实体手机。未核实真机键盘、付费合成、外部模型或真人听感。后续视觉调整仍须用自然视口核对舞台、历史及操作区域。

@@ -183,6 +183,8 @@
     margin: 0 0 2px;
   }
 
+  /* 预言家读末条查验时预留播报空间，换句不再截走卡片末尾。 */
+  .app__main--identity .idcard[data-role='seer'],
   .app__main--identity.app__main--voice .idcard {
     max-height: min(100cqh, clamp(6.5rem, 100cqh - 18rem, 35dvh));
   }

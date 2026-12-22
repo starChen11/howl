@@ -11,12 +11,15 @@ import { announcementsFrom, type Announcement } from './voice';
  */
 export function useVoiceHandoff(display: ProjectedContext | null) {
   const [enabled, setEnabled] = useState(true);
-  const [current, setCurrent] = useState<Announcement | null>(null);
+  const [spoken, setCurrent] = useState<Announcement | null>(null);
   const [idleThrough, setIdleThrough] = useState<number | null>(null);
   const announcements = useMemo(
     () => (display === null || !enabled ? [] : announcementsFrom(display, display.self.seat)),
     [display, enabled],
   );
+  const current =
+    enabled && spoken && announcements.some((line) => line.seq === spoken.seq) ? spoken : null;
+  const pendingCount = current ? announcements.filter((line) => line.seq > current.seq).length : 0;
   const onActiveChange = useCallback((active: boolean, through?: number) => {
     if (!active) setIdleThrough(through ?? null);
   }, []);
@@ -39,6 +42,7 @@ export function useVoiceHandoff(display: ProjectedContext | null) {
     enabled,
     setEnabled,
     current,
+    pendingCount,
     historyBefore,
     setCurrent,
     announcements,

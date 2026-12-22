@@ -124,6 +124,7 @@ export function GameStageColumn({
         lines={visibleLines}
         wolfLines={visibleWolfLines}
         wolfActive={wolfActive}
+        spectator={!view.view.self.alive}
         jump={jump}
         onRead={onReadHistory}
         thinkingSeat={thinkingSeat}

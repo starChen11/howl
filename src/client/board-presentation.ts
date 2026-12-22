@@ -1,4 +1,5 @@
 import type { PendingDecision, ProjectedContext } from '@shared/project';
+import type { Ballot } from './ballot';
 import type { BoardView, SeatView } from './game-state';
 import type { Announcement } from './voice';
 
@@ -33,14 +34,38 @@ const actions: Partial<Record<NonNullable<PendingDecision>, string>> = {
 export function presentTurn(
   board: BoardView,
   ctx: ProjectedContext,
-  voice: { active: boolean; current: Announcement | null; blocksTurn: boolean },
+  voice: {
+    active: boolean;
+    current: Announcement | null;
+    blocksTurn: boolean;
+    pendingCount: number;
+  },
+  {
+    ballot,
+    deciding,
+    blockingOpen,
+  }: { ballot: Ballot | null; deciding: boolean; blockingOpen: boolean },
 ) {
-  if (!voice.active) return { seats: board.seats, caption: undefined, notice: undefined };
+  const ballotAction = ballot ? (deciding ? (ballot.runoff ? '重投' : '投票') : null) : undefined;
+  if (!voice.active) {
+    const caption = ballot && !blockingOpen ? ballotCaption(ballot, deciding) : undefined;
+    // 回执和核对区已有各自的状态播报，避免重复朗读。
+    return {
+      seats: board.seats,
+      caption,
+      notice: deciding || ballot?.stage === 'sending' ? caption : undefined,
+    };
+  }
   const speaker = voice.current?.seat;
   const playing = speaker === undefined ? '准备播报' : speaker + ' 号播报中';
   const next = board.speakingSeat;
-  const mine = voice.blocksTurn && (next === ctx.self.seat || ctx.pending != null);
+  const mine =
+    voice.blocksTurn &&
+    (ballotAction === undefined
+      ? next === ctx.self.seat || ctx.pending != null
+      : ballotAction !== null);
   const action =
+    ballotAction ??
     (ctx.pending && actions[ctx.pending]) ??
     (board.phase === 'DAY_LAST_WORDS' ? '发表遗言' : next !== null ? '发言' : '操作');
   const later = mine ? '你待接手' : next !== null ? next + ' 号待接手' : '';
@@ -58,6 +83,24 @@ export function presentTurn(
   return {
     seats,
     caption: later ? playing + ' · ' + later : playing,
-    notice: notice ? playing + '，' + notice : playing,
+    notice: [playing, voice.pendingCount > 0 ? '还有 ' + voice.pendingCount + ' 条' : '', notice]
+      .filter(Boolean)
+      .join('，'),
   };
+}
+
+/** 无待听台词后，顶栏和读屏都沿用当前这张票的状态，不再沿用没有发言人的「等待」。 */
+function ballotCaption(ballot: Ballot, deciding: boolean) {
+  switch (ballot.stage) {
+    case 'received':
+      return '已锁票';
+    case 'checking':
+      return '正在核对';
+    case 'sending':
+      return '正在提交';
+    case 'ready':
+      return deciding ? (ballot.runoff ? '请重投' : '请投票') : '正在计票';
+    case 'inactive':
+      return undefined;
+  }
 }

@@ -3,6 +3,19 @@ import { useEffect, useState } from 'react';
 import type { CharacterAssignment } from '../characters/roster';
 import { TargetPicker } from './TargetPicker';
 
+// 遗言框卸载后，把焦点交给说明区，不让上一轮的按键直接选人。
+// 已经在查记录、菜单或确认出局消息时不抢焦点。
+function focusChoice(area: HTMLElement | null) {
+  if (
+    area &&
+    document.activeElement === document.body &&
+    !area.closest('[inert]') &&
+    !document.querySelector('[data-dialog-layer]')
+  ) {
+    area.focus({ preventScroll: true });
+  }
+}
+
 /**
  * 出局后的开枪选择（RFC-012 AC-11 / RFC-026 AC-10 / RFC-033 AC-9）。
  *
@@ -24,7 +37,7 @@ export function ShootInput({
   }, [selected, targets]);
 
   return (
-    <section className="shoot" aria-label="开枪">
+    <section className="shoot" aria-label="开枪" tabIndex={-1} ref={focusChoice}>
       <p className="shoot__hint">
         {selected === null
           ? '你出局了，但可以开枪带走一个人。先选目标再确认开枪。'

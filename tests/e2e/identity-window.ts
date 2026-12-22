@@ -37,7 +37,7 @@ async function openNight(page: Page, point: Night) {
       act({ type: 'SEER_CHECK', seat: roleSeat(state, 'seer'), target: 1, ts: 11 });
   }
   let data = snapshot(point === 'wolf-vote' ? 'chat' : point);
-  const game = 'identity-' + point;
+  const game = state.gameId;
   const actions: unknown[] = [];
   await installSpeech(page, false);
   await page.route('**/api/games/' + game + '**', (route) => {

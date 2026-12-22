@@ -4,6 +4,18 @@ export interface FeedPosition {
   mark?: { seq: number; index: number; y: number };
 }
 
+/** 目标比列表还高时，只要它覆盖整个视口就不用再次居中。 */
+export function outsideList(list: HTMLElement, row: HTMLElement) {
+  const box = list.getBoundingClientRect(),
+    item = row.getBoundingClientRect();
+  const top = box.top + list.clientTop,
+    bottom = top + list.clientHeight;
+  return (
+    (item.top < top - 1 && item.bottom < bottom - 1) ||
+    (item.bottom > bottom + 1 && item.top > top + 1)
+  );
+}
+
 // 记录按时间垂直排列。先定位视口内第一条，再只在可见的记录里找字。
 function firstVisible(list: HTMLElement, top: number) {
   let lo = 0;

@@ -22,7 +22,11 @@ it('自曝打断当天唱票，次日 3 号照常选择、确认并拿到新回�
         expectedVersion: first.version,
         action: { type: 'VOTE', seat: 3, target: 1, ts: Date.now() },
       }),
-    ).toEqual({ ok: true });
+    ).toEqual({
+      ok: true,
+      version: first.version + 1,
+      receipt: { seq: first.version + 1, target: 1 },
+    });
     await advanceTo('DAY_VOTE', 2, async (input) =>
       input.phase === 'DAY_VOTE' && input.seat === 2
         ? { action: { type: 'SELF_EXPOSE', seat: 2, ts: Date.now() } }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { ApiClient } from '../api';
 import type { CharacterAssignment } from '../characters/roster';
@@ -84,46 +84,31 @@ export function VoiceStage({
     if (typeof api.voiceStatus !== 'function') return;
     void api.voiceStatus(gameId, status, seq);
   };
-  const [queue, setQueue] = useState<Announcement[]>([]);
-  const [current, setCurrent] = useState<Announcement | null>(null);
+  // 当前投影覆盖完整可见历史。只保存已经消耗到的序号，下一句和余数来自同一份列表。
+  // 出局后私聊从投影的播报列表移除，当前句和预取的队列一同生效。
+  const last = announcements.at(-1)?.seq ?? 0;
+  const [through, setThrough] = useState(last);
+  const pending = useMemo(
+    () => announcements.filter((line) => line.seq > through),
+    [announcements, through],
+  );
+  const current = pending[0] ?? null;
+  const latest = useRef(last);
   const [preparing, setPreparing] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [playbackKind, setPlaybackKind] = useState<'browser' | 'audio' | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCache = useRef<VoiceAudioCache>(new Map());
-  const blockedRef = useRef(false);
-  // 首次挂载只记下已有历史。从下一批新台词开始播。
-  const seen = useRef(announcements.at(-1)?.seq ?? 0);
+  const resume = useRef<(() => void) | null>(null);
   const token = useRef(0);
   const autoAdvanceRef = useRef(autoAdvance);
   autoAdvanceRef.current = autoAdvance;
 
-  useEffect(() => {
-    const last = announcements.at(-1)?.seq ?? 0;
-    const fresh = announcements.filter((item) => item.seq > seen.current);
-    if (last > seen.current) seen.current = last;
-    if (fresh.length > 0) setQueue((previous) => [...previous, ...fresh]);
-  }, [announcements]);
-
   useLayoutEffect(() => {
-    if (current === null && queue.length > 0) {
-      const [next, ...rest] = queue;
-      setQueue(rest);
-      setCurrent(next ?? null);
-    }
-  }, [current, queue]);
-
-  useLayoutEffect(() => {
-    if (current !== null) {
-      onActiveChange(true);
-      onCurrentChange(current);
-    } else if (queue.length === 0) {
-      // 注意：current===null 且 queue 非空只是「正在提升下一条」的中间 commit。
-      // 这时不能先报 false，否则 App 会闪出输入区并提前发 turnStatus('ready')。
-      onActiveChange(false, seen.current);
-      onCurrentChange(null);
-    }
-  }, [current, queue.length, onActiveChange, onCurrentChange]);
+    latest.current = last;
+    onActiveChange(current !== null, current ? undefined : through);
+    onCurrentChange(current);
+  }, [current, last, through, onActiveChange, onCurrentChange]);
 
   useEffect(() => {
     return () => {
@@ -132,49 +117,51 @@ export function VoiceStage({
     };
   }, [onActiveChange, onCurrentChange]);
 
-  // 队列长度不能放进播报 effect 的依赖，避免切换下一条时重播同一句。
-  useEffect(() => {
-    if (current === null && queue.length === 0) report('played');
-  }, [current, queue.length]);
+  function complete(seq: number) {
+    setThrough((previous) => Math.max(seq, previous));
+  }
 
-  // 预取队列后两条云端音频，盖住串行合成耗时。
+  // 序号相同的轮询和追加台词不能中止当前音频，也不能多报一次播放完成。
+  const playing = current?.seq;
   useEffect(() => {
-    if (!ttsEnabled || typeof api.voiceAudio !== 'function') return;
-    for (const item of queue.slice(0, 2)) {
-      void voiceAudioFor(audioCache.current, api, gameId, item.seq);
-    }
-  }, [api, gameId, queue, ttsEnabled]);
+    if (playing === undefined) report('played');
+  }, [playing]);
 
   useEffect(() => {
-    return () => audioCache.current.clear();
+    const cache = audioCache.current;
+    return () => cache.clear();
   }, [gameId]);
 
   useEffect(() => {
     if (current === null) return;
     report('playing', current.seq);
-    if (ttsEnabled) {
-      setPreparing(false);
-      setPlaybackKind(null);
-      setAudioBlocked(false);
-      blockedRef.current = false;
-    }
-    const heartbeat = setInterval(() => {
-      report('playing', current.seq);
-    }, 5_000);
+    setPreparing(false);
+    setPlaybackKind(null);
+    setAudioBlocked(false);
+    const heartbeat = setInterval(() => report('playing', current.seq), 5_000);
     const local = ++token.current;
-    let cancelled = false;
+    const live = () => local === token.current;
     let audio: HTMLAudioElement | null = null;
     let objectUrl: string | null = null;
     let utterance: SpeechSynthesisUtterance | null = null;
+    let browser = false;
     const finish = () => {
-      if (local === token.current && autoAdvanceRef.current) setCurrent(null);
+      if (live() && autoAdvanceRef.current) complete(current.seq);
+    };
+    const unavailable = () => {
+      if (!live()) return;
+      report('off');
+      complete(latest.current);
     };
     const useBrowserSpeech = () => {
-      if (cancelled || local !== token.current) return;
-      if (ttsEnabled) {
-        setPreparing(false);
-        setPlaybackKind('browser');
-      }
+      // 同一份坏音频可能同时触发 error 和 play() 的拒绝。
+      if (!live() || browser) return;
+      browser = true;
+      resume.current = null;
+      audio?.pause();
+      setPreparing(false);
+      setAudioBlocked(false);
+      setPlaybackKind('browser');
       try {
         utterance = speakAnnouncement(
           current.text,
@@ -185,18 +172,8 @@ export function VoiceStage({
       } catch {
         utterance = null;
       }
-      if (utterance === null) {
-        report('off');
-        setQueue([]);
-        setCurrent(null);
-      } else {
-        utterance.onerror = () => {
-          if (cancelled || local !== token.current) return;
-          report('off');
-          setQueue([]);
-          setCurrent(null);
-        };
-      }
+      if (utterance === null) unavailable();
+      else utterance.onerror = unavailable;
     };
     if (ttsEnabled && typeof api.voiceAudio === 'function') {
       setPreparing(true);
@@ -204,35 +181,45 @@ export function VoiceStage({
       audioCache.current.delete(current.seq);
       void request
         .then((blob) => {
-          if (cancelled || local !== token.current) return;
+          if (!live()) return;
           if (blob === null) {
             useBrowserSpeech();
             return;
           }
           objectUrl = URL.createObjectURL(blob);
-          audio = new Audio(objectUrl);
-          audioRef.current = audio;
-          audio.onended = finish;
-          audio.onerror = () => useBrowserSpeech();
+          const sound = new Audio(objectUrl);
+          audio = sound;
+          audioRef.current = sound;
+          sound.onended = () => {
+            if (!browser) finish();
+          };
+          sound.onerror = useBrowserSpeech;
           setPreparing(false);
           setPlaybackKind('audio');
-          void audio.play().catch((error: unknown) => {
-            if (cancelled || local !== token.current) return;
-            if (isAutoplayBlocked(error)) {
-              blockedRef.current = true;
-              setAudioBlocked(true);
-              return;
+          let starting = false;
+          const play = async () => {
+            if (!live() || browser || starting) return;
+            starting = true;
+            try {
+              await sound.play();
+              if (live() && !browser) setAudioBlocked(false);
+            } catch (error) {
+              if (!live() || browser) return;
+              if (isAutoplayBlocked(error)) setAudioBlocked(true);
+              else useBrowserSpeech();
+            } finally {
+              starting = false;
             }
-            useBrowserSpeech();
-          });
+          };
+          resume.current = () => void play();
+          void play();
         })
-        .catch(() => useBrowserSpeech());
-    } else {
-      useBrowserSpeech();
-    }
+        .catch(useBrowserSpeech);
+    } else useBrowserSpeech();
     return () => {
-      cancelled = true;
+      token.current++;
       clearInterval(heartbeat);
+      resume.current = null;
       if (utterance !== null) window.speechSynthesis?.cancel();
       if (audio !== null) {
         audio.onended = null;
@@ -242,16 +229,24 @@ export function VoiceStage({
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
       if (audioRef.current === audio) audioRef.current = null;
     };
-  }, [api, current, gameId, ttsEnabled]);
+  }, [api, playing, gameId, ttsEnabled]);
 
   useEffect(() => {
-    if (!autoAdvance || current === null) return;
+    if (!ttsEnabled || typeof api.voiceAudio !== 'function') return;
+    const cache = audioCache.current;
+    const next = pending.slice(1, 3);
+    for (const seq of cache.keys()) if (!next.some((line) => line.seq === seq)) cache.delete(seq);
+    for (const line of next) void voiceAudioFor(cache, api, gameId, line.seq);
+  }, [api, gameId, pending, ttsEnabled]);
+
+  useEffect(() => {
+    if (!autoAdvance || playing === undefined) return;
     if (ttsEnabled && playbackKind !== 'browser') return;
     const timer = setInterval(() => {
-      if (window.speechSynthesis?.speaking !== true) setCurrent(null);
+      if (window.speechSynthesis?.speaking !== true) complete(playing);
     }, 500);
     return () => clearInterval(timer);
-  }, [autoAdvance, current, playbackKind, ttsEnabled]);
+  }, [autoAdvance, playing, playbackKind, ttsEnabled]);
 
   useEffect(() => {
     return () => {
@@ -259,56 +254,28 @@ export function VoiceStage({
     };
   }, [api, gameId]);
 
-  const stopActivePlayback = () => {
-    token.current += 1;
-    blockedRef.current = false;
+  function stopActivePlayback() {
+    token.current++;
     setAudioBlocked(false);
     audioRef.current?.pause();
     audioRef.current = null;
     window.speechSynthesis?.cancel();
-  };
-
-  const advance = () => {
+  }
+  function advance() {
+    if (!current) return;
     stopActivePlayback();
-    if (queue.length > 0) {
-      const [next, ...rest] = queue;
-      setQueue(rest);
-      setCurrent(next ?? null);
-    } else {
-      setCurrent(null);
-    }
-  };
-
-  /** 快进本轮：停止当前句并清空队列，触发 `current===null && queue.length===0 → played` 放行。 */
-  const skipRound = () => {
+    complete(current.seq);
+  }
+  function skipRound() {
     stopActivePlayback();
-    setQueue([]);
-    setCurrent(null);
-  };
+    complete(last);
+  }
 
-  const resumeBlockedAudio = () => {
-    const audio = audioRef.current;
-    if (audio === null) return;
-    void audio.play().then(
-      () => {
-        if (audioRef.current !== audio) return;
-        blockedRef.current = false;
-        setAudioBlocked(false);
-      },
-      (error: unknown) => {
-        if (audioRef.current !== audio || isAutoplayBlocked(error)) return;
-        setAudioBlocked(false);
-      },
-    );
-  };
-
-  // 上一句刚结束到下一句接手之间，仍然展示队首。插入空舞台会让窄横屏裁掉外层滚动位置。
-  const visible = current ?? queue[0] ?? null;
   return (
     <GalgameStage
-      current={visible}
-      highlighted={visible !== null && visible.seq === highlightSeq}
-      queueLength={current ? queue.length : Math.max(0, queue.length - 1)}
+      current={current}
+      highlighted={current !== null && current.seq === highlightSeq}
+      queueLength={Math.max(0, pending.length - 1)}
       preparing={preparing}
       audioBlocked={audioBlocked}
       autoAdvance={autoAdvance}
@@ -320,7 +287,7 @@ export function VoiceStage({
       selfExposedSeat={selfExposedSeat}
       onAdvance={advance}
       onSkipRound={skipRound}
-      onResumeBlocked={resumeBlockedAudio}
+      onResumeBlocked={() => resume.current?.()}
       {...(onMuteToggle === undefined ? {} : { onMuteToggle })}
       {...(onAutoAdvanceToggle === undefined ? {} : { onAutoAdvanceToggle })}
     />

@@ -4,7 +4,7 @@ import type { ProjectedContext } from '@shared/project';
 import { announcementsFrom, voiceStyleFor } from '@client/voice';
 
 const base = {
-  self: { seat: 1, role: 'villager', alive: true, personaId: null },
+  self: { seat: 1, role: 'wolf', alive: true, personaId: null },
   phase: 'DAY_SPEECH',
   day: 1,
   aliveSeats: [1, 2, 3],
@@ -60,6 +60,16 @@ describe('语音播报', () => {
   it('只播公开的 AI/死者发言，不重复播玩家自己的输入', () => {
     expect(announcementsFrom(base, 1)).toEqual([
       { seq: 3, seat: 2, text: '今晚刀 5 号', kind: 'wolf-chat' },
+      { seq: 4, seat: 2, text: '我是 2 号', kind: 'speech' },
+      { seq: 6, seat: 3, text: '我的遗言', kind: 'last-words' },
+    ]);
+  });
+
+  it.each([
+    ['villager', true],
+    ['wolf', false],
+  ] as const)('%s 存活 %s 不把狼聊混进公开播报', (role, alive) => {
+    expect(announcementsFrom({ ...base, self: { ...base.self, role, alive } }, 1)).toEqual([
       { seq: 4, seat: 2, text: '我是 2 号', kind: 'speech' },
       { seq: 6, seat: 3, text: '我的遗言', kind: 'last-words' },
     ]);

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { checkChoiceReceipt, watchClicks } from './action-keys';
+import { verifyTicketAtReplay } from './ticket-at-replay';
+import { watchClicks } from './action-keys';
 import { nextFrame, passSheriffElection, waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
 
@@ -92,7 +93,7 @@ export async function voteByKeyboard({ page }: { page: Page }) {
   );
   await page.keyboard.press('Enter');
   expect(await clicks()).toBe(1);
-  await checkChoiceReceipt(await submitted, 'VOTE', target);
+  await verifyTicketAtReplay(page, await submitted, target, '我来说一句。');
 }
 
 export async function speakByKeyboard({ page }: { page: Page }) {

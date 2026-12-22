@@ -52,6 +52,20 @@ export function IdCard({
     >
       <div className="idcard__head">
         <h2>你的身份</h2>
+        {role === 'seer' && ctx.knowledge.checks.length > 0 ? (
+          <button
+            type="button"
+            className="button idcard__checks"
+            onClick={(event) => {
+              const card = event.currentTarget.closest<HTMLElement>('.idcard');
+              if (!card) return;
+              card.focus({ preventScroll: true });
+              card.scrollTop = card.scrollHeight;
+            }}
+          >
+            查看查验结果
+          </button>
+        ) : null}
         {onCloseMobile === undefined ? null : (
           <button type="button" className="button idcard__mobile-close" onClick={onCloseMobile}>
             收起
