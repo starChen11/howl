@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
+import { CLICK_DELAY_MS } from './helpers';
 import { releasedSpeech } from './replay-readability';
 
 const screens = [
@@ -56,7 +57,7 @@ export async function checkDrawerClicks({ page }: { page: Page }) {
         page.evaluate(([a, b]) => document.elementFromPoint(a, b)?.className, [x, y] as const);
       expect(await atPoint()).toBe('replay__drawer-backdrop');
       if (via === '单击') await page.mouse.click(x, y);
-      else if (via === '双击') await page.mouse.dblclick(x, y, { delay: 35 });
+      else if (via === '双击') await page.mouse.dblclick(x, y, { delay: CLICK_DELAY_MS });
       else {
         await page.touchscreen.tap(x, y);
         await page.touchscreen.tap(x, y);

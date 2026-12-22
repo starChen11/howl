@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { checkChoiceReceipt, watchClicks } from './action-keys';
-import { passSheriffElection, waitForMyTurn } from './helpers';
+import { nextFrame, passSheriffElection, waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
 
 /** 首夜死讯公布前先过警长竞选。早到的提示可以关闭，天亮卡要留给键盘确认。 */
@@ -9,7 +9,8 @@ export async function waitForDawn(page: Page) {
   const earlier = page
     .getByRole('alertdialog')
     .filter({ hasNot: page.getByRole('heading', { name: '天亮了' }) });
-  for (let guard = 0; guard < 300; guard += 1) {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
     if (await dawn.isVisible()) break;
     if (await earlier.isVisible()) {
       await earlier
@@ -19,7 +20,7 @@ export async function waitForDawn(page: Page) {
       continue;
     }
     if (await passSheriffElection(page)) continue;
-    await page.waitForTimeout(100);
+    await nextFrame(page);
   }
   await expect(dawn).toBeVisible();
   return dawn;
@@ -55,7 +56,8 @@ export async function voteByKeyboard({ page }: { page: Page }) {
   page.on('request', onReq);
   await page.keyboard.down('Enter');
   await expect(voteButton).toHaveAttribute('aria-pressed', 'true');
-  await page.waitForTimeout(200);
+  // 观察窗口与移焦、重复按键重叠，不阻塞这些操作。
+  const observeUntil = Date.now() + 200;
   expect(submittedEarly, '单点投票候选不应直接提交动作').toBe(false);
 
   // 继续 Tab 走到确认按钮并按 Enter 提交
@@ -69,6 +71,8 @@ export async function voteByKeyboard({ page }: { page: Page }) {
   expect(reachedConfirm, 'Tab 到不了投票确认按钮').toBe(true);
 
   const clicks = await watchClicks(confirmButton);
+  const remaining = observeUntil - Date.now();
+  if (remaining > 0) await page.waitForTimeout(remaining);
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
   expect(await clicks(), '回车仍按住，不能点击投票确认').toBe(0);

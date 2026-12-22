@@ -152,7 +152,7 @@ test('fake TTS 全链：voiceTts → synthesize → 播放 → 下一条', async
           releases.every(({ ok }) => ok !== undefined)
         );
       },
-      { timeout: 30_000 },
+      { timeout: 30_000, intervals: [16, 32, 50, 100] },
     )
     .toBe(true);
   const { releases, events } = await playback();

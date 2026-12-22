@@ -7,6 +7,26 @@ export async function installSpeech(page: Page, startAuto: boolean) {
     let auto = initialAuto;
     let last: { onend?: (() => void) | null } | null = null;
     let count = 0;
+    let probes = 0;
+    let frame: number | undefined;
+    const cancelEnd = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    };
+    const finish = () => {
+      cancelEnd();
+      speaking = false;
+      last?.onend?.();
+    };
+    // 普通准备阶段逐帧结束，不再让每一句都等应用的 500ms 播放状态检查。
+    const scheduleEnd = () => {
+      cancelEnd();
+      if (!auto || !speaking) return;
+      const current = last;
+      frame = requestAnimationFrame(() => {
+        if (auto && speaking && last === current) finish();
+      });
+    };
     class FakeUtterance {
       text: string;
       lang = '';
@@ -21,15 +41,18 @@ export async function installSpeech(page: Page, startAuto: boolean) {
     }
     const synth = {
       get speaking() {
-        return speaking && !auto;
+        if (speaking) probes += 1;
+        return speaking;
       },
       getVoices: () => [],
       speak(utterance: FakeUtterance) {
         count += 1;
         last = utterance;
         speaking = true;
+        scheduleEnd();
       },
       cancel() {
+        cancelEnd();
         speaking = false;
       },
     };
@@ -39,25 +62,22 @@ export async function installSpeech(page: Page, startAuto: boolean) {
       value: FakeUtterance,
     });
     Object.defineProperty(window, '__voiceCount', { configurable: true, get: () => count });
+    Object.defineProperty(window, '__voiceProbes', { configurable: true, get: () => probes });
     Object.defineProperty(window, '__enableAuto', {
       configurable: true,
       value: () => {
         auto = true;
+        scheduleEnd();
       },
     });
     Object.defineProperty(window, '__holdVoice', {
       configurable: true,
       value: () => {
         auto = false;
+        cancelEnd();
       },
     });
-    Object.defineProperty(window, '__finishVoice', {
-      configurable: true,
-      value: () => {
-        speaking = false;
-        last?.onend?.();
-      },
-    });
+    Object.defineProperty(window, '__finishVoice', { configurable: true, value: finish });
   }, startAuto);
 }
 

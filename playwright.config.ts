@@ -19,7 +19,6 @@ export default defineConfig({
   reporter: 'list',
   timeout: 60_000,
   // 对局是有状态的：多个 worker 同时开新局会互相拖慢，个别用例偶发超时。
-  // 18 条用例串行只要十几秒，稳定性值得这点时间。
   fullyParallel: false,
   workers: 1,
   use: {
@@ -43,12 +42,12 @@ export default defineConfig({
     env: {
       E2E_PORT: String(PORT),
       HOWL_FAKE_AI: '1',
-      // RUL-14：e2e 不等真实的 50/30/10 秒。聊天 0.8 秒后自动进投票，投票 0.8 秒超时弃权。
-      HOWL_WOLF_CHAT_MS: '3000',
-      HOWL_WOLF_VOTE_MS: '3000',
+      // 普通局直接准备、确认。专测到期结算时留一个完整的倒计时单位，仍用服务端时钟。
+      HOWL_WOLF_CHAT_MS: '1000',
+      HOWL_WOLF_VOTE_MS: '1000',
       HOWL_WOLF_READY_MS: '0',
       HOWL_WOLF_VOTE_DELAY_MS: '0',
-      // RFC-024：遗言在 e2e 里不必等真实的 120 秒。
+      // 猎人要在遗言期操作菜单和输入框。提交或跳过即结束，不需要等满操作上限。
       HOWL_LAST_WORDS_MS: '3000',
     },
   },

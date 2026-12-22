@@ -1,8 +1,10 @@
 /**
  * 端到端测试用的服务端（RFC-012）。
  *
- * 使用脚本化 AI 与内存存储，按局提供自曝观战检查，托管 Vite 构建产物。
+ * 使用脚本化 AI 与内存存储，按局选择单字台词和自曝观战检查，托管 Vite 构建产物。
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { ChannelRegistry } from '../src/server/channels/session';
 import { buildApp } from '../src/server/app';
 import { GameLoop } from '../src/server/game-loop';
@@ -14,6 +16,18 @@ import { StreamBus } from '../src/server/stream/bus';
 // CLI 参数优先（`pnpm test:perf` 传 `--port`），其次环境变量，最后默认 4180。
 const portArg = process.argv.find((arg) => arg.startsWith('--port='));
 const PORT = Number(portArg?.slice('--port='.length) ?? process.env.E2E_PORT ?? 4180);
+
+// 只在本局启动请求中选择台词。并行的语音专项、长文样本和其他对局仍读原文。
+const singleCharacter = new AsyncLocalStorage<boolean>();
+const shortLines = new Map([
+  ['NIGHT_WOLF_CHAT', '刀'],
+  ['DAY_SHERIFF_SPEECH', '选'],
+  ['DAY_SHERIFF_PK', '我'],
+  ['DAY_SPEECH', '过'],
+  ['DAY_SHERIFF_FINAL_SPEECH', '投'],
+  ['DAY_PK_SPEECH', '冤'],
+  ['DAY_LAST_WORDS', '唉'],
+]);
 
 const store = new InMemoryMetaStore();
 const bus = new StreamBus();
@@ -27,17 +41,28 @@ const loop = new GameLoop({
   channels,
   makeDecider(gameId) {
     const decide = agentFor('scripted', { gameId, seq: () => 0, mode: 'slaughter-side' });
+    const useShortLines = singleCharacter.getStore();
     return async (input) => {
       if (input.ctx.day === 2 && input.phase.startsWith('NIGHT_')) {
         const observation = secondNight.get(gameId);
         if (observation) await observation.ready;
       }
-      return decide(input);
+      const decision = await decide(input);
+      if (!useShortLines) return decision;
+      const { action } = decision;
+      const text = shortLines.get(input.phase);
+      if (text === undefined || (action?.type !== 'SPEECH' && action?.type !== 'WOLF_CHAT')) {
+        return decision;
+      }
+      return { ...decision, action: { ...action, text } };
     };
   },
 });
 
 const app = buildApp({ store, bus, channels, loop });
+app.addHook('onRequest', (request, _reply, done) => {
+  singleCharacter.run(request.headers['x-howl-e2e-lines'] === 'single', done);
+});
 
 const observation = '/__e2e/games/:id/second-night';
 app.put<{ Params: { id: string } }>(observation, async ({ params: { id } }, reply) => {

@@ -1,7 +1,7 @@
 import { checkConfirmHistory, checkVisibleHistory } from './readable-history';
 import { expect, test, type Page } from '@playwright/test';
 
-import { startFromHome, waitForMyTurn } from './helpers';
+import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
 import { installSpeech, openLongSpeech } from './speech-fixture';
 
@@ -11,6 +11,7 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   await page.goto('/?home=1&seed=13');
   await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
+  await dismissResultModal(page);
   const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage).toBeVisible({ timeout: 30_000 });
   // 两次跨进程查询可能横跨换人瞬间。让同一次 DOM 观察同时检查两个入口。
@@ -66,8 +67,12 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   expect(stageLayout?.buttonCount).toBe(4);
   expect(stageLayout?.allButtonsHit).toBe(true);
 
-  // 假 speechSynthesis 的 speaking 一直是 true：自动推进不会发生，必须点击。
-  await page.waitForTimeout(800);
+  // 等应用实际检查过一次播放状态，再确认尚未播放完的第一句没有被跳过。
+  await page.waitForFunction(
+    () => (window as unknown as { __voiceProbes: number }).__voiceProbes > 0,
+    undefined,
+    { timeout: 3_000 },
+  );
   expect(
     await page.evaluate(() => (window as unknown as { __voiceCount: number }).__voiceCount),
   ).toBe(1);
@@ -81,8 +86,19 @@ test('语音队列显示时输入区隐藏，点击推进后可回到真人输�
   // 手动结束当前 utterance，逐句清完队列（最多 30 句）。
   for (let i = 0; i < 30; i += 1) {
     if ((await stage.count()) === 0) break;
-    await page.evaluate(() => (window as unknown as { __finishVoice: () => void }).__finishVoice());
-    await page.waitForTimeout(100);
+    const previous = await page.evaluate(() => {
+      const voice = window as unknown as { __voiceCount: number; __finishVoice: () => void };
+      const count = voice.__voiceCount;
+      voice.__finishVoice();
+      return count;
+    });
+    await page.waitForFunction(
+      (count) =>
+        (window as unknown as { __voiceCount: number }).__voiceCount > count ||
+        !document.querySelector('[role="region"][aria-label="当前发言"]'),
+      previous,
+      { timeout: 3_000 },
+    );
   }
   await page.evaluate(() => (window as unknown as { __enableAuto: () => void }).__enableAuto());
 
@@ -194,8 +210,14 @@ test('RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可
   await page.getByRole('button', { name: '知道了' }).click();
   const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage).toContainText('狼队讨论');
-  // e2e 狼聊与狼票各 3 秒。若错误上报 blocked，狼聊将一直停在整轮时长。
+  // 狼聊与狼票各保留一秒，专测到期结算。这里不使用普通局的主动准备。
   const target = page.getByRole('button', { name: /^选 \d+ 号$/ }).first();
+  // 按绘制帧观察狼票入口，避免自动重试的退避间隔占掉短暂的选票时间。
+  await page.waitForFunction(
+    () => document.querySelector('.night button[aria-label^="选 "]:enabled') !== null,
+    undefined,
+    { timeout: 8_000 },
+  );
   await expect(target).toBeEnabled({ timeout: 8_000 });
   await expect(stage).toContainText('狼队讨论');
   const selected = page.waitForResponse(

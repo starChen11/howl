@@ -1,4 +1,41 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+
+import type { GameViewResponse } from '../../src/client/api';
+
+/** 连击之间留出约一次 60Hz 刷新，用第二击检查遮罩后的控件。 */
+export const CLICK_DELAY_MS = Math.ceil(1000 / 60);
+
+/** 只在状态没变时让出一帧，不为每个操作额外睡眠。 */
+export async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+}
+
+/** 请求实际到达且发牌提示可见后就放行，慢机器也不会错过提示。 */
+export async function checkDealingDuringLoad(
+  page: Page,
+  url: RegExp,
+  start: () => Promise<unknown>,
+) {
+  let release: () => void = () => undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(url, async (route) => {
+    if (route.request().method() === 'GET') await pending;
+    await route.continue();
+  });
+  try {
+    await Promise.all([
+      page.waitForRequest((req) => req.method() === 'GET' && url.test(req.url()), {
+        timeout: 5_000,
+      }),
+      start(),
+    ]);
+    await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
+  } finally {
+    release();
+  }
+}
 
 /** 从首页走到一局：先读模式卡，选择离线演示（e2e 服务不接真实模型），主动确认。 */
 export async function startFromHome(page: Page): Promise<void> {
@@ -9,188 +46,118 @@ export async function startFromHome(page: Page): Promise<void> {
   await page.getByRole('button', { name: '确认用「离线演示」开局' }).click();
 }
 
-/**
- * 把夜间行动点掉（e2e 用）。
- *
- * 夜间现在也由玩家操作：狼要讨论与刀人、神职要查验或用药。测试只关心白天流程时，
- * 用这个把夜间推进过去。返回是否点到了东西。
- */
 /** 关键结果弹窗会盖住页面；测试里一律点「知道了」关掉。 */
 export async function dismissResultModal(page: Page): Promise<void> {
   // 轮询/自动收起都可能让弹窗在下一刻才出现：多试几轮，直到真的没有遮罩。
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const button = page.getByRole('button', { name: '知道了' });
-    if ((await button.count()) === 0) return;
-    await button
-      .first()
+    const layer = await page.evaluate(() =>
+      document.querySelector('.result-modal__backdrop')?.getAttribute('data-dialog-layer'),
+    );
+    if (!layer) return;
+    const card = page.locator(`[data-dialog-layer="${layer}"]`);
+    await card
+      .getByRole('button', { name: '知道了' })
       .click({ timeout: 1_000 })
       .catch(() => undefined);
-    if ((await page.locator('[role="alertdialog"]').count()) === 0) return;
-    await page.waitForTimeout(100);
+    await card.waitFor({ state: 'detached', timeout: 1_000 });
+  }
+}
+
+// 只用于需要推进到白天或终局的准备步骤。保留按人、按版本校验和引擎的全员准备结算。
+async function readyForWolfVote(page: Page, path: string, { version, view }: GameViewResponse) {
+  const seat = view.self.seat;
+  const result = await page.request.post(`${path}/actions`, {
+    data: { action: { type: 'WOLF_READY', seat, ts: Date.now() }, expectedVersion: version },
+  });
+  if (result.status() === 409) return false;
+  if (!result.ok()) throw new Error(`狼队准备失败：${result.status()}`);
+  const { events } = (await result.json()) as {
+    events: { type: string; seq: number; payload: { seat?: number } }[];
+  };
+  const marked = events.some(
+    (e) => e.seq > version && e.type === 'WOLF_READY_MARKED' && e.payload.seat === seat,
+  );
+  if (!marked) {
+    throw new Error('未收到本轮本人的狼队准备事件');
+  }
+  return true;
+}
+
+/** 使用本页自己的轮询响应确定局号，兼容 ?seed= 直达页。只听不点的到期专项不走这里。 */
+async function finishOpeningChat(page: Page) {
+  const chat = page.locator('#wolf-chat');
+  if (!(await chat.isVisible())) return false;
+  // 首次渲染可能落在外层检查之后。此时输入框虽可见，入夜卡仍让牌桌处于
+  // inert，队友尚未开口。先关卡片，让页面自己报告 ready，再提交本人的准备。
+  await dismissResultModal(page);
+  const response = await page.waitForResponse(
+    (res) =>
+      res.request().method() === 'GET' &&
+      res.ok() &&
+      /^\/api\/games\/[^/]+$/.test(new URL(res.url()).pathname),
+    { timeout: 2_000 },
+  );
+  const body = (await response.json()) as GameViewResponse;
+  if (body.view.pending !== 'chat') return true;
+  if (await readyForWolfVote(page, new URL(response.url()).pathname, body)) {
+    await chat.waitFor({ state: 'hidden', timeout: 2_000 });
+  }
+  return true;
+}
+
+/** 只操作当前可用的按钮。若动作期间换了回合，返回牌桌重新找目标。 */
+async function clickAvailable(page: Page, name: RegExp): Promise<boolean> {
+  const button = page.getByRole('button', { name, disabled: false }).first();
+  if (!(await button.isVisible())) return false;
+  try {
+    await button.click({ timeout: 2_000 });
+    return true;
+  } catch (error) {
+    if (!(await button.isVisible()) || (await page.getByRole('alertdialog').isVisible())) {
+      return false;
+    }
+    throw error;
   }
 }
 
 export async function passNight(page: Page): Promise<boolean> {
-  await dismissResultModal(page);
-  for (let guard = 0; guard < 6; guard += 1) {
-    const skipChat = page.getByRole('button', { name: '跳过' });
-    if ((await skipChat.count()) > 0) {
-      await skipChat
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      continue;
-    }
-
-    const target = page.getByRole('button', { name: /^(刀|验 \/ 查验|查验|选) \d+ 号$/ });
-    if ((await target.count()) > 0) {
-      await target
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      const confirm = page.getByRole('button', { name: /^确认(查验|刀)?/ });
-      await confirm
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      continue;
-    }
-
-    // 狼队投票（RUL-13）：点第一个候选
-    // 狼队自由投票：选目标 → 确认
-    const wolfVote = page.getByRole('button', { name: /^选 \d+ 号$/ });
-    if ((await wolfVote.count()) > 0) {
-      await wolfVote
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      const confirm = page.getByRole('button', { name: '确认' });
-      await confirm.click({ timeout: 2_000 }).catch(() => undefined);
-      continue;
-    }
-
-    const noPotion = page.getByRole('button', { name: '不用药' });
-    if ((await noPotion.count()) > 0) {
-      await noPotion
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      continue;
-    }
-
-    return guard > 0;
-  }
-  return true;
+  if (await finishOpeningChat(page)) return true;
+  // 选人和确认分开处理。优先完成已选的动作，避免切换阶段后又点一次旧候选。
+  if (await clickAvailable(page, /^确认((查验|刀|验 \/ 查验|验) \d+ 号)?$/)) return true;
+  if (await clickAvailable(page, /^(刀|验 \/ 查验|查验|选) \d+ 号$/)) return true;
+  return clickAvailable(page, /^不用药$/);
 }
 
-/** 等到「轮到我发言」的输入框出现，途中把夜间行动点掉。 */
-
-/**
- * 警长竞选：e2e 里玩家统一选择「不上警」，然后投第一票。
- * 返回是否点到了选举相关按钮（让 waitForMyTurn 继续下一轮）。
- */
+/** 警长竞选时不上警，警下选第一位候选。 */
 export async function passSheriffElection(page: Page): Promise<boolean> {
-  const noRun = page.getByRole('button', { name: '不上警' });
-  if ((await noRun.count()) > 0) {
-    await noRun
-      .first()
-      .click({ timeout: 2_000 })
-      .catch(() => undefined);
-    return true;
-  }
-
-  const stay = page.getByRole('button', { name: '不退水' });
-  if ((await stay.count()) > 0) {
-    await stay
-      .first()
-      .click({ timeout: 2_000 })
-      .catch(() => undefined);
-    return true;
-  }
-
-  const order = page.getByRole('button', { name: /^从 \d+ 号开始/ }).first();
-  if ((await order.count()) > 0) {
-    await order.click({ timeout: 2_000 }).catch(() => undefined);
-    return true;
-  }
-
-  const tear = page.getByRole('button', { name: '撕掉警徽' });
-  if ((await tear.count()) > 0) {
-    await tear
-      .first()
-      .click({ timeout: 2_000 })
-      .catch(() => undefined);
-    await page
-      .getByRole('button', { name: '确认撕掉警徽' })
-      .click({ timeout: 2_000 })
-      .catch(() => undefined);
-    return true;
-  }
-
-  // 警下投票：点选候选 → 点确认投给（RFC-033 AC-9 两步防误触）。
-  const sheriffVote = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
-  if ((await sheriffVote.count()) > 0) {
-    await sheriffVote.click({ timeout: 2_000 }).catch(() => undefined);
-    await page
-      .getByRole('button', { name: /^确认投给 \d+ 号$/ })
-      .click({ timeout: 2_000 })
-      .catch(() => undefined);
-    return true;
-  }
-  return false;
+  if (await clickAvailable(page, /^(确认撕掉警徽|确认投给 \d+ 号)$/)) return true;
+  if (await clickAvailable(page, /^(不上警|不退水|撕掉警徽)$|^从 \d+ 号开始/)) return true;
+  return clickAvailable(page, /^投 \d+ 号$/);
 }
 
-/**
- * 遗言：轮到玩家时跳过。返回是否点到了遗言输入框。
- *
- * 专门的遗言用例（猎人出局）不会调用它，而是真的输入一句话。
- */
+/** 专门的遗言用例自行输入，这里只处理走到普通发言前的准备。 */
 export async function passLastWords(page: Page): Promise<boolean> {
-  const box = page.getByRole('textbox', { name: '遗言' });
-  if ((await box.count()) === 0 || !(await box.first().isVisible())) return false;
-  const skip = page.getByRole('button', { name: '跳过' }).last();
-  await skip.click({ timeout: 2_000 }).catch(() => undefined);
-  return true;
+  if (!(await page.getByRole('textbox', { name: '遗言' }).isVisible())) return false;
+  return clickAvailable(page, /^跳过/);
 }
 
 export async function waitForMyTurn(page: Page, timeoutMs = 45_000): Promise<void> {
   const box = page.getByLabel('你的发言');
   const deadline = Date.now() + timeoutMs;
-
+  // 确认开局后会跳转。等新牌桌挂载，再在页内读弹窗和绘制帧。
+  await page.locator('.app').waitFor({ timeout: timeoutMs });
   while (Date.now() < deadline) {
     await dismissResultModal(page);
-    if ((await box.count()) > 0 && (await box.first().isVisible())) return;
-    if (await passLastWords(page)) continue;
-    if (await passSheriffElection(page)) continue;
+    if (await box.isVisible()) return;
     if (await page.getByRole('heading', { name: '复盘' }).count()) {
       throw new Error('对局已经结束，等不到发言输入框');
     }
 
-    // 轮到我投票时先投掉，否则等不到下一次发言（平票重投不能弃权）
-    const abstain = page.getByRole('button', { name: '弃权' });
-    if ((await abstain.count()) > 0) {
-      await abstain
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      continue;
-    }
-    const vote = page.getByRole('button', { name: /^(投|选) \d+ 号$/ });
-    if ((await vote.count()) > 0) {
-      await vote
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      const confirm = page.getByRole('button', { name: /^确认(投给 \d+ 号)?$/ });
-      await confirm
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-      continue;
-    }
-
-    await passNight(page);
-    await page.waitForTimeout(250);
+    if (await passLastWords(page)) continue;
+    if (await passSheriffElection(page)) continue;
+    if (await clickAvailable(page, /^弃权$/)) continue;
+    if (await passNight(page)) continue;
+    await nextFrame(page);
   }
   throw new Error('等到超时也没轮到我发言');
 }
@@ -212,29 +179,28 @@ export async function finishGameByApi(page: Page, seed = 13): Promise<string> {
 
 /** 沿用建局页的会话。每轮通过同一套合法动作推进，明确收到终局才返回。 */
 export async function playUntilFinished(page: Page, gameId: string): Promise<string> {
+  const path = `/api/games/${gameId}`;
+  let preparedNight: number | undefined;
+  let lastVersion: number | undefined;
   const act = async (version: number, action: unknown) => {
-    await page.request.post(`/api/games/${gameId}/actions`, {
+    const result = await page.request.post(`${path}/actions`, {
       data: { action, expectedVersion: version },
     });
+    if (!result.ok() && result.status() !== 409)
+      throw new Error(`对局操作失败：${result.status()}`);
   };
 
   for (let step = 0; step < 4000; step += 1) {
-    const res = await page.request.get(`/api/games/${gameId}`);
-    const body = (await res.json()) as {
-      version: number;
-      view: {
-        phase: string;
-        pending: string | null;
-        self: { seat: number };
-        legalTargets: (number | string)[];
-        sheriffOrderOptions?: {
-          startSeat: number;
-          direction: 'clockwise' | 'counterclockwise';
-        }[];
-      };
-    };
+    const res = await page.request.get(path, { failOnStatusCode: true });
+    const body = (await res.json()) as GameViewResponse;
     if (body.view.phase === 'FINISHED') return gameId;
-    await page.request.post(`/api/games/${gameId}/turn`, { data: { status: 'ready' } });
+    if (body.version === lastVersion) {
+      // 对局没有推进时让出一帧，避免重复上报和重复操作。
+      await nextFrame(page);
+      continue;
+    }
+    lastVersion = body.version;
+    await page.request.post(`${path}/turn`, { data: { status: 'ready' }, failOnStatusCode: true });
 
     const seat = body.view.self.seat;
     const target = body.view.legalTargets.find(
@@ -255,7 +221,9 @@ export async function playUntilFinished(page: Page, gameId: string): Promise<str
         });
         break;
       case 'chat':
-        await act(body.version, { type: 'WOLF_CHAT', ts, seat, text: '过' });
+        if (preparedNight !== body.view.day && (await readyForWolfVote(page, path, body))) {
+          preparedNight = body.view.day;
+        }
         break;
       case 'wolf-vote':
       case 'wolf-runoff':
@@ -317,8 +285,6 @@ export async function playUntilFinished(page: Page, gameId: string): Promise<str
       case 'badge-transfer':
         await act(body.version, { type: 'BADGE_TRANSFER', ts, seat, target: 'tear' });
         break;
-      default:
-        await page.waitForTimeout(50);
     }
   }
   throw new Error('API 对局在 4000 步内没有终局');

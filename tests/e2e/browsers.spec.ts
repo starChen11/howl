@@ -70,6 +70,8 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   expect(apiBeforeStart).toEqual([]);
   expect(charsBeforeStart).toEqual([]);
 
+  // 只缩短本局脚本 AI 的台词，保留浏览器原生合成、播完回调和投票交接。
+  await page.setExtraHTTPHeaders({ 'x-howl-e2e-lines': 'single' });
   await startFromHome(page);
   await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
 
@@ -83,6 +85,9 @@ test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
   await dismissResultModal(page);
   const voteButton = page.getByRole('button', { name: /^投 \d+ 号$/ }).first();
   await expect(voteButton).toBeVisible({ timeout: 30_000 });
+  const lines = page.locator('.feed__text');
+  await expect(lines).toContainText([/^过$/]);
+  await expect(lines).toContainText([/^我来说一句。$/]);
   await voteButton.click();
   await page.getByRole('button', { name: /^确认投给 \d+ 号$/ }).click();
 

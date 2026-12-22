@@ -45,14 +45,18 @@ async function restInMiddle(page: Page, list: Locator, byKey: boolean) {
   // 等真实翻页或滚轮停稳。不能把已经跟随末行的状态当成正在翻读。
   const settle = async (from: number) =>
     expect
-      .poll(() =>
-        list.evaluate(async (el, previous) => {
-          const top = el.scrollTop;
-          if (top <= previous || top >= el.scrollHeight - el.clientHeight - 2) return false;
-          for (let i = 0; i < 4; i++)
-            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-          return el.scrollTop === top;
-        }, from),
+      .poll(
+        () =>
+          list.evaluate(async (el, previous) => {
+            const top = el.scrollTop;
+            if (top <= previous || top >= el.scrollHeight - el.clientHeight - 2) return false;
+            for (let i = 0; i < 4; i++) {
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+              if (el.scrollTop !== top) return false;
+            }
+            return true;
+          }, from),
+        { intervals: [16, 32, 50] },
       )
       .toBe(true);
   if (byKey) {

@@ -36,12 +36,14 @@ async function goToEdge(page: Page, list: Locator, edge: 'first' | 'last') {
   await expect(list).toBeFocused();
   await page.keyboard.press(edge === 'last' ? 'End' : 'Home');
   await expect
-    .poll(() =>
-      list.evaluate(
-        (el, end) =>
-          end ? Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) : el.scrollTop,
-        edge === 'last',
-      ),
+    .poll(
+      () =>
+        list.evaluate(
+          (el, end) =>
+            end ? Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) : el.scrollTop,
+          edge === 'last',
+        ),
+      { intervals: [16, 32, 50] },
     )
     .toBeLessThanOrEqual(1);
 }

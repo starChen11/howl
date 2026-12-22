@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-import { dismissResultModal, playUntilFinished, startFromHome, waitForMyTurn } from './helpers';
+import {
+  checkDealingDuringLoad,
+  dismissResultModal,
+  playUntilFinished,
+  startFromHome,
+  waitForMyTurn,
+} from './helpers';
 import {
   checkPhoneWidth,
   checkDesktopColumns,
@@ -150,14 +156,9 @@ test.describe('首页入口（RFC-016）', () => {
     await page.goto('/?home=1');
     await page.getByRole('button', { name: '开始一局' }).click();
     await page.locator('input[name="ai-mode"][value="scripted"]').check();
-    await page.route('**/api/games/*', async (route) => {
-      if (route.request().method() === 'GET') {
-        await new Promise((resolve) => setTimeout(resolve, 800));
-      }
-      await route.continue();
-    });
-    await page.getByRole('button', { name: '确认用「离线演示」开局' }).click();
-    await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
+    await checkDealingDuringLoad(page, /\/api\/games\/[^/?]+(?:\?.*)?$/, () =>
+      page.getByRole('button', { name: '确认用「离线演示」开局' }).click(),
+    );
     await expect(page.locator('.app').or(page.getByRole('heading', { name: '复盘' }))).toBeVisible({
       timeout: 60_000,
     });
@@ -168,12 +169,9 @@ test.describe('首页入口（RFC-016）', () => {
       data: { mode: 'slaughter-side', seed: 13, aiMode: 'scripted' },
     });
     const { gameId } = (await created.json()) as { gameId: string };
-    await page.route(/\/assets\/App-.*\.js$/, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      await route.continue();
-    });
-    await page.goto(`/?game=${gameId}`);
-    await expect(page.getByText('正在发牌…')).toBeVisible({ timeout: 5_000 });
+    await checkDealingDuringLoad(page, /\/assets\/App-.*\.js$/, () =>
+      page.goto(`/?game=${gameId}`, { waitUntil: 'commit' }),
+    );
     await expect(page.locator('.app')).toBeVisible({ timeout: 30_000 });
   });
 

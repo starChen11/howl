@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { CLICK_DELAY_MS } from './helpers';
 
 /** 底层按钮必须真的在遮罩后面。按屏幕坐标操作，避免定位器自动滚动或等待遮罩消失。 */
 async function coveredSkip(page: Page, cover: string, touchMenu = false) {
@@ -20,7 +21,7 @@ async function coveredSkip(page: Page, cover: string, touchMenu = false) {
 
 export async function doubleClickDawn(page: Page) {
   const { x, y } = await coveredSkip(page, '.result-modal__backdrop');
-  await page.mouse.dblclick(x, y, { delay: 35 });
+  await page.mouse.dblclick(x, y, { delay: CLICK_DELAY_MS });
   await expect(page.getByRole('alertdialog', { name: '天亮了' })).toBeVisible();
   await expect(page.getByRole('button', { name: '知道了' })).toBeFocused();
 }
@@ -93,7 +94,7 @@ export async function checkLastWordsGestures({ page }: { page: Page }) {
   const menu = page.getByRole('dialog', { name: '游戏菜单' });
   await expect(menu).toBeFocused();
   const point = await coveredSkip(page, '.menu__backdrop');
-  await page.mouse.dblclick(point.x, point.y, { delay: 35 });
+  await page.mouse.dblclick(point.x, point.y, { delay: CLICK_DELAY_MS });
   await expect(menu).toHaveCount(0);
   await expect(words).toHaveValue('我想再想想');
   expect(actions).toEqual([]);
