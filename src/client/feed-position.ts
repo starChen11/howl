@@ -17,6 +17,28 @@ function firstVisible(list: HTMLElement, top: number) {
   return lo;
 }
 
+/** 列表可能还露出边框、标签或者半个字。只在主区截到列表时查可见行。 */
+export function showsLine(list: HTMLElement, area: DOMRectReadOnly) {
+  const box = list.getBoundingClientRect();
+  const top = Math.max(box.top, area.top);
+  const bottom = Math.min(box.bottom, area.bottom);
+  if (bottom <= top + 1) return false;
+  if (box.top >= top - 1 && box.bottom <= bottom + 1) return true;
+  const range = document.createRange();
+  for (let i = firstVisible(list, top); i < list.children.length; i++) {
+    const row = list.children[i];
+    if (!row || row.getBoundingClientRect().top >= bottom) break;
+    const text = row.querySelector('.feed__text');
+    if (!text) continue;
+    range.selectNodeContents(text);
+    for (const line of range.getClientRects()) {
+      if (line.width && line.height && line.top >= top - 1 && line.bottom <= bottom + 1)
+        return true;
+    }
+  }
+  return false;
+}
+
 function letter(range: Range, text: Text, index: number) {
   range.setStart(text, index);
   range.setEnd(text, index + 1);

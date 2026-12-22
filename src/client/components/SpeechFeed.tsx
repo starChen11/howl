@@ -206,6 +206,8 @@ export function SpeechFeed({
         return;
       size.top = list.scrollTop;
     }
+    // 查旧话的首帧可能只离开末尾一像素，不能算作主动跟随末行。
+    if (movingTo.current && movingTo.current !== list.lastElementChild) return;
     const atStart = list.scrollTop === 0 && positions.current[effectiveTab]?.top === 0;
     const bottom = !atStart && list.scrollHeight - list.scrollTop - list.clientHeight < 2;
     positions.current[effectiveTab] = bottom ? null : readingPosition(list);

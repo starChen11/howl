@@ -3,13 +3,15 @@ import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
 import { restoreBoardFocus } from '../board-focus';
 import { expressionForPublicState } from '../characters/expression';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { BEFORE_STAGE_HIDE } from '../use-history-origin';
 import type { Announcement } from '../voice';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
 
-/** 本句或整个舞台消失时才处理失焦，保留已经转入对话框和输入区的焦点。 */
-function followStageFocus(stage: HTMLElement | null) {
+/** 舞台消失前保存阅读位置。只恢复舞台内的焦点，保留已经转入对话框和输入区的焦点。 */
+function trackStage(stage: HTMLElement | null) {
   if (!stage) return;
   return () => {
+    stage.dispatchEvent(new Event(BEFORE_STAGE_HIDE, { bubbles: true }));
     if (!stage.contains(document.activeElement)) return;
     queueMicrotask(() => {
       if (document.activeElement !== document.body) return;
@@ -121,7 +123,7 @@ export function GalgameStage({
       return (
         <section
           key="streaming"
-          ref={followStageFocus}
+          ref={trackStage}
           className="galgame-stage galgame-stage--streaming voice-stage"
           role="region"
           aria-label="当前发言"
@@ -246,7 +248,7 @@ export function GalgameStage({
       data-char={profile.id}
       data-seq={current.seq}
       aria-current={highlighted || undefined}
-      ref={followStageFocus}
+      ref={trackStage}
       onKeyDown={(event) => {
         if (
           event.key !== 'Escape' ||

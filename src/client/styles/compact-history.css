@@ -226,25 +226,26 @@
 /* 读旧话时舞台可能先收起再重新出现。让主区从底部开始滚，新增舞台向上延伸。
  * 控件和记录仍按原顺序排列，滚轮、触摸和键盘都能回到播报。 */
 @media (max-width: 1023px) {
-  .app__main[data-resume-history]:not(.app__main--identity) {
+  .app__main[data-resume-history] {
     display: flex;
     flex-direction: column-reverse;
     overflow-anchor: none;
   }
-  .app__main[data-resume-history]:not(.app__main--identity) .app__side {
+  .app__main[data-resume-history] .app__side {
     order: 2;
     flex: none;
     align-self: end;
   }
-  .app__main[data-resume-history]:not(.app__main--identity) .galgame-stage {
+  .app__main[data-resume-history] .app__stage-col > :is(.voice-stage, .voice-muted-bar) {
     order: 1;
+    flex: none;
     margin-top: 0;
   }
 }
 
 /* 收起时展开键和菜单并排。台词过高只在下一行滚动，不能把两个入口滚出主区。 */
 @media (max-width: 1023px) {
-  .app__main[data-folded-stage]:not(.app__main--identity) .feed--collapsed {
+  .app__main[data-folded-stage] .feed--collapsed {
     grid-area: 1 / 1;
     margin-right: calc(var(--menu-width) + 6px);
     display: flex;
@@ -262,13 +263,30 @@
     margin: 0;
     line-height: 1.2;
   }
-  .app__main[data-folded-stage]:not(.app__main--identity) .galgame-stage {
+  .app__main[data-folded-stage] .app__stage-col > :is(.voice-stage, .voice-muted-bar) {
     grid-area: 2 / 1;
-    margin-top: 0;
+    margin: 0;
     align-self: start;
     min-height: 0;
     max-height: 100%;
     overflow-y: auto;
+  }
+  /* 身份卡与台词共存时，第一行依然只容纳展开键和菜单。 */
+  .app__main--identity[data-folded-stage] .app__side {
+    display: contents;
+  }
+  .app__main--identity[data-folded-stage] .app__menu-btn {
+    margin: 0;
+  }
+  .app__main--identity[data-folded-stage] .idcard__head {
+    padding-right: 0;
+  }
+  .app__main--identity[data-folded-stage] .idcard--mobile-open {
+    grid-area: 2 / 1;
+    max-height: min(45cqh, clamp(6.5rem, 100cqh - 18rem, 35dvh));
+  }
+  .app__main--identity[data-folded-stage] .app__stage-col > :is(.voice-stage, .voice-muted-bar) {
+    grid-area: 3 / 1;
   }
 }
 @media (width < 540px) {

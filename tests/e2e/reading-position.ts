@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { tabTo } from './action-keys';
 import { openChannels } from './channel-history';
 import { installStream, paint } from './mobile-reading';
-import { openJumpGame } from './record-jumps';
+import { firstGlyph, locateDuringPlayback, openJumpGame } from './record-jumps';
 import { reachable, readableLine } from './readable-history';
 
 type Letter = { seq: string; index: number };
@@ -239,6 +240,89 @@ export async function readAgainAfterSpeech({ page }: { page: Page }) {
   await reachable(page.locator('.feed__new'));
   expect(await readableLine(page, 'first'), '窄屏同步与新发言同时出现仍可读首行').toBe(true);
   await expect(stage).toHaveAttribute('data-seq', '41');
+  expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+  expect(actions).toEqual([]);
+}
+
+/** 打开身份收起记录、主动回到台词、再查旧话，三个空档各保留玩家最后的选择。 */
+export async function chooseAcrossPauses({ page }: { page: Page }) {
+  await page.setViewportSize({ width: 360, height: 420 });
+  const { stage, actions, queueNext } = await openJumpGame(page, undefined, false);
+  const list = page.locator('.feed__list');
+  const toggle = page.locator('.feed__toggle');
+  const menu = page.getByRole('button', { name: '菜单（ESC）' });
+  const identity = page.getByRole('button', { name: /我的身份/ });
+  const current = stage.locator('.voice-stage__speaker strong');
+  const finish = () => page.evaluate(() => Reflect.get(window, '__finishVoice')());
+  const continueWith = async (seat: 7 | 8 | 9) => {
+    await expect(stage).toHaveCount(0);
+    await paint(page);
+    queueNext(seat);
+    await expect(current).toHaveText(seat + '号');
+    await paint(page);
+  };
+
+  await list.press('Home');
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  await identity.click();
+  const card = page.getByRole('region', { name: '你的身份' });
+  await expect(card).toBeFocused();
+  await tabTo(page, toggle);
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await reachable(toggle);
+  await finish();
+  await continueWith(7);
+  await expect(toggle).toBeFocused();
+  await expect(identity).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle, '身份打开时换人仍能看到展开键').toBeInViewport();
+  await reachable(toggle);
+  await reachable(menu);
+  await reachable(card.getByRole('button', { name: '收起', exact: true }));
+  await page.keyboard.press('Enter');
+  await expect(identity).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+
+  await page.setViewportSize({ width: 720, height: 435 });
+  await list.press('Home');
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  await page.getByRole('tab', { name: '公开发言' }).hover();
+  await page.mouse.wheel(0, -1400);
+  const start = () => firstGlyph(stage.locator('.voice-stage__text'));
+  await expect.poll(start).toBe(true);
+  await expect
+    .poll(() => page.locator('.app__main').evaluate((el) => Math.abs(el.scrollTop)))
+    .toBeLessThanOrEqual(1);
+  await finish();
+  await continueWith(8);
+  expect(await start(), '列表只露空白时仍从下一句开头听').toBe(true);
+  await reachable(current);
+  await reachable(menu);
+  await expect(list).toBeFocused();
+
+  await page.setViewportSize({ width: 568, height: 320 });
+  await locateDuringPlayback(page, true);
+  await expect(stage).toHaveCount(0);
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  await continueWith(9);
+  await expect(list.locator('.feed__line--highlight')).toHaveAttribute('data-seq', '35');
+  expect(await readableLine(page, 'first'), '跳转中播完后仍能读到选中的原话').toBe(true);
+  await expect(list).toBeFocused();
+  await expect(page.locator('.feed__new')).toContainText('1 条');
+  await reachable(page.locator('.feed__new'));
+
+  await identity.click();
+  await expect(card).toBeFocused();
+  await list.press('Home');
+  await expect.poll(() => readableLine(page, 'first')).toBe(true);
+  await finish();
+  await expect(stage).toHaveCount(0);
+  await expect(list.locator('[data-seq="41"]')).toHaveCount(1);
+  await paint(page);
+  await expect(identity).toHaveAttribute('aria-expanded', 'true');
+  await expect(list).toBeFocused();
+  expect(await readableLine(page, 'first'), '身份开着翻读时播完也不丢正文').toBe(true);
+  await expect(page.locator('.feed__new')).toContainText('2 条');
   expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
   expect(actions).toEqual([]);
 }

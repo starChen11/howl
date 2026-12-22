@@ -103,6 +103,26 @@ describe('手机记录的实时状态和分栏阅读', () => {
     expect(screen.getByText(/有新发言 · 1 条/)).toBeTruthy();
   });
 
+  it('平滑跳到旧话刚离开末尾一像素时收到新句，保留未读，主动按 End 才跟随', () => {
+    const { rerender } = render(<SpeechFeed lines={publicLines.slice(0, -1)} />);
+    readAt(550);
+    rerender(<SpeechFeed lines={publicLines} />);
+    readAt(550);
+    const first = list().firstElementChild;
+    if (!first) throw new Error('测试缺少第一条原话');
+    vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -540, 100, 24));
+    const jump = { seq: 5 };
+    rerender(<SpeechFeed lines={publicLines} jump={jump} />);
+    readAt(549);
+    const more = [...publicLines, { id: 12, seat: 6, text: '新一句' }];
+    rerender(<SpeechFeed lines={more} jump={jump} />);
+    expect(screen.getByText(/有新发言 · 1 条/)).toBeTruthy();
+
+    fireEvent.keyDown(list(), { key: 'End' });
+    rerender(<SpeechFeed lines={[...more, { id: 13, seat: 7, text: '又一句' }]} jump={jump} />);
+    expect(screen.queryByText(/有新发言/)).toBeNull();
+  });
+
   it('同一句重复跳转时重新取动效偏好，展开公开记录并保留原来的私聊位置', () => {
     const original = HTMLElement.prototype.scrollIntoView;
     const jumpToLine = vi.fn();

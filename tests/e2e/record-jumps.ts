@@ -102,7 +102,7 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   expect(actions).toEqual([]);
 }
 
-export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void>) {
+export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void>, queued = true) {
   const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
   const { step } = await import('../../src/engine/step');
   const { project } = await import('../../src/server/project');
@@ -150,19 +150,42 @@ export async function openJumpGame(page: Page, beforeSpeech?: () => Promise<void
   await expect(page.locator('.app')).toBeVisible();
   await dismissResultModal(page);
   await beforeSpeech?.();
-  frame = advance([6, 7]);
+  frame = advance(queued ? [6, 7] : [6]);
   const stage = page.getByRole('region', { name: '当前发言' });
   await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('6号');
   return {
     actions,
     stage,
-    queueNext: (seat: 8 | 9) => {
+    queueNext: (seat: 7 | 8 | 9) => {
       frame = advance([seat]);
     },
   };
 }
 
-const firstGlyph = (text: Locator) =>
+// 平滑滚动还在前往原话，当前语音恰好播完，上一句进入历史。用真实滚动事件对齐，不猜毫秒数。
+export async function locateDuringPlayback(page: Page, finish: boolean) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const list = page.locator('.feed__list');
+  await list.press('End');
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: '公开事件' }).click();
+  await list.evaluate((el, change) => {
+    const start = el.scrollTop;
+    delete el.dataset.reading;
+    const advance = () => {
+      if (!el.querySelector('.feed__line--highlight') || el.scrollTop >= start) return;
+      el.removeEventListener('scroll', advance);
+      el.dataset.reading = 'started';
+      if (change) Reflect.get(window, '__finishVoice')();
+    };
+    el.addEventListener('scroll', advance);
+  }, finish);
+  await page.getByRole('button', { name: /2 号放弃遗言/ }).click();
+  await expect(list).toHaveAttribute('data-reading', 'started');
+}
+
+export const firstGlyph = (text: Locator) =>
   text.evaluate((el) => {
     const glyph = new Range();
     if (!el.firstChild) return false;
@@ -229,28 +252,7 @@ export async function findEarlierWords({ page }: { page: Page }) {
   await page.keyboard.press('Escape');
   await expect(list).toBeFocused();
   expect(await visible()).toBe(true);
-  // 平滑滚动还在前往原话，当前语音恰好播完，上一句进入历史。用真实滚动事件对齐，不猜毫秒数。
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const locateDuringPlayback = async (finish: boolean) => {
-    await list.press('End');
-    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: '公开事件' }).click();
-    await list.evaluate((el, change) => {
-      const start = el.scrollTop;
-      delete el.dataset.reading;
-      const advance = () => {
-        if (!el.querySelector('.feed__line--highlight') || el.scrollTop >= start) return;
-        el.removeEventListener('scroll', advance);
-        el.dataset.reading = 'started';
-        if (change) Reflect.get(window, '__finishVoice')();
-      };
-      el.addEventListener('scroll', advance);
-    }, finish);
-    await page.getByRole('button', { name: /2 号放弃遗言/ }).click();
-    await expect(list).toHaveAttribute('data-reading', 'started');
-  };
-  await locateDuringPlayback(true);
+  await locateDuringPlayback(page, true);
   await expect(stage).toHaveAttribute('data-seq', '39');
   await expect(stage).toContainText('还有 0 条');
   await expect(list.locator('[data-seq="38"]')).toHaveCount(1);
@@ -261,7 +263,7 @@ export async function findEarlierWords({ page }: { page: Page }) {
   queueNext(8);
   await expect(stage).toContainText('还有 1 条');
   await page.setViewportSize({ width: 568, height: 320 });
-  await locateDuringPlayback(true);
+  await locateDuringPlayback(page, true);
   await expect(stage).toHaveAttribute('data-seq', '40');
   await expect(stage).toContainText('还有 0 条');
   await expect(list.locator('[data-seq="39"]')).toHaveCount(1);
@@ -291,7 +293,7 @@ export async function findEarlierWords({ page }: { page: Page }) {
     })
     .toBe(true);
   // 主动按 End 回到末尾后，下一次更新不应把人拖回刚才的高亮。
-  await locateDuringPlayback(false);
+  await locateDuringPlayback(page, false);
   await list.press('End');
   await page.evaluate(() => Reflect.get(window, '__finishVoice')());
   await expect(stage).toHaveCount(0);
