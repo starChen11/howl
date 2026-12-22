@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { checkVisibleHistory, openVisibleMenu, reachable, readableLine } from './readable-history';
 import { openLongSpeech } from './speech-fixture';
 
-const paint = (page: Page) =>
+export const paint = (page: Page) =>
   page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -33,7 +33,7 @@ export async function checkMobileIdentity(page: Page) {
   expect(await readableLine(page, 'any')).toBe(true);
 }
 
-async function activeSpeech(page: Page) {
+export async function activeSpeech(page: Page) {
   await page.addInitScript(() => {
     class Source {
       onmessage: ((event: MessageEvent) => void) | null = null;
@@ -308,4 +308,19 @@ export async function switchHistory({ page }: { page: Page }) {
     await list.press('End');
     await expect.poll(() => readableLine(page, 'last')).toBe(true);
   }
+
+  // 横屏写发言时，整个记录框比主区高。重开或切回公开页也要直接看到末行。
+  await page.setViewportSize({ width: 568, height: 320 });
+  await paint(page);
+  await list.press('End');
+  await expect.poll(top).toBeGreaterThan(0);
+  await page.getByRole('button', { name: '收起记录' }).click();
+  await page.getByRole('button', { name: /^展开记录/ }).click();
+  await paint(page);
+  expect(await readableLine(page, 'last'), '横屏发言重开记录后看全末行').toBe(true);
+  await chat.click();
+  await publicTab.click();
+  await paint(page);
+  expect(await readableLine(page, 'last'), '横屏发言切回公开页后看全末行').toBe(true);
+  expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
 }

@@ -198,6 +198,7 @@
 
 .feed__line {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;

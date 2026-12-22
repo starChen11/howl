@@ -178,7 +178,6 @@
   }
 
   .feed__line {
-    flex: none;
     gap: 3px 6px;
     padding: 5px 9px;
   }

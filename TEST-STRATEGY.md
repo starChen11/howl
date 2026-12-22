@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.81 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.325 · 最后更新 2026-12-22
+> 版本 v1.82 · 来源 `PRD.md` v0.19 / `FEATURES.md` v1.13 / `RULES.md` v1.20 / `RFCS.md` v2.327 · 最后更新 2026-12-22
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -469,7 +469,7 @@ pnpm test:e2e
 | 4、5 | `tests/client/components.test.tsx`：`SpeechInput` 的提示语是独立段落；`OnboardingHints` 关闭写 `localStorage`，重挂载不再出现。`tests/client/result-batches.test.tsx` 检查普通发言和遗言初值均为空、提示与输入关联 | component | existing: tests/client/components.test.tsx, tests/client/result-batches.test.tsx | Must |
 | 6、7 | 保留跨日、席位状态、键盘和遗言。构造牌局轮到本人但 5 号正播、交接完成和无语音三种投影，只有实际发声席位高亮，本人等待与可行动不混淆，警长及竞选标记不消失。公开出局后主桌与菜单均读到发言进度和出局文字，检查 2、9 号及遗言队列 | unit + component + e2e | existing `tests/client/game-state.test.ts`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts` | Should（F26），键盘 Must（F30） |
 | 8、10 | `tests/e2e/game.spec.ts`：360px `scrollWidth - clientWidth <= 0`；390px 输入区与状态条 / 计时器几何不重叠、`elementFromPoint` 真可点；`waitForMyTurn` 走完夜间 / 弹窗 | e2e | existing: tests/e2e/game.spec.ts | Must |
-| 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/status.spec.ts` | Must |
+| 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性。矮桌面另查 1024×600、1024×700、1280×650、1280×720、1366×768。2 号已说、3 号在播、4 号思考或连接波动时，讨论标题、前文和提示能同时看见，菜单、下一条与折叠按钮可用。横屏 568×320、720×360、844×390 和 360×568 对照，用触摸、鼠标、键盘收起再展开，展开后不借自动滚动就能读到一行，键盘焦点保留。轮到本人时重开和切回公开页直接看到末行，不移动整页 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/status.spec.ts`、`tests/e2e/browsers.spec.ts`、`reading-space.ts`、`mobile-reading.ts` | Must |
 | 11 | `tests/e2e/game.spec.ts`：猎人遗言中长按回车关闭菜单，松键无误发，再次主动操作只提交一次。换行后先松 Shift、输入法选字、按键连发都不得发出或跳过空白及已有遗言。按住回车或空格，从空白或已有稿件 Tab 到发表、跳过按钮，两者都不能产生原生点击或发请求。松开后再按，两键均只触发一次。开枪、放逐、自曝、狼聊核对跨焦点连发和主动提交。开枪和放逐另查空格抬起、原生点击和真实动作回执。单独挂载发言框复验按钮保护。真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts` 的发言框 Enter 与 `tests/client/voice-stage.test.tsx` 的语音舞台 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/voice-stage.test.tsx, tests/client/components.test.tsx, tests/client/last-words.test.tsx, tests/client/action-keys.test.tsx, tests/e2e/action-keys.ts, tests/e2e/menu-interactions.ts, tests/e2e/browsers.spec.ts, tests/e2e/game-keyboard.ts | Must |
 | 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、昼夜顶栏、白天发言正文、座号、时间、席位和术语真实文字区域必须命中。各类有可见样本，术语触发键至少八个，逐层合成实际底色再测 4.5∶1。白天沿用席位主路径的发言阶段，筛选“对比度”同时运行昼夜两项 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts, tests/e2e/game-layout.ts | Must |
 | 15 | 已有 `role=status` 公告本人、阶段和轮次，`role=timer` 不逐秒播报，席位保留列表语义。补听时检查发声者、下一步与切换后的文字。计时单独变化不能重复播整条公告，听感见 M-3 | component | existing `tests/client/a11y.test.tsx`、`tests/client/app.test.tsx`、`tests/client/components.test.tsx`、`tests/client/turn-status.test.tsx` | Must |
@@ -618,6 +618,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-22 | v1.82 | RFC-012 补充矮桌面原话与实时提示、横屏重开与频道切换后的直接阅读（AC-9）。 |
 | 2026-12-22 | v1.81 | RFC-012 补横屏狼票与用药、查验、桌面卡片滚动和菜单触控回焦（AC-1、9 至 11、26）。 |
 | 2026-12-22 | v1.80 | RFC-012 补首夜身份与菜单实际命中、鼠标转键盘跨回合焦点（AC-9、26）。 |
 | 2026-12-22 | v1.79 | RFC-032 新增查阅身份、短屏思考与长发言、频道切换及减少动态效果时的公开事件定位（AC-2 至 5、8、9）。 |

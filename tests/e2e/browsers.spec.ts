@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { readIdentityDuringSpeech, readWhileThinking, switchHistory } from './mobile-reading';
+import { readDesktopHistory, readLandscapeHistory } from './reading-space';
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
 import {
   checkChoiceKeys,
@@ -133,6 +134,13 @@ test.describe('RFC-012 · 手机输入跨控件', () => {
   });
   test('换行移焦不自曝，打开确认和自曝需要分别按键', checkExposeKeys);
   test('回到狼聊不能隐式发送，保留空格和主动发送', checkChatKeys);
+});
+
+test('RFC-012 · 矮桌面听长发言时，之前的原话和实时状态同时可读', readDesktopHistory);
+
+test.describe('RFC-012 · 收起再展开', () => {
+  test.use({ hasTouch: true });
+  test('手机横屏主动展开记录后直接看到原话和思考提示', readLandscapeHistory);
 });
 
 test.describe('RFC-032 · 手机查看身份和讨论', () => {

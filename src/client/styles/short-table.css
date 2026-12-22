@@ -1,3 +1,76 @@
+/* 短屏让频道与收起共用一行。保留首行资料与降级提示，列表不必强制滚到末尾。 */
+@container table-area (max-height: 455px) {
+  .app__main:not(.app__main--identity) .feed:not(.feed--collapsed) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .feed__tabs {
+    grid-area: 1 / 1;
+    gap: 3px;
+  }
+
+  .feed:not(.feed--collapsed) .feed__head {
+    grid-area: 1 / 2;
+    gap: 3px;
+  }
+
+  @media (width < 1024px) {
+    .app__main:not(.app__main--identity) .feed:not(.feed--collapsed) h2 {
+      display: none;
+    }
+  }
+
+  /* 桌面横向空间足，标题、频道、新消息与收起并列。 */
+  @media (min-width: 1024px) {
+    .app__main:not(.app__main--identity) .feed:not(.feed--collapsed) {
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      column-gap: 6px;
+    }
+
+    .feed:not(.feed--collapsed) .feed__head {
+      display: contents;
+    }
+
+    .feed:not(.feed--collapsed) .feed__head > * {
+      align-self: center;
+      margin-bottom: 3px;
+    }
+
+    .feed__tabs {
+      grid-area: 1 / 2;
+    }
+
+    .feed:not(.feed--collapsed) .feed__toggle {
+      grid-area: 1 / 4;
+    }
+  }
+
+  .feed__tab,
+  .feed__toggle {
+    padding-inline: 5px;
+  }
+
+  .feed__list,
+  .feed__thinking {
+    grid-column: 1 / -1;
+  }
+
+  .feed__text {
+    order: 1;
+  }
+
+  .feed__degraded {
+    font-size: 0.8rem;
+  }
+
+  .feed__line {
+    padding-block: 3px;
+    align-items: center;
+  }
+}
+
 /* 身份、菜单和操作共用矮窗口。缩减卡片边距，保留选择、确认与取消。 */
 @media (max-height: 700px), (max-width: 639px) {
   .app__footer .shoot,

@@ -117,8 +117,37 @@ export function SpeechFeed({
     if (list && positions.current[effectiveTab] === null) list.scrollTop = list.scrollHeight;
   }, [tail?.id, tail?.text, shown.length, collapsed, effectiveTab]);
 
-  function selectTab(next: Tab) {
+  // 仅响应主动阅读。横屏收起会缩短主区，重开时还要把列表带回视野。
+  // 事件更新和自动切换频道都不能改动外层滚动或抢走输入焦点。
+  const [readRequest, setReadRequest] = useState(0);
+  function requestRead() {
     onRead?.();
+    setReadRequest((request) => request + 1);
+  }
+  useLayoutEffect(() => {
+    if (readRequest === 0) return;
+    const list = containerRef.current;
+    if (!list) return;
+    const column = list.closest<HTMLElement>('.app__stage-col');
+    const area = column?.clientHeight ? column : list.closest<HTMLElement>('.app__main');
+    if (!area || area.scrollHeight <= area.clientHeight) return;
+
+    // 能容纳整块时连同标题和实时提示一起露出，否则优先显示正文。
+    // 只移动本栏，不让 scrollIntoView 滚动整页或列表内部。
+    const panel = list.parentElement;
+    const target = panel && panel.offsetHeight <= area.clientHeight ? panel : list;
+    const box = target.getBoundingClientRect();
+    const top = area.getBoundingClientRect().top + area.clientTop;
+    const above = box.top - top;
+    const below = box.bottom - (top + area.clientHeight);
+    const atEnd = list.scrollHeight - list.clientHeight - list.scrollTop < 2;
+    if (box.height > area.clientHeight) area.scrollTop += atEnd ? below : above;
+    else if (above < 0) area.scrollTop += above;
+    else if (below > 0) area.scrollTop += below;
+  }, [readRequest]);
+
+  function selectTab(next: Tab) {
+    requestRead();
     manualTab.current = true;
     setTab(next);
   }
@@ -149,7 +178,7 @@ export function SpeechFeed({
             type="button"
             className="feed__new"
             onClick={() => {
-              onRead?.();
+              requestRead();
               positions.current[effectiveTab] = null;
               setReadThrough((current) => ({ ...current, [effectiveTab]: null }));
               const container = containerRef.current;
@@ -164,7 +193,7 @@ export function SpeechFeed({
           className="button feed__toggle"
           aria-expanded={!collapsed}
           onClick={() => {
-            if (collapsed) onRead?.();
+            if (collapsed) requestRead();
             setCollapsed(!collapsed);
           }}
         >

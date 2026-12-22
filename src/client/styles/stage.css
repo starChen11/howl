@@ -352,3 +352,42 @@
     max-height: clamp(64px, 18dvh, 128px);
   }
 }
+
+/* 矮桌面也按扣除顶栏和操作区后的空间排版，给原话和下一位的状态各留一行。 */
+@media (min-width: 1024px) {
+  .app__stage-col {
+    container: table-area / size;
+  }
+  .app__stage-col > .feed:not(.feed--collapsed) {
+    min-height: 184px;
+  }
+
+  @container table-area (max-height: 526px) {
+    .galgame-stage__text {
+      max-height: 6em;
+      max-height: 4lh;
+    }
+  }
+
+  @container table-area (max-height: 455px) {
+    .app__stage-col > .feed:not(.feed--collapsed) {
+      min-height: 118px;
+      padding-block: 4px;
+    }
+    .feed__thinking {
+      margin-top: 2px;
+      padding: 1px 6px;
+    }
+    .feed__head,
+    .feed__tabs {
+      margin-bottom: 3px;
+    }
+    .galgame-stage__portrait-slot,
+    .galgame-stage__textbox {
+      min-height: 94px;
+    }
+    .char-portrait {
+      height: 98px;
+    }
+  }
+}
