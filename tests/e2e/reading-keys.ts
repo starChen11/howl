@@ -276,7 +276,7 @@ export async function readNewByKey({ page }: { page: Page }) {
   }
 }
 
-async function visibleLetter(words: Locator, last: boolean) {
+export async function visibleLetter(words: Locator, last: boolean) {
   return words.evaluate((el, end) => {
     const node = el.firstChild;
     if (!node || node.nodeType !== Node.TEXT_NODE) return false;
@@ -297,7 +297,7 @@ async function visibleLetter(words: Locator, last: boolean) {
   }, last);
 }
 
-async function readWords(page: Page, words: Locator, focus: Locator) {
+export async function readWords(page: Page, words: Locator, focus: Locator) {
   const offset = () => words.evaluate((el) => el.scrollTop);
   await expect(focus).toBeFocused();
   await page.keyboard.press('Home');

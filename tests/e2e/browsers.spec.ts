@@ -13,6 +13,7 @@ import {
   findLastWords,
   findDuringSpeech,
 } from './record-jumps';
+import { readDuringSync, readFoldedSpeech } from './voice-resync';
 import { advanceWithEscape } from './playback-keys';
 import {
   readChannelsByKey,
@@ -189,6 +190,8 @@ test.describe('RFC-032 · 手机查看身份和讨论', () => {
   test.describe('手机横屏', () => {
     test.use({ hasTouch: true });
     test('收起记录后能读清身份和队友，保留发言草稿和暂选', readFoldedIdentity);
+    test('狼聊同步时收起记录和查看身份，按键仍能读台词并控制播报', readDuringSync);
+    test('收起记录查看身份时出现思考或同步提示，长台词首尾仍可读', readFoldedSpeech);
   });
   test('口述三百字时能滚动预览、读正文和停止，草稿不被替换', readWhileRecording);
   test('猎人遗言、竞选和狼聊的录音预览不会挤走操作', recordOtherTurns);

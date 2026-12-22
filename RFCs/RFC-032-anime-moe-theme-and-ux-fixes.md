@@ -808,3 +808,57 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有 165 项浏览器项目、文件、名称与相对顺序全部保留。新增查原话与收起记录后看身份共 6 项，三种浏览器的用例本身合计约 14.4 秒。覆盖浏览器模拟尺寸与偏好，未实测实体手机、Safari、系统读屏或真人听感。未调用付费模型和生产云语音。
+
+### CR-030 · 同步时仍可读台词和使用播报按钮，第十三轮返工（2026-12-23，Windows）
+
+基线 `33d76c1a`，工作分支 `codex/rfc-032-readable-discussion`。012、016、025、026 均已评审。按已批准的手机身份、展开记录、同步状态与舞台按键范围处理 C-419（AC-2、5、8）。C-408 仍由 035 处理。本轮不改变权限、操作条件、语音队列、系统朗读、计时或服务端。
+
+#### 复现与实现
+
+- 先在同版本副本给首夜的原路径加入同步异常。540×320 与 568×320 在三引擎共 6 次均无法完整聚焦声音按钮。第二夜用真实 `step`、1 号投影、白天发言增量和 `StreamBus.replay(gameId, 0)` 证实已超出补偿窗口。全员弃票后进入狼聊，7 号发言。浏览器原生 EventSource 接收测试路由的标准快照重取帧，投影轮询仍成功。两种尺寸的首字或按钮检查均失败（6/6）。语音用替身控制。
+- 在 `tests/e2e/voice-resync.ts` 分别验证第二夜按钮聚焦后才收到提示、白天第 38 条长句收起后出现思考与同步提示。副本仅加测试时，两个路径各失败 3/3。工作分支先加测试，执行 `pnpm test:e2e tests/e2e/browsers.spec.ts --grep '狼聊同步时收起记录|收起记录查看身份时出现' --project chromium`，2 项均失败。前者静音键移到可见区域外，后者 Home 后首字不可读。
+- 折叠记录且身份打开时，让提示有足够行宽。宽度不足就换行，保留原文、展开键和菜单。540×320 首夜样本，舞台边框内高原来三端均为 8px，修正后约为 53、53、46px。长内容在内部滚动。进入按钮或播报区尺寸改变时，仅把已获键盘焦点的控制滚到舞台内。Home 和 End 同时处理字幕滚动和舞台裁切，保留手选位置、正常换句与播放按键。
+- 只调整提示分行的临时验证，Chromium 16/16，Firefox 和 WebKit 共 21/32。部分按钮只露出中心，WebKit 把短句 Home 交给了外层。先聚焦静音再改变提示高度，另有 3/6 被裁。补入局部焦点和尺寸变化处理后，首夜原路径 6/6，19 组宽高逐键及整字检查 57/57，保持焦点切换思考、同步、结束和再次同步 18/18。另以提示先到、两种开合顺序与六档尺寸切换查验长句、本人发言草稿和放逐暂选，18/18。这些临时检查不计入整套条数。
+
+#### 定向验证与反向验证
+
+- `pnpm exec vitest run --project client tests/client/voice-stage.test.tsx tests/client/a11y.test.tsx tests/client/reading-state.test.tsx tests/client/voice.test.ts tests/client/ux-fixes.test.tsx --maxWorkers=1`，5 个文件，44/44。类型、静态和格式检查通过。
+- `pnpm test:e2e tests/e2e/browsers.spec.ts --grep '狼聊同步时收起记录|收起记录查看身份时出现|首夜听狼聊|展开身份后键盘翻读|用键盘读完正在播报|收起记录后能读清身份|听长发言能查身份|下一位思考或同步异常|查看身份后收起|台词和四个按钮按住 Esc'`，三种浏览器各 11 项，33/33（1.4 分钟）。短句和长句分别核对首末文字、四个控制、菜单与展开、提示正文、焦点、零行动请求。
+- 隔离副本起点 752 个受控文件相同。候选树 `1ce225c6adff`，逐项变更并恢复原字节。两组均用 `pnpm test:e2e tests/e2e/browsers.spec.ts --grep '狼聊同步时收起记录|收起记录查看身份时出现'` 验证，第一组前后各 6/6，第二组前后各 6/6。下表记录单处改动时的实际结果与 SHA-256 前八位。已核对恢复并回收副本。
+
+| 临时撤去 | 触发与实跑结果 | 原始 → 临时 |
+|---|---|---|
+| 提示换行 | Chromium 狼聊同步，展开键被遮住，1 项失败 | `478FCBD3` → `9A8FE025` |
+| Home 与 End 的舞台定位 | 单跑 Chromium 长句未命中。改查 WebKit 狼聊，568px 下按 Home 无法完整读字，1 项失败 | `F98FEB23` → `3D716520` |
+| 观察舞台尺寸 | Chromium 狼聊同步，已有焦点的静音键下沿约 249，区域下沿 224，1 项失败 | `F98FEB23` → `F51784D1` |
+| 聚焦时校正 | Firefox 狼聊未命中。完整双用例里 Firefox 长句的声音按钮下沿 271，区域只到 267，1 项失败 | `F98FEB23` → `08C92D56` |
+
+#### FILES CHANGED
+
+- `src/client/components/GalgameStage.tsx`、`src/client/styles/compact-history.css`。只在本地播报区域处理按键定位、控制可见与提示换行。
+- `tests/e2e/voice-resync.ts`、`tests/e2e/browsers.spec.ts`、`tests/e2e/reading-keys.ts`。两条新组合路径复用原有的逐字可见性与翻读断言。
+- `TEST-STRATEGY.md`、`RFCS.md` 和本文。保留 `reviews/REVIEW-RFC-032.md` 中独立评审者的第十三轮记录。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck    exit 0
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit
+pnpm lint    eslint .    exit 0
+pnpm format:check    All matched files use Prettier code style!
+pnpm test
+ Test Files  170 passed (170)
+      Tests  1643 passed (1643)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 418ms
+✓ built in 84ms
+pnpm test:perf    3 passed (3.8s)
+pnpm test:e2e    177 passed (10.2m)    Chrome / Firefox / WebKit 81 / 48 / 48
+node scripts/verify-skills.mjs    OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过
+node scripts/trace-check.mjs .    0 failure(s), 15 warning(s)
+```
+
+暂停前的浏览器运行完成 81 项后由用户要求中止，未计为通过。重启后从头运行。原三项目入口只增加两条场景，保留原 171 项，新增 6 项验证狼聊同步与白天长句。浏览器模拟尺寸和触控，未实测实体手机、系统读屏或真人听感。未调用付费模型与生产配音。

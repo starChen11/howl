@@ -271,7 +271,10 @@
     max-height: 100%;
     overflow-y: auto;
   }
-  /* 身份卡与台词共存时，第一行依然只容纳展开键和菜单。 */
+  /* 收起记录以后，第一行放展开键、状态和菜单，下面是身份与台词。 */
+  .app__main--identity[data-folded-stage] {
+    row-gap: 2px;
+  }
   .app__main--identity[data-folded-stage] .app__side {
     display: contents;
   }
@@ -335,5 +338,20 @@
   }
   .app__main--identity[data-folded-stage] .feed--collapsed h2 {
     display: none;
+  }
+}
+
+/* 折叠时让同步提示单独换行，保留整句和操作空间，避免在横屏中一行只放三四个字。 */
+@container table-area (max-height: 260px) {
+  .app__main--identity[data-folded-stage] .feed--collapsed {
+    flex-wrap: wrap;
+    padding: 1px 3px;
+    gap: 2px 4px;
+  }
+  .app__main--identity[data-folded-stage] .feed--collapsed .feed__thinking {
+    flex: 1 0 min(100%, 11em);
+    justify-content: center;
+    padding: 0 3px;
+    border-radius: 8px;
   }
 }

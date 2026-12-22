@@ -7,10 +7,34 @@ import { BEFORE_STAGE_HIDE } from '../use-history-origin';
 import type { Announcement } from '../voice';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
 
+/** 只滚动播报区。局部响应同步提示或按键时，不把展开键和菜单带走。 */
+function showPart(stage: HTMLElement, part: Element, end = false) {
+  const top = stage.getBoundingClientRect().top + stage.clientTop;
+  const rect = part.getBoundingClientRect();
+  const before = rect.top - top;
+  const after = rect.bottom - top - stage.clientHeight;
+  if (before >= 0 && after <= 0) return;
+  const alignBottom = rect.height > stage.clientHeight ? end : after > 0;
+  stage.scrollTop += alignBottom ? after : before;
+}
+
 /** 舞台消失前保存阅读位置。只恢复舞台内的焦点，保留已经转入对话框和输入区的焦点。 */
 function trackStage(stage: HTMLElement | null) {
   if (!stage) return;
+  // 聚焦之后才收到同步提示时，浏览器不会再替按钮滚动。
+  const keepControl = () => {
+    if (stage.scrollHeight <= stage.clientHeight) return;
+    const active = stage.querySelector('.galgame-stage__toolbar button:focus-visible');
+    if (active) showPart(stage, active);
+  };
+  stage.addEventListener('focusin', keepControl);
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepControl);
+  resize?.observe(stage);
+  const body = stage.querySelector('.galgame-stage__body');
+  if (body) resize?.observe(body);
   return () => {
+    stage.removeEventListener('focusin', keepControl);
+    resize?.disconnect();
     stage.dispatchEvent(new Event(BEFORE_STAGE_HIDE, { bubbles: true }));
     if (!stage.contains(document.activeElement)) return;
     queueMicrotask(() => {
@@ -40,6 +64,15 @@ function readSpeech(event: KeyboardEvent<HTMLElement>) {
     return;
   const text =
     event.currentTarget.querySelector<HTMLElement>('.galgame-stage__text') ?? event.currentTarget;
+  const stage = text.closest<HTMLElement>('.galgame-stage');
+  const edge = event.key === 'Home' || event.key === 'End';
+  // 短句自身不用滚动，但整块台词可能还在高度受限的舞台外。
+  if (edge && stage && stage.scrollHeight > stage.clientHeight) {
+    event.preventDefault();
+    text.scrollTop = event.key === 'Home' ? 0 : text.scrollHeight;
+    showPart(stage, text, event.key === 'End');
+    return;
+  }
   if (text.scrollHeight <= text.clientHeight) return;
   event.preventDefault();
   if (event.key === 'Home') text.scrollTop = 0;
