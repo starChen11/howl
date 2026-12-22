@@ -1,28 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import { restoreBoardFocus } from '../board-focus';
 import type { KeyResult } from '../key-result';
-
-function restoreBoardFocus(previous: Element | null) {
-  const board = document.querySelector<HTMLElement>('.app:not([inert])');
-  if (!board || document.querySelector('[role="alertdialog"]')) return;
-  const underlying = board.querySelector<HTMLElement>('[role="dialog"]');
-  const scope = underlying ?? board;
-  if (
-    previous instanceof HTMLElement &&
-    scope.contains(previous) &&
-    !previous.matches(':disabled')
-  ) {
-    previous.focus();
-    if (document.activeElement === previous) return;
-  }
-  const fallback =
-    underlying ??
-    board.querySelector<HTMLElement>('#speech:not(:disabled)') ??
-    board.querySelector<HTMLElement>('.app__footer button:enabled') ??
-    board.querySelector<HTMLElement>('.app__menu-btn');
-  fallback?.focus();
-}
 
 /** 关键结果的轻小说章节卡片弹窗（RFC-019 / RFC-032）。 */
 export function ResultModal({ result, onClose }: { result: KeyResult; onClose: () => void }) {
@@ -65,7 +45,7 @@ export function ResultModal({ result, onClose }: { result: KeyResult; onClose: (
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('focusin', refocus, true);
       // 等本次提交移除 inert，且不从刚打开的另一张结果卡抢焦点。
-      queueMicrotask(() => restoreBoardFocus(previous));
+      queueMicrotask(() => restoreBoardFocus(previous, 'action'));
     };
   }, []);
 

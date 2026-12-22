@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { TERMS } from '../../src/shared/terms';
 
+import { checkKeyboardFocus } from './action-keys';
 import { openLastWords } from './dialog-gestures';
 
 export async function checkEditing({ page }: { page: Page }) {
@@ -105,7 +106,7 @@ export async function checkSpeechButtons({ page }: { page: Page }) {
 }
 
 export async function checkGlossary({ page }: { page: Page }) {
-  const { confirm } = await openLastWords(page);
+  const { confirm, actions } = await openLastWords(page);
   await confirm.click();
   await page.keyboard.press('Escape');
   const menu = page.getByRole('dialog', { name: '游戏菜单' });
@@ -186,4 +187,20 @@ export async function checkGlossary({ page }: { page: Page }) {
   await triggers.first().hover();
   await expect(hint).toHaveCount(1);
   await checkDefinition(triggers.first());
+
+  // “不再提示”会移除整个术语区，按键松开前后都不能把焦点丢给牌桌。
+  const done = menu.getByRole('button', { name: '知道了，不再提示' });
+  await done.focus();
+  await page.keyboard.down('Enter');
+  await expect(done).toHaveCount(0);
+  const help = menu.getByRole('tab', { name: '帮助' });
+  await checkKeyboardFocus(help);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await checkKeyboardFocus(help);
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('textbox', { name: '遗言' })).toBeFocused();
+  expect(actions).toEqual([]);
 }

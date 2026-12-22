@@ -805,3 +805,54 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 55.3 秒。新增的 9 项跨焦点检查合计 8.38 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
+
+### 8.32 第十五轮复核后的菜单焦点归还（2026-12-22，Windows）
+
+在 `codex/rfc-012-stage-and-focus` 按获批的阶段切换、共用按键和相邻入口范围修复 C-373。底层投影仍可处在同一个夜间阶段，不能靠阶段名判断焦点是否有效。沿用原有键位、术语、配色、按键连发保护、同一手势隔离、计时、动作、语音、接口与权限。随本轮验证纳入独立维护分支至 `039a132`，仅涉及开发流程及 C-186 离线回归检查。产品代码不读取该检查的等待上限。
+
+#### 复现与范围
+
+- 在 `5fd41fb` 副本比对 731 份文件。Chrome、Firefox、WebKit 三端各跑 360×720 狼聊跨狼票、1366×768 遗言跨开枪和 360×720 菜单收起引导。使用实际服务端和投影，前两种分别长按 Esc 和回车关菜单，第三种在菜单内回车。9 次焦点均落在 `BODY`，没有发动作。6 次同一回合回草稿或从常驻菜单按钮进入的对照正常。另在浏览器分别模拟原框禁用、隐藏、原本未聚焦，从遮罩、关闭键、Esc 关闭，9 次均丢焦。
+- 抽查本轮评审 M05 和 M21。分别颠倒表单关联判断、撤去菜单初始聚焦，分别触发 1、2 项对应失败。另撤按钮连发保护和菜单关闭归还，分别失败 3、1 项。核对每次摘要，组前和还原后 7/7。首次指定 unit 项目未收集客户端测试，已更正为 client。原评审记录中的 C-186 超时与原配置复跑均保留。
+
+#### 改动与验证
+
+- 菜单与公开结果共用焦点恢复。保留上层结果的优先级，原控件仍在当前区域、可聚焦且实际接手时回到原处。菜单的原入口已失效时回常驻菜单按钮，新回合仍由玩家自己决定。结果卡保留原有下层对话框及当前操作优先顺序。关闭新手提示时，已选的帮助页签在原按钮消失前接手。
+- 原版 4 条新增组件检查失败，3 条 Chrome 路径在对应的帮助或菜单按钮处失败。修复后组件 7 文件 74/74。三引擎 9/9，含原术语检查。新增的回合交接从真实种子生成同一局的两个投影，前后版本递增，由游戏轮询切换。验证原框有效与消失、无意点击、原草稿、焦点圈与中心命中、重新按键才暂选。实局投票同时看确认键的原生点击次数、请求和本人事件。
+- 上述 9 条实局在修复后均聚焦可见按钮，之前的 6 条对照继续成立，模拟的 9 条失效路径均回到常驻入口。Chrome 另设狼聊 100 秒、狼票 20 秒，测试服务的准备门槛与开票延迟为零，保留队友待播语音。开菜单收起引导后焦点留在帮助，进入狼票用时 100409ms。关菜单及 550ms 后均有焦点圈，无动作请求。该补验只核对焦点，计时精度按服务端用例验证。
+- 在 `79148a2` 的隔离副本上叠加待交付补丁，比对 732 个文件。只撤常驻入口、聚焦结果核对、新手提示回焦或原入口优先，组件分别有 4、1、1、1 项失败。菜单改为先找新行动后，两项交接用例都失败。撤按键捕获则实局投票立即测得确认被点击 1 次，预期 0 次。6 处均按字节恢复。组前及还原后组件 21/21、Chrome 4/4，副本核对收回。
+
+#### 保留的浏览器失败记录
+
+首次全量 73/75，耗时 6.3 分钟。Chromium 主路径在 `waitForMyTurn` 超时，页面显示 8 号播报中、还有 1 条，1 号余时 120 秒。同一期间另一工作树也在跑浏览器，不能单凭这次失败断定具体原因。原样错开单跑后 1/1，场景用时 43.4 秒。原始语音路径、等待上限和断言均未改动。
+
+同一轮的配音专项在 `voice-tts.spec.ts:115` 拦截轮询读取响应时出现 `apiResponse.json: Response has been disposed`。用本地临时 HTTP 响应核对，读正文前先释放请求上下文或响应自身均能触发同样错误，先读取再释放则两次正常。未取得失败当次的完整释放时序。原脚本独立执行 `--repeat-each=3` 为 3/3。未吞掉读取错误或关闭语音检查。以下报告完整复跑结果。
+
+#### 本轮文件清单（FILES CHANGED）
+
+- `src/client/board-focus.ts`、`src/client/components/GameMenu.tsx`、`OnboardingHints.tsx`、`ResultModal.tsx`。
+- `tests/client/game-menu.test.tsx`、`tests/e2e/action-keys.ts`、`browsers.spec.ts`、`menu-interactions.ts`、`game-keyboard.ts`。
+- `RFCS.md`、`TEST-STRATEGY.md`、`RFCs/RFC-012-game-ui-onboarding-and-responsive.md`。随附独立评审者原样追加的 `reviews/REVIEW-RFC-012.md` 第十五轮。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  167 passed (167)
+      Tests  1623 passed (1623)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 224ms
+✓ built in 93ms
+pnpm test:perf   3 passed (4.1s)
+pnpm test:e2e   75 passed (6.2m)
+node scripts/verify-skills.mjs   OK：21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 81.9 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。第十四轮的 69 项均保留。新增 2 条交接用例在三种浏览器合计 4.866 秒。

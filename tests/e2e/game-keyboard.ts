@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { checkChoiceReceipt } from './action-keys';
+import { checkChoiceReceipt, watchClicks } from './action-keys';
 import { passSheriffElection, waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
 
@@ -68,8 +68,10 @@ export async function voteByKeyboard({ page }: { page: Page }) {
   }
   expect(reachedConfirm, 'Tab 到不了投票确认按钮').toBe(true);
 
+  const clicks = await watchClicks(confirmButton);
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
+  expect(await clicks(), '回车仍按住，不能点击投票确认').toBe(0);
   await expect(confirmButton).toBeFocused();
   await expect(voteButton).toHaveAttribute('aria-pressed', 'true');
   page.off('request', onReq);
@@ -85,6 +87,7 @@ export async function voteByKeyboard({ page }: { page: Page }) {
     { timeout: 25_000 },
   );
   await page.keyboard.press('Enter');
+  expect(await clicks()).toBe(1);
   await checkChoiceReceipt(await submitted, 'VOTE', target);
 }
 

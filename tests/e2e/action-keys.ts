@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { dismissResultModal } from './helpers';
 
-type Decision = 'chat' | 'shoot' | 'speak' | 'vote';
+type Decision = 'chat' | 'wolf-vote' | 'last-words' | 'shoot' | 'speak' | 'vote';
 
 /** 从真实首夜推进到指定动作，只把本人可见的投影交给浏览器。 */
 async function decisionAt(pending: Decision) {
@@ -10,12 +10,16 @@ async function decisionAt(pending: Decision) {
   const { lobbyState, startActionOf } = await import('../fixtures/states');
   const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
   const { project } = await import('../../src/server/project');
-  const seed = pending === 'shoot' ? 2 : 13;
+  const hunter = pending === 'shoot' || pending === 'last-words';
+  const seed = hunter ? 2 : 13;
   const lobby = lobbyState({ seed });
   let { state, events } = step(lobby, startActionOf(lobby));
-  if (pending !== 'chat') {
-    const trace = sheriffSignupTrace(pending === 'shoot' ? { seed, killTarget: 1 } : { seed });
-    const day = skipSheriffElection(trace.state);
+  if (pending === 'wolf-vote') {
+    const { nightTrace } = await import('../fixtures/night');
+    ({ state, events } = nightTrace(seed));
+  } else if (pending !== 'chat') {
+    const trace = sheriffSignupTrace(hunter ? { seed, killTarget: 1 } : { seed });
+    const day = skipSheriffElection(trace.state, { skipLastWords: pending !== 'last-words' });
     state = day.state;
     events = [...trace.events, ...day.events];
     for (let i = 0; i < 9 && state.phase === 'DAY_SPEECH'; i++) {
@@ -37,7 +41,7 @@ async function decisionAt(pending: Decision) {
 
 async function openDecision(page: Page, pending: Decision) {
   const game = 'keys-' + pending;
-  const data = await decisionAt(pending);
+  let data = await decisionAt(pending);
   const actions: unknown[] = [];
   await page.route('**/api/games/' + game + '**', (route) => {
     const request = route.request();
@@ -51,7 +55,15 @@ async function openDecision(page: Page, pending: Decision) {
   await page.goto('/?game=' + game);
   await expect(page.locator('.app')).toBeVisible();
   await dismissResultModal(page);
-  return actions;
+  return {
+    actions,
+    async show(next: 'wolf-vote' | 'shoot') {
+      const updated = await decisionAt(next);
+      expect(updated.seed).toBe(data.seed);
+      expect(updated.version).toBeGreaterThan(data.version);
+      data = updated;
+    },
+  };
 }
 
 async function tabTo(page: Page, target: Locator) {
@@ -64,7 +76,7 @@ async function tabTo(page: Page, target: Locator) {
 }
 
 /** 原生点击先于网络请求。监听确认按钮，避免误点后请求还在路上时就判定为通过。 */
-async function watchClicks(button: Locator) {
+export async function watchClicks(button: Locator) {
   const clicks = await button.evaluateHandle((el) => {
     const result = { count: 0 };
     el.addEventListener('click', () => result.count++);
@@ -97,7 +109,7 @@ async function holdChoice(page: Page, pick: Locator, confirm: Locator) {
 
 export async function checkChoiceKeys({ page }: { page: Page }) {
   for (const hunter of [true, false]) {
-    const actions = await openDecision(page, hunter ? 'shoot' : 'vote');
+    const { actions } = await openDecision(page, hunter ? 'shoot' : 'vote');
     const pick = page.getByRole('button', {
       name: hunter ? '开枪带走 9 号' : '投 9 号',
       exact: true,
@@ -118,7 +130,7 @@ export async function checkChoiceKeys({ page }: { page: Page }) {
 }
 
 export async function checkExposeKeys({ page }: { page: Page }) {
-  const actions = await openDecision(page, 'speak');
+  const { actions } = await openDecision(page, 'speak');
   const words = page.getByRole('textbox', { name: '你的发言' });
   const expose = page.getByRole('button', { name: /自曝身份/ });
   const confirm = page.getByRole('button', { name: '确认自曝' });
@@ -144,7 +156,7 @@ export async function checkExposeKeys({ page }: { page: Page }) {
 }
 
 export async function checkChatKeys({ page }: { page: Page }) {
-  const actions = await openDecision(page, 'chat');
+  const { actions } = await openDecision(page, 'chat');
   const box = page.locator('#wolf-chat');
   await box.fill('还在想');
   await page.keyboard.down('Space');
@@ -196,4 +208,68 @@ export async function chooseThenShoot(page: Page, actions: string[], before: num
   await fire.click();
   await checkChoiceReceipt(await shot, 'HUNTER_SHOOT', target);
   expect(actions.slice(before)).toEqual(['SPEECH', 'HUNTER_SHOOT']);
+}
+
+/** 不能只看元素在页面中，焦点圈和中心点都要在当前可操作的层上。 */
+export async function checkKeyboardFocus(target: Locator) {
+  await expect(target).toBeFocused();
+  const focused = await target.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return {
+      ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+      reachable: el.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
+    };
+  });
+  expect(focused).toEqual({ ring: true, reachable: true });
+}
+
+/** 同一局的投影交接由下一次轮询送达，避免在固定秒数内抢着按键。 */
+export async function checkMenuFocus(page: Page, from: 'chat' | 'last-words') {
+  const wolf = from === 'chat';
+  const { actions, show } = await openDecision(page, from);
+  const input = wolf ? page.locator('#wolf-chat') : page.getByRole('textbox', { name: '遗言' });
+  const opener = page.getByRole('button', { name: '菜单（ESC）' });
+  const menu = page.getByRole('dialog', { name: '游戏菜单' });
+  await tabTo(page, input);
+  await page.keyboard.type('draft');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Escape');
+  await checkKeyboardFocus(input);
+  await expect(input).toHaveValue('draft');
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await show(wolf ? 'wolf-vote' : 'shoot');
+  const target = page.getByRole('button', { name: wolf ? '选 2 号' : '开枪带走 2 号' });
+  await expect(target).toBeEnabled();
+  await expect(input).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  const key = wolf ? 'Escape' : 'Enter';
+  if (!wolf) {
+    await page.keyboard.press('Tab');
+    await expect(menu.getByRole('button', { name: '关闭', exact: true })).toBeFocused();
+  }
+  await page.keyboard.down(key);
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.down(key);
+  await page.keyboard.up(key);
+  await checkKeyboardFocus(opener);
+  await expect(menu).toHaveCount(0);
+  expect(actions).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
+  await tabTo(page, target);
+  await page.keyboard.press('Enter');
+  if (wolf) {
+    await expect
+      .poll(() => actions)
+      .toMatchObject([{ type: 'WOLF_VOTE', target: 2, confirmed: false }]);
+  } else {
+    await expect(target).toHaveAttribute('aria-pressed', 'true');
+    expect(actions).toEqual([]);
+  }
 }

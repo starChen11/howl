@@ -22,7 +22,15 @@ const GLOSSARY: TermKey[] = [
   'bait',
 ];
 
-export function OnboardingHints({ role, goal }: { role: string; goal: string }) {
+export function OnboardingHints({
+  role,
+  goal,
+  onDismiss,
+}: {
+  role: string;
+  goal: string;
+  onDismiss?: () => void;
+}) {
   const hints = useTermHints();
   const [dismissed, setDismissed] = useState(() => {
     try {
@@ -58,6 +66,7 @@ export function OnboardingHints({ role, goal }: { role: string; goal: string }) 
         className="button"
         onClick={() => {
           setDismissed(true);
+          onDismiss?.();
           try {
             localStorage.setItem(ONBOARDING_KEY, '1');
           } catch {

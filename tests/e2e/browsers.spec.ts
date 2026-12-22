@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { checkEditing, checkGlossary, checkSpeechButtons } from './menu-interactions';
-import { checkChoiceKeys, checkChatKeys, checkExposeKeys } from './action-keys';
+import { checkChoiceKeys, checkChatKeys, checkExposeKeys, checkMenuFocus } from './action-keys';
 import { checkLastWordsGestures } from './dialog-gestures';
 import { checkDrawerClicks, checkDrawerKeyboard } from './replay-gestures';
 import { inspectReplayEntry } from './replay-readability';
@@ -96,10 +96,17 @@ test.describe('RFC-012 · 首夜遗言的操作保护', () => {
 
 test.describe('RFC-012 · 长按移焦', () => {
   test('选择目标的按键不能代替开枪或投票确认', checkChoiceKeys);
+  test('遗言结束后关菜单返回菜单入口，按住回车不会开枪', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await checkMenuFocus(page, 'last-words');
+  });
 });
 
 test.describe('RFC-012 · 手机输入跨控件', () => {
   test.use({ viewport: { width: 360, height: 720 } });
+  test('狼聊结束后按 Esc 返回菜单入口，再按键才暂选', async ({ page }) => {
+    await checkMenuFocus(page, 'chat');
+  });
   test('换行移焦不自曝，打开确认和自曝需要分别按键', checkExposeKeys);
   test('回到狼聊不能隐式发送，保留空格和主动发送', checkChatKeys);
 });
