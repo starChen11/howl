@@ -44,7 +44,8 @@ export function GameMenu({
     if (!open) {
       const previous = opener.current;
       opener.current = null;
-      if (previous) restoreBoardFocus(previous, 'menu');
+      // 主动跳到原话时，记录已接管焦点。普通关闭才回到原来的按钮或输入框。
+      if (previous && document.activeElement === document.body) restoreBoardFocus(previous, 'menu');
       return;
     }
     opener.current = document.activeElement ?? document.body;

@@ -431,3 +431,47 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 74.7 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。前置的 132 项按原顺序保留。本轮新增七个场景，三种浏览器合计 21 项，用例本身合计 47.128 秒。
+
+### CR-030 · 从公开事件找回原话，第六轮返工（2026-12-22，Windows）
+
+基线 `83e07e6`，前置 012、016、025、026 均已评审。沿用已批准的公开事件跳转与焦点范围（AC-2、8、9）。本次只修 C-407。C-408 为音频回退期间的提示建议，留在已批准的 035 语音交接路径一并核实。未改时限、播报、可见范围、投影和服务端。
+
+#### 复现与修复
+
+- 在基线隔离副本核对 751 个文件。Chromium 跑种子 13 的实局，360×720 输入本人草稿后，到记录末尾按 Esc，从公开事件定位上警。序号 32 已高亮，列表可见纵坐标 248 至 487，原话却在 −93 至 −68。列表开始平滑滚动后，菜单还焦在同一轮打断滚动。改变动效偏好和入口做对照，两条对照均能看到目标。
+- 用真实引擎生成可见投影，控制浏览器播放和请求。6 号正在讲，7 号排队。定位 2 号放弃遗言对应的原话 35。修复前 Chromium 六条路径有五条点不中正文。568×320 减少动效时，菜单把主栏拉回顶部，视窗 101 至 268，首字在 362 至 382。新增回归在三引擎全红。Chromium、WebKit 在 360×720 的 Esc 入口失败，Firefox 在矮横屏失败。
+- 跳转时列表先以 `preventScroll` 接焦，再定位目标。菜单仅在没有新焦点时恢复原入口，保留普通关闭和阻塞层优先级。改后种子 13 的三条路径都能点到原话（283 至 308），草稿保留。六条历史路径均命中，568×320 主栏滚到 167，原话在 195 至 215。正在播和正在排队分别从菜单、键盘进入，五种尺寸共 20 次命中，播放位置未换。独立浏览器用例 3/3，连同相邻用例 21/21。
+
+#### 双向核实
+
+- 主会话抽查第六轮关于放弃遗言的反向证据。在相同基线的隔离副本上，`event-panel.test.tsx` 17/17。将放弃遗言定位从 `anchorFor(event.seq)` 改回 `event.seq`，第 359 行无原话应禁用的断言失败。按字节还原后 17/17。
+- 在同一独立副本应用本轮四个代码及用例文件。在 Chromium 执行 `pnpm test:e2e tests/e2e/browsers.spec.ts --grep '翻到末尾后查' --project chromium`。前后均通过。单独撤回列表接焦，360×720 原话定位超时。单独改回关闭即还焦，矮横屏减少动效下首字命中断言失败。各自还原的 SHA-256 前缀与修改前一致，分别为 `B8F580690` 和 `900ADE189`。比对四个文件内容与正式提交候选一致，副本回到基线并回收。
+
+#### FILES CHANGED
+
+- `src/client/components/SpeechFeed.tsx`、`src/client/components/GameMenu.tsx` 协调查找与普通关窗的焦点。
+- `tests/e2e/record-jumps.ts`、`tests/e2e/browsers.spec.ts` 按同局多入口验收文字、焦点和播放位置。
+- `TEST-STRATEGY.md`、`RFCS.md` 与本节记录计划及结果，保留评审者写入的 `reviews/REVIEW-RFC-032.md` 第六轮原文。
+
+#### VERIFICATION
+
+```text
+pnpm typecheck   tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.client.json --noEmit   exit 0
+pnpm lint   eslint .   exit 0
+pnpm format:check   All matched files use Prettier code style!
+pnpm test
+ Test Files  170 passed (170)
+      Tests  1642 passed (1642)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+coverage-summary.json   lines 1129/1165 (96.9%)   branches 890/996 (89.35%)
+pnpm build
+✓ built in 208ms
+✓ built in 79ms
+pnpm test:perf   3 passed (3.7s)
+pnpm test:e2e   156 passed (9.6m)
+node scripts/verify-skills.mjs   OK，21 个固化技能与 lock 一致
+node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
+```
+
+原有 153 项浏览器项目、文件、名称与相对顺序全部保留。新增跳转场景在三种引擎各一次，合计用例时间约 8.3 秒。覆盖浏览器模拟尺寸与偏好，未实测实体手机、Safari、系统读屏或真人听感。未调用付费模型和生产云语音。

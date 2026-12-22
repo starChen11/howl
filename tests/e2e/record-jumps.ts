@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { dismissResultModal } from './helpers';
+import { installSpeech } from './speech-fixture';
 import { playBatch } from './playback-keys';
 import { reachable, readableLine } from './readable-history';
 
@@ -97,5 +98,126 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   await jump(page, /8 号出局/);
   await expect(target).toHaveAttribute('data-seq', '2');
   await expect.poll(() => readableLine(page, 'any')).toBe(true);
+  expect(actions).toEqual([]);
+}
+
+async function openJumpGame(page: Page) {
+  const { sheriffSignupTrace, skipSheriffElection } = await import('../fixtures/sheriff');
+  const { step } = await import('../../src/engine/step');
+  const { project } = await import('../../src/server/project');
+  const signup = sheriffSignupTrace({ seed: 13 });
+  const day = skipSheriffElection(signup.state);
+  const events = [...signup.events, ...day.events];
+  let state = day.state;
+  const snap = () => ({
+    view: project({ state, events, observer: 1, pending: null }),
+    version: state.seq,
+    seed: 13,
+    ai: { mode: 'scripted' },
+  });
+  const advance = (seats: readonly (3 | 4 | 5 | 6 | 7)[]) => {
+    for (const seat of seats) {
+      const next = step(state, {
+        type: 'SPEECH',
+        seat,
+        ts: 300 + seat,
+        text: seat === 3 ? '第一句是三号发言。' : (seat + ' 号的原话。').repeat(24),
+      });
+      expect(next.events.some((event) => event.type === 'REJECTED')).toBe(false);
+      state = next.state;
+      events.push(...next.events);
+    }
+    return snap();
+  };
+  let frame = advance([3, 4, 5]);
+  const id = state.gameId;
+  const actions: string[] = [];
+  await installSpeech(page, false);
+  await page.route('**/api/games/' + id + '**', (route) => {
+    if (
+      route
+        .request()
+        .url()
+        .endsWith('/' + id)
+    )
+      return route.fulfill({ json: frame });
+    if (route.request().url().endsWith('/actions'))
+      actions.push(route.request().postDataJSON().action.type);
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/?game=' + id);
+  await expect(page.locator('.app')).toBeVisible();
+  await dismissResultModal(page);
+  frame = advance([6, 7]);
+  const stage = page.getByRole('region', { name: '当前发言' });
+  await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('6号');
+  return { actions, stage };
+}
+
+/** 按钮打开时还焦会拉回主栏。记录内用 Esc 打开时还焦会打断列表自身的平滑滚动。 */
+export async function findEarlierWords({ page }: { page: Page }) {
+  const { stage, actions } = await openJumpGame(page);
+  const list = page.locator('.feed__list');
+  const menu = page.getByRole('button', { name: '菜单（ESC）' });
+  const goal = list.locator('.feed__line--highlight .feed__text');
+  const visible = () =>
+    goal.evaluate((el) => {
+      const glyph = new Range();
+      if (!el.firstChild) return false;
+      glyph.setStart(el.firstChild, 0);
+      glyph.setEnd(el.firstChild, 1);
+      const r = glyph.getBoundingClientRect();
+      let top = 0,
+        bottom = innerHeight;
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (getComputedStyle(p).overflowY === 'visible') continue;
+        const y = p.getBoundingClientRect().top + p.clientTop;
+        top = Math.max(top, y);
+        bottom = Math.min(bottom, y + p.clientHeight);
+      }
+      return (
+        r.height > 0 &&
+        r.top >= top - 1 &&
+        r.bottom <= bottom + 1 &&
+        el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      );
+    });
+  for (const [width, height, reduce, via] of [
+    [360, 720, false, 'esc'],
+    [1366, 768, false, 'esc'],
+    [568, 320, true, 'click'],
+    [720, 360, false, 'enter'],
+    [360, 720, true, 'closed'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: reduce ? 'reduce' : 'no-preference' });
+    await list.press('End');
+    await expect(list).toBeFocused();
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    if (via === 'closed') await page.getByRole('button', { name: '收起记录' }).click();
+    if (via === 'esc') await page.keyboard.press('Escape');
+    else if (via === 'enter') await menu.press('Enter');
+    else await menu.click();
+    await page.getByRole('tab', { name: '公开事件' }).click();
+    const link = page.getByRole('button', { name: /2 号放弃遗言/ });
+    if (via === 'enter') await link.press('Enter');
+    else await link.click();
+    await expect(page.getByRole('dialog', { name: '游戏菜单' })).toHaveCount(0);
+    await expect(goal).toHaveText('第一句是三号发言。');
+    await expect(list.locator('.feed__line--highlight')).toHaveAttribute('data-seq', '35');
+    if (reduce) expect(await visible()).toBe(true);
+    else
+      await expect
+        .poll(visible, { message: width + '×' + height + ' 必须能读到目标原话' })
+        .toBe(true);
+    await expect(list).toBeFocused();
+    await expect(stage).toHaveAttribute('data-seq', '38');
+    await expect(stage).toContainText('还有 1 条');
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  }
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(list).toBeFocused();
+  expect(await visible()).toBe(true);
   expect(actions).toEqual([]);
 }

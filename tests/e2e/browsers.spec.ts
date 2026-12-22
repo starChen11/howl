@@ -7,7 +7,7 @@ import {
   switchHistory,
 } from './mobile-reading';
 import { readWhileRecording, recordOtherTurns } from './recording-layout';
-import { findLastWords, findDuringSpeech } from './record-jumps';
+import { findEarlierWords, findLastWords, findDuringSpeech } from './record-jumps';
 import { advanceWithEscape } from './playback-keys';
 import {
   readChannelsByKey,
@@ -183,6 +183,7 @@ test.describe('RFC-032 · 手机查看身份和讨论', () => {
 test.describe('RFC-032 · 播报区与菜单的快捷键', () => {
   test.use({ viewport: { width: 360, height: 720 } });
   test('发言和遗言同文时分开跳转，放弃遗言退回可见原话', findLastWords);
+  test('翻到末尾后查之前的原话，焦点和文字同时回到目标', findEarlierWords);
   test('听到一半查当前或队列原话时立即定位，保留播放位置', findDuringSpeech);
   for (const blocked of [false, true]) {
     test(

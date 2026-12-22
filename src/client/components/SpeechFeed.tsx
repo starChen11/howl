@@ -116,6 +116,9 @@ export function SpeechFeed({
     const fits = list.scrollHeight <= list.clientHeight;
     positions.current.public = fits ? null : readingPosition(list);
     setReadThrough((current) => ({ ...current, public: fits ? null : shown.length }));
+    // 主动查找时先交还列表焦点，再移动列表和外层视窗。反过来，浏览器聚焦会中断平滑滚动。
+    if (!list.closest('[inert]') && !document.querySelector('[data-dialog-layer]'))
+      list.focus({ preventScroll: true });
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     target.scrollIntoView?.({ block: 'center', behavior: reduce ? 'instant' : 'smooth' });
   }, [shown, collapsed, effectiveTab, jump]);
