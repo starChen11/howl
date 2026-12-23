@@ -135,7 +135,7 @@ PRD 核对 FR-35/46/48、OQ-10、NFR-1/9/10/13/16 与裁决，FEATURES 对齐 F1
 | 1（首推） | [RFC-013](../RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | `Changes requested` | **已满足**（`011` Reviewed） | Round 5 查出两项既有阻塞，直接卡住 `014 / 035 / 036 / 037`：**C-446**（`EventPanel.tsx` 遗漏首夜遗言后开枪目标、开枪直接终局目标及自曝出局，须按公开事件和席位补齐且不泄隐藏死因、不重复记放逐开枪/天亮合报）；**C-447**（`truth.ts` 将任意 `NIGHT_` 前缀当作换夜，导致首日开枪/同日自曝晚一天、第 2 夜起狼票早一夜，须按 `src/engine/apply.ts` 真实换日规则统一统计，补位日次一并核对）。详见 [REVIEW-RFC-013.md](../reviews/REVIEW-RFC-013.md#round-5----2026-12-23) 与 [RFCS §8.204](../RFCS.md#8204-rfc-007-round-8-与-rfc-013-round-5-独立评审2026-12-23) |
 | 2 | [RFC-010](../RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | `Spec changed` | **已满足**（`006` 已 Reviewed） | 落地 CR-032 C1/C2 的实时写入、总线广播、断线续传、系统代发署名与连续降级告警计数 |
 | 3 | [RFC-014](../RFCs/RFC-014-replay-and-restart.md) | `Spec changed` | 待 `013` 恢复 Reviewed（`007/008/009` 已 Reviewed） | 复盘页隔离系统代发与自主原话、降级原因统计与旧记录存疑说明 |
-| 4 | [RFC-023](../RFCs/RFC-023-postmortem-interrogation.md) | `Spec changed` | 待 `014` 恢复 Reviewed（`022` 已 Reviewed） | 赛后拷问不把系统代发纳入玩家本人表态或归责证据 |
+| 4 | [RFC-023](../RFCs/RFC-023-postmortem-interrogation.md) | `Spec changed` | 待 `014` 恢复 Reviewed（`022` 已 Reviewed） | 赛后拷问不把系统代发纳入玩家本人表态或归责证据；**实测一并待修**：`src/server/llm/prompts/postmortem.ts` 硬截断 `timeline.slice(-80)` / `thoughts.slice(-30)` 且丢失 `entry.phase` 昼夜标签（见下文试玩排查线索） |
 | 5 | [RFC-026](../RFCs/RFC-026-round2-experience-fixes.md) | `Spec changed` | 索引无直接前置（建议复用 `010/014` 样本） | 同步历史体验修复项中的代发、降级与私密行动边界 |
 | 6 | [RFC-035](../RFCs/RFC-035-turn-handoff-and-readable-history.md) | `Spec changed` | 待 `013 / 026` 恢复 Reviewed | 播报交接、上一句与历史找回遵循系统代发不以角色声线念出且不冒充原话 |
 | 7 | [RFC-036](../RFCs/RFC-036-observatory-stage-and-actions.md) | `Spec changed` | 待 `013 / 035` 恢复 Reviewed | 樱花观星室舞台与手账一致区分系统代发、保护夜间私密失败不暴露行动者 |
@@ -143,6 +143,10 @@ PRD 核对 FR-35/46/48、OQ-10、NFR-1/9/10/13/16 与裁决，FEATURES 对齐 F1
 
 ### 已记录的非阻塞遗留与边界提醒
 
+- **2026-12-23 实盘试玩发现的赛后拷问上下文缺陷（归属 `RFC-023` 排查，实施前须先入计划获批）**：
+  - **时间线截断丢前半局**：`src/server/llm/prompts/postmortem.ts:22-30` 硬写 `snapshot.timeline.slice(-80)` 与 `snapshot.thoughts.slice(-30)`；而 `src/server/replay/timeline.ts` 将每次 `PHASE_CHANGED`、每条 `WOLF_CHAT_POSTED`（仅占行“X 号夜聊”）、`WOLF_READY_MARKED`、`WOLF_VOTE_CAST` 都计为独立条目。3 天对局（159+ 条事件）中最后 80 条直接从第 1 天放逐投票结果开始，第 1 夜验人/刀救与第 1 天警上竞选、全员发言被全部切空，导致赛后多名 AI 集体质问首日出局的真预言家“为何未亮验人”。建议在 `RFC-023` 实施时对赛后上下文做有损去噪（如过滤纯转场/空夜聊占行或按核心发言/查验/票型/死亡摘要）并保留首夜与首日关键事实，不再靠固定尾部 80 条硬切。
+  - **赛后时间线丢失昼夜阶段**：`src/server/llm/prompts/postmortem.ts:24` 仅拼接 `第${entry.day}天 ${entry.text}`，未包含 `entry.phase`，导致第 2 夜的狼刀、女巫毒人、猎人开枪与第 2 天白天发言均标为“第 2 天”，容易引发 AI 昼夜时序混淆。
+  - **复现佐证（CR-032 C1 未落地前的现状）**：同局第 2/3 天 6 号发生模型超时降级（系统代发短句并默认弃权），赛后 8 号与 6 号本人仍把系统代发当作主动划水归责，待 `RFC-014` / `RFC-023` 落地后统一消除。
 - **RFC-006 Round 16 非阻塞建议**（不阻塞当前交接，可按需在后续清理或 `RFC-010` 中评估）：补充 `P2`（重入混用旧 `expiredDeadline` 与新 `commitDeadline` 回归锁）与 `P4`（直调 `createLlmAgent` HTTP 408 的 `deadlineAt` 单测）；`src/server/orchestrator.ts`（2,063 行超 `STYLE-6` 既有债）择机拆分；统一 `orchestrator.ts:1820` 与 `decision-delivery.ts:45,62` 时钟源；核对 `orchestrator.ts:1966` 内联收尾提示与 `AI-6`。
 - **尚未裁决的后续轮次**：上文顺序 3–9（第二至四轮）与第 10 项玩法讨论仍处于未裁决规划态，待首轮全部收尾并按 `manage-changes` 逐轮裁决后再动。
 - **合入主分支条件**：待 CR-032 首轮全部受影响 RFC 完成独立评审并置 `Reviewed`（或负责人明确指示拆分合入）后，再按 [WORKFLOW.md §7](../docs/process/WORKFLOW.md#7-分支与提交) 合入 `main`。
