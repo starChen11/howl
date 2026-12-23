@@ -9,6 +9,7 @@ const inputs = new Set([
   'scripts',
   'tests',
   'voice-pack',
+  'services',
   '.prettierrc',
   '.prettierignore',
   'index.html',
@@ -17,14 +18,16 @@ const inputs = new Set([
 ]);
 const config = /^(?:.*\.config\.[jt]s|tsconfig.*\.json)$/;
 
-// 只在本次进程内比较输入与产物。不会把上一次的通过结果留给下一次。
+// 只核对本轮实际使用的输入和产物，排除本地 Python 环境与模型文件。
 export function snapshot(root: string, dist = false) {
   const hash = createHash('sha256');
   const paths: string[] = [];
   function visit(dir: string) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       if (!dir && !inputs.has(entry.name) && !config.test(entry.name)) continue;
-      if (dir === 'voice-pack' && entry.name !== 'manifest.json') continue;
+      if (dir === 'voice-pack' && !['manifest.json', 'wav'].includes(entry.name)) continue;
+      if (dir === 'services' && entry.name !== 'voice') continue;
+      if (dir === join('services', 'voice') && entry.name !== 'prepare_voice_pack.py') continue;
       const name = join(dir, entry.name);
       if (entry.isDirectory()) visit(name);
       else paths.push(name);
@@ -38,6 +41,10 @@ export function snapshot(root: string, dist = false) {
   return hash.digest('hex');
 }
 
+export function buildDigestPath(root: string) {
+  return join(root, 'coverage', 'verify-dist.sha256');
+}
+
 /** test 内的 meta 已全新构建并扫描产物。首屏独占该产物，脚本对局另按自己的环境构建。 */
 export function verify(root: string, run: (args: readonly string[]) => number): number {
   const before = snapshot(root);
@@ -46,13 +53,22 @@ export function verify(root: string, run: (args: readonly string[]) => number): 
   };
   const entries = ['dist/client/index.html', 'dist/server/index.js'].map((p) => join(root, p));
   for (const path of entries) rmSync(path, { force: true });
-  const test = run(['test']);
-  if (test !== 0) return test;
+  // 只接收本次子进程在检查产物时记录的摘要，无论成功或失败都及时清理。
+  const receipt = buildDigestPath(root);
+  rmSync(receipt, { force: true });
+  let dist: string;
+  try {
+    const test = run(['test']);
+    if (test !== 0) return test;
+    dist = readFileSync(receipt, 'utf8');
+  } finally {
+    rmSync(receipt, { force: true });
+  }
   checkInputs();
   for (const path of entries) {
     if (!readFileSync(path).length) throw new Error('空的构建入口 ' + path);
   }
-  const dist = snapshot(root, true);
+  if (snapshot(root, true) !== dist) throw new Error('构建检查后产物有变更');
   const perf = run(['exec', 'playwright', 'test', '-c', 'playwright.perf.config.ts']);
   if (perf !== 0) return perf;
   checkInputs();
