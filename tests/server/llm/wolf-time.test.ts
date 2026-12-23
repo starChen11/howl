@@ -26,6 +26,91 @@ afterEach(() => {
   resetUsage();
 });
 
+it('C-464 · 连续推进在开场原话交付时到期，只补准备，不落迟到原话或动机', async () => {
+  const { deps, start } = await table('NIGHT_WOLF_CHAT', 1);
+  const turnGate = new TurnGate();
+  const key = turnKey('NIGHT_WOLF_CHAT', 1, 1);
+  turnGate.report(key, 'ready');
+  await turnGate.waitForReady(key);
+  vi.setSystemTime(start + 999);
+  const end = start + 1000;
+  let crossed = false;
+  const { record } = await runGame({
+    ...deps,
+    turnGate,
+    wolfAiReady: 'model',
+    wolfChatMs: 1000,
+    decide: modelAgent(deps.gameId, () => ({
+      action: 'chat',
+      speech: '先刀五',
+      reason: '准备写入',
+    })),
+    now() {
+      if (!crossed && deps.registry.pendingWolfReply(deps.gameId, 1, 1, Date.now)) {
+        crossed = true;
+        vi.setSystemTime(end);
+      }
+      return Date.now();
+    },
+    input: {
+      async read() {
+        vi.setSystemTime(end);
+        return { kind: 'timeout', text: '' };
+      },
+      close() {},
+    },
+  });
+  expect(crossed).toBe(true);
+  expect(callsOf(deps.gameId)).toMatchObject([{ seat: 4, seq: 1 }]);
+  expect(
+    record.events.filter((e) => e.type === 'WOLF_CHAT_POSTED' || e.type === 'AI_THOUGHT'),
+  ).toEqual([]);
+  expect(record.events.filter((e) => e.type === 'WOLF_READY_MARKED').map((e) => e.ts)).toEqual([
+    end,
+    end,
+    end,
+  ]);
+  expect(record.events.at(-1)).toMatchObject({ ts: end, payload: { to: 'NIGHT_WOLVES' } });
+});
+
+it.each(['ready', 'chat'] as const)(
+  'C-464 · 全 AI 夜聊收尾 %s 到点只自动准备一次',
+  async (action) => {
+    const { deps, start } = await table('NIGHT_WOLF_CHAT', 2);
+    const end = start + 1000;
+    let crossed = false;
+    const { record } = await runGame({
+      ...deps,
+      wolfAiReady: 'model',
+      wolfChatMs: 1000,
+      decide: modelAgent(deps.gameId, ({ ctx, seq }) => {
+        if (seq === 1) return { action: 'chat', speech: '先刀五', reason: '开场' };
+        if (action === 'chat' && ctx.self.seat === 1)
+          return { action, speech: '改刀七', reason: '末刻改口' };
+        return { action: 'ready', reason: '末刻准备' };
+      }),
+      now() {
+        if (!crossed && deps.registry.pendingWolfReply(deps.gameId, 3, 1, Date.now)?.final) {
+          crossed = true;
+          vi.setSystemTime(end);
+        }
+        return Date.now();
+      },
+    });
+    expect(crossed).toBe(true);
+    expect(record.events.filter((e) => e.type === 'WOLF_CHAT_POSTED')).toHaveLength(1);
+    expect(record.events.filter((e) => e.type === 'AI_THOUGHT')).toMatchObject([
+      { payload: { reason: '开场' } },
+    ]);
+    expect(record.events.filter((e) => e.type === 'WOLF_READY_MARKED').map((e) => e.ts)).toEqual([
+      end,
+      end,
+      end,
+    ]);
+    expect(record.events.at(-1)).toMatchObject({ ts: end, payload: { to: 'NIGHT_WOLVES' } });
+  },
+);
+
 /** 在 SDK 发出请求时检查所有消息，避免只检查新倒计时却漏掉并存的旧时限。 */
 function captureTimes(reply?: (request: number) => Response) {
   const times: string[][] = [];

@@ -35,6 +35,94 @@ function stopAtSubmit(deps: Deps, stop: Error, match: (action: Action) => boolea
   });
 }
 
+describe.each([4, 8])('C-462 · %i 号准备后跟聊', (actor) => {
+  it.each(['连续', '提交前', '提交后', '再次改口', '到期'])(
+    'C-462 · 两名队友均已准备，玩家改口后仍能跟聊（%s）',
+    async (edge) => {
+      const { deps, start } = await table('NIGHT_WOLF_CHAT', 1);
+      const stop = new Error('跟聊中断');
+      let reads = 0;
+      const run = () =>
+        runGame({
+          ...deps,
+          wolfAiReady: 'model',
+          wolfChatMs: 40000,
+          decide: modelAgent(deps.gameId, ({ ctx }) => {
+            const chat = ctx.privateEvents
+              .filter((e) => e.type === 'WOLF_CHAT_POSTED')
+              .map((e) => (e.payload as GameEventMap['WOLF_CHAT_POSTED']).text);
+            if (!chat.includes('也刀五')) return { action: 'chat', speech: '刀五', reason: '开场' };
+            if (ctx.self.seat === actor && chat.includes('改刀六')) {
+              const text = chat.includes('改刀九') ? '同意九' : '同意六';
+              return { action: 'chat', speech: text, reason: text };
+            }
+            return { action: 'ready', reason: '准备' };
+          }),
+          input: {
+            async read() {
+              reads++;
+              if (reads === 1) {
+                vi.setSystemTime(start + 1000);
+                return { kind: 'speak', text: '也刀五' };
+              }
+              if (reads === 3) {
+                const game = await deps.registry.getGame(deps.gameId);
+                if (!game) throw new Error('缺对局');
+                expect(deps.registry.stateOf(game).wolfReady).toEqual([4, 8]);
+                vi.setSystemTime(start + 17000);
+                return { kind: 'speak', text: '改刀六' };
+              }
+              vi.setSystemTime(start + (reads === 2 ? 16000 : 40000));
+              return { kind: 'timeout', text: '' };
+            },
+            close() {},
+          },
+        });
+      if (edge !== '连续') {
+        stopAtSubmit(
+          deps,
+          stop,
+          (a) => a.type === 'WOLF_CHAT' && a.text === '同意六',
+          edge === '提交后',
+        );
+        await expect(run()).rejects.toBe(stop);
+        vi.setSystemTime(start + (edge === '到期' ? 21000 : 17500));
+        if (edge === '再次改口') {
+          const game = await deps.registry.getGame(deps.gameId);
+          if (!game) throw new Error('缺对局');
+          const result = await deps.registry.submit(
+            deps.session,
+            game,
+            { type: 'WOLF_CHAT', seat: 1, text: '改刀九', ts: Date.now() },
+            10,
+          );
+          expect(result.ok).toBe(true);
+        }
+      }
+      const { record } = await run();
+      const expected = edge === '到期' ? [] : [edge === '再次改口' ? '同意九' : '同意六'];
+      const lines = record.events
+        .filter((e) => e.type === 'WOLF_CHAT_POSTED')
+        .map((e) => e.payload as GameEventMap['WOLF_CHAT_POSTED'])
+        .filter((p) => p.seat === actor)
+        .map((p) => p.text);
+      expect(lines).toEqual(['刀五', ...expected]);
+      const reasons = record.events
+        .filter((e) => e.type === 'AI_THOUGHT')
+        .map((e) => (e.payload as GameEventMap['AI_THOUGHT']).reason)
+        .filter((r) => r.startsWith('同意'));
+      expect(reasons).toEqual(edge === '提交后' ? [] : expected);
+      expect(record.events.filter((e) => e.type === 'WOLF_READY_MARKED')).toHaveLength(3);
+      expect(record.events.some((e) => e.type === 'REJECTED' || e.type === 'DEGRADED')).toBe(false);
+      expect(callsOf(deps.gameId).filter((c) => c.seat === actor && c.seq === 10)).toHaveLength(1);
+      expect(record.events.at(-1)).toMatchObject({
+        ts: start + 40000,
+        payload: { to: 'NIGHT_WOLVES' },
+      });
+    },
+  );
+});
+
 describe.each([true, false])('C-456、C-462 · 8 号开场是否发过言 %s', (opening) => {
   it.each(['连续', '读取前', '提交前', '提交后', '提交前玩家改口'])(
     '8 号跟聊提议刀七，4 号应听到并按最新消息表态一次（%s）',
@@ -227,21 +315,33 @@ it.each(['连续', '开场', '收尾发言', '收尾准备', '收尾同文'])(
 );
 
 it.each([
-  ['原模型时限前一毫秒', 10000, 3999, true],
-  ['原模型时限到点', 10000, 4000, false],
-  ['讨论阶段到点', 1000, 1000, false],
+  ['原模型时限前一毫秒', 10000, 3999, true, 0],
+  ['原模型时限到点', 10000, 4000, false, 0],
+  ['讨论阶段到点', 1000, 1000, false, 0],
+  ['写入时模型到期', 10000, 3999, false, 4],
+  ['写入时阶段到期', 1000, 999, false, 4],
+  ['写入后模型到期', 10000, 3999, true, 5],
+  ['写入后阶段到期', 1000, 999, true, 5],
 ] as const)(
   'C-462 · %s重进，延长模型配置也不重开原预算',
-  async (_when, wolfChatMs, restartAt, valid) => {
+  async (_when, wolfChatMs, restartAt, valid, tick) => {
     const { deps, start } = await table('NIGHT_WOLF_CHAT', 1);
     const turnGate = new TurnGate();
     turnGate.report(turnKey('NIGHT_WOLF_CHAT', 1, 1), 'ready');
     const stop = new Error('4 号开场提交前中断');
     stopAtSubmit(deps, stop, (a) => a.type === 'WOLF_CHAT' && a.seat === 4);
+    const deadline = start + Math.min(wolfChatMs, 4000);
+    let clockReads = 0;
+    let resumed = false;
     const run = () =>
       runGame({
         ...deps,
         turnGate,
+        now() {
+          // 依次读取本夜起点、待交原话、讨论余量和提交时刻。下一次读时钟已到期。
+          if (resumed && ++clockReads === tick) vi.setSystemTime(deadline);
+          return Date.now();
+        },
         wolfAiReady: 'model',
         wolfChatMs,
         decide: modelAgent(deps.gameId, ({ ctx }) =>
@@ -264,8 +364,14 @@ it.each([
     ]);
     vi.stubEnv('LLM_TIMEOUT_MS', '15000');
     vi.setSystemTime(start + restartAt);
+    resumed = true;
     const { record } = await run();
     const { events } = record;
+    const first = events.filter(
+      (e) =>
+        e.type === 'WOLF_CHAT_POSTED' && (e.payload as GameEventMap['WOLF_CHAT_POSTED']).seat === 4,
+    );
+    expect(first.map((e) => e.ts)).toEqual(valid ? [deadline - 1] : []);
     const messages = events
       .filter((e) => e.type === 'WOLF_CHAT_POSTED')
       .map((e) => e.payload as GameEventMap['WOLF_CHAT_POSTED']);

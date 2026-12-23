@@ -1710,7 +1710,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     record = latest;
     const state = registry.stateOf(record);
     if (!sameNight(state)) return;
-    if (resumed && (reply?.seq !== state.seq || ready(state, seat))) return;
+    if (resumed && reply?.seq !== state.seq) return;
+    // 准备只锁定准备动作。讨论仍开放时，准备过的队友和其他存活狼一样可以跟聊。
     // 路由先提交准备再唤醒输入。到期和唤醒都只补尚未准备的席位。
     if (action.type === 'WOLF_READY' && ready(state, seat)) return;
     // 路由可在等待最终回复期间收到新消息。先把它交给队友，不能用旧回复结束讨论。
@@ -1721,16 +1722,19 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       const text = action.text.slice(0, WOLF_CHAT_LIMIT).trim();
       if (previous.length >= maxMessages || !text || text === previous.at(-1)?.text.trim()) return;
     }
-    if (decision && reply?.decision === decision) {
-      const now = (deps.now ?? Date.now)();
-      if (now >= reply.deadlineAt || remainingMs(now) <= 0) return;
-      if (reply.seq === state.seq) {
-        registry
-          .pendingBatch(record.gameId, state.seq, state.phase, state.day)
-          .queueReply(reply, now);
-      }
+    const modelReply = decision && reply?.decision === decision ? reply : undefined;
+    const batch =
+      modelReply?.seq === state.seq
+        ? registry.pendingBatch(record.gameId, state.seq, state.phase, state.day)
+        : undefined;
+    if (modelReply) batch?.queueReply(modelReply, Date.now());
+    // 核对动作本身的时间戳。检查后再取一次时钟可能刚好跨到截止点。
+    const committed = atCommit(deps, action);
+    if (modelReply && (committed.ts >= modelReply.deadlineAt || remainingMs(committed.ts) <= 0)) {
+      batch?.close();
+      return;
     }
-    const result = await registry.submit(session, record, atCommit(deps, action), state.seq);
+    const result = await registry.submit(session, record, committed, state.seq);
     if (!result.ok) return;
     record = result.record;
     if (seat !== playerSeat && result.events.some((event) => event.type === 'WOLF_CHAT_POSTED')) {
@@ -1789,12 +1793,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       initialState.day,
       deps.now ?? Date.now,
     );
-    if (
-      saved &&
-      remainingMs() > 0 &&
-      aiWolves.some((seat) => seat === saved.seat) &&
-      !ready(initialState, saved.seat)
-    ) {
+    if (saved && remainingMs() > 0 && aiWolves.some((seat) => seat === saved.seat)) {
       const { seat, decision, final } = saved;
       if (
         decision.action?.type === 'WOLF_CHAT' ||
@@ -1856,7 +1855,9 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       if (decision.action?.type === 'WOLF_CHAT' || decision.action?.type === 'WOLF_READY') {
         await submit(seat, decision.action, decision);
       }
-      if (decision.action?.type !== 'WOLF_READY') await markReady(seat);
+      // 模型选了准备，但到提交时可能已经过期。只按实际落盘的准备状态补齐。
+      const after = registry.stateOf(record);
+      if (sameNight(after) && !ready(after, seat)) await markReady(seat);
     }
   };
 

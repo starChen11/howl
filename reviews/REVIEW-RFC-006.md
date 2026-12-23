@@ -2178,3 +2178,163 @@ node node_modules/vitest/vitest.mjs run --project unit tests/server/llm tests/se
 **恢复与收尾**。符合双副本条件，A 完整验证通过，B 定向前后均通过，未重复第二次全量。E 组的可区分行为失败仍保留为阻塞。初次收尾检查将测试日志目录误写成 logs 直属，经 `diagnostics.ts:15` 核对为 logs/games。此时尚未执行移除。按实际路径再次检查 `git status --porcelain --untracked-files=all --ignored -z` 清单摘要未变，A 52,415 项含依赖缓存 52,182、覆盖率 1、构建 108（102 与 public 字节相同）、测试日志 43、Playwright 81。B 51,758 项均在 node_modules。两处 `git worktree remove` 各退出 0。解除登记后逐一核实根下仅 node_modules，各 354 个真实目录、675 个仅指向本树的 junction、0 文件。复查后整体移入回收站，核实两项原路径。外部临时目录 1,348 文件两次清单和内容摘要相同、无链接，已整体回收。Git 登记只余原仓库，三项原路径均已消失。原件版本和索引无变化，仅写本报告及 RFCS.md。
 
 按 CR-031 实测本机 Google Chrome，含 1366 和 360 整局、键盘、配音及回退。其他浏览器未实测。商店认证、手柄、实时帧预算、存档和关系库迁移均 N/A。未读 .env 或私有日志，未调付费服务，真实模型百局、成本和连续发言 p95 未验证。010、014 的完整展示不在本次验收范围。
+
+## Round 13 -- 2026-12-23
+
+**Changes requested · High**。上轮原场景的跟聊、全 AI 狼队开场和对局释放均已双向验证。C-463 关闭。C-462 仍有一种同局中断会丢掉回复。另有 C-464，狼聊在提交的那一毫秒跨过截止点仍可写入。两项都能用本地响应稳定复现，见[索引 §8.211](../RFCS.md#8211-rfc-006-round-13-独立复核2026-12-23)。
+
+### R13.1 评审范围
+
+全新上下文独立复核。分支 `codex/five-role-playtest-plan`，上次待审 `f288c9ae31a8c580f8a739dbffc177bd8299203f`，本次待审 `97a5e43e64f1760f71923aed290913d4caeacf08`。开始和写结论前 `git status --short --branch --untracked-files=all` 仅分支行。目标为 Implemented。按索引 §2、§3、RFC 抬头、Forward contract 和 C-40，004、007 均为 Reviewed。核实第七轮完整评审、后续差异和第十二轮全部未关闭项，按窄复核覆盖两版间整个提交，并扩大到部分狼已准备、同局中断、计时、席位并发、在途与赛后调用、权限和导出。未代签其他 RFC。
+
+`git diff --shortstat f288c9a HEAD` 输出 `14 files changed, 908 insertions(+), 52 deletions(-)`，`git diff --check f288c9a HEAD` 退出 0。和 §8.21 清单一致，涉及 8 个源码文件、2 个测试、RFC、测试策略、索引与上轮报告。依 PRD 的 game + web app、FR-9/12/31/33/34/35/40/48、NFR-1/3/9/13/14/16/17、D36/38/50/53/68/69，核对 F10/11/16/17/19/20/35/37/39 及 007、008、010、014、015、018、019 的相邻契约。RUL-17 和 D50 取代旧时长，RUL-14 决定何时结束讨论。未新增玩法或依赖。
+
+### R13.2 阻塞与最小复现
+
+**C-462 仍开放。队友准备后仍可回答玩家，但同一条回复只在中断重进时消失。** 依据 FR-31、F10、RUL-14、018 AC-2、019 §2.4 和 006 §8.21。只有部分狼准备时讨论仍开放。`src/engine/phases/wolf-chat.ts:18–45,73–81` 允许存活狼继续发言。常规跟聊在 `src/server/orchestrator.ts:1755–1776` 允许该行为。恢复入口 1792–1796 和再次提交 1713 都把已准备视为无权发言。该席原来已经读过提议，重开后 1757 不会重问。此处模拟进程内推进中断，普通刷新本身没有触发该异常。
+
+1. E2、E2b、E2c 在 `tests/server/orchestrator-wolf-ready.test.ts` 使用 `wolfTable(1)`、种子 3、40 秒讨论、4 秒模型预算、`GameLoop(maxSteps: 1)`、`ChannelRegistry` 和 `buildApp.inject`。每次启动用新的 `modelAgent`，替身仅在 SDK 的 fetch 返回。t=0 用同一会话 POST turn ready 和 play，两名队友都说“刀五”。1,000ms 玩家 POST “也刀五”，此后两狼均答 ready。17,000ms 已准备名单为 [4,8]，玩家未准备，POST “改刀六”。只让 4 号改答“同意六”，8 号继续 ready。
+2. 仅在 `registry.submit` 收到这句时抛错一次。确认旧循环已退出，17,500ms POST play。五次 POST 状态为 200、202、200、200、202。此时 `pendingWolfReply` 中确有原话，席位 4、版本 10、原预算剩 3,500ms，已发言一次，无同文或额度冲突。预期能看到一次“同意六”，实际 `expected [] to have a length of 1 but got +0`。同组均在 40,000ms 转狼票，GET 200 均不含其他人的动机。每次尝试与选择均为 1。
+3. 换成 8 号回答且同样在写入前抛错，缓存为 [8,10,3500]，也丢原话，4 号失去针对新意见再判断的机会。两席各自改为写入后才抛错，均保留原文。若重开前玩家先改提“改刀九”，两席各自都能回答“同意九”，旧话不会混入。
+
+| 实验 | 4 号回答时的末段请求（席位/版本） | 8 号回答时的末段请求 | 玩家可见的答复 |
+|---|---|---|---|
+| 连续 | 4/10、8/12 | 4/10、8/10、4/12 | 同意六 |
+| 写入前中断 | 4/10、8/10 | 4/10、8/10 | 缺失 |
+| 写入后中断 | 4/10、8/11 | 4/10、8/10、4/11 | 同意六，独立审计尚未写入 |
+
+建议按动作分别判断资格。准备标志用来防止重复准备。继续在同局同夜、版本有效、讨论未结束时按现有发言规则校验原话、时限、额度和同文。对两名已准备队友分别补连续、写前、写后、再改口的回归，保留已提交动作和动机的区分。
+
+**C-464 新阻塞。检查通过后写入时恰到截止，原话和动机仍生效。** FR-48、RUL-22、AI-3、006 AC-5/6 和 §8.21 要求阶段或原决定预算用尽后不得交付未提交的选择。`src/server/orchestrator.ts:1724–1733` 读时钟、核对、暂存，再由 `atCommit`（623–624）重新读时钟作为动作时间，第二个时间没有参与截止判断。
+
+- E14 沿用 `wolf-chat-restart.test.ts:229–288` 的种子 3、玩家 1、4 号开场“先刀五”写入前中断和同一 TurnGate。模型配置始终 4,000ms。讨论设为 10,000ms 或 1,000ms，分别在 3,999ms 或 999ms 换新决策器。注入的 `now()` 只在重进第 N 次读取时用 `vi.setSystemTime` 前进 1ms，始终返回同一 `Date.now()`。用调用位置核实跨线点。两种时限第 4 次跨线（1725）均未交付，第 6 次跨线（1649）均在截止前 1ms 正常交付。第 5 次跨线（624、1733）均错误写入。模型先到时原话和动机时间均为 4,000ms，8 号此后读版本 3 而非 1。阶段先到时两事件均为 1,000ms，此时本应只补准备。断言 `events.filter(e => e.ts >= cutoff)` 预期空，实际各一条聊天。
+- E14b 不制造中断。t=0 放行玩家入口，999ms 启动尚余 1ms 的讨论，4 号立即答复。注入时钟发现 `pendingWolfReply(gameId, 1, 1, Date.now)` 首次非空后推到 1,000ms，对应 624。实发仅 4/1，仍得到 `chatAt:[1000], thought:[1000]`。这个结果不依赖重进的读钟次数。
+- 建议用实际提交的同一个时间戳作最后判定，覆盖开场、跟聊、最终表态及恢复，保留到期自动准备。追加提交取时刚好到点的断言，要求无迟到原话或动机，且下一阶段准时开始。
+
+### R13.3 上轮双向对照
+
+**C-462 原路径已修，剩余场景见 R13.2。** E2 按上轮 E2b 将讨论设为 10 秒，1,000ms 在版本 5 提“改刀六”，4 号先答“刀三”，8 号答“刀七”，4 号再答“同意七”，8 号仍答“刀七”。在第 5 次读取前、原话提交前、提交后分别中断，1,500ms 同一会话重新 play。连续、读取前、提交前均实发 `4/1,8/3,4/6,8/8,4/10,8/12`，提交后末次 8/11。四组都看见六句话，10,000ms 转狼票。独立审计尚未写入时不补造理由，沿用 §8.20。E10 用 W 161–227 直接跑三狼，E10b 再经建局和 play 真实路由跑。种子 3、玩家 2，只有 1 号版本 1 发“先刀五”，其余均 ready。首句写前中断，100ms 重开，两次 play 都为 202，实发 `1/1,4/3,8/3,1/3,4/5,8/7`，无故障或拒绝，狼队可见一次原话，非狼 GET 无夜聊和动机。另验写后、4 号补充不同意见和待交付时释放，释放后无缓存与明细、GET 410。反向证据见 M1、M2。
+
+**C-463 关闭。** E9 在 `table('NIGHT_SEER', 2)` 和 `table('NIGHT_WOLVES', 2)` 挂起实际 SDK 请求。直接释放后 7 号查验、1/4/8 号狼票均收到取消，同会话再建 20 局自动释放也取消三票。另挂首聊 1 号，迟到 500 没有再发。释放前和刚释放时挂起组的明细各为 0，等循环结束及一次 setImmediate 后仍为 0，存储事件为 0，关闭输入、刷出输出各一次。先完成三票再释放，记录 3 → 0 → 0。
+
+E11、E11b 沿用上轮同一 cookie、种子 20261117、玩家 1、4 秒预算、`GameLoop(maxSteps: 4)`。连建 25 局，前 5 局启动，后 20 局仅创建。E11 让聊天也在收到取消时拒绝，E11b 通过 `createLlmAgent` 默认决策入口替换全局 fetch，先聊“先刀五”再投 5，聊天在释放后才回包。第 21 至 25 局逐一核对旧局，GET 在微任务前后均为 410，循环均停止。D 162–184 同时核对其他局仍为 200、已取汇总保留、无错误或晚回写。反向见 M3–M5。
+
+| E11b 挂起点 | 已取消 / 挂起 | 迟到响应前后累计实发 | 剩余调用日志局数 / 循环错误 |
+|---|---|---|---|
+| 先交完三票 | 0 / 0 | 45 → 45 | 0 / 0 |
+| 首次狼聊，迟到 500 | 5 / 5 | 5 → 5 | 0 / 0 |
+| 首次狼聊，迟到 200 | 5 / 5 | 5 → 5 | 0 / 0 |
+| 首夜三票 | 15 / 15 | 45 → 45 | 0 / 0 |
+
+E15 对 `completeText` 分别在实发前、收到响应头后挂正文、晚到 500 和 200 时释放。四组旧调用均返回 ABORTED，实际发送 0/1/1/1 次。新发起的同编号赛后调用独立成功，旧响应到达后只留一条 POSTMORTEM。普通取消在局仍计 1 次，另局的 7 号查验照常提交，见 D 193–269。
+
+### R13.4 命令及探针
+
+临时根 `C:\Users\10713\AppData\Local\Temp\howl-r13-006-97a5e43-8215`。从原仓库分别 `git worktree add --detach "<根>\full" 97a5e43e64f1760f71923aed290913d4caeacf08` 和同命令的 `probe`，均退出 0，称 A 和 B。初次沙箱读取 A 的索引遇到 `fatal: detected dubious ownership`，退出 1。沿用创建时权限重新核对成功，没改全局设置。两处 `pnpm install --frozen-lockfile` 退出 0（A 5.6s，B 5.7s），均复用 281 个包。Node v22.24.0、pnpm 10.33.0、Python 3.12.16、ffmpeg 和 ffprobe 9.0.2，按 README 指定解释器和工具目录。TEMP/TMP 分别指向同根 t-full、t-probe，依赖树、可写缓存、构建与对局输出分开。A 先实跑全量，未做探针。B 仅进程内路由与本地响应，无监听端口。
+
+**定向范围**。A 先执行以下命令。B 在变异前和全部还原后用 `node node_modules/vitest/vitest.mjs` 替换 `pnpm exec vitest`，参数相同。三次各退出 0。以下各段摘录本轮原始输出。
+
+```text
+pnpm exec vitest run --project unit tests/server/llm tests/security/llm-isolation.test.ts tests/server/orchestrator-wolf-ready.test.ts tests/server/orchestrator-decision-window.test.ts tests/server/orchestrator-decision-handoff.test.ts tests/server/wolf-chat-room.test.ts tests/server/replay-thoughts.test.ts tests/server/last-words.test.ts tests/engine/wolf-chat.test.ts tests/engine/wolf-vote.test.ts tests/server/selfplay --reporter=verbose
+ Test Files  35 passed (35)
+      Tests  451 passed (451)
+```
+
+A 的 `pnpm verify` 无过滤，退出 0，含清空后生产构建、产物扫描、启动与健康检查、首屏和脚本对局重建。随后 `HOWL_FAKE_AI=1`、`HOWL_DIAGNOSTICS=0` 执行下列自动对局，退出 0。
+
+```text
+pnpm verify
+ Test Files  63 passed (63)
+      Tests  629 passed (629)
+[meta] lint 退出码 0，用时 5225ms
+[meta] format:check 退出码 0，用时 6143ms
+[meta] typecheck 退出码 0，用时 11738ms
+[meta] unit 退出码 0，用时 16547ms
+ Test Files  151 passed (151)
+      Tests  1600 passed (1600)
+Statements   : 96.07% ( 1249/1300 )
+Branches     : 89.95% ( 896/996 )
+Functions    : 98.63% ( 288/292 )
+Lines        : 97.08% ( 1131/1165 )
+[meta] build 退出码 0，用时 1004ms
+[meta] dist sha256 d1a8e7a295d9fe0546973173016e18e80ddef0c18c89c220c146aa52e11dda88
+ Test Files  12 passed (12)
+      Tests  90 passed (90)
+[verify] pnpm test · 77.5s · 0
+  3 passed (3.6s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.3s · 0
+  145 passed (2.4m)
+[verify] pnpm test:e2e · 145.5s · 0
+pnpm selfplay --games=10 --seed=42 --out="$env:TEMP/sim"
+跑完 10 局：成 10 / 败 0；狼人胜率 90.0%；平均 162.5 条事件、0.1 秒
+```
+
+另用 Node 实查种子 42–51，合计 1,625 个事件，序号逐局连续，每局以唯一 GAME_ENDED 结束。汇总零模型调用、零降级，摘要前 16 位 `11c8af9aab250225`。
+
+**B 中每次改一处**。以当前字节备份，检查匹配唯一、修改内容和摘要确实变化，finally 复核无并发写再写回并逐字节比对。命令为 `node node_modules/vitest/vitest.mjs run --project unit <文件> --reporter=verbose`。W 为 `tests/server/llm/wolf-chat-restart.test.ts`，D 为 `tests/server/llm/release-inflight.test.ts`，R 为 `tests/server/orchestrator-wolf-ready.test.ts`。M 组无名称过滤，均退出 1，失败原因符合注入目的。以下均为 SHA-256 前 16 位。
+
+| 单点回退 | 注入 → 恢复 | 失败断言与数量 |
+|---|---|---|
+| M1 C-462，关闭 orchestrator:1785 恢复分支 | 3558016c8f054149 → 1a84fdda313e2c26 | W 6 败 12 过。118 缺同意七，202 缺开场或收尾，215 少主动准备动机，272 丢到期前原话 |
+| M2 C-462，1672 暂存仅留阶段截止 | 947dffcf14bb0687 → 1a84fdda313e2c26 | W 1 败 17 过。272 原模型到期仍出现先刀五 |
+| M3 C-463，usage.ts 去掉写明细前的 active 检查 | dbc1054be824cb64 → 16fccf3bd3739e4b | D 4 败 2 过。171–172 释放后重新有记录，已释放的聊天局累计到 5 |
+| M4 C-463，usage.ts 不再调用 controller.abort | fe2e3a1c7bd07952 → 16fccf3bd3739e4b | D 2 败 4 过。165–166 首聊没收到取消且旧循环仍在，177 迟到 500 后实发从 1 变 2 |
+| M5 C-463，去掉 loadForPlay 的空流退出 | c7820916be232a09 → 1a84fdda313e2c26 | D 4 败 2 过。184、229 捕获“事件流为空：replay 至少需要一个 GAME_STARTED” |
+
+**B 中的行为对照**。E 组仅在一个测试文件临时追加用例，使用 `-t R13`。例外是 E11 在 D 单处改为收到信号即拒绝，跑 D 全部。过滤未选中的 W 18、D 6、R 10 项均在前后定向组执行。恢复摘要 W `2de00e8674655b83`、D `fd62dc7d61dd8cea`、R `f4bb5e74d79aef58`。
+
+| 试验 | 注入摘要 | 退出码与结果 |
+|---|---|---|
+| E2 R，含原四组和准备后四组 | b46a426944a5571b | 1，1 败 7 过，准备后写前丢 4 号回复 |
+| E2b、E2c R，8 号对照及 4 号缓存 | 4c62e4c69a00601c、63138c33a037bc1a | 均 1，分别 1 败 3 过和 1 败，确认存在有效待交原话 |
+| E10b W，首聊与释放 | d488be58ea4b594d | 0，5 过 |
+| E9 D，直接和跨局释放 | 75a2ae3cf148f308 | 0，5 过 |
+| E11、E11b D，25 局 | ac7a49fca99c7794、5ca14f65ce77bb30 | 均 0，分别 6 过和 4 过 |
+| E14、E14b W，提交跨线 | 0979efd825964030、e7b3f4891fb4a004 | 均 1，分别 2 败 4 过和 1 败 |
+| E15 D，纯文本与晚回包 | 4849ba6783e05634 | 0，4 过 |
+
+### R13.5 验收与测试策略
+
+按本次 TEST-STRATEGY 的 RFC-006 小节从两张表逐行计数，合计 20 行 Must。新增行已落实 W、D 两文件。现有用例对提交前已准备的回复、提交时间跨线缺少断言。下表文件简称默认在 `tests/server/llm/`，均为本轮实跑。
+
+| AC | 结论 | 会检出退化的断言 |
+|---|---|---|
+| 1 | 通过 | `tests/security/llm-isolation.test.ts:21–28` 限端点仅在 client.ts，要求非空命中 |
+| 2 | 通过 | 同文件 32–45 列出唯一文件，检查客户端无密钥名和端点。另核 config.ts:49 只读取一次，同文件读取次数未由静态扫描计数 |
+| 3 | 通过 | client:52–69、request:109–161、usage:36–76 检查模拟敏感串不进错误、调用明细或费用导出 |
+| 4 | 通过 | client:166–190 默认 30000/1/20480，覆盖 1234/3/2048 |
+| 5 | 重试通过，截止失败 | request:75–161,240–300、client:72–123,243–334 区分可重试类别、零次、截止与取消。wolf-time:48–83 验实发前到期，orchestrator-decision-handoff 验下阶段起点。M2、E14 显示已有断言只拦住部分到期点，见 C-464 |
+| 6 | 失败 | client:198–238、request:182–237、agent-decision:98–109,168–199 查同键、并发与迟到。decision-resume、selfplay-equivalence、selfplay-fallback、orchestrator-decision-window 实跑非聊天 20 相位、首票前后、引擎拒绝、改选与默认行动。W 验同文、改口、动机和原时限。E2、E14 证明交付仍有例外 |
+| 7 | 通过 | schema:34–54 缺 reason 不通过，client:17–30 接受带目标的查验 |
+| 8 | 通过 | client:127–162 检查第二次新增用户消息含首次 reason 校验错误和 SCHEMA_ERROR，request:284–300 到期不再发 |
+| 9 | 通过 | to-action:27–39,60–65 逐一比对投票目标、错误目标拒绝及弃权 |
+| 10 | 通过 | to-action:68–94 空发言和不在开枪阶段的 shoot 均拒绝 |
+| 11 | 通过 | prompts:37–69 在有无人格的系统提示和用户消息查五项禁词 |
+| 12 | 通过 | client:17–47,72–88、agent-decision:112–137 核模型、用量和同一版本三次实发的选择/尝试 1/1、1/2、2/1。request:182–237 发前取消零次，发后一次。D、E9、E11、E15 复查释放 |
+| 13 | 通过 | llm-isolation:49–52 限定默认模型位置，client:17–47、complete-text:101–152 对照配置与记录 |
+| 14 | 通过 | client:17–48 假响应查验目标 1 且单条明细等于 meta。thought:31–45、accepted-thought:44–62,136–240 和 W:143–151,206–225 对照本人理由、claim、被拒与自动准备 |
+| 15 | 通过 | schema:34–66 遍历 19 动作和两个方向，拒绝未知值，reason 截至 200，speech 保留 400 |
+| 16 | 映射通过 | to-action:118–125,159–179 检查两种狼票与准备。wolf-first-opinion 和 wolf-selfplay 核两种队伍配置、首句反馈、两选用尽、私有故障与脚本对照。交付另见 AC-6 |
+| 17 | 通过 | to-action:216–235,261–336 区分上警、退水、定序、撕徽及六个错相位 |
+| 18 | 通过 | to-action:236–309,381–418 比较五阶段票型，首轮能弃，重投和移交不能弃，非法目标被拒 |
+| 19 | 通过 | to-action:46–57,68–76,349–376 检查六种发言与过麦、错阶段和 300 字截断，client-output:7–39 核模型层仍保留 301 字 |
+| 20 | 通过 | to-action:96–116,200–211,434–445 检查开枪、不开枪、非法目标、九个可自曝阶段和禁止阶段 |
+| 21 | 通过 | prompts:72–86,156–184,204–213,393–450、last-words:254–266 比对人格、动作集合、候选与发言次序、遗言。game-mode:101–124 和 wolf-time:119–199 检查两种胜利条件、429、剩余秒数、权限 |
+| 22 | 通过 | prompts:556–575 对 18 项逐条查完整动作提示，含警长归票、遗言与狼票，按 §2.4 排除遗留 kill |
+| 23 | 通过 | request:75–206,304–388、usage:78–228、complete-text:53–235 验普通、流式和赛后文本故障，核对成功头后断流、空正文、解析、用量零与缺失。usage-lifecycle 及 D、E15 核清理与导出独立性 |
+
+### R13.6 五维与收尾
+
+| 维度 | 判断 | 证据与建议 |
+|---|---|---|
+| RFC 一致性 | FAIL | §8.21 同局重进仍丢合法回复，截止点可能错误采纳。按 R13.2 增补回归后复核 |
+| RULES | FAIL | RUL-22 尚未在实际提交时守住。DATA-6 的在途清理通过 E9、E11、E15。未改引擎分支或引入 ARCH-11 未决裁决 |
+| 安全 | PASS（本轮范围） | E2、E10b 的 GET，D 的跨局隔离，以及 decision-resume:99–149 验证原话、同席理由、其他玩家视角和未交选择。保留现有投影、费用导出白名单及服务端专用缓存 |
+| 性能 | PASS（本轮实测） | 取消后无附加重试和明细积累，首屏与覆盖率达标。维持独立取消和原时限，不用重发填补丢话 |
+| 可维护性 | NEEDS WORK | 现有 orchestrator.ts 达 1,966 行，超过 STYLE-6，收尾提示仍内联。按已有非阻塞建议拆出聊天交付和资格校验，使用 AI-6 的提示模板 |
+
+**限制**。按 CR-031 实测本机 Google Chrome 的桌面与手机视口、完整对局、语音及回退。其他浏览器未实测。未读取 .env，未调用付费服务。真实模型百局、费用和连续发言 p95 未验证，按 §6 不作为本轮替身验收结果。商店认证、专用硬件、实时帧预算、跨端存档、账号与关系库迁移均不适用。相邻 RFC 完整展示及跨进程恢复不在本次验收范围。
+
+**一致性与回收**。实跑前及恢复后，原件、A、B 的 HEAD、索引、状态、清单与字节一致。对 `git ls-files -s -z` 原始输出追加每个文件按次序的二进制 SHA-256，再取 SHA-256。三处 864 个文件（含测试与构建配置）都为 `ad0b5ce41e2aab72ba3cf53be49c36629874aca99cc012e0f77fb7e5807cd7ba`，锁文件为 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。无补丁、额外输入或待提交改动。符合双副本规则，A 已独立全量通过，B 定向前后通过，省去第二次全量。新增行为对照的失败仍作阻塞保留。
+
+两次核对 `git status --porcelain --untracked-files=all --ignored -z`，A 清单摘要前 16 位 `59c0a1c3c88ee25a`，依赖缓存 52,183、覆盖率 1、构建 108（102 与 public 相同）、Playwright 81。B 为 `a4fbce3e7fe40270`，51,758 项均为依赖和缓存。两个 `git worktree remove` 均退出 0。解除登记后实查各根只余 node_modules，下有 354 个真实目录、675 个内部 junction、零文件，分别整体移入回收站。外围 1,346 个文件无链接，清单和内容摘要复核一致，整体移入回收站。三项均验证回收站原位置与原路径消失。Git 仅剩原工作树。仅追加本报告并维护 RFCS.md，未提交、推送或合并。

@@ -716,3 +716,42 @@ All files        |   96.07 |    89.95 |   98.63 |   97.08 |
 ```
 
 本轮文件为 `src/server/ai/{agent,decision-delivery}.ts`、`src/server/llm/{client,request,usage}.ts`、`src/server/orchestrator.ts`、`src/server/store/{game-registry,meta-store}.ts`、`tests/server/llm/{wolf-chat-restart,release-inflight}.test.ts`、`TEST-STRATEGY.md`、本文件、`RFCS.md` 及独立评审者追加的 `reviews/REVIEW-RFC-006.md`。
+
+### 8.22 第十三轮后修正准备后的跟聊与提交时刻（2026-12-23，C-462、C-464）
+
+分支 `codex/five-role-playtest-plan`，基线 `97a5e43e64f1760f71923aed290913d4caeacf08`。前置 004、007 均已评审。沿用 §8.19 交付计划第 2 项，按 §8.21 的狼聊同一提交入口检查席位资格和原截止。不改引擎、狼队时长、发言上限、费用设置、语音与可见范围。
+
+第十三轮关闭 C-463。主会话另用隔离副本做两次反向抽查。丢弃待交原话使应有的“同意七”消失，停止检查用量写入资格使释放后明细从零变一。分别退出 1，还原前后对应 18 和 6 项均通过，文件摘要分别还原为 `FA8D5D28AD9EE2349465F7B94382B0D11355278E5276DB35DEF062280224B4BF`、`16FCCF3BD3739E4B9899B106C663269512A68CB1645EC71DCB2F64F81238B4BC`，864 份文件与基线逐字节一致，副本已收回。
+
+- **C-462，AC-6**。按引擎对两类动作的不同要求处理。已准备的队友不能重复准备，讨论尚未结束时仍能回复。两名队友分别覆盖连续、写前与写后中断、再次改口及原期限已过。在 `GameLoop`、`buildApp.inject` 及本地 SDK 响应下，种子 3，讨论 40 秒，模型上限 4 秒。1 号玩家在第 1 秒回复“也刀五”。第 17 秒确认 4、8 号均准备后，玩家再说“改刀六”。4 号写入“同意六”前中断，第 17.5 秒重入。修前 8 号读到的还是版本 10，玩家只见四句。修后 8 号读到版本 12 和新回复。原跟聊场景仍有“同意七”。
+- **C-464，AC-5、6**。先暂留待交决定，提交使用动作时间戳同时核对原模型截止与讨论余量。过期不送原话、不写入相应动机。准备是否完成只看实际记录。重新进入时在配置和阶段截止前 1 毫秒推进时钟，核查实际动作时间和自动转场。无中断时在首条回复暂留后将时钟推进到截止，确认此时不采纳。另对照全 AI 狼队最后准备或改口恰好到点。最初两文件 5 败 40 过，修复后 45 过。新增收尾对照又查到一次到点仅写入两条准备，按落盘结果补齐后 47 项全过。
+
+```text
+修前 exit 1  {"before":10,"after":10,"attempts":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,6,1,1],[8,7,1,1],[4,10,1,1],[8,10,1,1]],"codes":[200,202,200,200,202],"cycles":2,"sends":7}
+修后 exit 0  {"before":10,"after":12,"attempts":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,6,1,1],[8,7,1,1],[4,10,1,1],[8,12,1,1]],"codes":[200,202,200,200,202],"cycles":2,"sends":7}
+Visible: ["刀五","刀五","也刀五","改刀六","同意六"]
+Visible: ["刀五","刀五","改刀六","刀三","刀七","同意七"]
+```
+
+沿用 §8.20 的 `pnpm exec vitest run --project unit` 范围，47 个文件 578 项通过。其他验收沿用 §8.13 至 §8.21 的断言复跑。§8.17 的正式构建用两组时限和胜利条件，各 12 次本地请求，均在版本 23 交接 4 号女巫，刀口 9 号。脚本十局 1,625 条事件，十次终局，无模型调用，无失败。11 份输出核对后回收。没有进行付费调用或真实模型延迟采样。
+
+`pnpm verify` 退出 0，含 Google Chrome 的语音与整局检查。按 CR-031 未实测其他浏览器。
+
+```text
+      Tests  629 passed (629)
+[meta] lint 退出码 0，用时 4593ms
+[meta] format:check 退出码 0，用时 6017ms
+[meta] typecheck 退出码 0，用时 11360ms
+      Tests  1617 passed (1617)
+All files        |   96.07 |    89.95 |   98.63 |   97.08 |
+[meta] build 退出码 0，用时 933ms
+[meta] dist sha256 d81bde36c37b7bd10eae604c87ed2bfec9597be25a2b66ff05eebe68772075f9
+      Tests  90 passed (90)
+[verify] pnpm test · 73.6s · 0
+  3 passed (3.8s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.4s · 0
+  145 passed (2.4m)
+[verify] pnpm test:e2e · 145.4s · 0
+```
+
+本轮文件为 `src/server/orchestrator.ts`、`tests/server/llm/{wolf-chat-restart,wolf-time}.test.ts`、`TEST-STRATEGY.md`、本文件、`RFCS.md` 和独立评审者追加的 `reviews/REVIEW-RFC-006.md`。
