@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.380 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
+> 版本 v2.381 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -45,13 +45,13 @@
 | [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Reviewed |
 | [RFC-005](RFCs/RFC-005-wolf-self-expose-and-night-chat.md) | 狼人自曝与夜间私聊 | F9, F10 | Medium | Reviewed |
 | [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Spec changed |
-| [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Implemented |
+| [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
 | [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Spec changed |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
-| [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Implemented |
+| [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Changes requested |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
@@ -2614,10 +2614,24 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-444 | 新增阻塞，既有问题 | 等待者错阶段动作的拒绝消息仍带夜间子阶段，回执及刷新都能读取。按 FR-9/11、C-28、SEC-5，在 007 与 008 共用的可见历史收窄显示，保留 002 的拒绝语义、序号和审计 |
 | C-445 | 新增阻塞，既有问题 | 013 真相授权漏掉 024 双遗言中等开枪的猎人、022 尚待移徽的警长。PRD D35、FR-10/11/29 和 F27/28 只给观战者真相，013 §9、024 §2 明确有待决定时锁定。022 的 `tests/server/sheriff-integration.test.ts:523-527` 却在移徽前要求放行。按上位范围及 013 §9 处理，移徽或撕徽后再放行并同步旧断言。007 §2.4 保留原有授权，不能把尚能决定的出局者当成纯观战者 |
 
+### 8.204 RFC-007 Round 8 与 RFC-013 Round 5 独立评审（2026-12-23）
+
+待审 `439304a`。同轮同版独立全量通过，逐项回退均触发断言并恢复。[007 第八轮](reviews/REVIEW-RFC-007.md#round-8----2026-12-23) 以 `c689dda` 为基线窄复核，置 `Reviewed`。[013 第五轮](reviews/REVIEW-RFC-013.md#round-5----2026-12-23) 因自 `1d09e38` 以来影响范围较大做完整评审，置 `Changes requested`。其余状态不变。
+
+| 编号 | 结论 | 依据与处理 |
+|---|---|---|
+| C-438 | 关闭 | 旧凭据前后两种写入顺序均不受其他席位隐藏故障干扰。九席保留系统来源，模型只读进度 |
+| C-439 | 关闭 | 冲突的动作和阶段不能恢复失据判断。排除前后实测 SDK 请求，保留真实过麦、投票和退水 |
+| C-444 | 关闭 | 六种夜间阶段的错时拒绝在回执、刷新、截断回看中统一显示，原始审计、白天与本人专属错误保留 |
+| C-445 | 关闭 | 依 §8.203，双遗言等枪、交枪和移徽前主视图与主动读取都锁定，最后一个决定后开放。022 原移徽断言已同步 |
+| C-446 | 新增阻塞，013 既有问题 | 按 FR-22、F25、013 AC-1 记录全部已公开死亡。首夜遗言后开枪、开枪直接终局及自曝有公开事实却缺少面板条目。按公开序号和席位补齐，不提前披露隐藏死亡，不重复计算放逐开枪或天亮合报 |
+| C-447 | 新增阻塞，013 既有问题 | UI-8 和 013 AC-9 要求展示真实行动及发生日次。首日枪权被当作换夜，枪杀及之后同日自曝晚一天，第二夜起狼票早一夜。按引擎实际换日统计，保留同夜重投和 C-155 普通夜死对照 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.381 | RFC-007 第八轮关闭 C-438、C-439、C-444、C-445，置 `Reviewed`。RFC-013 第五轮发现 C-446、C-447，置 `Changes requested`，见 §8.204。 |
 | 2026-12-23 | v2.380 | RFC-007、013 按 §8.203 联合修正旧发言、判断归属、夜间拒绝及观战许可，完成实现验证，置 `Implemented`，待独立评审。 |
 | 2026-12-23 | v2.379 | RFC-007 第七轮复核关闭 C-440 至 C-443，C-438、C-439、C-444、C-445 阻塞，置 `Changes requested`，见 §8.203。 |
 | 2026-12-23 | v2.378 | RFC-007 按第六轮 C-438 至 C-443 返工并实跑完整验证，置 `Implemented`。 |

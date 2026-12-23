@@ -1214,3 +1214,141 @@ unknown quote=true  progress=false hiddenText=false
 | 可维护性 | NEEDS WORK | 非阻塞建议把夜间查询夹具首夜兼容刀替换为真实逐狼投票，减少夹具与 HTTP 生产路径差异。旧记录组合加入参数化测试 |
 
 **收尾**。按 SUBAGENT-REVIEW §3 双副本规则，F 全量通过后只在 P 做变异，前后定向均过，三处同版同字节，省去恢复后的第二次全量。清单检查最初仅识别 UUID 日志名，另核实 P 的 r7.jsonl 是本轮 SDK 替身指定 gameId 产物。F、P 干净，含忽略项分别 53,578、51,827，均为本次依赖、缓存、临时文件、脚本局、构建、覆盖率及浏览器结果。逐树核实绝对路径、HEAD、Git 登记和清单后正常 git worktree remove 各退出 0。Windows 各剩 node_modules，未跟随联接枚举，各 354 个目录、675 个内部联接、零文件。分别整体移入回收站且各匹配原路径一项，实际路径与登记均消失。原件写入前仍干净，评审仅追加本轮及更新 RFCS.md，未提交、推送或合并。
+
+## Round 8 -- 2026-12-23
+
+**Reviewed · Low**。上轮 C-438、C-439、C-444、C-445 均有正向复现和反向回退证据，全部关闭。投影保留公开事件、夜间等待者不再从拒绝中获知行动阶段，真相等本人最后一次决定完成后开放。同版 013 的面板缺项与真相日期另记 C-446、C-447，输入给界面的公开投影已包含对应事件，不影响本 RFC 的判定。
+
+**范围**。索引原为 Implemented，直接前置 005 与抬头一致，已 Reviewed。核对第六轮完整评审、第七轮未关闭项、§8.11 至 §8.15 和 `c689dda7c481cfc5618591f05279b56c9b045417..439304a`，一个提交、25 文件。沿用 C-28、C-40、C-54、C-434 至 C-437、§8.202 至 §8.203。依 REVIEW-PROMPT §2 窄复核旧记录、本人判断、夜间拒绝、观战与关联测试，扩大验证到 008 读写回执、022 警徽、024 遗言、013 真相、终局按席回查。上轮已关闭的 C-440 至 C-443 仍核对本轮实跑断言。010 生产代发及实时接线、014/023 原话回放与归责沿用 §2.9 分工，未替这些后继签署结论。
+
+### 同版独立实跑与隔离
+
+本轮 007 R8、013 R5 的评审者在全新上下文独立取证，依 WORKFLOW §6 共用本次同一版本的命令。原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/five-role-playtest-plan`，HEAD `439304a4586c05f057670dff6b5df69dabdbeb2d`。无补丁、未跟踪输入、旧日志、环境文件或旧产物拷入。用 `git worktree add --detach` 建立全量副本 F 和探针副本 P。首次普通权限核验遇 Git 所有权提示，改在建树时的权限下核验，未改全局配置。
+
+```text
+F C:/Users/10713/AppData/Local/Temp/h078135f-3c4ab
+P C:/Users/10713/AppData/Local/Temp/h078135p-3c4ab
+原件、F、P 安装前与恢复后均为上述 HEAD，git status --porcelain --untracked-files=all 为空
+835 paths, SHA-256
+git ls-files -s -z     e91f649089e53c8e091d142fd2801b31d15d56506de6a1eabb7f812cb786e973
+按 git ls-files -z 顺序，路径 + 空格 + 文件 SHA-256，LF 连接
+3835e4e83cdd5b83e013dfac857eec079577ca1be05ea222d7c69765258880aa
+pnpm-lock.yaml         69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34
+```
+
+Windows，Node v22.24.0、pnpm 10.33.0、Python 3.12.16、FFmpeg / ffprobe 9.0.2、Playwright 1.65.1。进程设置 HOWL_PYTHON 和 FFmpeg 的 PATH。F、P 分别使用端口 47810/47811 与 47812/47813，独立依赖副本、构建和测试设置文件同字节，各自使用本树缓存、对局与 `node_modules/.cache/review-temp` 作为 TEMP/TMP。两处 `pnpm install --frozen-lockfile --offline --package-import-method=copy` 均退出 0，281 个包。先在 F 跑以下定向命令、基本门禁、生产产物九席检查、Chrome，再在 P 跑以下两条定向基线、逐项变异及恢复后定向复跑。三次定向检查各自退出 0，断言覆盖下表全部变异目标。
+
+```text
+pnpm exec vitest run --project unit tests/server/project tests/server/inject tests/shared/schemas.test.ts tests/server/llm/prompts.test.ts tests/server/llm/prompt-source.test.ts tests/server/llm/legacy-thought.test.ts tests/server/sheriff-projection.test.ts tests/server/sheriff-integration.test.ts tests/server/wolf-vote-visibility.test.ts tests/server/last-words.test.ts tests/server/stream.test.ts tests/server/night-actor-visibility.test.ts tests/server/night-query-visibility.test.ts tests/server/night-rejection.test.ts tests/server/truth tests/server/notepad-isolation.test.ts tests/server/death-matrix.test.ts
+Test Files  27 passed (27)
+Tests  293 passed (293)
+pnpm exec vitest run --project client tests/client/truth tests/client/shoot.test.tsx tests/client/spectator.test.tsx tests/client/event-panel.test.tsx
+Test Files  5 passed (5)
+Tests  56 passed (56)
+
+pnpm test (exit 0)
+Test Files  63 passed (63)
+Tests  629 passed (629)
+[meta] format:check 退出码 0，用时 6200ms
+All matched files use Prettier code style!
+[meta] lint 退出码 0，用时 17867ms
+[meta] typecheck 退出码 0，用时 19168ms
+[meta] unit 退出码 0，用时 15624ms
+Test Files  131 passed (131)
+Tests  1347 passed (1347)
+Statements   : 96.07% ( 1249/1300 )
+Branches     : 89.95% ( 896/996 )
+Functions    : 98.63% ( 288/292 )
+Lines        : 97.08% ( 1131/1165 )
+[meta] build 退出码 0，用时 1577ms
+[meta] dist sha256 3e2d74a3d23840d98f709646769d79957192ed59b1e91842807ba56d34f056d9
+Test Files  12 passed (12)
+Tests  90 passed (90)
+
+node --input-type=module (exit 0, PORT=47814, NODE_ENV=production, HOWL_FAKE_AI=1, seed=90210)
+dist/server/index.js: health 200, 9 seats, 9 cross-session 404, 9 truth 403, 9 pending=shoot unchanged, 3 private chats, 6 redacted rejections, all refresh and timers OK
+
+pnpm test:e2e (exit 0)
+Running 145 tests using 2 workers, shuffle seed 42
+145 passed (2.5m)
+```
+
+基本检查共 2,066 项。引擎行及分支过 TEST-2，清空后生产构建、产物扫描、服务健康与开发代理均随 meta 通过。九席各自开局，跨会话、显式查询、/truth、/timer、私聊或过麦的 POST 与刷新均核实。Chrome 覆盖桌面和手机（含 1366、360 整局）、遗言、手账、语音合成替身和回退。运行有 UNDICI-EHPA 实验性提示及 NO_COLOR 被 FORCE_COLOR 覆盖的提示。其他浏览器按 CR-031 未实测，未调用付费模型。未改首屏或批量自对局流程，性能专项和 selfplay 不适用。产品类型据 PRD 为游戏与浏览器应用，核查规则、接口、视野、交互与兼容。商店认证、手柄、逐帧预算、账号、离线同步、SEO 和存档迁移按 RULES §1 不适用。
+
+按 SUBAGENT-REVIEW §3 双副本规则，F 全量通过且无变异。P 单处改动均先备份并断言目标唯一、写入后字节命中、测试退出 1，再用原始字节恢复并逐一校验。下表列 SHA-256 前 12 位，恢复值均与左列相同。P 恢复后 293 + 56 全过，独立内存复现实验未改受控文件。三处复查同版同字节，省去第二次全量。分别核对实际路径、HEAD、登记、清洁状态及含忽略项清单（F 53,580，P 51,955，仅本轮依赖、缓存、脚本局日志及 F 覆盖率、构建和浏览器结果）。正常 `git worktree remove` 各退出 0，解除登记后各只余 node_modules。未跟随联接枚举，均为 354 个目录、675 个树内联接、0 文件。整树移入回收站并各核实原路径一项，目录与 Git 登记均已消失。写报告前原件与索引仍干净。
+
+### 四项阻塞复核
+
+**C-438 关闭**。按上轮 sheriffSignupTrace、skipSheriffElection、step 生成 7 号 #35，late-speech 复跑“我先过。”及 4 号误公开的无阶段故障，九席均只读到 7 号对应的公开凭据。另在 P 用相同路径及标记文本，比较无插入、server、NIGHT_WITCH 和缺阶段四种中间记录，末尾分别为缺阶段、明确 DAY_SPEECH、带 #35 引用。各席原文均标 system、末尾凭据指 35。1、7 号走 decide + 本地 fetchImpl 拦截实际 SDK 消息，其他席走 buildUserMessage。原始输出 `C438 cases 108 leaked quote/hidden 0`。更早的先写凭据顺序仍跳过隐藏故障，不能跨过真实过麦。
+
+**C-439 关闭**。P 同一 #35 使用 system、uncertain、speaker，#36 为 self:7 判断，decisionSeq=35。分别带过麦声明与 DAY_SPEECH、仅带 NIGHT_WITCH 或无扩展字段，交叉排除 #35 前后及 7、1 号。经 schema 和 SDK 请求检查，仅 7 号有证据的自主判断可见，输出 `C439 SDK comparisons 36 all matched`。两个内存脚本均退出 0。legacy-thought 还验证提交前、原事件、转场后版本和实际过麦、退水、投票。
+
+**C-444 关闭**。night-rejection:99–252，首刀 5，6 在狼聊、首投、重投、查验、用药、开枪六阶段均为等待者。每阶段提交过麦、重复 START 和七项夜间操作，回执与刷新同序号、受众不变，统一 PHASE_MISMATCH 和“当前无法执行此操作，请查看本轮提示。”。原审计保留阶段和具体拒绝。排除单条、旧文案、天亮再查、终局按 6 与 9 两席截断均无子阶段。白天错误、女巫自救错误、合法用药和本人开枪仍有效。
+
+**C-445 关闭**。在 P 用 `node --import tsx --input-type=module`，GameRegistry、buildApp、scripted，种子 20261117，2/3/8 各准备并投刀，1 查 2，4 毒指定席或不用药。全员不上警或指定一席独自竞选发言后留警。逐次 submit 核实无拒绝与 replay 等价，按本人会话读主视图、/truth、刷新。主视图顶层许可与 HTTP 状态一致。各路径都未使用真实模型，脚本退出 0。
+
+| 本人及触发 | 交接实测，编号为该路径实际事件序号 |
+|---|---|
+| 5 被刀，毒 7 | #35 遗言 403，#36 已跳过、等 7、pending 为空仍 403，#38 开枪 403，带走 2 后 #41 公开发言阶段 200 |
+| 6 持徽被刀，毒 7 | #39、#40 等遗言及 #42 移交前均 403，交给 1 后 #44 定序 200 |
+| 6 持徽单死 | #37 遗言、#39 移徽 403，交给 1 后 #41 定序 200 |
+| 5 兼警长被刀，毒 7 | #39、#40、#42、#45 依次为遗言、等 7、开枪、等移徽，均 403。#47 定序 200 |
+| 正常对照 | 5 被毒无枪，#36 说完即 200。普通 6 单死 #35 说完即 200。单死猎人 #35 待枪 403、#38 交枪 200 |
+
+| 探针 | 单处回退及摘要 | 预期断言实际失败数 / 运行数 |
+|---|---|---|
+| A1 | speech-source.ts 恢复无条件清空 previous，342b6b1c5b18 → 4a69bcf05c1d | project/late-speech 2/12，legacy 与 phase 丢失 system 归属 |
+| A2 | 同文件禁用向后跳过诊断，342b6b1c5b18 → 0dc13bbc1c24 | project/speech-source 1/24，先写凭据时丢失 system |
+| B1 | speech-thought.ts 冲突动作直接返回 undefined，d269b7c785fd → f595faed4de6 | llm/legacy-thought 7/21，system 与 uncertain 判断重新进入提示 |
+| B2 | 同文件非发言阶段直接返回 undefined，d269b7c785fd → 262fada89b74 | 同文件 7/21，冲突阶段的判断未被拦截 |
+| C1 | project/index.ts 停用夜间拒绝过滤，0c368bc86aec → b8d902eaa3a9 | night-rejection 8/9，回执出现“阶段 NIGHT_WOLF_CHAT 不接受 SPEECH_SKIP”等 |
+| C2 | 同文件仅恢复真实错误码，0c368bc86aec → a9bd134e252f | night-rejection 6/9，NOT_YOUR_TURN 代替 PHASE_MISMATCH |
+| D1 | truth.ts 撤下多人遗言期间后续开枪检查，b6ee1068368f → 3538b4233dcc | truth-guard 1/10，5 已说等 7，预期 403 实得 200 |
+| D2 | truth.ts 撤下持徽保护，b6ee1068368f → a94a2f75cb01 | truth-guard + sheriff-integration 6/20，持徽者在交徽前提前获准，旧移徽断言确实改为拒绝 |
+| D3 | use-truth-view.ts 有许可字段即放行，81a129210283 → f21ed6ba648d | truth-gate 5/10，未轮到遗言、等枪或等徽时出现按钮 |
+| D4 | 同文件撤下过期响应检查，81a129210283 → 50af073affdf | truth-gate 1/10，重新许可后前次迟到响应打开抽屉 |
+
+### 逐条验收
+
+下列均通过。路径省略 tests/server、project 与 .test.ts 后缀，具体列出退化将触发的断言。
+
+| AC | 本轮测试和断言 |
+|---|---|
+| 1 | project:112–133 同入参两次深等，输入快照不变，独立调用无客户端 |
+| 2 | property:71 起，1000 局面逐九席检查本人角色、生死、待决、唯一角色字段，禁止发牌表 |
+| 3 | project:150 非狼空、狼只见另两名队友，wolf-vote-visibility:83 补出局后历史 |
+| 4 | knowledge:100–127 查验目标、结果和天数对照，其他八席空 |
+| 5 | knowledge:131–154 用药前后余量，project:164 非女巫两项均 used |
+| 6 | knowledge:157 起与 night-actor-visibility 检查本人交枪阶段可操作、其余为假 |
+| 7 | knowledge 刀口对照，night-query-visibility:7、night-actor-visibility:47 检查未轮到、死亡或错误查询拿不到刀口 |
+| 8 | partition 九席互斥并集、无 server，project:207–230 非狼无狼队记录 |
+| 9 | partition 逐条折叠和独立构造的旧凭据序号集，排除单条与重放不变。A1、A2 |
+| 10 | project:235 JSON 往返深度相等 |
+| 11 | project:243 标签与尖括号，inject/injection:112 两种系统提示逐行精确声明 |
+| 12 | project:255 同文封装相等，inject/injection:142 三类混合文字，llm/prompt-source 核实实际请求 |
+| 13 | project:267 超长错误码，llm/prompt-source:22 起校验含表情的 300 码点保留、301 拒绝无入库 |
+| 14 | inject/injection:46–108 二十种对抗文本，标签隔离、输入快照、只允许自主原话 |
+| 15 | thought:39–69 本席私有、其他八席无判断，llm/legacy-thought 检查旁人输入 |
+| 16 | project:275 与 llm/prompt-source:296 排除指定序号且同文不混用。B1、B2 |
+| 17 | sheriff-projection:109 起检查警徽、竞选、资格和无暗票箱，speech-projection:202 非竞选 phase 为空 |
+| 18 | sheriff-projection:22–69 与 sheriff-integration 检查竞选九人存活无公开死讯、公布后移出死者 |
+| 19 | sheriff-projection:129–171 首投含弃权、重投仅并列、交徽排除自己与死者、定序起点集合，speech-projection:398 无目标动作为空 |
+| 20 | wolf-vote-visibility:83 起，2 自曝后只读历史，3、8 有首轮及重投目标，其余席无票键 |
+| 21 | last-words:234–300 遗言名单、已说、当前、本人、模式、空目标和九席无待枪标记。D1、D2 另验授权 |
+| 22 | speech-projection:186–397 五个发言阶段核对顺序、轮转、剩余、本人、归票及下一阶段 |
+| 23 | pending-decision 对 19 值及 null 逐一回显，speech-projection:202–206 可选键缺省，typecheck 核对阶段类型 |
+| 24 | speech-source:60 起六阶段、错引、同文、迟到、跨局、伪造和旧格式，late-speech 补非公开插入。A1、A2 |
+| 25 | llm/prompt-source:229–309 本人、旁听、投票、遗言与狼聊真实请求，原话、票型、过麦保留，无诊断与错误判断。B1、B2 |
+| 26 | night-visibility 与 partition 对照死亡前后、权限不明、截断、公开旧标记和重放。C1、C2 另验普通历史 |
+
+### 五维与建议
+
+| 维度 | 判定 | 发现及建议 |
+|---|---|---|
+| RFC 符合度 | PASS | 26 项均有自动断言，§2.3 已明确按完整前缀核实来源。后继继续保留同文不同序号样本 |
+| 规则 | PASS | ARCH-8、SEC-5、UI-8 的投影与本人判断边界通过。last-words 复用 RUL-19 和 RUL-11，未增加 ARCH-11 未决分支 |
+| 安全 | PASS | project/index.ts 的 visibleHistory 同时用于回执和读回。C-444 两条反例均已锁住，保留夜间错码对照 |
+| 性能 | PASS | speech-source 的前向游标单向移动，未新增外部查询。按 Q-007-1 保留全历史，未压测 |
+| 可维护性 | PASS | 共享 sentPrompt 捕获实际请求。建议夜间兼容夹具逐步补入逐狼投票对照，避免单靠旧 WOLF_KILL |
+
+无本 RFC 阻塞。013 另按其独立结论处理。
