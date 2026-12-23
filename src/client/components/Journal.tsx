@@ -11,6 +11,7 @@ const phoneLayout = '(max-width: 1023px)';
 const pages = ['发言记录', '票型', '笔记'] as const;
 type Page = (typeof pages)[number];
 interface JournalProps {
+  identityOpen?: boolean;
   gameId: string;
   display: ProjectedContext;
   panelEntries?: PanelEntry[] | undefined;
@@ -29,6 +30,7 @@ export function Journal(props: JournalProps) {
 
 /** 保持三页挂载，以便在查票、看原话与编辑笔记之间来回切换时保留位置与选区。 */
 function Book({
+  identityOpen = false,
   gameId,
   display,
   panelEntries,
@@ -76,12 +78,13 @@ function Book({
   }, []);
 
   useLayoutEffect(() => {
-    if (!mobile || !show) return;
+    // 横屏时身份卡也可能挡住确认、弃权等按钮。两个浮层共用一次隔离，交接中不先解锁。
+    if (!mobile || (!show && !identityOpen)) return;
     const board = root.current?.closest('.app__stage-col')?.querySelector('.playfield');
     if (!board || board.hasAttribute('inert')) return;
     board.setAttribute('inert', '');
     return () => board.removeAttribute('inert');
-  }, [mobile, show]);
+  }, [mobile, show, identityOpen]);
 
   const ballots = useMemo(() => {
     const votes = new Set(

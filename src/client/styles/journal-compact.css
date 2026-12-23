@@ -49,6 +49,26 @@
   }
 }
 @media (max-height: 425px) and (width < 480px) {
+  /* 频道已占一行，返回票型与页签、收起共用首行，给原话留出阅读空间。 */
+  .journal__sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 4px;
+  }
+  .journal__tabs {
+    padding-right: 0;
+  }
+  .journal__close {
+    position: static;
+    grid-area: 1/3;
+  }
+  .journal__back {
+    grid-area: 1/2;
+  }
+  .journal__pages {
+    grid-area: 2/1/3/-1;
+  }
   .observatory .journal [role='tabpanel'] .feed {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

@@ -312,6 +312,15 @@
   }
 }
 
+/* 操作区占满短屏时，阶段仍在顶栏。不要让键盘停在已被裁掉的重复提示上。 */
+.observatory .stage-space {
+  container: speech-space / size;
+}
+@container speech-space (height < 42px) {
+  .observatory .stage-space > .voice-stage--idle:not(.galgame-stage) {
+    display: none;
+  }
+}
 .observatory .stage-space .voice-stage--idle:not(.galgame-stage) {
   width: fit-content;
   max-width: 88%;

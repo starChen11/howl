@@ -190,10 +190,8 @@ function GameTable({ gameId, client }: GameProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [blockingOpen, truthModalOpen, menuOpen, mobileIdCardOpen, close]);
 
-  const stage =
-    board && safeView
-      ? presentTurn(board, safeView, voice, { ballot, deciding, blockingOpen })
-      : null;
+  const progress = { ballot, deciding, blockingOpen, remaining };
+  const stage = board && safeView ? presentTurn(board, safeView, voice, progress) : null;
   const notice = safeView && !blockingOpen ? boardAnnouncement(safeView, stage?.notice) : '';
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => setAnnouncement(notice), [notice]);
@@ -265,7 +263,7 @@ function GameTable({ gameId, client }: GameProps) {
           aliveCount={board.aliveCount}
           remaining={remaining}
           speakingSeat={board.speakingSeat}
-          playback={turnCaption(stage.caption, display.pending, wolfTurn, remaining)}
+          playback={turnCaption(stage.caption, wolfTurn, remaining)}
           sheriffSeat={sheriffSeat}
           electionFailed={display.publicEvents.some((e) => e.type === 'SHERIFF_ELECTION_FAILED')}
           badge={badge}
@@ -308,6 +306,7 @@ function GameTable({ gameId, client }: GameProps) {
           />
         </div>
         <GameStageColumn
+          identityOpen={mobileIdCardOpen}
           panelEntries={panelEntries}
           gameId={gameId}
           api={api}

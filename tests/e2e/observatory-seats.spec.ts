@@ -164,6 +164,40 @@ for (const [width, interaction] of [
     await list.press('End');
     await reachable(resume);
     await expect.poll(() => fullSeats(list)).toContain(9);
+    if (interaction === '键盘') {
+      // 无发言人的表决阶段不能推测席位。手动停在末席后，静音、切换轮次都保留位置。
+      await page.keyboard.press('Escape');
+      await page.getByRole('tab', { name: '设置' }).click();
+      await page.getByRole('checkbox', { name: '语音播报', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: '开启语音' })).toBeVisible();
+      const position = await list.evaluate((el) => el.scrollLeft);
+      frame = {
+        ...frame,
+        version: frame.version + 1,
+        timer: { phase: 'DAY_VOTE', totalSeconds: 120, remainingSeconds: 87 },
+        view: {
+          ...frame.view,
+          phase: 'DAY_VOTE',
+          pending: 'vote',
+          legalTargets: [2, 3, 4, 5, 6, 7, 8, 9],
+        },
+      };
+      await expect(page.locator('.status__turn dd')).toHaveText('请投票');
+      await expect(current).toHaveCount(0);
+      await paint(page);
+      expect(await list.evaluate((el) => el.scrollLeft)).toBe(position);
+      await page.setViewportSize({ width: 1023, height: 768 });
+      await expect.poll(() => fullSeats(list)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      await reachable(page.getByRole('button', { name: '展开记录' }));
+      expect(
+        await page.evaluate(() => [
+          scrollX,
+          scrollY,
+          document.documentElement.scrollWidth <= innerWidth,
+        ]),
+      ).toEqual([0, 0, true]);
+    }
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(resume).toHaveCount(0);
     expect(await fullSeats(list)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);

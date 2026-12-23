@@ -20,6 +20,7 @@ import { VoiceStage } from './VoiceStage';
  * - 右侧手账保留历史记录；正在舞台聚焦播报的那一条 `seq` 严禁在记录区重复展示（AC-7）。
  */
 export function GameStageColumn({
+  identityOpen,
   panelEntries,
   onJump,
   children,
@@ -41,6 +42,7 @@ export function GameStageColumn({
   autoAdvance,
   onAutoAdvanceChange,
 }: {
+  identityOpen: boolean;
   panelEntries: PanelEntry[];
   onJump: (seq: number) => void;
   children: ReactNode;
@@ -100,7 +102,14 @@ export function GameStageColumn({
   }, [jump]);
 
   return (
-    <div className="app__stage-col" ref={column}>
+    <div
+      className="app__stage-col"
+      ref={column}
+      onFocusCapture={(event) => {
+        // 桌面回到牌桌或手账、手机回到已展开的手账，都要先让开焦点位置。
+        if (identityOpen && !event.target.closest('.journal__open')) onReadHistory();
+      }}
+    >
       <div className={voiceOn ? 'playfield' : 'playfield playfield--muted'}>
         <div className="stage-space">
           {voiceOn ? (
@@ -134,6 +143,7 @@ export function GameStageColumn({
         {children}
       </div>
       <Journal
+        identityOpen={identityOpen}
         onRead={onReadHistory}
         panelEntries={panelEntries}
         thinkingSeat={thinkingSeat}

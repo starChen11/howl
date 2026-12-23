@@ -15,11 +15,18 @@ const top = (list: Locator) => list.evaluate((el) => el.scrollTop);
 const finish = (page: Page) =>
   page.evaluate(() => (window as unknown as { __finishVoice(): void }).__finishVoice());
 
-async function table(page: Page) {
+async function table(page: Page, afterVote?: '短句' | '300 字') {
   const { observatoryRound } = await import('../fixtures/observatory');
-  const round = observatoryRound(13, false);
+  const round = observatoryRound(13, afterVote === '300 字');
+  function exile() {
+    let verdict = round.vote;
+    for (const seat of round.vote.view.aliveSeats)
+      verdict = round.cast({ type: 'VOTE', seat, target: seat === 4 ? 2 : 4, ts: 400 + seat });
+    expect(verdict.view.phase).toBe('DAY_LAST_WORDS');
+    return verdict;
+  }
   await installSpeech(page, false);
-  let frame = round.before;
+  let frame = afterVote ? exile() : round.before;
   const leaked: string[] = [];
   const actions: string[] = [];
   const status: string[] = [];
@@ -47,6 +54,7 @@ async function table(page: Page) {
   await visit(round.gameId);
   return {
     ...round,
+    exile,
     visit,
     next: (view: GameViewResponse) => {
       frame = view;
@@ -59,11 +67,23 @@ async function table(page: Page) {
   };
 }
 
+async function voteEnd(votes: Locator) {
+  await votes.press('End');
+  await expect
+    .poll(() =>
+      votes.evaluate(
+        (el) => el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2,
+      ),
+    )
+    .toBe(true);
+  return top(votes);
+}
+
 for (const width of [1024, 1366]) {
   test('手账 · 桌面 ' + width + ' · 两种票型、舞台与历史、笔记隔离', async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
     const game = await table(page);
-    const { vote, cast, id, text } = game;
+    const { cast, id, text } = game;
     const shelf = page.getByRole('complementary', { name: '手账' });
     const stage = page.locator('.playfield');
     const a = await stage.boundingBox();
@@ -88,11 +108,7 @@ for (const width of [1024, 1366]) {
     await expect.poll(() => readableLine(page, 'first')).toBe(true);
 
     // 沿真实行动走到警长被放逐。从同次轮询看到归票原话和唱票，不快进。
-    let verdict = vote;
-    for (const seat of vote.view.aliveSeats)
-      verdict = cast({ type: 'VOTE', seat, target: seat === 4 ? 2 : 4, ts: 400 + seat });
-    expect(verdict.view.phase).toBe('DAY_LAST_WORDS');
-    game.next(verdict);
+    game.next(game.exile());
     const player = page.locator('.galgame-stage[data-seq="' + id + '"]');
     await expect(player).toBeVisible();
     await dismissResultModal(page);
@@ -114,16 +130,8 @@ for (const width of [1024, 1366]) {
     await expect(player).toHaveCount(0);
     // 让票型页真正发生滚动，确保返回时不是从顶部重新开始。
     await page.setViewportSize({ width, height: 406 });
-    await votes.press('End');
-    await expect
-      .poll(() =>
-        votes.evaluate(
-          (el) => el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2,
-        ),
-      )
-      .toBe(true);
+    const previous = await voteEnd(votes);
     await reachable(source);
-    const previous = await top(votes);
     await source.click();
     const found = page.locator('.feed__line--highlight');
     await expect(found).toHaveAttribute('data-seq', String(id));
@@ -183,6 +191,54 @@ for (const width of [1024, 1366]) {
 
 test.describe('手机手账', () => {
   test.use({ hasTouch: true });
+  for (const [sample, widths] of [
+    ['短句', [360, 390, 479, 480, 568]],
+    ['300 字', [360, 568]],
+  ] as const) {
+    test('极短屏从票型查原话再返回 · ' + sample, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 320 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const game = await table(page, sample);
+      await button(page, '展开记录').tap();
+      await tab(page, '票型').tap();
+      const votes = page.getByRole('list', { name: '公开票型' });
+      const source = button(page, '查看原话');
+      const back = button(page, '返回票型');
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 320 });
+        const previous = await voteEnd(votes);
+        await reachable(source);
+        await source.tap();
+        const found = page.locator('.feed__line--highlight');
+        await expect(found).toHaveAttribute('data-seq', String(game.id));
+        await expect(found).toContainText(game.text);
+        await expect(history(page)).toBeFocused();
+        await expect
+          .poll(() => readableLine(page, sample === '短句' ? 'last' : 'any'), {
+            message: width + 'px 跳转后直接读到原话',
+          })
+          .toBe(true);
+        await page.keyboard.press('End');
+        await expect.poll(() => readableLine(page, 'last')).toBe(true);
+        for (const control of [
+          back,
+          button(page, '收起记录'),
+          ...['发言记录', '票型', '笔记', '公开发言'].map((label) => tab(page, label)),
+          page.getByRole('tab', { name: /狼队讨论/ }),
+        ]) {
+          await reachable(control);
+          const box = await control.boundingBox();
+          expect(box?.width).toBeGreaterThanOrEqual(44);
+          expect(box?.height).toBeGreaterThanOrEqual(44);
+        }
+        await back.tap();
+        await expect(source).toBeFocused();
+        await reachable(source);
+        expect(await top(votes)).toBe(previous);
+      }
+      game.verify();
+    });
+  }
   for (const size of [
     { width: 360, height: 640 },
     { width: 390, height: 844 },

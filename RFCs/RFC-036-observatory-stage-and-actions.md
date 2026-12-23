@@ -124,3 +124,17 @@ WALL 213534 TOTAL 213534
 | `tests/e2e/voice-input.spec.ts` | 1 |
 | `tests/e2e/voice-tts.spec.ts` | 2 |
 | `tests/e2e/voice.spec.ts` | 6 |
+
+### 首轮复验（2026-12-23）
+
+上一版 `849c4d81aa9390d8c62e20e2125ed52fa321be1c`。按已批准的手账交接、键盘与 44×44 触控区计划，复现并修正 [Round 1](../reviews/REVIEW-RFC-036.md) 的 C-430 至 C-433。前置 012、013、016、028、032、033、034、035 仍为 Reviewed。本轮只改客户端显示、焦点与回归，沿用本人投影和已有权限，计时、语音、提交、服务端及美术素材不变。
+
+- C-430。改 `src/client/App.tsx`、`board-presentation.ts`。没有阻塞、选票或在播台词时，顶栏和读屏按本人当前可做的选择提示开枪、上警、退水、定序或处理警徽。遗言后已出局的猎人仍能决定，已表态、旁观及无选项者不误提示。零秒显示结算。用 `tests/client/observatory-turn.test.ts` 和 `tests/e2e/observatory-turn.spec.ts` 查提示、收回后落点、暂选、笔记与零提交。保留日间播报、回执和狼队并行路径。
+- C-431。改 `src/client/styles/journal-compact.css` 和 `tests/e2e/observatory-journal.spec.ts`。窄短屏让返回、收起与页签同排。320px 高度回查短句与 300 字，检查 360、390、479、480、568px 的实际可见行、频道命中、返回票型后焦点与滚动位置。
+- C-432。改 `src/client/styles/observatory-night.css` 并新增 `tests/e2e/observatory-targets.spec.ts`。行动区统一保障最小尺寸。360×720、390×844、1366×768、720×360、568×320 查准备、录音、发送、暂选、确认、上警与退水正反选项、两种定序。实测关键按钮至少 44×44、中心命中，检查短屏键盘可达和整页无横滚。
+- C-433。改 `src/client/components/GameStageColumn.tsx`、`Journal.tsx`、`src/client/styles/observatory-stage.css`。小屏打开身份或展开手账时使背景牌桌不可操作，仍能从身份直接去看记录。桌面回到操作区或手账时收回遮住焦点的身份卡。阶段仍显示在顶栏，舞台不足 42px 时不让已被裁掉的重复说明成为键盘停靠点。用 `observatory-turn.spec.ts` 实测正反 Tab、Esc、遗言转开枪和收起后主动弃权恰一次。另在 `tests/e2e/observatory-seats.spec.ts` 补静音转无公开发言人时停留末席、1023px 与 1024px 的可见座位及页面位置。
+- 更新 `TEST-STRATEGY.md`、`RFCS.md` 和本节，随附独立评审者的 `reviews/REVIEW-RFC-036.md`。主会话另建同版临时工作树抽查 M1，814 文件指纹一致。去掉狼队提示的回合标识前后，`pnpm exec vitest run --project client tests/client/wolf-vote-handoff.test.tsx` 依次为 15 通过、仅第 255 行旧提示未清失败、按字节恢复后 15 通过，副本已收回。
+
+首次复现的 4 项客户端新用例均失败。Chrome 16 项中 8 项命中上述缺陷，另 1 项在本人发言时寻找只在播报时出现的静音按钮，已改走菜单开关。修正后 15 项通过，另 1 项核对主动弃权时遗漏现有请求的时间戳，已补查其数值类型。继续按 Tab 发现短屏在收起身份后仍可聚焦被裁掉的阶段说明，补了可见行高保护。含相邻身份和手账操作的 30 项定向 Chrome 检查通过。首次全量中 CSS 兼容测试拒绝 `:has()`，改用已有的具名容器查询，保留原检查。
+
+兼容修正后 `pnpm exec vitest run --project client tests/client/a11y.test.tsx` 和 7 项关联 Chrome 用例通过。最终 `pnpm verify` 退出 0，总计 230.637 秒。客户端 62 文件 619 项、单元 122 文件 1219 项、工程 12 文件 90 项全部通过。引擎行覆盖率 96.90%，分支 89.35%。类型、静态、格式、构建通过。性能 3 项通过，Chrome 2 workers、shuffle 42，145 项全部通过（144.7 秒）。相对上表仅 `observatory-journal.spec.ts` 增至 8 项、新增 `observatory-targets.spec.ts` 2 项和 `observatory-turn.spec.ts` 4 项，其余 15 个文件及语音专项数量不变。重新导出 80 张 Chrome 原图并逐张核对。真机键盘、真实麦克风、读屏听感与外部付费模型效果仍未验证。
