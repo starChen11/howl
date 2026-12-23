@@ -1,3 +1,4 @@
+import { checkText } from './text-contrast';
 import { expect, test, type Page } from '@playwright/test';
 import { dismissResultModal, waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
@@ -22,13 +23,18 @@ export async function checkDesktopColumns({ page }: { page: Page }) {
   await dismissResultModal(page);
 
   const columns = await page.evaluate(() => {
-    const main = document.querySelector('.app__main');
+    const main = document.querySelector('.app__stage-col');
     if (main === null) return '';
     return getComputedStyle(main).gridTemplateColumns;
   });
-  // 侧栏 280px + 主栏
+  // 左侧舞台与右侧手账，身份从常驻顶栏查看
   expect(columns.split(' ').filter(Boolean)).toHaveLength(2);
+  const identity = page.getByRole('button', { name: /我的身份/ });
+  await expect(identity).toBeVisible();
+  await identity.click();
   await expect(page.locator('.app__side .idcard')).toBeVisible();
+  await page.locator('.idcard__mobile-close').click();
+  await expect(identity).toBeFocused();
   await expect(page.locator('.feed')).toBeVisible();
 
   // RFC-033 AC-4 / 演进 RFC-012 AC-9：未开 ESC 菜单时，主屏即常驻渲染全部 9 席角色卡。
@@ -144,7 +150,7 @@ export async function checkSingleColumn({ page }: { page: Page }) {
   await dismissResultModal(page);
 
   const columns = await page.evaluate(() => {
-    const main = document.querySelector('.app__main');
+    const main = document.querySelector('.app__stage-col');
     if (main === null) return '';
     return getComputedStyle(main).gridTemplateColumns;
   });
@@ -196,7 +202,7 @@ export async function checkInputBounds({ page }: { page: Page }) {
   const box = page.getByLabel('你的发言');
 
   // 三段式布局：状态条 / 主区 / 底部，互不重叠。
-  // 注意：主区内部滚动，席位可能滚到主区之外——它被主区裁剪，不算遮挡。
+  // 观察左栏中的舞台和输入区，另查常驻顶栏。
   const regions = await page.evaluate(() => {
     const rect = (selector: string) => {
       const element = document.querySelector(selector);
@@ -206,7 +212,7 @@ export async function checkInputBounds({ page }: { page: Page }) {
     };
     return {
       banner: rect('.status'),
-      main: rect('.app__main'),
+      main: rect('.stage-space'),
       footer: rect('.app__footer'),
     };
   });
@@ -279,66 +285,6 @@ export async function checkFocusRing({ page }: { page: Page }) {
   expect(outline).not.toBeNull();
   expect(Number.parseFloat(outline?.width ?? '0')).toBeGreaterThan(0);
   expect(outline?.style).not.toBe('none');
-}
-
-/** 用可见文字所在的实色底面。席位等半透明背景还要叠到下一层实色。 */
-async function checkText(page: Page, selector: string, minimum = 1) {
-  const ratios = await page.locator(selector).evaluateAll((elements) => {
-    const rgb = (value: string) => {
-      const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
-      const [r, g, b, alpha = 1] = channels;
-      if (!value.startsWith('rgb') || r === undefined || g === undefined || b === undefined)
-        throw Error('无法核对颜色 ' + value);
-      return { r, g, b, alpha };
-    };
-    const channel = (value: number): number => {
-      const scaled = value / 255;
-      return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-    };
-    const luminance = (r: number, g: number, b: number) =>
-      0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-
-    const samples: number[] = [];
-    for (const el of elements) {
-      if (!el.textContent?.trim()) continue;
-      const range = new Range();
-      range.selectNodeContents(el);
-      const visible = [...range.getClientRects()].some(
-        (r) =>
-          r.width > 0 &&
-          r.height > 0 &&
-          el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
-      );
-      if (!visible) continue;
-      let r = 0,
-        g = 0,
-        b = 0;
-      let remaining = 1;
-      for (let node: Element | null = el; node; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        if (style.opacity !== '1') throw Error('文字存在额外的透明度 ' + node.className);
-        if (!remaining) continue;
-        if (style.backgroundImage !== 'none') throw Error('文字没有实色底面 ' + node.className);
-        const color = rgb(style.backgroundColor);
-        r += remaining * color.alpha * color.r;
-        g += remaining * color.alpha * color.g;
-        b += remaining * color.alpha * color.b;
-        remaining *= 1 - color.alpha;
-      }
-      if (remaining > 0) throw Error('未找到完整背景 ' + el.className);
-      const text = rgb(getComputedStyle(el).color);
-      const fg = luminance(
-        r + text.alpha * (text.r - r),
-        g + text.alpha * (text.g - g),
-        b + text.alpha * (text.b - b),
-      );
-      const bg = luminance(r, g, b);
-      samples.push((Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05));
-    }
-    return samples;
-  });
-  expect(ratios.length, selector + ' 可见文字不足').toBeGreaterThanOrEqual(minimum);
-  for (const value of ratios) expect(value, selector).toBeGreaterThanOrEqual(4.5);
 }
 
 export async function checkContrast({ page }: { page: Page }) {

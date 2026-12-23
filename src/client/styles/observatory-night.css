@@ -1,0 +1,80 @@
+/* 夜间沿用身份与投票的真实语义。场景加载失败时仍保留暗色实底。 */
+.observatory[data-theme='night'] {
+  --desk: #231936;
+  --accent-soft-hover: #705680;
+}
+.observatory .night--check .night__hint,
+.observatory .night__supplies {
+  text-align: center;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.observatory .night--check .target-card__verb {
+  display: none;
+}
+.observatory .app__footer .night--check .target-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 615px;
+  gap: 2px 10px;
+}
+.observatory .app__footer .night--check .target-card {
+  --size: clamp(46px, 8dvh, 74px);
+  width: 100%;
+  gap: 3px;
+}
+.observatory .night--check .target-card__nick {
+  display: none;
+}
+.observatory .night--check .target-card--selected .char-avatar {
+  outline: 2px solid #a068bd;
+  outline-offset: 5px;
+}
+.observatory .night--check .target-picker__confirm:not(:disabled) {
+  color: var(--btn-primary-fg);
+  background: var(--enamel);
+  font-size: 1.36rem;
+  box-shadow:
+    0 0 13px #edbb7d55,
+    inset 0 0 0 2px #fff1be;
+}
+.observatory .night--check .target-card--selected .target-card__seat {
+  color: var(--ink);
+}
+.observatory .playfield .night__buttons .button,
+.observatory .playfield .target-card,
+.observatory .playfield .target-picker__bar button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.observatory .playfield .night--witch .target-card {
+  background: var(--paper);
+  color: var(--ink);
+}
+.observatory .playfield .night--witch .target-card--selected {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.observatory .night__supplies {
+  color: var(--gold);
+}
+.observatory .night__chat-log {
+  font-size: 1rem;
+}
+@media (max-width: 1023px) {
+  .observatory .night--check .night__hint {
+    font-size: 0.9rem;
+  }
+  .observatory .app__footer .night--check .target-card {
+    --size: clamp(40px, min(16vw, 7.5dvh), 72px);
+  }
+  .observatory .night--check .target-picker__bar .button {
+    width: 88%;
+    flex: none;
+  }
+  .observatory .night--check .target-picker__grid {
+    max-width: 400px;
+  }
+}

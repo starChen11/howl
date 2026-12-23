@@ -74,7 +74,8 @@ export function TargetPicker({
                 <CharacterAvatar seat={seat} character={character} size="xs" />
                 <span className="target-card__info">
                   <strong className="target-card__seat">
-                    {candidatePrefix} {seat} 号
+                    <span className="target-card__verb">{candidatePrefix} </span>
+                    {seat} 号
                   </strong>
                   <span className="target-card__nick">{character.name}</span>
                 </span>

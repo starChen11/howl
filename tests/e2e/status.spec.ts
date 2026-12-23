@@ -142,15 +142,17 @@ test('RFC-012 · 两端常显真实模式、警徽、轮次和计时，席位与
     const desktop = width >= 1024;
     await page.setViewportSize({ width, height: width === 360 ? 720 : 800 });
     const cols = await page
-      .locator('.app__main')
+      .locator('.app__stage-col')
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' '));
     expect(cols).toHaveLength(desktop ? 2 : 1);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await checkSeats(page, desktop);
-    if (!desktop) await page.getByRole('button', { name: /我的身份/ }).click();
+    await page.getByRole('button', { name: /我的身份/ }).click();
     await expect(page.locator('.idcard')).toBeVisible();
-    if (!desktop) await page.locator('.idcard__mobile-close').click();
+    await page.locator('.idcard__mobile-close').click();
+    if (!desktop) await page.getByRole('button', { name: /展开记录/ }).click();
     await expect(page.getByRole('region', { name: '讨论内容' })).toBeVisible();
+    if (!desktop) await page.getByRole('button', { name: '收起记录' }).click();
     const menu = page.getByRole('button', { name: '菜单（ESC）' });
     await menu.click();
     await page.getByRole('tab', { name: '席位' }).click();

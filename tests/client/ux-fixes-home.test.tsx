@@ -18,6 +18,7 @@ import { TERMS } from '@shared/terms';
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -71,7 +72,9 @@ describe('RFC-032 AC-10 · 首页屠边 / 屠城开关与禁用模式卡', () =>
           bodies.push(JSON.parse(String(init.body)));
           return new Response(JSON.stringify({ gameId: 'g-1' }), { status: 201 });
         }
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (url === '/api/session') return Response.json({ sessionId: 'session', games: [] });
+        if (url === '/api/games/g-1/play') return Response.json({ started: true }, { status: 202 });
+        throw new Error('意外请求 ' + url);
       }),
     );
 
@@ -87,6 +90,8 @@ describe('RFC-032 AC-10 · 首页屠边 / 屠城开关与禁用模式卡', () =>
 
       const disabledLabel = screen.getByText('真实大模型对战').closest('label');
       expect(disabledLabel?.className).toContain('mode-card--disabled');
+      expect(disabledLabel?.textContent).toContain('未配置密钥');
+      expect(document.activeElement).toBe(screen.getByRole('radio', { name: /离线演示/ }));
 
       const sideRadio = screen.getByRole('radio', {
         name: new RegExp(TERMS.slaughterSide.label),
@@ -109,6 +114,7 @@ describe('RFC-032 AC-10 · 首页屠边 / 屠城开关与禁用模式卡', () =>
         aiMode: 'scripted',
         seed: 13,
       });
+      await waitFor(() => expect(window.location.search).toBe('?game=g-1'));
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
     }

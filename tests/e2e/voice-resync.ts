@@ -4,7 +4,7 @@ import { dismissResultModal } from './helpers';
 import { installSpeech } from './speech-fixture';
 import { installStream, paint } from './mobile-reading';
 import { openJumpGame } from './record-jumps';
-import { reachable } from './readable-history';
+import { openJournal, closeJournal, reachable } from './readable-history';
 import { readWords, visibleLetter } from './reading-keys';
 
 /** 白天八人发言后，旧连接已超出补偿窗口。轮询仍能让狼队听到第二夜己方的第一句。 */
@@ -101,7 +101,10 @@ export async function readDuringSync({ page }: { page: Page }) {
     await page.getByRole('button', { name: /我的身份/ }).tap();
     await tabTo(page, toggle);
     await page.keyboard.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
     await expect(toggle).toHaveAccessibleName(/^展开记录/);
+    await tabTo(page, toggle);
     await expect(controls).toHaveCount(4);
     await tabTo(page, controls.last(), 'Shift+Tab');
     await reachable(controls.last());
@@ -128,7 +131,11 @@ export async function readDuringSync({ page }: { page: Page }) {
     await reachable(live);
     await checkCardText(live);
     await reachable(toggle);
+    await page.getByRole('button', { name: /我的身份/ }).tap();
     await checkCardText(page.locator('.idcard--mobile-open .idcard__role'));
+    await reachable(live);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: /我的身份/ })).toBeFocused();
     await tabTo(page, toggle);
     for (const button of (await controls.all()).reverse()) {
       await tabTo(page, button, 'Shift+Tab');
@@ -189,18 +196,21 @@ export async function readFoldedSpeech({ page }: { page: Page }) {
   const { stage, actions } = await openJumpGame(page, undefined, false);
   await expect(stage).toHaveAttribute('data-seq', '38');
   const toggle = page.locator('.feed__toggle');
-  await toggle.tap();
-  await page.getByRole('button', { name: /我的身份/ }).tap();
+  await openJournal(page);
+  await closeJournal(page);
   const controls = stage.getByRole('toolbar').getByRole('button');
   const words = stage.locator('.voice-stage__text');
   const surface = stage.locator('.galgame-stage__surface');
   for (const live of ['thinking', 'error'] as const) {
     if (live === 'error') await page.setViewportSize({ width: 540, height: 320 });
+    await page.getByRole('button', { name: /我的身份/ }).tap();
     await emit(live);
     const notice = page.locator('.feed__thinking');
     await expect(notice).toContainText(live === 'thinking' ? '8 号正在思考' : '正在自动同步');
     await reachable(notice);
     await checkCardText(notice);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: /我的身份/ })).toBeFocused();
     await tabTo(page, toggle);
     for (const button of (await controls.all()).reverse()) {
       await tabTo(page, button, 'Shift+Tab');

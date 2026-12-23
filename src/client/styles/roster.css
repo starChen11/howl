@@ -1,283 +1,366 @@
-/*
- * 主屏常驻 9 席位阵样式（RFC-033 §2.2 / STYLE-6）。
- */
-
-/* 主屏常驻 9 人席位阵：手机端紧凑单行横滑（高 ≤ 72px，整页零横滚） */
-.seat-roster {
+/* 星轨和云霞只画在头像背后，姓名和状态始终落在实色底。 */
+.app__top .seat-roster {
+  --sky-base: #fff0e3;
+  --sky-top: #9299c7;
+  --sky-cloud: #fff6fc80;
+  --sky-flare: #fff1cb;
+  --sky-ink: #301736;
+  --sky-muted: #6b4c5e;
+  --sky-accent: #9d154c;
+  --sky-ring: #c01b64;
+  --sky-gold: #cf9043;
+  --sky-halo: #fff5fb;
+  --sky-height: 72px;
+  --face-size: 36px;
+  position: relative;
+  isolation: isolate;
+  display: flex;
   min-width: 0;
   max-width: 100%;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 8px;
-  box-shadow: var(--shadow-card);
+  padding: 0;
+  height: var(--sky-height);
   overflow: hidden;
-  transition: var(--transition-theme);
+  background-color: var(--sky-base);
+  color: var(--sky-ink);
+  box-shadow: inset 0 -1px 0 #a46d454d;
+}
+
+[data-theme='night'] .seat-roster {
+  --sky-base: #29213f;
+  --sky-top: #17254c;
+  --sky-cloud: #8679b95c;
+  --sky-flare: #ffdf9c;
+  --sky-ink: #fff5f5;
+  --sky-muted: #dfcfe2;
+  --sky-accent: #ffe19e;
+  --sky-ring: #ffca6e;
+  --sky-gold: #ecba79;
+  --sky-halo: #412446;
+}
+
+.seat-roster::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 36px;
+  z-index: -1;
+  background:
+    radial-gradient(circle, #fffadc 0 0.6px, transparent 1.2px) 0 1px/73px 37px,
+    radial-gradient(circle, #fff8df 0 0.8px, transparent 1.5px) 27px 4px/103px 49px,
+    radial-gradient(circle, #fff5d9 0 0.5px, transparent 1px) 12px 2px/41px 27px,
+    radial-gradient(ellipse 90px 38px, var(--sky-cloud), transparent) -98px -4px/260px 82px,
+    radial-gradient(ellipse 130px 45px, var(--sky-cloud), transparent) -25px 3px/310px 96px,
+    linear-gradient(to bottom, var(--sky-top), var(--sky-base));
+}
+
+.roster-sky {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 8.5vw;
+  height: 100%;
+  color: var(--sky-flare);
+  pointer-events: none;
+  z-index: -1;
+}
+.roster-sky--east {
+  right: 0;
+  left: auto;
+  transform: scaleX(-1);
 }
 
 .seat-roster__list {
+  flex: 1;
+  position: relative;
+  display: flex;
+  justify-content: safe center;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  min-width: 0;
   list-style: none;
   margin: 0;
-  padding: 0 2px;
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x proximity;
-  max-width: 100%;
+  padding: 0;
+  user-select: none;
 }
 
-.seat-card {
-  flex: 0 0 auto;
-  min-width: 96px;
-  scroll-snap-align: center;
-  display: flex;
+.seat-roster__list:focus-visible,
+.seat-roster__resume:focus-visible {
+  outline: 3px solid var(--sky-accent);
+  outline-offset: -3px;
+}
+
+.seat-roster__resume {
+  width: 48px;
+  padding: 4px 8px;
+  border: 0;
+  border-left: 1px solid var(--sky-gold);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sky-accent);
+  background-color: var(--sky-base);
+  cursor: pointer;
+}
+
+.seat-roster__list .seat-card {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--char-accent, var(--accent));
-  background-color: var(--surface-2);
-  transition:
-    transform 0.16s ease,
-    border-color 0.18s ease,
-    background-color 0.18s ease;
-}
-
-.seat-card--speaking {
-  border-color: var(--char-accent, var(--accent));
-  background-color: var(--accent-soft);
-}
-
-.seat-card--dead {
-  border-style: dashed;
-}
-
-.seat-card--dead .char-avatar {
-  opacity: 0.68;
-  filter: grayscale(0.55);
-}
-
-.seat-card--self {
-  box-shadow: inset 0 0 0 1px var(--accent);
+  padding: 0 0 2px;
+  min-width: 0;
+  flex: 0 0 clamp(60px, calc((100vw - 50px) / 5), 96px);
 }
 
 .seat-card__top {
   position: relative;
-  display: flex;
-  align-items: center;
-  flex: none;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  width: 100%;
 }
 
-.seat-card__crown {
+.seat-card .char-avatar {
+  width: auto;
+  height: min(var(--face-size), 100% - 6px);
+  aspect-ratio: 1;
+  border: 2px solid var(--sky-base);
+  box-shadow:
+    0 0 0 1px var(--sky-gold),
+    0 2px 6px #48233d26;
+  animation: none;
+  filter: none;
+}
+
+.seat-card .char-avatar__img,
+.seat-card .char-avatar__fallback {
   position: absolute;
-  top: -7px;
-  left: -4px;
-  font-size: 0.76rem;
-  line-height: 1;
-  color: var(--gold);
-  background-color: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 1px 3px;
+  inset: 0;
+  -webkit-user-drag: none;
 }
 
-.seat-card__you {
-  position: absolute;
-  top: -4px;
-  right: -3px;
-  font-size: 0.64rem;
-  line-height: 1.1;
-  font-weight: 800;
-  padding: 1px 4px;
-  border-radius: 999px;
-  background: var(--accent-grad);
-  color: var(--btn-primary-fg);
-}
-
-.seat-card__meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 1px;
-}
-
-.seat-card__name {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  font-size: 0.82rem;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.seat-card__num {
-  color: var(--char-accent, var(--accent));
-  font-weight: 800;
-}
-
-.seat-card--speaking .seat-card__num {
-  color: var(--selected-fg);
-}
-
-.seat-card__nick {
-  color: var(--text);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.seat-card__sep {
-  color: var(--muted);
-  font-weight: 500;
+.seat-card--dead .char-avatar__img {
+  filter: grayscale(65%) opacity(0.65);
 }
 
 .seat-card--dead .seat-card__nick {
   text-decoration: line-through;
-  color: var(--muted);
+  color: var(--sky-muted);
 }
 
-.seat-card__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.72rem;
-  color: var(--muted);
-  white-space: nowrap;
+.seat-card--speaking .char-avatar {
+  border-color: var(--sky-halo);
+  box-shadow:
+    0 0 0 2px var(--sky-ring),
+    0 0 14px 3px var(--sky-halo);
 }
 
-.seat-card--speaking .seat-card__status {
-  color: var(--selected-fg);
+.seat-card__crown {
+  position: absolute;
+  bottom: 1px;
+  left: calc(50% + 6px);
+  width: 17px;
+  filter: drop-shadow(0 1px 1px #4c2b2a59);
+}
+
+.seat-card__you,
+.seat-card__thinking {
+  position: absolute;
+  right: 1px;
+  top: 3px;
+  padding: 1px 2px;
+  border: 1px solid var(--sky-base);
+  border-radius: 10px;
+  background-color: var(--sky-accent);
+  color: var(--sky-base);
+  font-size: 10px;
   font-weight: 700;
-}
-
-.seat-card--dead .seat-card__status {
-  color: var(--danger);
-  font-weight: 700;
-}
-
-.seat-card__badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-
-.seat-card__badge--sheriff {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--gold);
-}
-
-.seat-card__tag {
-  font-size: 0.68rem;
-  padding: 0 5px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  background-color: var(--surface);
+  line-height: 1.15;
 }
 
 .seat-card__thinking {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--selected-fg);
+  writing-mode: vertical-rl;
+  padding: 2px 0;
+  background-color: var(--sky-base);
+  color: var(--sky-ink);
 }
 
-/* 正在发言迷你声波 */
+.seat-card .seat-card__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  white-space: nowrap;
+}
+
+.seat-card__name {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.seat-card__num {
+  font-weight: 800;
+}
+
+.seat-card__line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--sky-muted);
+}
+
+.seat-card:not(.seat-card--dead)[data-cue='waiting'] .seat-card__status,
+.seat-card--speaking .seat-card__status,
+.seat-card--speaking .seat-card__name {
+  color: var(--sky-accent);
+  font-weight: 700;
+}
+
+.seat-card--dead .seat-card__status,
+.seat-card__badge--sheriff,
+.seat-card__tag {
+  padding-inline: 4px;
+  font-weight: 700;
+  border-radius: 12px;
+  background-color: #614d61;
+  color: #fff7ed;
+}
+
+.seat-card__badge--sheriff,
+.seat-card__tag {
+  background-color: #ffe2a5;
+  color: #592a15;
+}
+
 .seat-card__wave {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 1.5px;
-  height: 10px;
+  display: flex;
+  align-items: center;
+  position: absolute;
+  right: 0;
+  gap: 1px;
 }
 
 .seat-card__wave i {
-  display: block;
+  background: var(--sky-ring);
   width: 2px;
+  border-radius: 3px;
   height: 6px;
-  border-radius: 2px;
-  background-color: var(--char-accent, var(--accent));
-  animation: howl-wave 0.9s ease-in-out infinite;
+  box-shadow: 0 0 2px var(--sky-halo);
 }
 
 .seat-card__wave i:nth-child(2) {
-  height: 10px;
-  animation-delay: 0.18s;
+  height: 12px;
+}
+.seat-card__wave i:last-child {
+  height: 8px;
 }
 
-.seat-card__wave i:nth-child(3) {
-  height: 7px;
-  animation-delay: 0.36s;
-}
-
-@keyframes howl-wave {
-  0%,
-  100% {
-    transform: scaleY(0.45);
-  }
-  50% {
-    transform: scaleY(1);
+@media (prefers-reduced-motion: no-preference) {
+  .seat-roster__list:not([data-paused]):not(:focus) {
+    scroll-behavior: smooth;
   }
 }
 
-/* 移动端限制席位条高 ≤ 72px，保留警长/警上/退水紧凑可见 */
-@media (max-width: 1023px) {
-  .seat-roster {
-    max-height: 72px;
-    padding: 4px 6px;
-  }
-  .seat-card {
-    padding: 3px 7px;
-    min-width: 98px;
-  }
-  .seat-card__badges {
-    flex-wrap: nowrap;
-    gap: 2px;
-  }
+@media (width < 1024px) {
   .seat-card__badge--sheriff,
-  .seat-card__tag,
-  .seat-card__thinking {
-    font-size: 0.64rem;
-    white-space: nowrap;
+  .seat-card__tag {
+    position: absolute;
+    writing-mode: vertical-rl;
+    left: 1px;
+    top: 3px;
+    font-size: 10px;
+    padding-inline: 2px;
+  }
+  .seat-card--dead .seat-card__line {
+    max-width: 100%;
+    justify-content: center;
+  }
+  .seat-card--dead .seat-card__status {
+    text-align: center;
+    white-space: normal;
+    word-break: keep-all;
+    line-height: 12px;
   }
 }
 
-/* 桌面端（≥ 1024px）：顶部单排 9 列卡片阵，一屏全览 */
-@media (min-width: 1024px) {
-  .seat-roster {
-    padding: 8px 10px;
+.seat-card--dead .seat-card__badge--sheriff,
+.seat-card--dead .seat-card__tag {
+  position: absolute;
+  top: 3px;
+  left: 2px;
+}
+
+@media (max-width: 1210px) {
+  .seat-card__badge--sheriff span {
+    display: none;
   }
+}
+
+@media (min-width: 1024px) {
+  .app__top .seat-roster {
+    --sky-height: clamp(98px, 16.67dvh, 128px);
+    --face-size: 82px;
+  }
+
+  .roster-sky {
+    display: block;
+  }
+
   .seat-roster__list {
     display: grid;
     grid-template-columns: repeat(9, minmax(0, 1fr));
-    overflow: visible;
-    padding: 0;
-    gap: 8px;
+    padding-inline: clamp(9px, calc((100vw - 962px) / 4), 7.5vw);
   }
-  .seat-card {
-    min-width: 0;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding: 8px 5px 7px;
-    border-left: 1px solid var(--border);
-    border-top: 3px solid var(--char-accent, var(--accent));
-    gap: 4px;
+
+  .seat-card--speaking .char-avatar {
+    box-shadow:
+      0 0 0 3px var(--sky-ring),
+      0 0 20px 6px var(--sky-halo);
   }
-  .seat-card__you {
-    top: -6px;
-    right: -8px;
-    font-size: 0.66rem;
-    padding: 1px 5px;
+
+  .seat-card__name {
+    font-family: 'Songti SC', SimSun, serif;
+    font-size: 18px;
+    line-height: 21px;
+    gap: 5px;
   }
-  .seat-card__meta {
-    align-items: center;
-    width: 100%;
+
+  .seat-card__line {
+    font-size: 12px;
+    line-height: 16px;
   }
-  .seat-card__badges {
-    justify-content: center;
+
+  .seat-card__you,
+  .seat-card__thinking {
+    top: 7px;
+    right: calc(50% - 46px);
+    font-size: 12px;
+    padding: 2px 5px;
+    writing-mode: horizontal-tb;
+  }
+
+  .seat-card__crown {
+    left: calc(50% + 15px);
+    width: 31px;
+  }
+
+  .seat-card__wave {
+    right: calc(50% - 61px);
+    gap: 2px;
+    transform: scale(1.5);
+  }
+
+  .seat-card__wave i {
+    width: 3px;
   }
 }
 

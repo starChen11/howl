@@ -17,6 +17,14 @@
 @import './replay-drawer.css';
 @import './postmortem.css';
 @import './replay-moments.css';
+@import './observatory.css';
+@import './observatory-stage.css';
+@import './observatory-actions.css';
+@import './journal.css';
+@import './journal-compact.css';
+@import './observatory-night.css';
+@import './observatory-speech.css';
+@import './observatory-compact.css';
 
 /*
  * Howl 二次元萌系双态视觉基座（RFC-032 / CR-029 C1）。

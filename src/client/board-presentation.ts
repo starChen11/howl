@@ -1,3 +1,4 @@
+import type { WolfTurn } from './wolf-turn';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 import type { Ballot } from './ballot';
 import type { BoardView, SeatView } from './game-state';
@@ -103,4 +104,30 @@ function ballotCaption(ballot: Ballot, deciding: boolean) {
     case 'inactive':
       return undefined;
   }
+}
+
+/** 展开手账仍能看到本人的夜间操作。并行的狼票不覆盖当前播报者。 */
+export function turnCaption(
+  playback: string | undefined,
+  pending: PendingDecision,
+  wolf: WolfTurn | null,
+  remaining: number | null,
+) {
+  if (!wolf) {
+    if (playback || (pending !== 'check' && pending !== 'witch' && pending !== 'kill'))
+      return playback;
+    if (remaining === 0) return '正在结算';
+    return pending === 'check' ? '请查验' : pending === 'witch' ? '请决定是否用药' : '请选择目标';
+  }
+  const status = wolfCaption(wolf, remaining);
+  return playback ? playback + ' · ' + status : status;
+}
+function wolfCaption(wolf: WolfTurn, remaining: number | null) {
+  if (remaining === 0 || wolf.expired) return '狼队结算中';
+  if (wolf.stage === 'checking') return '核对中';
+  if (wolf.stage === 'sending') return '提交中';
+  if (wolf.pending === 'chat') return wolf.selfReady ? '已准备' : '可讨论';
+  if (wolf.own?.confirmed) return '狼票已确认';
+  if (wolf.own) return '狼票待确认';
+  return wolf.pending === 'wolf-runoff' ? '请重投狼票' : '请投狼票';
 }

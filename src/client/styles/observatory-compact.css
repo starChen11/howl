@@ -1,0 +1,246 @@
+/* 常用名称允许换行。很长的模型代号可用方向键和触控读完。 */
+.observatory .status__mode [data-long] {
+  white-space: nowrap;
+  overflow: auto hidden;
+}
+@media (max-height: 500px) {
+  .observatory .status__mode dd {
+    white-space: nowrap;
+  }
+}
+/* 确认自曝用独立的危险操作区，给仍在播放的控制键和记录留出位置。 */
+@media (max-width: 1023px) {
+  .observatory .self-expose--confirming {
+    inset: 4px 6px auto auto;
+    flex-direction: row;
+    max-width: calc(100% - 12px);
+    padding: 4px 7px;
+    gap: 6px;
+  }
+  .observatory .self-expose--confirming .self-expose__hint {
+    font-size: 0.82rem;
+    line-height: 1.28;
+    min-width: 0;
+  }
+  .observatory .self-expose--confirming .self-expose__actions {
+    flex: none;
+    gap: 5px;
+  }
+  .observatory .self-expose--confirming .button {
+    padding: 4px 9px;
+    min-width: 44px;
+  }
+  .observatory .app__side {
+    max-height: calc(100% - 66px);
+  }
+}
+@media (max-height: 500px) and (480px <= width < 1024px) {
+  .observatory .status {
+    grid-template-columns: auto auto 1fr 1.3fr auto auto;
+    grid-template-rows: auto auto;
+    min-height: 44px;
+    padding: 0 6px;
+    column-gap: 5px;
+  }
+  .observatory .status__title {
+    grid-area: 1/1/3;
+    font-size: 1rem;
+  }
+  .observatory .status__title img {
+    width: 20px;
+    height: 20px;
+  }
+  .observatory .button.status__id-btn {
+    grid-area: 1/2/3;
+  }
+  .observatory .status__facts .status__day {
+    grid-area: 1/3;
+    font-size: 0.78rem;
+  }
+  .observatory .status__facts .status__phase {
+    grid-area: 1/3;
+    font-size: 0.78rem;
+    margin-left: 3.3em;
+  }
+  .observatory .status__facts .status__badge {
+    grid-area: 2/3;
+    margin: 0;
+  }
+  .observatory .status__facts .status__turn {
+    grid-area: 1/4;
+  }
+  .observatory .status__facts .status__mode {
+    grid-area: 2/4;
+    max-width: 100%;
+  }
+  .observatory .status__facts .status__mode dd {
+    white-space: nowrap;
+  }
+  .observatory .status__facts .status__alive {
+    grid-area: 1/5;
+    justify-self: center;
+  }
+  .observatory .status__timer {
+    grid-area: 2/5;
+  }
+  .observatory .button.app__menu-btn {
+    grid-area: 1/6/3;
+  }
+  .observatory .status__warning {
+    grid-area: 3/1/4/-1;
+  }
+  .observatory .playfield .app__footer:not(.app__footer--waiting) {
+    max-height: calc(100% - 2px);
+    padding: 5px 12px;
+    border-radius: 14px;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    align-items: center;
+  }
+  .observatory .app__footer :is(.night--check, .vote) h2 {
+    font-size: 1.05rem;
+  }
+  .observatory .app__footer .night__supplies {
+    font-size: 0.85rem;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-picker {
+    display: grid;
+    grid-column: 1/-1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-picker__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-row: 1;
+    gap: 2px 4px;
+    padding: 0;
+    max-width: none;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-card {
+    --size: 28px;
+    display: flex;
+    flex-flow: row;
+    height: 44px;
+    border-radius: 7px;
+    gap: 4px;
+    padding: 1px;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-card__seat {
+    font-size: 0.85rem;
+    padding: 0;
+  }
+  .observatory .night--witch .target-card__nick,
+  .observatory .night--witch .target-card__verb {
+    display: none;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-card .char-avatar {
+    width: 28px;
+    height: 28px;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-picker__bar {
+    display: flex;
+    grid-row: 1;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+  }
+  .observatory .app__footer :is(.night--check, .night--witch, .vote) .target-picker__bar .button {
+    width: auto;
+    padding: 2px 10px;
+    font-size: 0.91rem;
+    min-height: 44px;
+    border-radius: 9px;
+  }
+  .observatory .app__footer .target-picker__secondary {
+    display: flex;
+    flex-direction: row;
+    max-width: none;
+    gap: 3px;
+  }
+}
+
+.observatory .night .target-picker__secondary .button {
+  border-radius: 9px;
+}
+@media (max-height: 625px) {
+  .observatory .app__main--voice .playfield .app__footer:not(.app__footer--waiting) {
+    max-height: min(58%, calc(100% - 68px));
+  }
+  .observatory .app__main--voice .stage-space .galgame-stage:not(.galgame-stage--thinking) {
+    --transport: 49px;
+    --dialog-height: 154px;
+    grid-template-rows: minmax(125px, 1fr) var(--transport);
+  }
+  .observatory .app__main--voice .stage-space .galgame-stage__toolbar {
+    padding-block: 1px 4px;
+  }
+}
+@media (min-width: 1024px) and (max-height: 700px) {
+  .observatory .playfield .app__footer {
+    padding: 8px 14px;
+  }
+  .observatory .night--witch .target-picker__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .observatory .night--witch .target-card {
+    padding: 2px 5px;
+    font-size: 0.87rem;
+    flex-direction: row;
+    gap: 4px;
+  }
+  .observatory .night--witch .target-card__nick {
+    display: none;
+  }
+  .observatory .night--witch .night__hint {
+    margin: 0;
+  }
+}
+
+.observatory .playfield--muted .stage-space {
+  min-height: 48px;
+}
+.observatory .playfield.playfield--muted .app__footer:not(.app__footer--waiting) {
+  max-height: calc(100% - 50px);
+}
+.observatory .playfield--muted .stage-space .voice-muted-bar {
+  padding: 0 6px;
+  bottom: 1px;
+  gap: 3px;
+  left: 2%;
+  max-width: 96%;
+  max-height: 100%;
+  font-size: 0.81rem;
+}
+.observatory .voice-muted-bar .button {
+  min-height: 44px;
+  white-space: nowrap;
+  min-width: 44px;
+  padding: 3px 7px;
+}
+
+.observatory .status__skill {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+@media (min-width: 1024px) {
+  .observatory .status__id-btn {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 2px 6px;
+  }
+  .observatory .status__skill {
+    grid-column: 1/-1;
+    line-height: 1.1;
+  }
+}
+@media (max-width: 1023px) {
+  .observatory .status__skill {
+    display: none;
+  }
+}

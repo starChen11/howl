@@ -49,3 +49,78 @@
 ## 4. 验证边界
 
 按测试计划区分可复现的脚本、截图核对和真机记录。首轮仅用现有半身图试排，高密度屏若确实模糊再补相应资源，仍守原预算。构图、素材分辨率、资源分包和样式拆分由实施者选择。原生客户端、外部模型效果和付费配音质量不在这次视觉验收内。
+
+## Implementation Notes
+
+工作分支 `codex/rfc-036-observatory`，发布基线 `e93d11ae63e36c1d95fcc3682c7d6d6c39d30fe1`。先验收三位角色的交接，再做首页、手账和夜间操作。规则、投影权限、时限、语音引擎、模型接口和运行时依赖不变。
+
+### FILES CHANGED
+
+- `public/observatory/` 下的 `day.webp`、`home-mobile.webp`、`home.webp`、`howl.svg`、`night.webp`、`trim.svg`
+- `src/client/components/` 下的 `EventPanel.tsx`、`GalgameStage.tsx`、`GameFooter.tsx`、`GameStageColumn.tsx`、`Journal.tsx`、`NightAction.tsx`、`Notepad.tsx`、`SeatRoster.tsx`、`SpeechFeed.tsx`、`SpeechInput.tsx`、`StatusBar.tsx`、`TargetPicker.tsx`、`VoteInput.tsx`
+- `src/client/styles/` 下的 `global.css`、`home.css`、`journal-compact.css`、`journal.css`、`observatory-actions.css`、`observatory-compact.css`、`observatory-night.css`、`observatory-speech.css`、`observatory-stage.css`、`observatory.css`、`roster.css`
+- `src/client/` 下的 `board-presentation.ts`、`App.tsx`、`pages/Home.tsx`、`previous-speech.ts`、`use-dialog-input.ts`、`use-game-session.ts`、`use-mobile-identity.ts`、`use-seat-follow.ts`
+- `tests/client/` 下的 `home-entry.test.tsx`、`journal.test.tsx`、`observatory.test.tsx`、`previous-speech.test.tsx`、`seat-follow.test.tsx`、`ux-fixes-home.test.tsx`、`wolf-vote-handoff.test.tsx`
+- `tests/e2e/` 下的 `browsers.spec.ts`、`fallback-notice.ts`、`game-layout.ts`、`game.spec.ts`、`handoff-history.ts`、`home.spec.ts`、`identity-window.ts`、`mobile-reading.ts`、`observatory-journal.spec.ts`、`observatory-match.spec.ts`、`observatory-night.spec.ts`、`observatory-seats.spec.ts`、`observatory-speech.spec.ts`、`observatory.spec.ts`、`readable-history.ts`、`reading-keys.ts`、`reading-position.ts`、`reading-space.ts`、`record-jumps.ts`、`recording-layout.ts`、`sheriff-lines.ts`、`status.spec.ts`、`text-contrast.ts`、`voice-resync.ts`
+- `tests/fixtures/` 下的 `observatory.ts`
+- 文档 `RFCS.md`、`RFCs/RFC-036-observatory-stage-and-actions.md`、`TEST-STRATEGY.md`
+
+### 设计和验证取舍
+
+- 两张入座背景和昼夜各一张牌桌图用内置 imagegen 生成，转为本地 WebP，手绘月狼徽和金边矢量。复用已有角色和表情，九张头像最大 7614 字节，半身和表情最大 33830 字节。桌面舞台与右侧手账按约 7∶3 分栏。切到行动时人物退场，同一位置显示合法操作。
+- 身份入口在两端都常驻顶栏。夜间行动使用本人的投影。核实狼队进度后按同一回合的状态撤下待查提示（C-429），不改变明确拒绝反馈。先在断线用例中复现已读到 3 号仍提示尚未核实，修复后该组和身份组件共 34 项通过。
+- 手机初始收起手账，展开时继续显示阶段、交接和计时，收回时优先定位结算、输入或已选座位。保留按局笔记和回跳位置。按 FR-51、FR-55 调整原先假定身份卡常开或同时点到遮挡层的测试。改为先打开、核验真实可见文字和滚动、再收回操作。短列表全部放得下时逐行测可见和命中，溢出列表仍须实际滚动。只测手账局部滚动，外层牌桌防止整页横滚。
+- 按原测试计划覆盖 10 项。受控语音样板独立放在 `observatory.spec.ts`，避免把这批独立场景放进系统朗读专用的串行时段。原浏览器主路径、语音、录音、赛后复盘和拷问仍保留。两端同局脚本用种子 13 走入座、警长报名、发言、Chrome 冻结与恢复、补听、放逐和翻牌。手账与席位另测思考提示、结算和跟随。浏览器附件仅包含可见状态和本人的动作版本。
+- 首批 18 组在本机 Google Chrome 实拍，种子 13 星璃、37 绯樱、77 薄荷，各有短句和 300 字，1366×768、360×720、390×844。每组输出 01 归票、02 开放投票、03 选中三号三张原图。第 1 天 4 号归票时玩家为 1 号，5 号已出局。受控朗读结束才放行。点选 3 号和改选 8 号均零写入，确认只产生 1 张本人票。实拍由 Playwright 直接输出到各用例目录，再归档至工作区外，避免把截图放进生产包。
+- M-7 对照中，三种发型均可辨认表情，长文保留至少两行并能滚到句尾。头像区只突出播报者。夜间同一弧窗、望远镜与星盘可辨，查验 8 号有勾选及具名确认。分别拒绝场景、头像、立绘时仍能按号投票。沿用原半身图，放大时发丝边缘偏软。没有实测手持设备的系统键盘、读屏听感、真实麦克风、付费配音或外部模型效果。仅按 D67 验收本机 Google Chrome。
+
+### 复现与实跑
+
+首页初验 6/7，选项名称误包含另一个选项的禁用说明，已把说明与名称分开，重试后聚焦离线选项，并保留模型名和禁用原因。手机白天原先顶栏约 110px，调整后默认 360px 宽时不超过 84px，席位条不超过 72px。横屏女巫用药、长按关菜单、极短屏模型补位与结算状态，都按真实命中复测。倒计时归零后，关闭手账回到仍可用的刷新按钮，草稿不清空。夜间查验和待确认的狼票在顶栏显示本人当前可做的事，播报与并行操作分别标明。
+
+第一遍整合在术语检查失败，首页副标题已从身份词表取值。随后 136/137 项 Chrome 用例通过，较长模型名换行时末行受高度限制。取消这层裁剪，超长名称仍可横向滚动，状态条和四种发言专项 5/5。夜间操作提示调整后，整套验收另有一次从手机转桌面时查原话超时。组件用例复现先按 Esc、后收到布局事件时没有交给菜单，改成按键时读取当前断点，15 项手账组件和 6 次连续 Chrome 复验通过。多份开发期诊断并行重建了同一个 dist，曾短暂返回首页 404，以下为独占运行。在仓库根目录执行 `pnpm verify`，退出码 0，使用锁文件依赖和本机 Chrome。按执行顺序截取输出如下。
+
+```text
+Test Files  61 passed (61)
+Tests  615 passed (615)
+[meta] lint 退出码 0，用时 4288ms
+[meta] format:check 退出码 0，用时 5709ms
+[meta] typecheck 退出码 0，用时 11287ms
+[meta] unit 退出码 0，用时 11247ms
+Test Files  122 passed (122)
+Tests  1219 passed (1219)
+All files        |   95.92 |    89.35 |   98.63 |    96.9 |
+[meta] build 退出码 0，用时 911ms
+[meta] dist sha256 ed9f281edc55aefdf311cd0440eef3cdac6494c676c9dfeae8381e27cc821287
+Test Files  12 passed (12)
+Tests  90 passed (90)
+[verify] pnpm test · 69.1s · 0
+Running 3 tests using 1 worker
+3 passed (3.7s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.3s · 0
+Running 137 tests using 2 workers, shuffle seed 42
+137 passed (2.3m)
+[verify] pnpm test:e2e · 139.4s · 0
+WALL 213534 TOTAL 213534
+```
+
+首屏五次冷启动中位数通过 2 秒门槛。覆盖率取引擎汇总，行 96.90%，分支 89.35%。完整 Chrome 共 137 项，按文件逐项核对通过数量。
+
+| 脚本 | 通过 |
+|---|---:|
+| `tests/e2e/browsers.spec.ts` | 57 |
+| `tests/e2e/game.spec.ts` | 21 |
+| `tests/e2e/home.spec.ts` | 7 |
+| `tests/e2e/observatory-journal.spec.ts` | 6 |
+| `tests/e2e/observatory-match.spec.ts` | 2 |
+| `tests/e2e/observatory-night.spec.ts` | 3 |
+| `tests/e2e/observatory-seats.spec.ts` | 2 |
+| `tests/e2e/observatory-speech.spec.ts` | 4 |
+| `tests/e2e/observatory.spec.ts` | 21 |
+| `tests/e2e/postmortem.spec.ts` | 1 |
+| `tests/e2e/replay.spec.ts` | 2 |
+| `tests/e2e/result-batches.spec.ts` | 1 |
+| `tests/e2e/status.spec.ts` | 1 |
+| `tests/e2e/voice-input.spec.ts` | 1 |
+| `tests/e2e/voice-tts.spec.ts` | 2 |
+| `tests/e2e/voice.spec.ts` | 6 |

@@ -1,5 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { checkVisibleHistory, openVisibleMenu, reachable, readableLine } from './readable-history';
+import {
+  closeJournal,
+  openJournal,
+  checkVisibleHistory,
+  openVisibleMenu,
+  reachable,
+  readableLine,
+} from './readable-history';
 import { checkDesktopArrival, openChannels } from './channel-history';
 import { openLongSpeech } from './speech-fixture';
 
@@ -13,7 +20,9 @@ export const paint = (page: Page) =>
 
 export async function checkMobileIdentity(page: Page) {
   const list = page.locator('.feed__list');
+  await openJournal(page);
   const position = await list.evaluate((el) => el.scrollTop);
+  await closeJournal(page);
   const button = page.getByRole('button', { name: /我的身份/ });
   const card = page.getByRole('region', { name: '你的身份' });
   await reachable(button);
@@ -29,9 +38,11 @@ export async function checkMobileIdentity(page: Page) {
   await close.click();
   await expect(button).toBeFocused();
   await expect(card).toBeHidden();
+  await openJournal(page);
   await paint(page);
   expect(Math.abs((await list.evaluate((el) => el.scrollTop)) - position)).toBeLessThanOrEqual(1);
   expect(await readableLine(page, 'any')).toBe(true);
+  await closeJournal(page);
 }
 
 export async function installStream(page: Page, seat: number) {
@@ -81,11 +92,13 @@ export async function readIdentityDuringSpeech({ page }: { page: Page }) {
   await expect(card).toBeVisible();
   await expect(card).toBeFocused();
   await paint(page);
-  expect(await readableLine(page, 'last'), '查身份时仍能读到上一位的正文').toBe(true);
   await reachable(card.getByText(/队友：/));
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   await expect(card).toBeHidden();
+  await openJournal(page);
+  expect(await readableLine(page, 'last'), '查完身份能读到上一位的正文').toBe(true);
+  await closeJournal(page);
   await button.click();
   for (const size of [
     { width: 720, height: 360 },
@@ -98,8 +111,10 @@ export async function readIdentityDuringSpeech({ page }: { page: Page }) {
   }
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(card).toBeVisible();
-  await expect(button).toBeHidden();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
   await openVisibleMenu(page);
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
   await page.setViewportSize({ width: 360, height: 720 });
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await expect(card).toBeHidden();
@@ -109,24 +124,26 @@ export async function readIdentityDuringSpeech({ page }: { page: Page }) {
 
 export async function readShortHistory({ page }: { page: Page }) {
   await activeSpeech(page, true);
-  // 360×720 收起身份前就能看到带降级标记的短句，也能看到说话人。
+  // 360×720 查身份后直接展开手账，短句、降级标记和说话人都应可读。
   const identity = page.getByRole('button', { name: /我的身份/ });
   await identity.click();
   await expect(identity).toHaveAttribute('aria-expanded', 'true');
+  await openJournal(page);
   await paint(page);
-  expect(await readableLine(page, 'last'), '查身份时短句和降级标记同时可读').toBe(true);
+  expect(await readableLine(page, 'last'), '查身份后短句和降级标记同时可读').toBe(true);
   await reachable(page.locator('.feed__seat'));
   await reachable(page.locator('.feed__degraded'));
   await reachable(page.locator('.feed__thinking'));
   await reachable(page.getByRole('button', { name: '收起记录' }));
   await page.locator('.feed__list').press('Home');
   await paint(page);
-  expect(await readableLine(page, 'first'), '查身份时从头读短句').toBe(true);
+  expect(await readableLine(page, 'first'), '查身份后从头读短句').toBe(true);
   await page.locator('.feed__list').press('End');
-  await identity.click();
+  await closeJournal(page);
   await expect(identity).toHaveAttribute('aria-expanded', 'false');
   await page.setViewportSize({ width: 360, height: 568 });
   await page.getByRole('button', { name: /自曝身份/ }).click();
+  await openJournal(page);
   await expect(page.locator('.feed__degraded')).toHaveText('（模型降级）');
   await page.getByRole('button', { name: '收起记录' }).click();
   await page.getByRole('button', { name: /^展开记录/ }).click();
@@ -136,22 +153,27 @@ export async function readShortHistory({ page }: { page: Page }) {
   await reachable(page.locator('.feed__degraded'));
   await reachable(page.locator('.feed__thinking'));
   await openVisibleMenu(page);
+  await closeJournal(page);
   await reachable(page.getByRole('group', { name: '确认自曝' }));
 }
 
 async function readFromStart(page: Page) {
+  await openJournal(page);
   const list = page.locator('.feed__list');
   await list.press('Home');
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  await closeJournal(page);
   await page.getByRole('button', { name: /自曝身份/ }).click();
-  await page.getByRole('button', { name: '收起记录' }).click();
   await page.getByRole('button', { name: /^展开记录/ }).click();
   await paint(page);
   expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
   expect(await readableLine(page, 'first'), '展开留在首条时就能读第一行').toBe(true);
+  await closeJournal(page);
   await page.getByRole('group', { name: '确认自曝' }).getByRole('button', { name: '取消' }).click();
+  await openJournal(page);
   await list.press('End');
   await expect.poll(() => readableLine(page, 'last')).toBe(true);
+  await closeJournal(page);
 }
 
 export async function readWhileThinking({ page }: { page: Page }) {
@@ -179,14 +201,16 @@ export async function readWhileThinking({ page }: { page: Page }) {
       await expect(team).toBeInViewport({ ratio: 1 });
       await reachable(team);
       await reachable(live);
-      for (const control of await stage.getByRole('button').all()) await reachable(control);
       await openVisibleMenu(page);
       await card.getByRole('button', { name: '收起', exact: true }).click();
       await expect(trigger).toBeFocused();
+      for (const control of await stage.getByRole('button').all()) await reachable(control);
+      await openJournal(page);
       await expect.poll(() => readableLine(page, 'last')).toBe(true);
+      await closeJournal(page);
       await reachable(confirm);
     }
-    await fold.click();
+    await expect(expand).toHaveAttribute('aria-expanded', 'false');
     await expect(live).toContainText('4 号正在思考');
     await reachable(live);
     await expect(stage).toContainText('我观察到前后两轮');
@@ -204,28 +228,27 @@ export async function readWhileThinking({ page }: { page: Page }) {
     await paint(page);
     expect(await readableLine(page, 'last'), '查身份时主动展开也要能看全正文').toBe(true);
     await expect(identity).toHaveAttribute('aria-expanded', 'false');
-    if (height === 640) await expect(fold).toBeFocused();
+    if (height === 640) await expect(page.getByRole('tab', { name: '发言记录' })).toBeFocused();
     await reachable(live);
+    await closeJournal(page);
     await reachable(confirm);
     await expect(stage).toContainText('我观察到前后两轮');
     await confirm.getByRole('button', { name: '取消' }).click();
     await expect(confirm).toHaveCount(0);
   }
   await page.setViewportSize({ width: 360, height: 568 });
-  await fold.click();
   await emit('error');
   await expect(live).toContainText('正在自动同步最新发言');
   await reachable(live);
-  await expand.click();
   await checkVisibleHistory(page);
+  await openJournal(page);
   await reachable(live);
-  await fold.click();
+  await closeJournal(page);
   await stage.getByRole('button', { name: '静音', exact: true }).click();
   await expect(stage).toHaveCount(0);
   await reachable(live);
   await emit('done');
   await expect(live).toHaveCount(0);
-  await expand.click();
   await checkVisibleHistory(page);
 }
 
@@ -236,6 +259,7 @@ export async function switchHistory({ page }: { page: Page }) {
   const identity = page.getByRole('button', { name: /我的身份/ });
   await identity.click();
   await expect(identity).toHaveAttribute('aria-expanded', 'true');
+  await openJournal(page);
   await chat.click();
   await expect(identity).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.feed__text')).toHaveCount(4);
@@ -244,8 +268,10 @@ export async function switchHistory({ page }: { page: Page }) {
   await page.mouse.wheel(0, -1200);
   await expect.poll(top).toBe(0);
   await paint(page);
+  await closeJournal(page);
   await identity.click();
   await expect(identity).toHaveAttribute('aria-expanded', 'true');
+  await openJournal(page);
   await publicTab.click();
   await expect(identity).toHaveAttribute('aria-expanded', 'false');
   await expect(latest).toHaveCount(0);

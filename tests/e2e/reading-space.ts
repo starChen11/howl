@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { activeSpeech, paint } from './mobile-reading';
-import { checkVisibleHistory, reachable, readableLine } from './readable-history';
+import { openJournal, checkVisibleHistory, reachable, readableLine } from './readable-history';
 
 /** 与手机共用同一批播报和提示，按剩余高度检查桌面两栏。 */
 export async function readDesktopHistory({ page }: { page: Page }) {
@@ -18,7 +18,7 @@ export async function readDesktopHistory({ page }: { page: Page }) {
     await page.setViewportSize({ width, height });
     await paint(page);
     expect(await readableLine(page, 'any'), `${width}×${height} 正文`).toBe(true);
-    await reachable(page.getByRole('heading', { name: '讨论内容' }));
+    await reachable(page.getByRole('tab', { name: '发言记录' }));
     await reachable(live);
     await reachable(stage.getByRole('button', { name: '下一条' }));
     if (height === 600 || height === 720) {
@@ -52,9 +52,10 @@ async function toggleAtCenter(page: Page, toggle: Locator, input: 'tap' | 'click
 
 /** 只在收起之前滚到记录。展开后不允许借用定位器的自动滚动。 */
 export async function readLandscapeHistory({ page }: { page: Page }) {
-  const { stage } = await activeSpeech(page);
+  await activeSpeech(page);
   const main = page.locator('.app__main');
   const toggle = page.locator('.feed__toggle');
+  await openJournal(page);
   for (const [width, height, input] of [
     [568, 320, 'tap'],
     [720, 360, 'click'],
@@ -80,8 +81,8 @@ export async function readLandscapeHistory({ page }: { page: Page }) {
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await readableLine(page, 'any'), `${width}×${height} 展开后直接看见原话`).toBe(true);
     await reachable(page.locator('.feed__thinking'));
-    if (input === 'key') await expect(toggle).toBeFocused();
+    if (input === 'key') await expect(page.getByRole('tab', { name: '发言记录' })).toBeFocused();
     expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
-    await expect(stage).toContainText('我观察到前后两轮');
+    await expect(page.locator('.galgame-stage')).toContainText('我观察到前后两轮');
   }
 }

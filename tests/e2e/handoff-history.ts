@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { openChannels } from './channel-history';
 import { checkCardText } from './action-keys';
-import { reachable, readableLine } from './readable-history';
+import { openJournal, closeJournal, reachable, readableLine } from './readable-history';
 import { installSpeech } from './speech-fixture';
 import { dismissResultModal } from './helpers';
 
@@ -25,6 +25,7 @@ export async function readThroughHandoff({ page }: { page: Page }) {
   for (const size of readingSizes) {
     await page.setViewportSize(size);
     const batch = await openChannels(page, 'arriving');
+    await openJournal(page);
     await close.click();
     batch.addSpeech();
     await stage.getByRole('button', { name: '快进本轮' }).click();
@@ -39,14 +40,16 @@ export async function readThroughHandoff({ page }: { page: Page }) {
     await expand.click();
     await expect(batch.list.locator('.feed__line')).toHaveCount(7);
     expect(await voiceCount()).toBe(2);
-    await expect(words).toHaveValue('草稿还要想一想。');
     await expect.poll(() => readableLine(page, 'last')).toBe(true);
+    await closeJournal(page);
+    await expect(words).toHaveValue('草稿还要想一想。');
 
     const { list, top, latest, finishSpeaking, addSpeech } = await openChannels(page, 'arriving');
     await menu.click();
     await page.getByRole('tab', { name: '设置' }).click();
     await page.getByRole('checkbox', { name: '语音播报', exact: true }).uncheck();
     await page.keyboard.press('Escape');
+    await openJournal(page);
     await list.press('Home');
     await expect.poll(top).toBe(0);
     await expect.poll(() => readableLine(page, 'first')).toBe(true);
@@ -74,12 +77,16 @@ export async function readThroughHandoff({ page }: { page: Page }) {
     expect(await position()).toEqual(before);
     await page.keyboard.press('Escape');
     expect(await top()).toBe(0);
+    await closeJournal(page);
     await expect(words).toBeVisible();
     await words.fill('我再确认一下。');
+    await openJournal(page);
+    expect(await top()).toBe(0);
     await reachable(latest);
     await latest.click();
     await expect.poll(() => readableLine(page, 'last')).toBe(true);
     await expect(latest).toHaveCount(0);
+    await closeJournal(page);
     await expect(words).toHaveValue('我再确认一下。');
     expect(await voiceCount()).toBe(0);
   }
@@ -127,7 +134,7 @@ export async function checkPrivateClue({ page }: { page: Page }) {
     await dismissResultModal(page);
     const card = page.getByRole('region', { name: '你的身份' });
     const trigger = page.getByRole('button', {
-      name: size.width < 1024 ? /我的身份.*查验/ : /查看查验结果/,
+      name: /我的身份.*查验/,
     });
     await reachable(trigger);
     await trigger.click();
@@ -136,7 +143,10 @@ export async function checkPrivateClue({ page }: { page: Page }) {
     await checkCardText(result);
     await expect(card).toBeFocused();
     const top = () => card.evaluate((el) => el.scrollTop);
-    if (size.width < 1024) expect(await top()).toBeGreaterThan(0);
+    const distance = await card.evaluate((el) => el.scrollHeight - el.clientHeight);
+    if (size.height === 320) expect(distance).toBeGreaterThan(0);
+    expect(Math.abs((await top()) - distance)).toBeLessThanOrEqual(1);
+    await reachable(result);
     const before = await top();
     for (const seat of [3, 5] as const) {
       view.publicEvents.push({
@@ -159,10 +169,14 @@ export async function checkPrivateClue({ page }: { page: Page }) {
     await card.press('Home');
     await expect.poll(top).toBe(0);
     await card.press('End');
+    await expect.poll(async () => Math.abs((await top()) - distance)).toBeLessThanOrEqual(1);
     await checkCardText(result);
-    if (size.width < 1024) await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
     await page.getByRole('button', { name: '快进本轮' }).click();
+    await openJournal(page);
     await expect(page.locator('.feed__text')).toHaveText(['公开3', '公开5']);
+    await expect.poll(() => readableLine(page, 'last')).toBe(true);
     await expect(page.getByRole('tab', { name: /狼队讨论/ })).toHaveCount(0);
   }
   expect(calls).toEqual([]);

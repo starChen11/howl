@@ -1,0 +1,338 @@
+/* 发言时舞台和对话框共用一次点击动作。工具栏保持独立。 */
+.observatory .stage-space .galgame-stage:not(.galgame-stage--thinking) {
+  --dialog-height: clamp(182px, 24dvh, 252px);
+  --transport: 61px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) var(--transport);
+  align-content: stretch;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--desk);
+  box-shadow: none;
+  gap: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.observatory .stage-space .galgame-stage__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) calc(var(--dialog-height) - var(--transport));
+  gap: 0;
+  align-items: stretch;
+  position: static;
+  min-height: 0;
+  min-width: 0;
+  color: var(--ink);
+}
+.observatory .stage-space .galgame-stage__portrait-slot {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  position: relative;
+  display: block;
+  background: var(--room) center/cover no-repeat;
+  overflow: clip;
+  animation: none;
+}
+.observatory .stage-space .char-portrait {
+  position: absolute;
+  height: 100%;
+  width: 60%;
+  left: 10%;
+  bottom: 0;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+.observatory .stage-space .char-portrait__img {
+  object-fit: contain;
+  height: 128%;
+  width: 100%;
+  position: absolute;
+  top: -8%;
+  left: 0;
+  object-position: center top;
+  filter: drop-shadow(0 2px 3px #260e4080);
+}
+.observatory .char-portrait__fallback {
+  width: auto;
+  height: min(55%, 190px);
+  aspect-ratio: 1;
+  border: 3px double var(--trim);
+  box-shadow:
+    inset 0 0 0 6px var(--paper),
+    inset 0 0 0 7px var(--trim),
+    0 9px 20px #2f162a55;
+  font: 700 1.6rem/1.45 var(--serif);
+  margin: auto;
+  align-self: center;
+  background: var(--paper);
+  color: var(--wine);
+}
+.observatory .stage-space .galgame-stage__textbox {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+  min-height: 0;
+  padding: 33px 6.5% 2px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 3px;
+  margin-inline: 5px;
+  background: none;
+  border: none;
+}
+.observatory .galgame-stage__textbox:before,
+.observatory .galgame-stage__textbox:after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--dialog-height) - 8px);
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: -1;
+}
+.observatory .galgame-stage__textbox:before {
+  border-radius: 28px;
+  background: var(--vellum);
+  box-shadow:
+    0 1px 0 #f3d5b4,
+    0 0 13px #32132144;
+}
+.observatory .galgame-stage__textbox:after {
+  border: 38px solid transparent;
+  border-image: url('/observatory/trim.svg') 44/40px stretch;
+  opacity: 0.77;
+}
+.observatory .stage-space .galgame-stage__header {
+  position: absolute;
+  left: 6.5%;
+  top: -18px;
+  right: 6.5%;
+  gap: 10px;
+  overflow: visible;
+  flex-wrap: nowrap;
+}
+.observatory .stage-space .galgame-stage__nameplate {
+  font: 700 clamp(1.08rem, 1.68vw, 1.62rem)/1.35 var(--serif);
+  background: linear-gradient(135deg, #761b45, #aa2454 60%, #731639);
+  border: 2px solid #e8bd78;
+  border-radius: 12px 4px;
+  box-shadow:
+    inset 0 0 0 2px #812043,
+    inset 0 0 0 3px #f1bd7f66,
+    0 2px 5px #40173354;
+  padding: 4px 24px;
+  color: #fffaf3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.observatory .stage-space .galgame-stage__kind {
+  font-size: 0.85rem;
+  background: var(--paper);
+  border: 1px solid var(--trim);
+  color: var(--wine);
+}
+.observatory .stage-space .galgame-stage__wave {
+  background: var(--paper);
+  border-radius: 22px;
+  height: 26px;
+  padding: 4px 8px;
+  align-items: center;
+}
+.observatory .galgame-stage__wave i {
+  background-color: var(--wine);
+}
+.observatory .stage-space .galgame-stage__text {
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: clamp(1.4rem, 2.45vw, 2.42rem);
+  line-height: 1.45;
+  overflow: auto;
+  letter-spacing: 0.025em;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--trim) transparent;
+}
+.observatory .galgame-stage__text.galgame-stage__text--long {
+  font-family: inherit;
+  font-size: 1.12rem;
+  font-weight: 500;
+  line-height: 1.52;
+}
+.observatory .stage-space .galgame-stage__cursor {
+  color: var(--wine);
+  font-size: 0.55em;
+}
+.observatory .stage-space .galgame-stage__hint {
+  font-size: 0.84rem;
+  line-height: 1.4;
+  min-height: 1.4em;
+  text-overflow: clip;
+  white-space: normal;
+  overflow: visible;
+  color: var(--muted);
+}
+.observatory .stage-space .galgame-stage__toolbar {
+  position: relative;
+  align-items: center;
+  padding: 0 5% 14px;
+  gap: 4px;
+  justify-content: start;
+  flex-wrap: nowrap;
+}
+.observatory .stage-space .galgame-stage__toolbar .button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 1.8%;
+  border-radius: 25px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: clamp(0.95rem, 1.27vw, 1.32rem);
+  font-weight: 600;
+}
+.observatory .galgame-stage__toolbar .button:hover {
+  text-decoration: underline;
+}
+.observatory .stage-space .galgame-stage__toolbar .button--primary {
+  order: 4;
+  margin-left: auto;
+  padding: 4px 3%;
+  font-size: clamp(1.1rem, 1.4vw, 1.5rem);
+  font-weight: bold;
+  color: var(--btn-primary-fg);
+  background: var(--enamel);
+  box-shadow:
+    inset 0 0 0 1px #943052,
+    inset 0 0 0 2px #fff3de99,
+    0 2px 4px #741a432a;
+}
+.observatory .galgame-stage__toolbar .button--primary:after {
+  content: '';
+  width: 0.9em;
+  height: 0.8em;
+  clip-path: polygon(0 0, 50% 50%, 50% 0, 100% 50%, 50% 100%, 50% 50%, 0 100%);
+  background: currentColor;
+}
+.observatory .galgame-stage__toolbar .button:last-child {
+  order: -2;
+}
+.observatory .galgame-stage__toolbar .button[aria-pressed] {
+  order: -1;
+}
+.observatory .galgame-stage__toolbar .button[aria-pressed]:before {
+  content: '';
+  width: 0.65em;
+  height: 0.75em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.observatory .stage-space :is(.voice-stage--idle, .voice-muted-bar) {
+  position: absolute;
+  left: 4%;
+  bottom: 4%;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  max-width: 92%;
+  max-height: 94%;
+  overflow: auto;
+  padding: 8px 18px;
+  border: 1px solid var(--trim);
+  border-radius: 18px;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.observatory .voice-stage__idle-text {
+  font-size: 1rem;
+  margin: 0;
+  color: var(--ink);
+}
+@media (max-width: 1023px) {
+  .observatory .stage-space .galgame-stage:not(.galgame-stage--thinking) {
+    --dialog-height: clamp(170px, 26dvh, 234px);
+  }
+  .observatory .stage-space .char-portrait {
+    left: 0;
+    width: 100%;
+  }
+  .observatory .stage-space .galgame-stage__textbox {
+    padding: 28px 6% 2px;
+  }
+  .observatory .stage-space .galgame-stage__text {
+    font-size: clamp(1.25rem, 5.5vw, 1.7rem);
+    line-height: 1.42;
+  }
+  .observatory .stage-space .galgame-stage__text--long {
+    font-size: 1rem;
+    line-height: 1.38;
+  }
+  .observatory .stage-space .galgame-stage__hint {
+    font-size: 0.78rem;
+  }
+  .observatory .stage-space .galgame-stage__toolbar {
+    padding-inline: 5%;
+    gap: 1px;
+    justify-content: space-between;
+  }
+  .observatory .stage-space .galgame-stage__toolbar .button {
+    font-size: clamp(0.84rem, 3.55vw, 1rem);
+    padding: 3px 5px;
+    gap: 3px;
+  }
+  .observatory .stage-space .galgame-stage__toolbar .button--primary {
+    margin-left: 0;
+    min-width: 24%;
+  }
+  .observatory .stage-space .galgame-stage__nameplate {
+    padding: 4px 17px;
+  }
+}
+@media (max-height: 580px) {
+  .observatory .stage-space .galgame-stage:not(.galgame-stage--thinking) {
+    grid-template-rows: minmax(142px, 1fr) var(--transport);
+    --dialog-height: 155px;
+  }
+}
+
+.observatory .stage-space .voice-stage--idle:not(.galgame-stage) {
+  width: fit-content;
+  max-width: 88%;
+  left: 2%;
+  bottom: 5%;
+  padding: 6px 14px;
+}
+@media (min-width: 1024px) {
+  .observatory .stage-space .galgame-stage__toolbar .button:last-child:before {
+    content: '';
+    width: 22px;
+    height: 22px;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Cpath d='M2 8h4l5-5v16l-5-5H2z'/%3E%3Cpath d='M14 7q4 4 0 8m3-11q6 7 0 14' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+      center / contain;
+  }
+  .observatory .stage-space .galgame-stage__toolbar .button:nth-child(2):before {
+    content: '';
+    width: 1em;
+    height: 0.8em;
+    background: currentColor;
+    clip-path: polygon(0 0, 50% 50%, 50% 0, 100% 50%, 50% 100%, 50% 50%, 0 100%);
+  }
+}

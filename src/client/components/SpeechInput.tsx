@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
 
 import type { SpeechInputEngine } from '../audio/speech-input';
+import type { PreviousSpeech } from '../previous-speech';
 import { isUnintendedActivation } from '../use-dialog-input';
 import { useVoiceInput } from '../use-voice-input';
 import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
@@ -20,6 +21,7 @@ export function SpeechInput({
   onSubmit,
   onSkip,
   onDraft,
+  previous,
   heading = '你的发言',
   hint = '可以说说：你怀疑谁、为什么；你相信谁、为什么。',
   submitLabel = '发言',
@@ -31,6 +33,7 @@ export function SpeechInput({
   onSkip: () => void;
   /** 草稿同步（节流由调用方负责）。 */
   onDraft?: (text: string) => void;
+  previous?: PreviousSpeech | null;
   /** 输入区标题。竞选 / PK / 归票 / 遗言会传入不同的标题。 */
   heading?: string;
   /** 输入区提示。 */
@@ -84,6 +87,11 @@ export function SpeechInput({
           {count}/{SPEECH_MAX_CHARS} 字 · {remaining} 秒
         </p>
       </div>
+      {previous ? (
+        <blockquote className="input__previous" aria-label="上一句" tabIndex={0} key={previous.seq}>
+          <strong>上一句 · {previous.seat} 号</strong>“{previous.text}”
+        </blockquote>
+      ) : null}
       <p className="input__hint" id="speech-hint">
         {hint}
       </p>
@@ -92,7 +100,8 @@ export function SpeechInput({
         className="input__box"
         aria-describedby="speech-hint"
         value={text}
-        maxLength={SPEECH_MAX_CHARS + 50}
+        // 浏览器按 UTF-16 单元截断，给每个字符预留两单元，仍按共享字数规则限制提交。
+        maxLength={(SPEECH_MAX_CHARS + 50) * 2}
         onChange={(event) => {
           setText(event.target.value);
           onDraft?.(event.target.value);

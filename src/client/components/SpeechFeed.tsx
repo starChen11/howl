@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import {
@@ -28,6 +28,7 @@ export interface SpeechLine {
 }
 
 type Tab = 'public' | 'wolf';
+export const MobileJournal = createContext<'open' | 'closed' | null>(null);
 
 export function SpeechFeed({
   lines,
@@ -58,7 +59,10 @@ export function SpeechFeed({
   characters?: CharacterAssignment;
 }) {
   const [tab, setTab] = useState<Tab>('public');
-  const [collapsed, setCollapsed] = useState(false);
+  const mobile = useContext(MobileJournal);
+  const [folded, setCollapsed] = useState(false);
+  const collapsed = !mobile && folded;
+
   const manualTab = useRef(false);
   // 出局后只有本人主动查阅时才取一次狼聊，禁止后续私聊自动出现在观战画面上。
   const [privateThrough, setPrivateThrough] = useState<number | null>(null);
@@ -106,6 +110,7 @@ export function SpeechFeed({
   const newCount =
     read === null || (spectator && effectiveTab === 'wolf') ? 0 : Math.max(0, shown.length - read);
   const tail = shown.at(-1);
+  const toggleLabel = collapsed ? `展开记录（${shown.length}）` : '收起记录';
 
   useLayoutEffect(() => {
     if (!jump) return;
@@ -136,7 +141,7 @@ export function SpeechFeed({
     });
     resize.observe(list);
     return () => resize.disconnect();
-  }, [tail?.id, tail?.text, shown.length, collapsed, effectiveTab]);
+  }, [tail?.id, tail?.text, shown.length, collapsed, effectiveTab, mobile]);
 
   useLayoutEffect(() => {
     const list = containerRef.current;
@@ -218,6 +223,7 @@ export function SpeechFeed({
       ref={origin.panel}
       className={`feed${collapsed ? ' feed--collapsed' : ''}`}
       aria-label="讨论内容"
+      data-unread={newCount > 0}
       onPointerDownCapture={stopJump}
       onWheelCapture={stopJump}
       onKeyDownCapture={stopJump}
@@ -244,22 +250,30 @@ export function SpeechFeed({
             有新发言 · {newCount} 条 ↓
           </button>
         )}
-        <button
-          type="button"
-          className="button feed__toggle"
-          aria-expanded={!collapsed}
-          onClick={() => {
-            if (collapsed) requestRead();
-            if (spectator) setTab('public');
-            setCollapsed(!collapsed);
-          }}
-        >
-          {collapsed ? `展开记录（${shown.length}）` : '收起记录'}
-        </button>
+        {mobile ? null : (
+          <button
+            type="button"
+            className="button feed__toggle"
+            aria-expanded={!collapsed}
+            aria-label={toggleLabel}
+            onClick={() => {
+              if (collapsed) requestRead();
+              if (spectator) setTab('public');
+              setCollapsed(!collapsed);
+            }}
+          >
+            {toggleLabel}
+          </button>
+        )}
       </div>
       {collapsed ? null : (
         <>
-          <div className="feed__tabs" role="tablist" aria-label="讨论类型">
+          <div
+            className="feed__tabs"
+            role="tablist"
+            data-private={wolfLines.length > 0}
+            aria-label="讨论类型"
+          >
             <button
               type="button"
               role="tab"
@@ -365,13 +379,13 @@ export function SpeechFeed({
           </ol>
         </>
       )}
-      {thinkingSeat === null ? null : (
+      {thinkingSeat === null || mobile === 'closed' ? null : (
         <p className="feed__thinking" aria-live="polite">
           <span className="feed__thinking-dot" aria-hidden="true" />
           <span>{thinkingSeat} 号正在思考…</span>
         </p>
       )}
-      {streamError ? (
+      {streamError && mobile !== 'closed' ? (
         <p className="feed__thinking feed__thinking--error" aria-live="polite">
           实时连接出现波动，正在自动同步最新发言…
         </p>

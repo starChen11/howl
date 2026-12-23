@@ -1,9 +1,10 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { tabTo } from './action-keys';
 import { dismissResultModal } from './helpers';
 import { installSpeech } from './speech-fixture';
 import { installStream } from './mobile-reading';
 import { playBatch } from './playback-keys';
-import { reachable, readableLine } from './readable-history';
+import { openJournal, closeJournal, reachable, readableLine } from './readable-history';
 
 async function jump(page: Page, label: RegExp) {
   await page.getByRole('button', { name: '菜单（ESC）' }).click();
@@ -56,6 +57,7 @@ export async function findLastWords({ page }: { page: Page }) {
   await expect(page.locator('.app')).toBeVisible();
   await dismissResultModal(page);
   await expect(page.locator('.feed__text')).toHaveText([words.text, words.text]);
+  await openJournal(page);
   for (const [label, seq] of [
     [/3 号遗言/, 57],
     [/3 号被放逐/, 35],
@@ -75,7 +77,8 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   const speaker = stage.locator('.voice-stage__speaker strong');
   const surface = stage.locator('.galgame-stage__surface');
   const target = page.locator('.feed__line--highlight');
-  await page.getByRole('button', { name: '收起记录' }).click();
+  await openJournal(page);
+  await closeJournal(page);
   await stage.locator('.voice-stage__text').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await jump(page, /8 号出局/);
   await expect(surface).toBeFocused();
@@ -89,11 +92,13 @@ export async function findDuringSpeech({ page }: { page: Page }) {
   await expect(target).toHaveAttribute('data-seq', '7');
   await expect(target).toContainText('这是第6句。');
   await expect(page.locator('.feed__line')).toHaveCount(1);
+  await reachable(target.locator('.feed__text'));
+  await closeJournal(page);
   await expect(speaker).toHaveText('2号');
   await expect(stage).toContainText('还有 5 条');
-  await reachable(target.locator('.feed__text'));
   await stage.getByRole('button', { name: '快进本轮' }).click();
   await expect(page.locator('.feed__line')).toHaveCount(6);
+  await openJournal(page);
   await expect(target).toHaveAttribute('data-seq', '7');
   await expect.poll(() => readableLine(page, 'last')).toBe(true);
   await jump(page, /8 号出局/);
@@ -160,7 +165,8 @@ export async function openJumpGame(
   await dismissResultModal(page);
   await beforeSpeech?.();
   frame = advance(queued ? [6, 7] : [6]);
-  const stage = page.getByRole('region', { name: '当前发言' });
+  // 手账展开时舞台 inert，但仍持续播报。观察同一舞台的序号，不操作被盖住的控件。
+  const stage = page.locator('.galgame-stage[aria-label="当前发言"]');
   await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('6号');
   return {
     actions,
@@ -181,7 +187,8 @@ export async function locateDuringPlayback(
   const list = page.locator('.feed__list');
   if (from === 'list') await list.press('End');
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  if (from === 'list') await page.keyboard.press('Escape');
+  if (from === 'list' && (page.viewportSize()?.width ?? 1024) >= 1024)
+    await page.keyboard.press('Escape');
   else await page.getByRole('button', { name: '菜单（ESC）' }).click();
   await page.getByRole('tab', { name: '公开事件' }).click();
   await list.evaluate((el, change) => {
@@ -222,13 +229,14 @@ export const firstGlyph = (text: Locator) =>
     );
   });
 
-/** 按钮打开时还焦会拉回主栏。记录内用 Esc 打开时还焦会打断列表自身的平滑滚动。 */
+/** 检查公开事件定位后的高亮、读字和焦点。手机 Esc 先收手账，桌面直接开菜单。 */
 export async function findEarlierWords({ page }: { page: Page }) {
   const { stage, actions, queueNext } = await openJumpGame(page);
   const list = page.locator('.feed__list');
   const menu = page.getByRole('button', { name: '菜单（ESC）' });
   const goal = list.locator('.feed__line--highlight .feed__text');
   const visible = (text = goal) => firstGlyph(text);
+  await openJournal(page);
   for (const [width, height, reduce, via] of [
     [360, 720, false, 'esc'],
     [1366, 768, false, 'esc'],
@@ -242,9 +250,14 @@ export async function findEarlierWords({ page }: { page: Page }) {
     await expect(list).toBeFocused();
     await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     if (via === 'closed') await page.getByRole('button', { name: '收起记录' }).click();
-    if (via === 'esc') await page.keyboard.press('Escape');
+    if (via === 'esc' && width < 1024) {
+      await page.keyboard.press('Escape');
+      await expect(stage.locator('.galgame-stage__surface')).toBeFocused();
+      await menu.press('Enter');
+    } else if (via === 'esc') await page.keyboard.press('Escape');
     else if (via === 'enter') await menu.press('Enter');
     else await menu.click();
+    await expect(page.getByRole('dialog', { name: '游戏菜单' }), width + 'px ' + via).toBeVisible();
     await page.getByRole('tab', { name: '公开事件' }).click();
     const link = page.getByRole('button', { name: /2 号放弃遗言/ });
     if (via === 'enter') await link.press('Enter');
@@ -260,10 +273,20 @@ export async function findEarlierWords({ page }: { page: Page }) {
     await expect(list).toBeFocused();
     await expect(stage).toHaveAttribute('data-seq', '38');
     await expect(stage).toContainText('还有 1 条');
+    if (via === 'esc' && width >= 1024) {
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: '游戏菜单' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(list).toBeFocused();
+      expect(await visible()).toBe(true);
+    }
     expect(await page.evaluate(() => scrollY)).toBe(0);
   }
+  await menu.press('Enter');
+  await expect(page.getByRole('dialog', { name: '游戏菜单' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await tabTo(page, list);
   await expect(list).toBeFocused();
   expect(await visible()).toBe(true);
   await locateDuringPlayback(page, true);
@@ -283,30 +306,28 @@ export async function findEarlierWords({ page }: { page: Page }) {
   await expect(list.locator('[data-seq="39"]')).toHaveCount(1);
   await expect(list).toBeFocused();
   await expect.poll(visible, { message: '横屏换人后原话仍可读' }).toBe(true);
-  // 主动滚回舞台不改变键盘焦点。换人后必须仍能看见当前台词。
+  // 主动收回手账后焦点回舞台，换人后必须仍能看见当前台词。
   queueNext(9);
   await expect(stage).toContainText('还有 1 条');
   const main = page.locator('.app__main');
   const outerPosition = () => main.evaluate((el) => el.scrollTop);
-  const tab = page.getByRole('tab', { name: '公开发言' });
-  await expect.poll(outerPosition).toBeGreaterThan(0);
-  await tab.hover();
-  await page.mouse.wheel(0, -600);
+  await closeJournal(page);
   await expect.poll(outerPosition).toBeLessThan(1);
-  await expect(list).toBeFocused();
+  await expect(stage.locator('.galgame-stage__surface')).toBeFocused();
   await page.evaluate(() => Reflect.get(window, '__finishVoice')());
   await expect(stage).toHaveAttribute('data-seq', '41');
   await expect(stage).toContainText('还有 0 条');
   await expect(list.locator('[data-seq="40"]')).toHaveCount(1);
-  expect(await outerPosition(), '换人后保留主动滚回舞台的位置').toBeLessThan(1);
-  await expect(list).toBeFocused();
+  expect(await outerPosition(), '换人后保留主动回舞台的位置').toBeLessThan(1);
+  await expect(stage.locator('.galgame-stage__surface')).toBeFocused();
   await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('9号');
   await expect
     .poll(() => visible(stage.locator('.voice-stage__text')), {
-      message: '滚回舞台后下一句的首字可读',
+      message: '收起手账后下一句的首字可读',
     })
     .toBe(true);
   // 主动按 End 回到末尾后，下一次更新不应把人拖回刚才的高亮。
+  await openJournal(page);
   await locateDuringPlayback(page, false);
   await list.press('End');
   await page.evaluate(() => Reflect.get(window, '__finishVoice')());
@@ -358,11 +379,9 @@ export async function readAcrossSilence({ page }: { page: Page }) {
   expect(await page.evaluate(() => scrollY)).toBe(0);
   expect(Math.abs((await position()) - idle)).toBeLessThanOrEqual(1);
 
-  const tab = page.getByRole('tab', { name: '公开发言' });
-  await tab.hover();
-  await page.mouse.wheel(0, -900);
+  await closeJournal(page);
   await expect.poll(() => firstGlyph(speaker)).toBe(true);
-  await expect(list).toBeFocused();
+  await expect(stage.locator('.galgame-stage__surface')).toBeFocused();
   await emit('thinking');
   await expect(page.locator('.feed__thinking')).toContainText('9 号正在思考');
   await finish();
@@ -371,7 +390,7 @@ export async function readAcrossSilence({ page }: { page: Page }) {
   await expect(page.getByRole('region', { name: '当前思考' })).toBeVisible();
   queueNext(9);
   await expect(stage).toHaveAttribute('data-seq', '41');
-  await expect.poll(() => firstGlyph(speaker), { message: '主动滚回舞台后继续听新句' }).toBe(true);
-  await expect(list).toBeFocused();
+  await expect.poll(() => firstGlyph(speaker), { message: '回到舞台后继续听新句' }).toBe(true);
+  await expect(page.locator('.app__menu-btn')).toBeFocused();
   expect(actions).toEqual([]);
 }

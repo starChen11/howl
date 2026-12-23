@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { checkCardText, checkKeyboardFocus, openDecision, tabTo } from './action-keys';
 import { dismissResultModal } from './helpers';
 import { firstGlyph } from './record-jumps';
-import { reachable } from './readable-history';
+import { openJournal, closeJournal, reachable } from './readable-history';
 import { installSpeech } from './speech-fixture';
 
 type Night = 'wolf-vote' | 'witch' | 'check';
@@ -79,7 +79,15 @@ async function hitPoints(buttons: Locator) {
       for (const x of [0.1, 0.5, 0.9])
         for (const y of [0.1, 0.5, 0.9])
           if (!el.contains(document.elementFromPoint(r.x + x * r.width, r.y + y * r.height)))
-            return [el.getAttribute('aria-label') ?? el.textContent];
+            return [
+              {
+                button: el.getAttribute('aria-label') ?? el.textContent,
+                x,
+                y,
+                rect: r.toJSON(),
+                hit: document.elementFromPoint(r.x + x * r.width, r.y + y * r.height)?.className,
+              },
+            ];
       return [];
     }),
   );
@@ -161,6 +169,8 @@ export async function checkLandscapeIdentity({ page }: { page: Page }) {
       if (point === 'check') {
         revealCheck();
         await page.setViewportSize({ width: 1024, height: 600 });
+        await expect(toggle).toHaveAccessibleName(/查验结果/);
+        await toggle.click();
         await expect(page.locator('.idcard__star-note')).toContainText('查 2 号');
         await checkCardText(page.locator('.idcard__star-note'));
       }
@@ -176,6 +186,10 @@ export async function checkDesktopIdentity({ page }: { page: Page }) {
   const pick = page.locator('.night .target-card').first();
   await hitPoints(page.locator('.night button:enabled'));
   await pick.click();
+  const toggle = page.getByRole('button', { name: /我的身份/ });
+  await reachable(toggle);
+  await toggle.click();
+  await expect(card).toBeFocused();
   const end = card.locator('.idcard__potion-row').last();
   await card.hover();
   await page.mouse.wheel(0, 650);
@@ -183,8 +197,11 @@ export async function checkDesktopIdentity({ page }: { page: Page }) {
     .poll(() => card.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
     .toBeLessThanOrEqual(1);
   await checkCardText(end);
+  await page.keyboard.press('Tab');
   await tabTo(page, card, 'Shift+Tab');
   await readCard(page, 'witch');
+  await page.keyboard.press('Escape');
+  await checkKeyboardFocus(toggle);
   await page.keyboard.press('Tab');
   const opener = page.getByRole('button', { name: '菜单（ESC）' });
   await checkKeyboardFocus(opener);
@@ -200,7 +217,11 @@ export async function checkDesktopIdentity({ page }: { page: Page }) {
   ] as const) {
     await page.setViewportSize({ width, height });
     await page.keyboard.press('Shift+Tab');
+    await checkKeyboardFocus(toggle);
+    await page.keyboard.press('Enter');
     await readCard(page, 'witch');
+    await page.keyboard.press('Escape');
+    await checkKeyboardFocus(toggle);
     await page.keyboard.press('Tab');
     await hitPoints(opener);
     await hitPoints(page.locator('.night button:enabled'));
@@ -209,7 +230,7 @@ export async function checkDesktopIdentity({ page }: { page: Page }) {
   expect(actions).toEqual([]);
 }
 
-/** 收起记录后主区只有约 90px。身份标题不能盖住角色或队友，操作区保留本人选择。 */
+/** 收起记录后，身份标题不能盖住角色或队友，操作区保留本人选择。 */
 export async function readFoldedIdentity({ page }: { page: Page }) {
   await page.setViewportSize({ width: 568, height: 320 });
   await installSpeech(page, false);
@@ -223,12 +244,18 @@ export async function readFoldedIdentity({ page }: { page: Page }) {
     if (kind === 'speak') await words.fill('看完身份再继续');
     else await choice.click();
     if (kind === 'speak') {
-      await tabTo(page, toggle, 'Shift+Tab');
+      await tabTo(page, toggle);
       await page.keyboard.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await tabTo(page, toggle);
+      await page.keyboard.press('Enter');
+      await checkKeyboardFocus(words);
       await identity.tap();
     } else {
-      await identity.tap();
+      await openJournal(page);
       await toggle.tap();
+      await expect(choice).toBeFocused();
+      await identity.tap();
     }
     await expect(identity).toHaveAttribute('aria-expanded', 'true');
     await expect(toggle).toHaveAccessibleName(/^展开记录/);
@@ -270,6 +297,7 @@ export async function readFoldedIdentity({ page }: { page: Page }) {
     }
     await toggle.tap();
     await expect(identity).toHaveAttribute('aria-expanded', 'false');
+    await closeJournal(page);
     if (kind === 'speak') await expect(words).toHaveValue('看完身份再继续');
     else await expect(choice).toHaveAttribute('aria-pressed', 'true');
     expect(actions).toEqual([]);
@@ -284,7 +312,10 @@ export async function readFoldedIdentity({ page }: { page: Page }) {
   const toggle = page.locator('.feed__toggle');
   await tabTo(page, toggle);
   await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
   await expect(toggle).toHaveAccessibleName(/^展开记录/);
+  await tabTo(page, toggle);
   const controls = stage.locator('button:not(.galgame-stage__surface)');
   await expect(controls).toHaveCount(4);
   for (const button of (await controls.all()).reverse()) {

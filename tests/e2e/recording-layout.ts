@@ -2,7 +2,14 @@ import { expect, type Page } from '@playwright/test';
 import { checkKeyboardFocus, openDecision } from './action-keys';
 import { paint } from './mobile-reading';
 import { installRecognition, openLongSpeech, type MockSpeechControl } from './speech-fixture';
-import { checkVisibleHistory, openVisibleMenu, reachable, readableLine } from './readable-history';
+import {
+  closeJournal,
+  openJournal,
+  checkVisibleHistory,
+  openVisibleMenu,
+  reachable,
+  readableLine,
+} from './readable-history';
 
 const previewAt = async (page: Page, length: number) => {
   const words = '先听一圈再决定投给谁。'.repeat(30).slice(0, length - 1) + '完';
@@ -67,7 +74,9 @@ export async function readWhileRecording({ page }: { page: Page }) {
   for (const length of [15, 150, 240, 290, 300, 301]) {
     const preview = await previewAt(page, length);
     await expect(draft).toHaveValue('我认为');
+    await openJournal(page);
     expect(await readableLine(page, 'any'), '临时结果增长到 ' + length + ' 字').toBe(true);
+    await closeJournal(page);
     if (length === 301) {
       await preview.focus();
       await expect(preview).toBeFocused();
@@ -91,8 +100,10 @@ export async function readWhileRecording({ page }: { page: Page }) {
     await page.getByRole('button', { name: /自曝身份/ }).click();
     const confirm = page.getByRole('group', { name: '确认自曝' });
     await reachable(confirm);
+    await openJournal(page);
     await reachable(page.locator('.feed__list'));
     await expect.poll(() => readableLine(page, 'last')).toBe(true);
+    await closeJournal(page);
     await confirm.getByRole('button', { name: '取消' }).click();
   }
   const stop = page.getByRole('button', { name: '停止录音' });
@@ -120,10 +131,10 @@ export async function readWhileRecording({ page }: { page: Page }) {
   await expect(draft).toHaveValue('我认为');
   await draft.fill('');
   await page.setViewportSize({ width: 360, height: 568 });
-  await page.getByRole('button', { name: '收起记录' }).click();
+  await openJournal(page);
+  await closeJournal(page);
   await page.getByRole('button', { name: '语音输入' }).click();
   const active = await previewAt(page, 150);
-  await page.getByRole('button', { name: /^展开记录/ }).click();
   await checkVisibleHistory(page);
   await stop.focus();
   await page.keyboard.press('Tab');

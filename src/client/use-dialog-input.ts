@@ -68,7 +68,9 @@ export function useDialogInput() {
         previous = undefined;
         return;
       }
-      const layer = event.target.closest<HTMLElement>('[data-dialog-layer]')?.dataset.dialogLayer;
+      const layer =
+        event.target.closest<HTMLElement>('[data-dialog-layer]')?.dataset.dialogLayer ??
+        (event.target.closest('.journal__close, .idcard__mobile-close') ? 'panel' : undefined);
       const time = event.timeStamp;
       const touch = touchPoint !== undefined;
       const { x, y } = touchPoint ?? { x: event.clientX, y: event.clientY };

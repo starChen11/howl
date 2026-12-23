@@ -25,9 +25,14 @@ export function StatusBar({
   aiModel,
   roleLabel,
   hasChecks,
+  skill,
   idCardOpen,
   onToggleIdCard,
+  selfSeat,
+  onMenu,
 }: {
+  selfSeat?: number;
+  onMenu?: () => void;
   day: number;
   phase: string;
   aliveCount: number;
@@ -44,32 +49,36 @@ export function StatusBar({
   /** 当前玩家身份展示标签（仅用于移动端顶栏快捷徽章，源自 ROLE_LABELS）。 */
   roleLabel?: string | undefined;
   hasChecks?: boolean;
+  skill?: string | undefined;
   /** 移动端身份卡展开态。 */
   idCardOpen?: boolean | undefined;
   onToggleIdCard?: ((button: HTMLButtonElement) => void) | undefined;
 }) {
   return (
     <header className={warned ? 'status status--warning' : 'status'} aria-label="对局状态">
-      <h1 className="status__title">Howl</h1>
+      <h1 className="status__title">
+        <img alt="" width="43" height="43" src="/observatory/howl.svg" />
+        Howl<sup aria-hidden="true">✦</sup>
+      </h1>
       {warned ? (
         <p className="status__warning" role="status">
           模型连续 3 次回复无效，系统用短句补位。
         </p>
       ) : null}
       <dl className="status__facts">
-        <div>
+        <div className="status__day">
           <dt>进程</dt>
           <dd>{dayLabel(day, phase)}</dd>
         </div>
-        <div>
+        <div className="status__phase">
           <dt>阶段</dt>
           <dd>{phaseLabel(phase)}</dd>
         </div>
-        <div>
+        <div className="status__alive">
           <dt>存活</dt>
           <dd>{aliveCount} 人</dd>
         </div>
-        <div>
+        <div className="status__turn">
           <dt>轮次</dt>
           <dd>
             {playback ??
@@ -86,7 +95,11 @@ export function StatusBar({
         </div>
         <div className="status__mode">
           <dt>模式</dt>
-          <dd key={aiModeText(aiMode, aiModel)} ref={focusWhenScrollable}>
+          <dd
+            key={aiModeText(aiMode, aiModel)}
+            ref={focusWhenScrollable}
+            data-long={(aiModel?.length ?? 0) > 60 ? '' : undefined}
+          >
             {aiModeText(aiMode, aiModel)}
           </dd>
         </div>
@@ -98,10 +111,13 @@ export function StatusBar({
             className={`button status__id-btn${idCardOpen === true ? ' button--selected' : ''}`}
             aria-expanded={idCardOpen === true}
             aria-controls="player-idcard-panel"
+            aria-label={`我的身份 · ${roleLabel ?? '身份'}${selfSeat === undefined ? '' : ` · ${selfSeat} 号 · 你`}${hasChecks ? ' · 查验结果' : ''}${skill ? ' · ' + skill : ''}`}
             onClick={(event) => onToggleIdCard(event.currentTarget)}
           >
-            {roleLabel === undefined ? '我的身份' : `我的身份 · ${roleLabel}`}
+            {selfSeat !== undefined ? <span>{selfSeat} 号 · 你</span> : null}
+            <span className="status__role">{roleLabel ?? '身份'}</span>
             {hasChecks ? ' · 查验结果' : ''}
+            {skill ? <span className="status__skill">{skill}</span> : null}
           </button>
         )}
         {remaining === null ? null : (
@@ -109,6 +125,31 @@ export function StatusBar({
             {countdownText(remaining)}
           </p>
         )}
+        {onMenu ? (
+          <button
+            type="button"
+            className="button app__menu-btn"
+            aria-label="菜单（ESC）"
+            title="菜单（ESC）"
+            onClick={(e) => {
+              e.currentTarget.focus({ preventScroll: true });
+              onMenu();
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              width="28"
+              height="24"
+              viewBox="0 0 28 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3.6"
+              strokeLinecap="round"
+            >
+              <path d="M3 4H25M3 12H25M3 20H25" />
+            </svg>
+          </button>
+        ) : null}
       </div>
     </header>
   );
@@ -144,7 +185,8 @@ export function sheriffText(
 function focusWhenScrollable(node: HTMLElement | null) {
   if (!node) return;
   const update = () => {
-    if (node.scrollWidth > node.clientWidth) node.tabIndex = 0;
+    if (node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight)
+      node.tabIndex = 0;
     else node.removeAttribute('tabindex');
   };
   update();
