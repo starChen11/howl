@@ -5,7 +5,7 @@ import type { GameEventMap } from '@shared/events';
 import type { Decider } from '@server/ai/agent';
 import { DEFAULT_PHASE_TIMERS } from '@server/config/phase-timers';
 import { API_KEY_ENV } from '@server/llm/config';
-import { resetUsage } from '@server/llm/usage';
+import { callsOf, resetUsage } from '@server/llm/usage';
 import { runGame } from '@server/orchestrator';
 import { modelAgent, table } from '../orchestrator-decision-table';
 
@@ -21,6 +21,23 @@ afterEach(() => {
 });
 
 type Deps = Awaited<ReturnType<typeof table>>['deps'];
+
+/** 模拟通道路由在 AI 等待回复期间直接提交玩家的发言或准备。 */
+async function submitPlayer(deps: Deps, text?: string) {
+  const game = await deps.registry.getGame(deps.gameId);
+  if (!game) throw new Error('对局丢失');
+  const ts = Date.now();
+  const result = await deps.registry.submit(
+    deps.session,
+    game,
+    text === undefined
+      ? { type: 'WOLF_READY', seat: 1, ts }
+      : { type: 'WOLF_CHAT', seat: 1, text, ts },
+    deps.registry.stateOf(game).seq,
+  );
+  if (!result.ok) throw new Error(result.code);
+  if (result.events.some((event) => event.type === 'REJECTED')) throw new Error('玩家操作被拒绝');
+}
 
 /** 只推进本夜狼聊。玩家发完指定消息后准备，三名狼都应顺利进入狼票。 */
 async function discuss(deps: Deps, decide: Decider, playerMessages: string[] = []) {
@@ -170,15 +187,7 @@ describe('C-455 · 开场前后实际读到的本夜消息', () => {
         async decide(input) {
           // 投影已经取出，但该席还没有交动作。若是 4 号，8 号开场就能看到这条消息。
           if (input.seat === waitingSeat && !sent) {
-            const game = await deps.registry.getGame(deps.gameId);
-            if (!game) throw new Error('对局丢失');
-            const result = await deps.registry.submit(
-              deps.session,
-              game,
-              { type: 'WOLF_CHAT', seat: 1, text, ts: start },
-              deps.registry.stateOf(game).seq,
-            );
-            if (!result.ok) throw new Error(result.code);
+            await submitPlayer(deps, text);
             sent = true;
           }
           return agent(input);
@@ -204,4 +213,130 @@ describe('C-455 · 开场前后实际读到的本夜消息', () => {
       expect(seen).toEqual(readers);
     },
   );
+});
+
+describe('C-456 · 收尾或重入时补读本夜玩家的改口', () => {
+  it('8 号最终决定尚未返回，玩家改刀并准备，两名队友都读到新消息后才结束讨论', async () => {
+    const { deps, start } = await table('NIGHT_WOLF_CHAT', 1);
+    const seen: { seat: number; seq: number }[] = [];
+    const stale = '八号仍按旧目标准备';
+    const agent = modelAgent(deps.gameId, ({ ctx, seq, instruction }) => {
+      const { seat } = ctx.self;
+      const changed = ctx.privateEvents.some(
+        (e) =>
+          e.type === 'WOLF_CHAT_POSTED' &&
+          (e.payload as GameEventMap['WOLF_CHAT_POSTED']).text === '改刀六',
+      );
+      if (changed) seen.push({ seat, seq });
+      if (instruction !== undefined)
+        return { action: 'ready', reason: seat === 8 && !changed ? stale : '确认当前讨论' };
+      return { action: 'chat', speech: '刀五', reason: '五号有威胁' };
+    });
+    let sent = false;
+    let reads = 0;
+    const { record } = await runGame({
+      ...deps,
+      phaseTimers: DEFAULT_PHASE_TIMERS,
+      wolfAiReady: 'model',
+      async decide(input) {
+        const work = agent(input);
+        if (input.seat === 8 && input.instruction !== undefined && !sent) {
+          vi.setSystemTime(start + 30_500);
+          await submitPlayer(deps, '改刀六');
+          vi.setSystemTime(start + 31_500);
+          await submitPlayer(deps);
+          sent = true;
+          vi.setSystemTime(start + 32_000);
+        }
+        return work;
+      },
+      input: {
+        async read() {
+          reads++;
+          if (reads === 1) {
+            vi.setSystemTime(start + 15_000);
+            return { kind: 'speak', text: '先刀五' };
+          }
+          if (reads === 2) vi.setSystemTime(start + 30_000);
+          if (reads > 4) throw new Error('玩家已经准备，讨论仍未结束');
+          return { kind: 'timeout', text: '' };
+        },
+        close() {},
+      },
+    });
+    expect(sent).toBe(true);
+    expect(deps.registry.stateOf(record).phase).toBe('NIGHT_WOLVES');
+    const { events } = record;
+    const chats = events.filter((e) => e.type === 'WOLF_CHAT_POSTED');
+    expect(chats).toMatchObject([
+      { payload: { seat: 4, text: '刀五' } },
+      { payload: { seat: 8, text: '刀五' } },
+      { ts: start + 15_000, payload: { seat: 1, text: '先刀五' } },
+      { ts: start + 30_500, payload: { seat: 1, text: '改刀六' } },
+    ]);
+    const changed = chats.at(-1);
+    const transition = events.find((e) => e.type === 'PHASE_CHANGED');
+    if (!changed || !transition) throw new Error('缺少改刀消息或转场');
+    expect(seen.map(({ seat }) => seat).sort()).toEqual([4, 8]);
+    for (const { seq } of seen) {
+      expect(seq).toBeGreaterThanOrEqual(changed.seq);
+      expect(seq).toBeLessThan(transition.seq);
+    }
+    const keys = callsOf(record.gameId).map(({ seq, seat }) => [seq, seat].join('/'));
+    expect(new Set(keys).size).toBe(keys.length);
+    const ready = events.filter((e) => e.type === 'WOLF_READY_MARKED');
+    expect(ready.map((e) => (e.payload as GameEventMap['WOLF_READY_MARKED']).seat).sort()).toEqual([
+      1, 4, 8,
+    ]);
+    expect(ready).toContainEqual(
+      expect.objectContaining({ ts: start + 31_500, payload: { seat: 1 } }),
+    );
+    expect(events.filter((e) => e.type === 'REJECTED' || e.type === 'DEGRADED')).toEqual([]);
+    const reasons = events
+      .filter((e) => e.type === 'AI_THOUGHT')
+      .map((e) => (e.payload as GameEventMap['AI_THOUGHT']).reason);
+    expect(reasons).not.toContain(stale);
+  });
+
+  it('恢复前两名队友都已开场，随后落盘的玩家消息仍触发各一次跟聊', async () => {
+    const { deps, start, play } = await table('NIGHT_WOLF_CHAT', 1);
+    for (const seat of [4, 8] as const)
+      await play({ type: 'WOLF_CHAT', seat, text: '刀五', ts: start });
+    await play({ type: 'WOLF_CHAT', seat: 1, text: '我想刀六', ts: start });
+    const readers: number[] = [];
+    const decide = modelAgent(deps.gameId, ({ ctx }) => {
+      if (
+        ctx.privateEvents.some(
+          (e) =>
+            e.type === 'WOLF_CHAT_POSTED' &&
+            (e.payload as GameEventMap['WOLF_CHAT_POSTED']).text === '我想刀六',
+        )
+      )
+        readers.push(ctx.self.seat);
+      return { action: 'chat', speech: '刀五', reason: '考虑过改刀后维持原判' };
+    });
+    const { record } = await runGame({
+      ...deps,
+      decide,
+      wolfAiReady: 'model',
+      wolfChatMs: 10_000,
+      input: {
+        async read() {
+          if (Date.now() >= start + 10_000) throw new Error('到期仍然等待');
+          vi.setSystemTime(start + 10_000);
+          return { kind: 'timeout', text: '' };
+        },
+        close() {},
+      },
+    });
+    expect(readers).toEqual([4, 8]);
+    expect(callsOf(record.gameId)).toHaveLength(2);
+    expect(record.events.filter((e) => e.type === 'WOLF_CHAT_POSTED')).toHaveLength(3);
+    expect(record.events.filter((e) => e.type === 'AI_THOUGHT')).toEqual([]);
+    expect(record.events.at(-1)).toMatchObject({
+      type: 'PHASE_CHANGED',
+      ts: start + 10_000,
+      payload: { to: 'NIGHT_WOLVES' },
+    });
+  });
 });

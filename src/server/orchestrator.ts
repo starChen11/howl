@@ -1575,6 +1575,15 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         event.type === 'WOLF_CHAT_POSTED' &&
         (event.payload as { seat: number }).seat === playerSeat,
     );
+  // 重入时按席恢复本夜的进度，末尾尚未回应的玩家发言仍要交给队友。
+  let lastChatSeq = nightStart;
+  for (const event of initial.events) {
+    if (event.seq <= nightStart || event.type !== 'WOLF_CHAT_POSTED') continue;
+    const { seat } = event.payload as { seat: number };
+    if (seat !== playerSeat) seenThrough[seat] = event.seq;
+  }
+  const pendingPlayerChat = () =>
+    playerIsWolf && aiReady === 'model' && (playerChats(record).at(-1)?.seq ?? 0) > lastChatSeq;
 
   // 只有「玩家是狼」时这个相位才有可操作的真人输入。和服务端计时用同一段门闸：
   // 玩家读到弹窗/听完语音前，狼聊的 100 秒不能先跑。
@@ -1587,6 +1596,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     chatGateKey === null || deps.turnGate === undefined
       ? startedAt
       : (deps.turnGate.startedAtFor(chatGateKey, now) ?? startedAt);
+  const remainingMs = (now = (deps.now ?? Date.now)()) => chatStart(now) + chatMs - now;
 
   const decideWithinChat = async (
     seat: number,
@@ -1596,9 +1606,11 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     record = (await registry.getGame(record.gameId)) ?? record;
     const current = registry.stateOf(record);
     if (!sameNight(current)) return { action: undefined };
+    const now = (deps.now ?? Date.now)();
+    const window = openDecisionWindow(deps, current.seq, chatStart(now) + chatMs);
+    // 未开始的决策没有超时故障。阶段到点由外层统一补准备。
+    if (window.startedAt >= window.deadlineAt) return { action: undefined };
     seenThrough[seat] = current.seq;
-    const end = chatStart((deps.now ?? Date.now)()) + chatMs;
-    const window = openDecisionWindow(deps, current.seq, end);
     const decision = await decideInWindow(deps, window, {
       seat,
       ctx: project({
@@ -1635,6 +1647,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (!sameNight(state)) return;
     // 路由先提交准备再唤醒输入。到期和唤醒都只补尚未准备的席位。
     if (action.type === 'WOLF_READY' && ready(state, seat)) return;
+    // 路由可在等待最终回复期间收到新消息。先把它交给队友，不能用旧回复结束讨论。
+    if (seat !== playerSeat && aiReadyUnlocked && pendingPlayerChat() && remainingMs() > 0) return;
     if (action.type === 'WOLF_CHAT' && seat !== playerSeat) {
       // 以引擎实际保留的本夜文本为准，开场、跟聊与收尾使用同一限制。
       const previous = messagesOf(state, seat);
@@ -1683,7 +1697,6 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   };
 
   // 开场时也可能收到玩家消息。只跳过开场的 AI 原话，按实际投影判断各席还需看哪些消息。
-  let lastChatSeq = initialState.seq;
   for (const seat of aiWolves) await chatFromAi(seat);
   const openingEnd = record.events.at(-1)?.seq ?? lastChatSeq;
 
@@ -1705,9 +1718,15 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   const finishDiscussion = async (instruction: string): Promise<void> => {
     for (const seat of aiWolves) {
       const current = registry.stateOf(record);
-      if (!sameNight(current)) break;
+      if (!sameNight(current) || pendingPlayerChat()) break;
       if (ready(current, seat)) continue;
       const decision = await decideWithinChat(seat, instruction);
+      record = (await registry.getGame(record.gameId)) ?? record;
+      if (!sameNight(registry.stateOf(record))) break;
+      if (pendingPlayerChat() && remainingMs() > 0) {
+        if (decision === undefined || decision.degraded) await markDegraded(seat);
+        break;
+      }
       if (decision === undefined) {
         await markDegraded(seat);
         await markReady(seat);
@@ -1755,13 +1774,13 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       if (!sameNight(registry.stateOf(record))) break;
 
       const now = (deps.now ?? Date.now)();
-      const elapsed = Math.max(0, now - chatStart(now));
-      if (elapsed >= chatMs) {
+      const remaining = remainingMs(now);
+      if (remaining <= 0) {
         for (const wolf of wolves) await markReady(wolf.seat);
         break;
       }
       if (!playerIsWolf) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(100, remaining)));
         continue;
       }
 
@@ -1769,6 +1788,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       // - 玩家主动准备，或
       // - 玩家已经发过言且安静了 15 秒
       // 才让 AI 做最后一次“补充/ready”表决。玩家没说话时不要抢先准备。
+      if (pendingPlayerChat()) continue;
       const playerReady = playerSeat !== undefined && ready(registry.stateOf(record), playerSeat);
       const lastPlayerChatAt = playerChats(record).at(-1)?.ts;
       const playerQuiet = lastPlayerChatAt !== undefined && now - lastPlayerChatAt >= 15_000;
@@ -1779,13 +1799,20 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         );
         record = (await registry.getGame(record.gameId)) ?? record;
         if (!sameNight(registry.stateOf(record))) break;
+        if (pendingPlayerChat()) {
+          aiReadyUnlocked = false;
+          continue;
+        }
       }
 
+      // 最终请求可能用完全部余量，不能再等一轮固定的输入轮询。
+      const waitMs = Math.min(200, remainingMs());
+      if (waitMs <= 0) continue;
       const chatsBefore = playerChats(record).length;
 
       const input = await deps.input.read({
         seat: playerSeat as never,
-        timeoutMs: 200,
+        timeoutMs: waitMs,
         kind: 'action',
       });
 

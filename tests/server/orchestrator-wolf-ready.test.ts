@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Action } from '@shared/actions';
+import { createLlmAgent } from '@server/ai/agent';
 import { buildApp } from '@server/app';
+import { HttpInputChannel } from '@server/channels/http';
 import { ChannelRegistry } from '@server/channels/session';
 import { turnKey } from '@server/channels/turn';
 import { DEFAULT_PHASE_TIMERS } from '@server/config/phase-timers';
+import { decide } from '@server/llm/client';
 import { API_KEY_ENV } from '@server/llm/config';
-import { resetUsage } from '@server/llm/usage';
+import { callsOf, resetUsage } from '@server/llm/usage';
 import { runGame } from '@server/orchestrator';
 import { GameRegistry, type GameRecord } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
@@ -207,3 +210,148 @@ it.each([false, true])(
     expectWolfVote(await latest(), [1, 8], ts + 45_000, secondNight.seq);
   },
 );
+
+describe('C-457 · 狼聊到点立即转狼票，只记录实际在途的故障', () => {
+  const phaseTimers = { ...DEFAULT_PHASE_TIMERS, wolfChatMs: 20_000 };
+  it.each([
+    { player: 1, spokeAt: 1_000, stalled: 8, stallAt: 16_000 },
+    { player: 1, spokeAt: 19_999, stalled: 4, stallAt: 19_999 },
+    { player: 8, spokeAt: 19_999, stalled: 1, stallAt: 19_999 },
+  ] as const)(
+    '$player 号在 $spokeAt 毫秒发言，$stalled 号的请求一直挂起',
+    async ({ player, spokeAt, stalled, stallAt }) => {
+      vi.stubEnv('HOWL_WOLF_CHAT_MS', '20000');
+      vi.stubEnv('LLM_TIMEOUT_MS', '30000');
+      const { deps, store, latest } = await wolfTable(player);
+      const { gameId, session, registry } = deps;
+      const start = Date.now();
+      const end = start + phaseTimers.wolfChatMs;
+      const sent: { seat: number; at: number; final: boolean }[] = [];
+      const aborted: number[] = [];
+      const agent = createLlmAgent({
+        gameId,
+        mode: 'slaughter-side',
+        decideFn: (config, request) =>
+          decide(
+            {
+              ...config,
+              async fetchImpl(_url, init) {
+                const seat = request.ctx.self.seat;
+                const final = request.instruction !== undefined;
+                const at = Date.now() - start;
+                sent.push({ seat, at, final });
+                if (seat === stalled && at >= stallAt) {
+                  return new Promise<Response>((_resolve, reject) => {
+                    init?.signal?.addEventListener(
+                      'abort',
+                      () => {
+                        aborted.push(Date.now());
+                        reject(init.signal?.reason);
+                      },
+                      { once: true },
+                    );
+                  });
+                }
+                const content = JSON.stringify(
+                  final
+                    ? { action: 'ready', reason: `${seat} 号同意` }
+                    : {
+                        action: 'chat',
+                        speech: `${seat} 号建议刀五，消息 ${request.seq}`,
+                        reason: `${seat} 号讨论`,
+                      },
+                );
+                return Response.json({ choices: [{ message: { content } }] });
+              },
+            },
+            request,
+          ),
+      });
+      const bus = new StreamBus();
+      const channels = new ChannelRegistry(bus);
+      const app = buildApp({ store, bus, channels, logger: false });
+      const { input, output } = channels.forGame(gameId);
+      const turnGate = channels.turnFor(gameId);
+      turnGate.report(turnKey('NIGHT_WOLF_CHAT', 1, player), 'ready');
+      const read = vi.spyOn(input, 'read');
+      try {
+        const running = runGame({ ...deps, input, output, turnGate, decide: agent, phaseTimers });
+        await vi.advanceTimersByTimeAsync(spokeAt);
+        const expectedVersion = registry.stateOf(await latest()).seq;
+        const reply = await app.inject({
+          method: 'POST',
+          url: `/api/games/${gameId}/actions`,
+          headers: { cookie: `session=${session.id}` },
+          payload: {
+            expectedVersion,
+            action: { type: 'WOLF_CHAT', ts: Date.now(), seat: player, text: '刀五' },
+          },
+        });
+        expect(reply.statusCode).toBe(200);
+        await vi.advanceTimersByTimeAsync(19_999 - spokeAt);
+        const final = spokeAt === 1_000;
+        expect(sent.filter((s) => s.at >= stallAt)).toEqual(
+          final
+            ? [
+                { seat: 4, at: stallAt, final },
+                { seat: 8, at: stallAt, final },
+              ]
+            : [{ seat: stalled, at: stallAt, final }],
+        );
+        expect(aborted).toEqual([]);
+        const reads = read.mock.calls.length;
+        const requests = sent.length;
+        await vi.advanceTimersByTimeAsync(1);
+        const atDeadline = await latest();
+        // 再走完原来的一次完整轮询，确认没有迟到的读写或请求。
+        await vi.advanceTimersByTimeAsync(200);
+        const { record } = await running;
+        expect(sent).toHaveLength(requests);
+        expect(aborted).toEqual([end]);
+        expect(callsOf(gameId).filter((c) => !c.ok)).toMatchObject([
+          { seat: stalled, failure: 'TIMEOUT', latencyMs: 20_000 - stallAt },
+        ]);
+        expect(record.events.filter((e) => e.type === 'DEGRADED')).toMatchObject([
+          { ts: end, visibleTo: 'wolves', payload: { seat: stalled, phase: 'NIGHT_WOLF_CHAT' } },
+        ]);
+        expect(read).toHaveBeenCalledTimes(reads);
+        expect(registry.stateOf(atDeadline).phase).toBe('NIGHT_WOLVES');
+        expect(record.events).toEqual(atDeadline.events);
+        const ready = record.events.filter((e) => e.type === 'WOLF_READY_MARKED');
+        expect(ready.filter((e) => e.ts < end)).toMatchObject(
+          final ? [{ ts: start + 16_000, payload: { seat: 4 } }] : [],
+        );
+        expect(ready.filter((e) => e.ts === end)).toHaveLength(final ? 2 : 3);
+        expect(record.events.filter((e) => e.type === 'PHASE_CHANGED')).toMatchObject([
+          { ts: end, payload: { from: 'NIGHT_WOLF_CHAT', to: 'NIGHT_WOLVES' } },
+        ]);
+        expect(record.events.some((e) => e.type === 'REJECTED')).toBe(false);
+        expect(
+          record.applied
+            .filter((a) => a.type === 'WOLF_READY')
+            .map((a) => a.seat)
+            .sort(),
+        ).toEqual(wolves);
+        expect(record.events.filter((e) => e.type === 'AI_THOUGHT' && e.ts >= end)).toEqual([]);
+      } finally {
+        input.close();
+        await app.close();
+      }
+    },
+  );
+
+  it('恢复时只剩 37 毫秒，输入等待不得超过余量', async () => {
+    const { deps } = await wolfTable(1);
+    const end = Date.now() + phaseTimers.wolfChatMs;
+    vi.setSystemTime(end - 37);
+    const input = new HttpInputChannel();
+    const read = vi.spyOn(input, 'read');
+    const running = runGame({ ...deps, input, phaseTimers });
+    await vi.advanceTimersByTimeAsync(200);
+    const { record } = await running;
+    expect(read.mock.calls.map(([prompt]) => prompt.timeoutMs)).toEqual([37]);
+    expect(deps.registry.stateOf(record).phase).toBe('NIGHT_WOLVES');
+    expect(record.events.filter((e) => e.type === 'PHASE_CHANGED')).toMatchObject([{ ts: end }]);
+    expect(record.events.filter((e) => e.type === 'REJECTED' || e.type === 'DEGRADED')).toEqual([]);
+  });
+});

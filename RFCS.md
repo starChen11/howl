@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.386 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
+> 版本 v2.388 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -44,7 +44,7 @@
 | [RFC-003](RFCs/RFC-003-roles-night-phase-and-strict-rules.md) | 板子分配、夜晚阶段与严格规则 | F1, F3, F8 | Medium | Reviewed |
 | [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Reviewed |
 | [RFC-005](RFCs/RFC-005-wolf-self-expose-and-night-chat.md) | 狼人自曝与夜间私聊 | F9, F10 | Medium | Reviewed |
-| [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Implemented |
+| [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | In progress |
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
@@ -2654,10 +2654,26 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-454 | 新增阻塞。玩家仅提交一次准备，服务端唤醒后又写本人可见的 ALREADY_READY。到期也可能重复提交已准备的 AI。依 API-3、NFR-9、RUL-14、RFC-005 AC-7 和 RFC-018 AC-3 只代未准备者补位，保留真正重复请求的引擎拒绝 |
 | C-455 | 新增阻塞。最后一名 AI 开场请求期间入库的玩家发言可能直至超时都未进入队友投影，上一夜玩家发言又会让次夜提前征询最终意见。按 D38、RFC-018 §2.2 与 AC-8、RFC-019 §2 对齐本夜起点、消息游标与实际已读投影，保留原截止时间 |
 
+### 8.207 RFC-006 Round 9 独立复核（2026-12-23）
+
+待审 `70397b3`，上轮 `0dfa760`。[第九轮报告](reviews/REVIEW-RFC-006.md#round-9----2026-12-23) 核实独立全量、23 条验收、九处回退及狼聊相邻操作。原三项关闭，新增四项阻塞。006 置 `Changes requested`，其余状态不变。
+
+| 编号 | 依据与处理 |
+|---|---|
+| C-453 | 关闭。最终意见和重新进入讨论共用本夜已采纳记录，过滤上一句同文、500 字截断后同文及第四条，保留实际采纳理由 |
+| C-454 | 关闭。1、8 号在挂起的真实通道各一次准备及到期补位均无多余拒绝，保留引擎真实重复拒绝 |
+| C-455 | 关闭原复现。两名队友开场中收到的玩家消息按实际已读投影跟进，上一夜发言不再触发本夜提前准备 |
+| C-456 | 阻塞。最终回答期间玩家改口并准备，队友可直接以旧投影结束讨论。服务端重入也会跳过已有开场之后未读的玩家消息。按 CR-012 Q-012-3、018 AC-8 和 019 §2.4，在原截止和额度内核对已读版本，再提交会结束讨论的准备 |
+| C-457 | 阻塞。最终回答到期后又发起 200ms 的新输入等待。按 FR-48、D53、RUL-22 和 018 AC-3，在异步操作后核查剩余时间，到点只补尚未准备的席位。未发出请求的到期记录与实际超时分开核实 |
+| C-458 | 阻塞。模型在默认和自定义狼聊、狼票时长下都收到旧 50/10 秒，测试还要求旧数字。依 D50、RUL-17 取代 D47 旧时长，依已接受的 Q-012-3 提供本局实际剩余时间 |
+| C-459 | 阻塞。三名 AI 狼均选 ready 时，无故障、无讨论就提交三张狼票。依据 FR-31、F10 第 2 条，模型需在投票前实际交换信息。保留 RUL-14 的全员准备转场、006 AC-6 的同轮去重及故障补位，勿用自动动作虚构模型发言 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.388 | RFC-006 修正狼聊收尾漏读与到期等待（C-456、C-457），C-458、C-459 待扩展计划批准，置 `In progress`。见 RFC-006 §8.16。 |
+| 2026-12-23 | v2.387 | RFC-006 第九轮复核关闭 C-453 至 C-455。新增 C-456 至 C-459，置 `Changes requested`，见 §8.207。 |
 | 2026-12-23 | v2.386 | RFC-006 修正狼聊同文、限额、重复准备、开场跟聊与跨夜触发（C-453 至 C-455），置 `Implemented`，待独立复核。 |
 | 2026-12-23 | v2.385 | RFC-006 第八轮复核关闭 C-448 至 C-452，新增模型狼聊阻塞 C-453 至 C-455，置 `Changes requested`，见 §8.206。 |
 | 2026-12-23 | v2.384 | RFC-006 修正转场起点、拒绝后补位、合法理由记录和生产模式，补强默认值与反馈断言（C-448 至 C-452），置 `Implemented`，待独立复核。 |
