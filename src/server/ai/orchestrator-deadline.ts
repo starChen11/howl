@@ -3,6 +3,7 @@ import { HARD_TIMEOUT_MS } from '../llm/degrade';
 import type { AgentDecision, OrchestratorDeps } from '../orchestrator';
 import { phaseTimer } from '../project/timer';
 import { SESSION_TTL_MS, type GameRecord } from '../store/game-registry';
+import type { DecisionDelivery } from './decision-delivery';
 import type { DecisionWindow } from './decision-window';
 
 /** 和倒计时共用起点（包括每位发言人的过麦时刻），结算用毫秒，不取整到秒。 */
@@ -68,6 +69,7 @@ export async function decideInWindow(
     timer = setTimeout(() => resolve(expire()), remaining);
   });
   try {
+    let delivery: DecisionDelivery | undefined;
     const work = deps.decide({
       ...input,
       decisionWindow,
@@ -75,27 +77,44 @@ export async function decideInWindow(
       ...(record === undefined
         ? {}
         : {
-            delivery: () =>
-              deps.registry
+            delivery: () => {
+              delivery = deps.registry
                 .pendingBatch(
                   record.gameId,
                   record.events.at(-1)?.seq ?? 0,
                   input.phase,
                   input.ctx.day,
                 )
-                .forSeat(input.seat, decisionWindow),
+                .forSeat(input.seat, decisionWindow);
+              return delivery;
+            },
           }),
       ...(input.onSpeechDelta === undefined
         ? {}
         : {
             onSpeechDelta(text: string) {
-              if (!signal.aborted && now() < decisionWindow.deadlineAt) input.onSpeechDelta?.(text);
+              const deltaCutoff = Math.min(
+                decisionWindow.deadlineAt,
+                delivery?.deadlineAt() ?? Number.POSITIVE_INFINITY,
+              );
+              if (!signal.aborted && now() < deltaCutoff) input.onSpeechDelta?.(text);
             },
           }),
     });
     const result = await Promise.race([work, timeout]);
+    const cutoff = Math.min(
+      decisionWindow.deadlineAt,
+      result.deadlineAt ?? Number.POSITIVE_INFINITY,
+      delivery?.deadlineAt() ?? Number.POSITIVE_INFINITY,
+    );
     // 同步解析等工作可能阻塞定时器。即使回包先跑到微任务队列，也按绝对截止点判定。
-    return now() >= decisionWindow.deadlineAt ? expire() : result;
+    if (now() >= cutoff) return expire();
+    return result.action !== undefined &&
+      !result.degraded &&
+      !result.timedOut &&
+      Number.isFinite(cutoff)
+      ? { ...result, deadlineAt: cutoff }
+      : result;
   } catch (error) {
     if (signal.aborted || now() >= decisionWindow.deadlineAt) return expire();
     throw error;

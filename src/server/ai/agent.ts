@@ -349,7 +349,7 @@ export function createLlmAgent(input: {
             action: translated.action,
             reason: outcome.decision.reason,
           });
-          return { action: translated.action, thought };
+          return { action: translated.action, thought, deadlineAt: turn.deadlineAt };
         }
         lastFeedback = translated.reject;
       } catch (error) {

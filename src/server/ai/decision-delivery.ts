@@ -51,7 +51,7 @@ export class DecisionDelivery {
     }
   }
 
-  private deadlineAt() {
+  deadlineAt() {
     return this.selections.deadlineFor(this.seat) ?? this.window.deadlineAt;
   }
 

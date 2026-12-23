@@ -51,6 +51,8 @@ export interface AgentDecision {
   degraded?: boolean;
   /** 仅用于编排层：本轮的决策等待已到截止点，action 是随后的合法默认值。 */
   timedOut?: boolean;
+  /** 本次模型选择有效的绝对截止点（取模型预算与阶段截止的更早者）。 */
+  deadlineAt?: number;
 }
 
 export interface OrchestratorDeps {
@@ -579,6 +581,8 @@ function submittedInBatch(state: GameState, seat: number): boolean {
 interface PrefetchedDecision {
   decision: AgentDecision;
   window: DecisionWindow;
+  /** 同批其他席位超时拖住 Promise.all 时，保留已按时答复的快席（C-448 / §8.20）。 */
+  preservedAt?: number;
 }
 
 async function prefetchVotes(
@@ -616,12 +620,65 @@ async function prefetchVotes(
       return [seat, { decision, window }] as const;
     }),
   );
-  return Object.fromEntries(pairs);
+  const siblingDelayed = pairs.some(
+    ([, entry]) => entry.decision.timedOut === true || entry.decision.degraded === true,
+  );
+  const settledAt = siblingDelayed ? (deps.now ?? Date.now)() : undefined;
+  return Object.fromEntries(
+    pairs.map(([seat, entry]): [number, PrefetchedDecision] => [
+      seat,
+      settledAt !== undefined &&
+      entry.decision.action !== undefined &&
+      !entry.decision.degraded &&
+      !entry.decision.timedOut
+        ? { ...entry, preservedAt: settledAt }
+        : entry,
+    ]),
+  );
 }
 
 // 并行决策可能先完成、后落盘。引擎用动作时间给转场计时，必须从实际交接时起算。
 function atCommit(deps: OrchestratorDeps, action: Action): Action {
   return { ...action, ts: (deps.now ?? Date.now)() };
+}
+
+function commitDeadline(window: DecisionWindow, decision: AgentDecision): number {
+  return Math.min(window.deadlineAt, decision.deadlineAt ?? Number.POSITIVE_INFINITY);
+}
+
+/** 核对动作本身的时间戳。真正落盘时刚好跨过阶段或模型截止，改用本阶段超时默认值。 */
+function resolveAiCommit(
+  deps: OrchestratorDeps,
+  action: Action,
+  decision: AgentDecision,
+  window: DecisionWindow | undefined,
+  fallback: () => Action | undefined,
+  preservedAt?: number,
+): { action: Action; decision: AgentDecision; expired: boolean } {
+  const committed = atCommit(deps, action);
+  if (
+    window === undefined ||
+    decision.degraded === true ||
+    decision.timedOut === true ||
+    committed.ts < commitDeadline(window, decision) ||
+    (preservedAt !== undefined && committed.ts <= preservedAt)
+  ) {
+    return { action: committed, decision, expired: false };
+  }
+  const fallbackAction = fallback();
+  if (fallbackAction === undefined) {
+    return {
+      action: committed,
+      decision: { action: undefined, degraded: true, timedOut: true },
+      expired: true,
+    };
+  }
+  const timedOutAction = { ...fallbackAction, ts: committed.ts };
+  return {
+    action: timedOutAction,
+    decision: { action: timedOutAction, degraded: true, timedOut: true },
+    expired: true,
+  };
 }
 
 /** 用包含拒绝原因的新投影征询一次。仍是第一次决策，不能用 REJECTED 的序号重新计时。 */
@@ -675,21 +732,33 @@ async function retryRejectedDecision(
   };
   let turn = await currentTurn();
   if (!turn) return undefined;
+  let expiredAt: number | undefined;
   if (retry.action !== undefined && !retry.timedOut && !retry.degraded) {
     const action = atCommit(deps, retry.action);
-    const result = await deps.registry.submit(deps.session, turn.current, action, turn.latest.seq);
-    if (!result.ok) return undefined;
-    if (!result.events.some((event) => event.type === 'REJECTED')) {
-      return { result, decision: { ...retry, action } };
+    if (action.ts < commitDeadline(window, retry)) {
+      const result = await deps.registry.submit(
+        deps.session,
+        turn.current,
+        action,
+        turn.latest.seq,
+      );
+      if (!result.ok) return undefined;
+      if (!result.events.some((event) => event.type === 'REJECTED')) {
+        return { result, decision: { ...retry, action } };
+      }
+      turn = await currentTurn();
+      if (!turn) return undefined;
+    } else {
+      expiredAt = action.ts;
+      retry = { action: undefined, degraded: true, timedOut: true };
     }
-    turn = await currentTurn();
-    if (!turn) return undefined;
   }
 
   // 第二次非法动作不再请求模型。沿用本相位超时动作，丢弃未被采用的理由。
   const fallback = speechFallback?.() ?? timeoutActionFor(turn.latest, seat);
   if (!fallback) throw new Error(`缺少合法默认动作：${state.phase}`);
-  const action = atCommit(deps, fallback);
+  const action =
+    expiredAt === undefined ? atCommit(deps, fallback) : { ...fallback, ts: expiredAt };
   const result = await deps.registry.submit(deps.session, turn.current, action, turn.latest.seq);
   if (!result.ok) return undefined;
   if (result.events.some((event) => event.type === 'REJECTED')) {
@@ -876,12 +945,17 @@ async function advanceGame(
             // 同时表态也要在原截止点结算。若先等玩家再处理失败席位，就会丢掉预取的时限。
             const action = cached.action ?? defaultActionFor(latestState, key);
             if (action === undefined) continue;
-            let result = await registry.submit(
-              session,
-              latest,
-              atCommit(deps, action),
-              latestState.seq,
+            const resolved = resolveAiCommit(
+              deps,
+              action,
+              cached.action === undefined ? { ...cached, degraded: true } : cached,
+              prefetched.window,
+              () => timeoutActionFor(latestState, key),
+              prefetched.preservedAt,
             );
+            if (resolved.expired && resolved.decision.action === undefined) continue;
+            if (resolved.expired) cached = resolved.decision;
+            let result = await registry.submit(session, latest, resolved.action, latestState.seq);
             if (!result.ok) continue;
             const refusal = result.events.find((event) => event.type === 'REJECTED');
             if (refusal !== undefined) {
@@ -1012,6 +1086,7 @@ async function advanceGame(
     let degraded = false;
     let timedOut = false;
     let decisionWindow: DecisionWindow | undefined;
+    let preservedAt: number | undefined;
     let action: AgentDecision;
     if (!isAi && playerPhase) {
       const playerResult = await playerAction(seat, state.phase, deps, ctxFor(seat), record.gameId);
@@ -1026,6 +1101,7 @@ async function advanceGame(
       try {
         const cached = voteBatch?.[seat];
         if (cached !== undefined) delete voteBatch?.[seat];
+        preservedAt = cached?.preservedAt;
         decisionWindow =
           cached?.window ??
           openDecisionWindow(deps, state.seq, phaseDeadlineAt(deps, record, state.phase));
@@ -1115,12 +1191,26 @@ async function advanceGame(
       continue;
     }
 
-    let result = await registry.submit(
-      session,
-      latest,
-      isAi ? atCommit(deps, action.action) : action.action,
-      latestState.seq,
-    );
+    let commitAction = action.action;
+    if (isAi) {
+      const resolved = resolveAiCommit(
+        deps,
+        action.action,
+        degraded ? { ...action, degraded: true } : action,
+        decisionWindow,
+        () => (speechPhase ? speechFallback() : timeoutActionFor(latestState, seat)),
+        preservedAt,
+      );
+      if (resolved.expired && resolved.decision.action === undefined) break;
+      commitAction = resolved.action;
+      if (resolved.expired) {
+        action = resolved.decision;
+        degraded = true;
+        timedOut = true;
+      }
+    }
+
+    let result = await registry.submit(session, latest, commitAction, latestState.seq);
     if (!result.ok) {
       // 版本冲突 = 别人（玩家路由请求或上一轮循环）刚提交过：重读即可，
       // 不能当成致命错误把整局停在这里。
