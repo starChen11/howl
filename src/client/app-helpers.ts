@@ -1,4 +1,4 @@
-import { isSpeechEvent } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
 
@@ -83,18 +83,28 @@ export function currentNightWolfEvents<T extends { type: string; payload: unknow
   return events.slice(start);
 }
 
-export function currentWolfVotes(
-  events: { type: string; payload: unknown }[],
-): { seat: number; target: number | 'abstain'; confirmed: boolean }[] {
-  const votes = new Map<number, { seat: number; target: number | 'abstain'; confirmed: boolean }>();
-  for (const event of currentNightWolfEvents(events)) {
+/** 狼队重投保留并列目标的意向。唱票后所有人都要重新确认（RFC-019）。 */
+export function currentWolfVotes(events: EventEnvelope[]) {
+  const votes = new Map<number, GameEventMap['WOLF_VOTE_CAST']>();
+  let boundary = 0;
+  let tied: GameEventMap['WOLF_VOTE_REVEALED']['tied'];
+  for (const event of events) {
+    if (event.type === 'WOLF_VOTE_REVEALED' || event.type === 'WOLF_KILL_CHOSEN') {
+      votes.clear();
+      boundary = event.seq;
+      tied = undefined;
+      if (event.type === 'WOLF_VOTE_REVEALED') {
+        const result = event.payload as GameEventMap['WOLF_VOTE_REVEALED'];
+        tied = result.tied;
+        for (const vote of result.votes) {
+          if (vote.target !== 'abstain' && tied?.includes(vote.target))
+            votes.set(vote.seat, { ...vote, confirmed: false });
+        }
+      }
+    }
     if (event.type === 'WOLF_VOTE_CAST') {
-      const payload = event.payload as {
-        seat: number;
-        target: number | 'abstain';
-        confirmed: boolean;
-      };
-      votes.set(payload.seat, payload);
+      const vote = event.payload as GameEventMap['WOLF_VOTE_CAST'];
+      votes.set(vote.seat, { ...vote, confirmed: vote.confirmed !== false });
     }
     if (event.type === 'WOLF_VOTE_CONFIRMED') {
       const payload = event.payload as { seat: number };
@@ -102,7 +112,7 @@ export function currentWolfVotes(
       if (existing !== undefined) votes.set(payload.seat, { ...existing, confirmed: true });
     }
   }
-  return [...votes.values()];
+  return { votes: [...votes.values()], boundary, tied };
 }
 
 export function buildEventTimes(safeView: ProjectedContext | null): Map<number, string> {

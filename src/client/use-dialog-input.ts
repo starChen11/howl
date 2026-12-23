@@ -22,7 +22,8 @@ export function useDialogInput() {
   useLayoutEffect(() => {
     const held = new Map<string, EventTarget | null>();
     let touchPoint: { x: number; y: number } | undefined;
-    let previous: { layer: string; touch: boolean; time: number; x: number; y: number } | undefined;
+    let previous:
+      { layer: string | undefined; touch: boolean; time: number; x: number; y: number } | undefined;
     const stop = (event: Event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -71,21 +72,30 @@ export function useDialogInput() {
       const time = event.timeStamp;
       const touch = touchPoint !== undefined;
       const { x, y } = touchPoint ?? { x: event.clientX, y: event.clientY };
-      if (previous && previous.layer !== layer && previous.touch === touch) {
-        // 鼠标按浏览器的双击设置。部分触屏每击均为 1，仅保护弹层切换后原位附近的连点。
+      // 投票和重查后可能立即重建同一张选票。此时没有弹层切换，也不能
+      // 让同一次双击的后半段落到重新出现的按钮上。
+      if (
+        previous &&
+        (previous.layer === undefined || previous.layer !== layer) &&
+        previous.touch === touch
+      ) {
+        // 鼠标按浏览器的双击设置。部分触屏每击均为 1，按原始触点保护原位附近的连点。
         const continued = touch
           ? time >= previous.time &&
             time - previous.time <= 350 &&
             Math.hypot(x - previous.x, y - previous.y) <= 18
           : event.detail > 1;
         if (continued) {
-          // 连点从最后一击续算，坐标仍以关闭弹层时为准。
+          // 连点从最后一击续算，坐标仍以第一次操作为准。
           if (event.type === 'click') previous.time = time;
           stop(event);
           return;
         }
       }
-      if (event.type === 'click') previous = layer ? { layer, touch, time, x, y } : undefined;
+      if (event.type === 'click') {
+        const ballot = event.target.closest('[data-ballot-actions] button:enabled');
+        previous = layer || ballot ? { layer, touch, time, x, y } : undefined;
+      }
     };
     const reset = () => {
       held.clear();

@@ -6,6 +6,7 @@ import { ROLE_LABELS, TERMS } from '@shared/terms';
 import type { SpeechInputEngine } from '../audio/speech-input';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import { useVoiceInput } from '../use-voice-input';
+import type { WolfTurn } from '../wolf-turn';
 import { CharacterAvatar } from './CharacterAvatar';
 import { TargetPicker } from './TargetPicker';
 import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
@@ -27,6 +28,8 @@ export function NightAction({
   selfSeat = 0,
   localTarget = null,
   onConfirmVote,
+  wolfStage = 'ready',
+  onRecheck,
   chatSeconds = 100,
   voteSeconds = 20,
   currentRemaining = null,
@@ -54,7 +57,9 @@ export function NightAction({
   selfConfirmed?: boolean;
   selfSeat?: number;
   localTarget?: number | null;
-  onConfirmVote?: () => void;
+  onConfirmVote?: (target: number) => void;
+  wolfStage?: WolfTurn['stage'];
+  onRecheck?: () => void;
   chatSeconds?: number;
   voteSeconds?: number;
   currentRemaining?: number | null;
@@ -79,6 +84,21 @@ export function NightAction({
     },
   });
   const abortChatVoice = chatVoice.abort;
+  const remaining =
+    currentRemaining ?? Math.max(0, (pending === 'chat' ? chatSeconds : voteSeconds) - elapsed);
+  const expired = remaining <= 0;
+  const locked = expired || wolfStage !== 'ready';
+  const progress =
+    expired || wolfStage === 'ready' ? null : (
+      <p role="status" className="night__hint">
+        {wolfStage === 'sending' ? '正在提交…' : '正在核对狼队进度…'}
+        {wolfStage === 'checking' ? (
+          <button type="button" className="button" onClick={onRecheck}>
+            重新核对
+          </button>
+        ) : null}
+      </p>
+    );
 
   useEffect(() => {
     setElapsed(0);
@@ -92,9 +112,11 @@ export function NightAction({
     if (pickedTarget !== null && !targets.includes(pickedTarget)) setPickedTarget(null);
   }, [pickedTarget, targets]);
 
+  useEffect(() => {
+    if (pending === 'chat' && expired) abortChatVoice();
+  }, [pending, expired, abortChatVoice]);
+
   if (pending === 'chat') {
-    const remaining =
-      currentRemaining === null ? Math.max(0, chatSeconds - elapsed) : currentRemaining;
     const readyElapsed =
       currentRemaining !== null
         ? Math.max(0, chatSeconds - currentRemaining)
@@ -106,6 +128,7 @@ export function NightAction({
     return (
       <section className="night" aria-label={`${ROLE_LABELS.wolf}队讨论`}>
         <p className="night__hint">狼队讨论：还剩 {remaining} 秒，超时自动进入投票。</p>
+        {progress}
         <p className="night__hint">
           已准备 {readySeats.length}/{wolfCount} 人{selfReady ? '（你已准备）' : ''}
         </p>
@@ -113,7 +136,7 @@ export function NightAction({
           <button
             type="button"
             className="button"
-            disabled={!canReady || selfReady}
+            disabled={locked || !canReady || selfReady}
             onClick={onReady}
           >
             {selfReady
@@ -127,7 +150,7 @@ export function NightAction({
           className="night__chat"
           onSubmit={(event) => {
             event.preventDefault();
-            if (charCount(chatDraft) > SPEECH_MAX_CHARS) return;
+            if (locked || charCount(chatDraft) > SPEECH_MAX_CHARS) return;
             chatVoice.abort();
             if (chatDraft.trim() !== '') onChat(chatDraft);
             setChatDraft('');
@@ -142,6 +165,7 @@ export function NightAction({
             className="night__input"
             placeholder="和队友商量今晚的计划…"
             autoComplete="off"
+            readOnly={expired}
             maxLength={SPEECH_MAX_CHARS + 50}
             value={chatDraft}
             onChange={(event) => setChatDraft(event.target.value)}
@@ -152,13 +176,14 @@ export function NightAction({
           <VoiceInputButton
             supported={chatVoice.supported}
             listening={chatVoice.listening}
+            disabled={expired}
             compact
             onToggle={chatVoice.toggle}
           />
           <button
             type="submit"
             className="button button--primary"
-            disabled={charCount(chatDraft) > SPEECH_MAX_CHARS}
+            disabled={locked || charCount(chatDraft) > SPEECH_MAX_CHARS}
           >
             说
           </button>
@@ -226,23 +251,22 @@ export function NightAction({
 
   if (pending === 'wolf-vote' || pending === 'wolf-runoff') {
     const isRunoff = pending === 'wolf-runoff';
-    const voteRemaining =
-      currentRemaining === null ? Math.max(0, voteSeconds - elapsed) : currentRemaining;
     const serverVote = wolfVotes.find((vote) => vote.seat === selfSeat);
-    const ownVote =
-      serverVote ??
-      (localTarget === null
-        ? undefined
-        : { seat: selfSeat, target: localTarget, confirmed: false });
+    const selection = serverVote?.target ?? localTarget;
+    const ownTarget =
+      selfConfirmed || (typeof selection === 'number' && targets.includes(selection))
+        ? selection
+        : null;
 
     return (
-      <section className="night" aria-label={`${ROLE_LABELS.wolf}队投票`}>
+      <section className="night" data-ballot-actions aria-label={`${ROLE_LABELS.wolf}队投票`}>
         <p className="night__hint">
           {isRunoff
             ? '平票了，只能投并列者（且不能弃权）。'
             : '狼队投票决定今晚行动目标；票型只有狼看得到。'}
-          {selfConfirmed ? '' : ` 还剩 ${voteRemaining} 秒。`}
+          {selfConfirmed ? '' : ` 还剩 ${remaining} 秒。`}
         </p>
+        {progress}
 
         {wolfVotes.length === 0 ? null : (
           <p className="night__hint" aria-live="polite">
@@ -268,17 +292,15 @@ export function NightAction({
         {selfConfirmed ? (
           <p className="night__hint">
             你已确认
-            {ownVote?.target === 'abstain' ? '弃权' : `投 ${ownVote?.target ?? '?'} 号`}
+            {ownTarget === 'abstain' ? '弃权' : `投 ${ownTarget ?? '?'} 号`}
             ，不能再改。
           </p>
         ) : (
           <>
-            <p className="night__hint">
-              {ownVote === undefined
+            <p className="night__hint" id="wolf-selection">
+              {ownTarget === null
                 ? '先选一个目标；确认前可以改。'
-                : ownVote.target === 'abstain'
-                  ? '当前选择：弃权（未确认）'
-                  : `当前选择：${ownVote.target} 号（未确认）`}
+                : `当前选择：${ownTarget} 号（未确认）`}
             </p>
             <div className="night__buttons">
               {targets.map((seat) => {
@@ -287,10 +309,11 @@ export function NightAction({
                   <button
                     key={seat}
                     type="button"
-                    className={`button target-card${ownVote?.target === seat ? ' button--selected target-card--selected' : ''}`}
-                    aria-pressed={ownVote?.target === seat}
+                    className={`button target-card${ownTarget === seat ? ' button--selected target-card--selected' : ''}`}
+                    aria-pressed={ownTarget === seat}
                     aria-label={`选 ${seat} 号`}
                     data-char={character.id}
+                    disabled={locked}
                     onClick={() => onTarget(seat)}
                   >
                     <CharacterAvatar seat={seat} character={character} size="xs" />
@@ -303,10 +326,14 @@ export function NightAction({
               })}
             </div>
             <button
+              key={ownTarget}
               type="button"
               className="button button--primary"
-              disabled={ownVote === undefined}
-              onClick={() => onConfirmVote?.()}
+              aria-describedby="wolf-selection"
+              disabled={locked || !serverVote || typeof ownTarget !== 'number'}
+              onClick={() => {
+                if (typeof ownTarget === 'number') onConfirmVote?.(ownTarget);
+              }}
             >
               确认
             </button>

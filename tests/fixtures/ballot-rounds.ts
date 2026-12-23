@@ -77,6 +77,23 @@ export function ballotRounds(sheriff: boolean, voteLast = false) {
   if (voteLast) otherVotes();
   const initial = snapshot();
   const other = snapshot(sheriff ? 6 : 4);
+  // 从同一份首投前状态尝试客户端实际发出的票，包含误发弃权的路径。
+  const beforeVote = state;
+  const priorEvents = [...events];
+  function cast(target: SeatId | 'abstain'): GameViewResponse {
+    const result = step(beforeVote, { type, seat: 1, target, ts: beforeVote.seq + 1 });
+    if (result.events.some((event) => event.type === 'REJECTED')) throw new Error('首投被拒绝');
+    return {
+      ...initial,
+      version: result.state.seq,
+      view: project({
+        state: result.state,
+        events: [...priorEvents, ...result.events],
+        observer: 1,
+        pending: null,
+      }),
+    };
+  }
   submit({ type, seat: 1, target: voteLast ? 8 : 5, ts: ts++ });
   const receipt = snapshot();
   const neighbor = snapshot(3);
@@ -88,6 +105,7 @@ export function ballotRounds(sheriff: boolean, voteLast = false) {
   const confirmed = snapshot();
   return {
     gameId: state.gameId,
+    cast,
     startSpeech,
     initial,
     other,

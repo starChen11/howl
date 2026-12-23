@@ -161,12 +161,17 @@ export class TableReads {
     return ballot;
   }
 
+  /** 写请求结束后，只用此后发起、不低于已知版本的读来核对。 */
+  afterWrite(version?: number) {
+    this.cutoff = this.issued;
+    if (version !== undefined && Number.isSafeInteger(version))
+      this.floor = Math.max(this.floor, version);
+  }
+
   finish(sent: Ballot, result: SubmitResult) {
     if (this.released || this.pending !== sent) return false;
     this.pending = null;
-    this.cutoff = this.issued;
-    if (result.version !== undefined && Number.isSafeInteger(result.version))
-      this.floor = Math.max(this.floor, result.version);
+    this.afterWrite(result.version);
     const receipt = result.ok ? result.receipt : undefined;
     this.ballot = { ...sent, stage: receipt ? 'received' : 'checking', receipt };
     return true;

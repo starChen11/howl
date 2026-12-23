@@ -62,6 +62,7 @@ function GameTable({ gameId, client }: GameProps) {
   const {
     api,
     ballot,
+    wolfTurn,
     released,
     refresh,
     view,
@@ -82,7 +83,6 @@ function GameTable({ gameId, client }: GameProps) {
     retrySettlement,
   } = useGameSession(gameId, client);
 
-  const [wolfTarget, setWolfTarget] = useState<number | null>(null);
   const [truth, setTruth] = useState(initialTruthState);
   const [truthData, setTruthData] = useState<TruthView | null>(null);
   const [jump, setJump] = useState<{ seq: number } | null>(null);
@@ -135,7 +135,15 @@ function GameTable({ gameId, client }: GameProps) {
     }
   }, [deciding, truth.enabled]);
 
-  useTurnStatus({ api, gameId, deciding, turnBlocked, version: view?.version, setRemaining });
+  useTurnStatus({
+    api,
+    gameId,
+    deciding,
+    turnBlocked,
+    version: view?.version,
+    wolfRound: wolfTurn?.key,
+    setRemaining,
+  });
 
   const board = useMemo(() => (safeView === null ? null : buildBoard(safeView)), [safeView]);
   const panelEntries = useMemo(
@@ -334,8 +342,7 @@ function GameTable({ gameId, client }: GameProps) {
         turnBlocked={turnBlocked}
         truthEnabled={truth.enabled}
         onToggleTruth={() => void onToggleTruth()}
-        wolfTarget={wolfTarget}
-        onWolfTargetChange={setWolfTarget}
+        wolfTurn={wolfTurn}
         onDraft={syncDraft}
         onSubmitAction={submitWithSfx}
         onExpose={expose}

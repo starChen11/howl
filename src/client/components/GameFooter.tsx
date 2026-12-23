@@ -2,12 +2,8 @@ import type { ProjectedContext } from '@shared/project';
 
 import type { GameViewResponse } from '../api';
 import type { Ballot } from '../ballot';
-import {
-  canSelfExpose,
-  currentNightWolfEvents,
-  currentWolfVotes,
-  speechCopyFor,
-} from '../app-helpers';
+import { canSelfExpose, speechCopyFor } from '../app-helpers';
+import type { WolfTurn } from '../wolf-turn';
 import type { CharacterAssignment } from '../characters/roster';
 import {
   buildBoard,
@@ -43,8 +39,7 @@ export interface GameFooterProps {
   turnBlocked: boolean;
   truthEnabled: boolean;
   onToggleTruth: () => void;
-  wolfTarget: number | null;
-  onWolfTargetChange: (target: number | null) => void;
+  wolfTurn: WolfTurn | null;
   onDraft: (text: string) => void;
   onSubmitAction: (action: Record<string, unknown>) => Promise<void>;
   onExpose: () => Promise<void>;
@@ -70,8 +65,7 @@ export function GameFooter({
   turnBlocked,
   truthEnabled,
   onToggleTruth,
-  wolfTarget,
-  onWolfTargetChange,
+  wolfTurn,
   onDraft,
   onSubmitAction,
   onExpose,
@@ -88,17 +82,14 @@ export function GameFooter({
   const lastWords = lastWordsViewOf(display);
   const lastWordsMine = lastWords !== null && lastWords.current === selfSeat;
   const speechCopy = speechCopyFor(ctx.phase);
-  const nightWolfEvents = currentNightWolfEvents(ctx.privateEvents);
-  const wolfVotes = currentWolfVotes(ctx.privateEvents);
 
   const showSpectator = !(display.self.alive || ctx.pending !== null || badgeTransferMine);
   const showSpeech = (display.self.alive && myTurn) || lastWordsMine;
   const showNight =
-    ctx.pending === 'chat' ||
+    wolfTurn !== null ||
     ctx.pending === 'kill' ||
     ctx.pending === 'check' ||
-    ctx.pending === 'witch' ||
-    ctx.wolfVoteOpen === true;
+    ctx.pending === 'witch';
   const showVote =
     ballot !== null &&
     ballot.stage !== 'inactive' &&
@@ -197,40 +188,25 @@ export function GameFooter({
       ) : null}
       {showNight ? (
         <NightAction
-          pending={
-            ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff'
-              ? ctx.pending
-              : ctx.wolfVoteOpen === true
-                ? 'wolf-vote'
-                : (ctx.pending as 'chat' | 'kill' | 'check' | 'witch')
-          }
+          key={wolfTurn?.key}
+          pending={wolfTurn?.pending ?? (ctx.pending as 'kill' | 'check' | 'witch')}
           characters={characters}
-          hasVoted={wolfVotes.some((vote) => vote.seat === selfSeat)}
+          wolfStage={wolfTurn?.stage ?? 'ready'}
+          onRecheck={onRecheck}
           chatSeconds={view.timer?.totalSeconds ?? 100}
           voteSeconds={view.timer?.totalSeconds ?? 20}
           currentRemaining={remaining}
           timerStartedAt={view.timer?.startedAt ?? null}
           readyAfterSeconds={view.ai?.mode === 'scripted' ? 5 : 30}
-          readySeats={nightWolfEvents
-            .filter((event) => event.type === 'WOLF_READY_MARKED')
-            .map((event) => (event.payload as { seat: number }).seat)}
+          readySeats={wolfTurn?.readySeats ?? []}
           wolfCount={
             ctx.knowledge.teammates.filter((teammate) => ctx.aliveSeats.includes(teammate)).length +
             1
           }
-          selfReady={nightWolfEvents.some(
-            (event) =>
-              event.type === 'WOLF_READY_MARKED' &&
-              (event.payload as { seat: number }).seat === selfSeat,
-          )}
+          selfReady={wolfTurn?.selfReady ?? false}
           onReady={() => void onSubmitAction({ type: 'WOLF_READY' })}
-          waiting={
-            ctx.wolfVoteOpen === true &&
-            ctx.pending !== 'wolf-vote' &&
-            ctx.pending !== 'wolf-runoff'
-          }
           targets={
-            ctx.wolfCandidates ??
+            wolfTurn?.targets ??
             ctx.legalTargets
               .filter(
                 (target) =>
@@ -240,22 +216,17 @@ export function GameFooter({
               )
               .map((target) => Number(target))
           }
-          wolfVotes={wolfVotes}
+          wolfVotes={wolfTurn?.votes ?? []}
           selfSeat={selfSeat}
-          localTarget={wolfTarget}
-          selfConfirmed={wolfVotes.some((vote) => vote.seat === selfSeat && vote.confirmed)}
-          onConfirmVote={() => {
-            const target = wolfTarget ?? wolfVotes.find((vote) => vote.seat === selfSeat)?.target;
-            if (typeof target !== 'number') return;
-            onWolfTargetChange(null);
-            void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: true });
-          }}
+          selfConfirmed={wolfTurn?.own?.confirmed ?? false}
+          onConfirmVote={(target) =>
+            void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: true })
+          }
           potions={ctx.knowledge.potions}
           killTarget={ctx.knowledge.knownKillTarget}
           onChat={(text) => void onSubmitAction({ type: 'WOLF_CHAT', text })}
           onTarget={(target) => {
-            if (ctx.wolfVoteOpen === true) {
-              onWolfTargetChange(target);
+            if (wolfTurn !== null) {
               void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: false });
               return;
             }

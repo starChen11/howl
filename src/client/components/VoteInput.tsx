@@ -58,7 +58,7 @@ export function VoteInput({
   };
 
   return (
-    <section className="vote" aria-label={title}>
+    <section className="vote" data-ballot-actions aria-label={title}>
       <h2>{title}</h2>
       {hint === undefined ? null : <p className="vote__hint">{hint}</p>}
       <TargetPicker
@@ -151,7 +151,7 @@ export function BallotPanel({
   }
   if (ballot.stage === 'checking')
     return (
-      <section className="vote" aria-label="核对选票">
+      <section className="vote" data-ballot-actions aria-label="核对选票">
         <p role="status">正在核对是否收到你的票，暂时不能改投。</p>
         <button type="button" className="button" onClick={() => void recheck()}>
           重新核对

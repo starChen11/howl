@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.98 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.21 / `RFCS.md` v2.363 · 最后更新 2026-12-23
+> 版本 v1.100 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 / `RFCS.md` v2.367 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -622,6 +622,8 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.100 | RFC-035 AC-6 增加服务端收到迟到动作时的截止判断和结算对照。 |
+| 2026-12-23 | v1.99 | RFC-035 补充弃权冲突后的连续操作、狼队暂选与归零前后的客户端验证。 |
 | 2026-12-23 | v1.98 | CR-031 统一 Chrome 自动验收，保留原有桌面、手机和语音场景。 |
 | 2026-12-23 | v1.97 | RFC-035 回填九项交接、票据、读取与连续操作的验证入口，区分狼队并行和白天放票。 |
 | 2026-12-23 | v1.96 | RFC-032 在狼聊播报和折叠记录时加入断线同步，验证身份、正文和焦点（AC-2、5、8）。 |
@@ -1110,14 +1112,16 @@ CR-030 把实际正文和可操作性纳入 AC-2、3。用文字范围逐行检�
 
 F69 · CR-030。沿用 `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 和 `tests/e2e/voice.spec.ts` 的替身与现有用例，下列交叉场景按测试主题拆分。Exists 列的补充路径相对 `tests/`，Chrome 用例从 `e2e/browsers.spec.ts` 进入。
 
+AC-6 服务端补验（C-425，Must）。先在 `tests/server/wolf-action-deadline.test.ts` 使用真实会话、HTTP 路由与可控时钟，停在尚未自动结算的原阶段。分别验证狼聊、准备、首投与平票重投的暂选、直接确认和确认已有意向。按本轮服务端正式起点计时，截止前 1 毫秒可操作，恰好归零及之后拒收，伪造动作时间无效。迟到时版本、事件和意向不变，不唤醒通道。保留版本冲突及席位校验、未开始和暂停时段、换轮计时与非整秒配置。对照 `tests/server/wolf-chat-room.test.ts` 和 `tests/server/wolf-vote-handoff.test.ts` 确认到时仍自动结算截止前已收到的意向。
+
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
 | 1 | `tests/client/app.test.tsx`、`tests/client/voice-stage.test.tsx` 注入 5 号及四条后续，投影轮到 1 号。比较状态栏、席位、读屏与台词序号。追加流式片段和重复终稿，不得重复计数、重复逐字出现或误标本人发言 | component | existing `client/voice-handoff.test.tsx` | Must |
 | 2 | `tests/e2e/voice.spec.ts` 按三种视口拦停普通、警长竞选、两种 PK 的本人前一句。在清队列前检查姓名、至少可读的正文、余数与三个控制键的裁切及命中。组合在场、已退水、死亡、已投与并列候选，越权、提前放票或弃权请求均失败 | e2e | existing `e2e/ballot-handoff.ts`、`e2e/action-keys.ts` | Must |
 | 3 | `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 控制结束回调、手动下一条、快进、静音、合成拒绝和浏览器出错。互换弹窗关闭顺序，检查队列换句无瞬时 ready，最后一次阻塞消失才交接。重开声音、刷新及迟到回调不重放旧句 | component | existing `client/voice-handoff.test.tsx`、`e2e/voice-tts.spec.ts`、`e2e/playback-keys.ts` | Must |
-| 4 | `tests/client/playtest-ui.test.tsx`、`tests/client/sheriff.test.tsx` 先选 2 改 8，再按住回车及重复点击。比对两类动作数组和本人票据。首轮弃权独立提交，重投、失效候选和点击穿透零误发 | component | existing `client/ballot-session.test.tsx`、`e2e/action-keys.ts` | Must |
-| 5 | `tests/client/api.test.ts`、`tests/client/app.test.tsx` 排列提交前轮询、提交后读、丢响应、两种 409、200 带拒绝、网络中断和 410。模拟首投切重投、换日和换局，核实旧响应不能解锁，查票无写入，明确未收才恢复，未公开他人票不得渲染 | integration | existing `client/ballot-session.test.tsx`、`client/ballot-refresh.test.tsx`、`client/ballot-release.test.tsx` | Must |
-| 6 | `tests/client/shoot.test.tsx`、`tests/client/wolf-vote.test.tsx`、`tests/client/wolf-chat.test.tsx`、`tests/server/turn-gate.test.ts`、`tests/server/wolf-chat-room.test.ts` 用假时钟推进至 5 秒心跳、失联 15 秒前后和原截止点，检查自曝二次确认、狼票改选及超时。结果弹窗盖住时键鼠不能穿透，单有语音时不拖延狼队时限 | integration | existing `client/expired-day-vote.test.tsx`、`e2e/voice.spec.ts` | Must |
+| 4 | `tests/client/playtest-ui.test.tsx`、`tests/client/sheriff.test.tsx` 先选 2 改 8，再按住回车及重复点击。比对两类动作数组和本人票据。首轮弃权独立提交，重投、失效候选和点击穿透零误发。鼠标双击及触屏连点弃权，首个请求冲突后复核明确未收，第二下不能锁票，另一次主动改投可成功 | component + e2e | existing `client/ballot-session.test.tsx`、`client/ballot-gestures.test.tsx`、`e2e/action-keys.ts`、`e2e/ballot-handoff.ts` | Must |
+| 5 | `tests/client/api.test.ts`、`tests/client/app.test.tsx` 排列提交前轮询、提交后读、丢响应、两种 409、200 带拒绝、网络中断和 410。模拟首投切重投、换日和换局，核实旧响应不能解锁，查票无写入，明确未收才恢复，未公开他人票不得渲染 | integration | existing `client/ballot-session.test.tsx`、`client/ballot-refresh.test.tsx`、`client/ballot-release.test.tsx`、`client/ballot-gestures.test.tsx`、`e2e/ballot-handoff.ts` | Must |
+| 6 | `tests/client/shoot.test.tsx`、`tests/client/wolf-vote.test.tsx`、`tests/client/wolf-chat.test.tsx`、`tests/server/turn-gate.test.ts`、`tests/server/wolf-chat-room.test.ts` 用假时钟推进至 5 秒心跳、失联 15 秒前后和原截止点，检查自曝二次确认、狼票改选及超时。结果弹窗盖住时键鼠不能穿透，单有语音时不拖延狼队时限。核对改选冲突后选中与确认一致，平票只继承合法意向，跨夜不继承。归零后狼聊、准备、首投和重投均不得发出 | integration | existing `client/expired-day-vote.test.tsx`、`client/wolf-vote-handoff.test.tsx`、`server/wolf-action-deadline.test.ts`、`e2e/voice.spec.ts` | Must |
 | 7 | `tests/e2e/game.spec.ts` 在双端折叠、静音、重开声音并向上阅读，插入两条新记录。检查新增数、最新锚点、首尾可达，比较页面偏移、笔记选择区与草稿，拒绝外层滚动 | e2e | existing `e2e/handoff-history.ts` | Must |
 | 8 | `tests/client/app.test.tsx`、`tests/e2e/game.spec.ts` 注入本人查验及两次刷新、超高身份卡、狼聊转投票、狼出局默认观战。本人可主动找回，公开记录、播报及非狼视图不含私密文本，出局后私聊停播且不进余数 | component + e2e | existing `client/voice-handoff.test.tsx`、`e2e/handoff-history.ts` | Must |
 | 9 | `tests/e2e/game.spec.ts` 以可重演首夜猎人局走键盘和触屏。记录死讯、遗言、开枪、观战的先后与焦点。另跑存活局至复盘，对照动作日志，按键重复、提前开枪、跳过或锁票两次都失败 | e2e | existing `e2e/hunter-handoff.ts`、`e2e/ticket-at-replay.ts` | Must |

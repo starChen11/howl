@@ -8,6 +8,7 @@ import { TableReads, type Ballot } from './ballot';
 import { isSeat } from './ballot-receipt';
 import { canSelfExpose } from './app-helpers';
 import { initialStreamState, streamReducer, type StreamState } from './use-stream';
+import { WolfTurns, type WolfTurn } from './wolf-turn';
 
 /**
  * 对局会话 hook（RFC-032 按 STYLE-6 从 App.tsx 拆出）。
@@ -22,6 +23,8 @@ export function useGameSession(gameId: string, client?: ApiClient) {
 
   const [reads] = useState(() => new TableReads(gameId));
   const [ballot, setBallot] = useState<Ballot | null>(null);
+  const [wolves] = useState(() => new WolfTurns());
+  const [wolfTurn, setWolfTurn] = useState<WolfTurn | null>(null);
   const [released, setReleased] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -92,12 +95,15 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       if (!mounted.current || finished.current === gameId || !reads.receive(id, next)) return;
       setView(next);
       setBallot(reads.ballot);
+      const wolf = wolves.receive(next);
+      setWolfTurn(wolf);
       const now = Date.now();
       setError((current) => (current && now - current.at > 3_000 ? null : current));
       const { timer } = next;
       const timerKey = [
         next.view.day,
         next.view.phase,
+        wolf?.key,
         timer?.phase,
         timer?.totalSeconds,
         timer?.startedAt,
@@ -105,6 +111,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       const phaseChanged = timerPhase.current !== timerKey;
       timerPhase.current = timerKey;
       setRemaining((current) => {
+        if (wolf?.expired) return 0;
         if (!timer) return null;
         const server = Math.max(0, timer.remainingSeconds);
         // 同一时限内可提前结束，不能因重复轮询延长或撤回结算。
@@ -119,11 +126,15 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       } else if (reads.ballot?.stage === 'checking' || reads.ballot?.stage === 'sending') {
         reportError('尚未核实是否收票，请稍后重新核对。', reads.ballot.key);
         return;
+      } else if (wolves.turn?.stage === 'checking' || wolves.turn?.stage === 'sending') {
+        // 狼队仍在计时。偶发的读取失败不能让复盘请求占住下一次核对。
+        reportError('尚未核实狼队进度，请重新核对。');
+        return;
       }
       if (!(await loadReplay()) && !reads.stale(id))
         reportError(cause instanceof Error ? cause.message : '读取对局失败');
     }
-  }, [api, gameId, loadReplay, reads, release, reportError]);
+  }, [api, gameId, loadReplay, reads, release, reportError, wolves]);
 
   // 快照已接管页面。终局不再轮询局内视图，避免已释放的对局反复读取整份记录。
   const replayReady =
@@ -220,6 +231,38 @@ export function useGameSession(gameId: string, client?: ApiClient) {
         await refresh();
         return;
       }
+      if (type === 'WOLF_VOTE' || type === 'WOLF_READY' || type === 'WOLF_CHAT') {
+        if (remaining === 0) return;
+        const sent = wolves.send(action, wolfTurn);
+        if (!sent) return;
+        setWolfTurn(wolves.turn);
+        const result = await api
+          .submit(gameId, {
+            action: { ...action, ts: Date.now(), seat: view.view.self.seat } as never,
+            expectedVersion: sent.version,
+          })
+          .catch(() => ({
+            ok: false as const,
+            error: { message: '连接中断，请核对狼队最新进度。' },
+          }));
+        if (!mounted.current || reads.released) return;
+        if (wolves.finish(sent)) {
+          // 狼票写入和规则拒绝都会产生事件。旧客户端只返回 ok 时也不能用写前的版本确认。
+          const version = result.ok
+            ? type === 'WOLF_VOTE'
+              ? sent.version + 1
+              : undefined
+            : 'version' in result.error
+              ? result.error.version
+              : undefined;
+          reads.afterWrite('version' in result ? result.version : version);
+          setWolfTurn(wolves.turn);
+          if (!result.ok) reportError(result.error.message);
+          else setError(null);
+        }
+        await refresh();
+        return;
+      }
       const result = await api.submit(gameId, {
         action: { ...action, ts: Date.now(), seat: view.view.self.seat } as never,
         expectedVersion: view.version,
@@ -228,7 +271,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       else setError(null);
       await refresh();
     },
-    [api, gameId, reads, refresh, release, reportError, view],
+    [api, gameId, reads, refresh, release, reportError, view, wolves, wolfTurn, remaining],
   );
 
   const expose = useCallback(async () => {
@@ -288,6 +331,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
   return {
     api,
     ballot,
+    wolfTurn,
     released,
     refresh,
     view,
@@ -316,6 +360,7 @@ export function useTurnStatus({
   deciding,
   turnBlocked,
   version,
+  wolfRound,
   setRemaining,
 }: {
   api: ApiClient;
@@ -323,6 +368,7 @@ export function useTurnStatus({
   deciding: boolean;
   turnBlocked: boolean;
   version: number | undefined;
+  wolfRound: string | undefined;
   setRemaining: React.Dispatch<React.SetStateAction<number | null>>;
 }) {
   useEffect(() => {
@@ -344,5 +390,5 @@ export function useTurnStatus({
       1_000,
     );
     return () => clearInterval(timer);
-  }, [turnBlocked, deciding, setRemaining]);
+  }, [turnBlocked, deciding, wolfRound, setRemaining]);
 }

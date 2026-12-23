@@ -155,3 +155,88 @@ export async function checkHandoff(page: Page, sheriff: boolean) {
   await expect(page.locator('.idcard__role')).toContainText(sheriff ? '6 号' : '4 号');
   expect(requests).toHaveLength(2);
 }
+
+/** 第一击撞上其他人的票。核对时仍能投，原地第二击不能代替本人重选。 */
+export async function checkAbstainRetry(page: Page, sheriff: boolean, input: 'mouse' | 'touch') {
+  const { ballotRounds } = await import('../fixtures/ballot-rounds');
+  const { gameId, initial } = ballotRounds(sheriff, false);
+  const last = ballotRounds(sheriff, true);
+  expect(last.gameId).toBe(gameId);
+  expect([initial.version, last.initial.version]).toEqual(sheriff ? [40, 42] : [43, 50]);
+  const type = sheriff ? 'SHERIFF_VOTE' : 'VOTE';
+  const requests: unknown[] = [];
+  let frame = initial;
+  let checked = false;
+  await page.route('**/api/games/' + gameId + '**', (route) => {
+    const request = route.request();
+    if (request.method() === 'GET' && request.url().endsWith('/' + gameId)) {
+      if (frame === last.initial) checked = true;
+      return route.fulfill({ json: frame });
+    }
+    if (!request.url().endsWith('/actions')) return route.fulfill({ status: 204 });
+    const body = request.postDataJSON();
+    requests.push(body);
+    if (requests.length === 1) {
+      frame = last.initial;
+      return route.fulfill({
+        status: 409,
+        json: { error: 'VERSION_MISMATCH', message: '版本不匹配', version: frame.version },
+      });
+    }
+    frame = last.cast(body.action.target);
+    const events = [...frame.view.publicEvents, ...frame.view.privateEvents];
+    return route.fulfill({ json: { version: frame.version, events } });
+  });
+
+  await page.goto('/?game=' + gameId);
+  await expect(page.locator('.app')).toBeVisible();
+  await dismissResultModal(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const skip = button('弃权');
+  await expect(skip).toBeEnabled();
+  await reachable(skip);
+  const box = await skip.boundingBox();
+  if (!box) throw Error('没有弃权按钮');
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  if (input === 'mouse') await page.mouse.dblclick(x, y, { delay: 120 });
+  else {
+    await page.touchscreen.tap(x, y);
+    // 一旦版本冲突后重新允许投票就立刻点回原处，避免第二击只撞上禁用状态。
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.app__error')?.textContent?.includes('版本不匹配') &&
+        document.querySelector('.vote .target-picker__secondary button:enabled') !== null,
+    );
+    await page.touchscreen.tap(x, y);
+  }
+  await expect(page.locator('.app__error')).toContainText('版本不匹配');
+  const seat = button('投 8 号');
+  await expect(seat).toBeEnabled();
+  expect(checked).toBe(true);
+  const myVotes = () =>
+    frame.view.privateEvents
+      .filter((event) => event.type === type + '_CAST' && event.visibleTo === 'self:1')
+      .map((event) => event.payload);
+  expect(myVotes()).toEqual([]);
+  const abstain = {
+    expectedVersion: initial.version,
+    action: { seat: 1, type, target: 'abstain', ts: expect.any(Number) },
+  };
+  expect(requests).toEqual([abstain]);
+  const activate = input === 'touch' ? 'tap' : 'click';
+  await seat[activate]();
+  const confirm = button('确认投给 8 号');
+  await expect(confirm).toBeEnabled();
+  expect(requests).toEqual([abstain]);
+  await confirm[activate]();
+  await expect(skip).toHaveCount(0);
+  expect(myVotes()).toMatchObject([{ seat: 1, target: 8 }]);
+  expect(requests).toEqual([
+    abstain,
+    {
+      expectedVersion: last.initial.version,
+      action: { seat: 1, type, target: 8, ts: expect.any(Number) },
+    },
+  ]);
+}

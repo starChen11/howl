@@ -11,7 +11,7 @@ import { DEFAULT_PHASE_TIMERS } from '@server/config/phase-timers';
 /** 3 号的普通票和 1 号狼的自曝都走实际对局、本人投影和 HTTP 路由。 */
 export async function votingGame(
   playerSeat: 1 | 3,
-  startPhase: 'DAY_VOTE' | 'DAY_SHERIFF_WITHDRAW' = 'DAY_VOTE',
+  startPhase: 'DAY_VOTE' | 'DAY_SHERIFF_WITHDRAW' | 'NIGHT_WOLF_CHAT' = 'DAY_VOTE',
 ) {
   const store = new InMemoryMetaStore();
   const registry = new GameRegistry(store);

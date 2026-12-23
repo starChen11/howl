@@ -15,7 +15,7 @@ import {
 } from './record-jumps';
 import { readDuringSync, readFoldedSpeech } from './voice-resync';
 import { readThroughHandoff, checkPrivateClue } from './handoff-history';
-import { checkHandoff } from './ballot-handoff';
+import { checkAbstainRetry, checkHandoff } from './ballot-handoff';
 import { advanceWithEscape, recoverInvalidAudio } from './playback-keys';
 import {
   readChannelsByKey,
@@ -238,4 +238,19 @@ test.describe('RFC-035 · 播报交接', () => {
   test('仅本人能查看最近的查验结果，打开后仍能阅读', checkPrivateClue);
   test('听完再投放逐票，断网核对与重投', async ({ page }) => checkHandoff(page, false));
   test('听完再投警长票，断网核对与重投', async ({ page }) => checkHandoff(page, true));
+});
+
+test.describe('RFC-035 · 弃权未收票', realTime, () => {
+  for (const sheriff of [false, true]) {
+    const ballot = sheriff ? '警长票' : '放逐票';
+    test(ballot + '鼠标双击只发一次，核对后能改投', async ({ page }) => {
+      await checkAbstainRetry(page, sheriff, 'mouse');
+    });
+    test.describe(ballot + '触屏', () => {
+      test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+      test('同处连点只发一次，核对后能改投', async ({ page }) => {
+        await checkAbstainRetry(page, sheriff, 'touch');
+      });
+    });
+  }
 });
