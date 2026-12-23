@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.374 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-23
+> 版本 v2.375 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -44,15 +44,15 @@
 | [RFC-003](RFCs/RFC-003-roles-night-phase-and-strict-rules.md) | 板子分配、夜晚阶段与严格规则 | F1, F3, F8 | Medium | Reviewed |
 | [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Reviewed |
 | [RFC-005](RFCs/RFC-005-wolf-self-expose-and-night-chat.md) | 狼人自曝与夜间私聊 | F9, F10 | Medium | Reviewed |
-| [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Reviewed |
-| [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
+| [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Spec changed |
+| [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Spec changed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Reviewed |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Spec changed |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
-| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Reviewed |
+| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
@@ -61,10 +61,10 @@
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Reviewed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
-| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Reviewed |
+| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Spec changed |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -73,9 +73,9 @@
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
-| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Reviewed |
-| [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Reviewed |
-| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Reviewed |
+| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Spec changed |
+| [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Spec changed |
+| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Spec changed |
 
 **复杂度分布**　High 8（002 / 006 / 007 / 009 / 010 / 014 / 033 / 036）、Medium 20、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021），共 37 个 RFC。
 
@@ -165,6 +165,7 @@
 | 交接 | 012、026、032 返工，随后 035 | 阻塞时不会误交动作，播完可投，旧记录与私密结果可找回 |
 | 观星室 | 036 | 先验两端发言转投票，再验入座与夜间行动 |
 | 复盘定位 | 037 | 校准日期和署名，从关键票回查原话、票权和可核实的动机 |
+| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。当前仅完成规格，顺序见 §8.201 |
 
 **建议实测节点**：M5 结束时实测「全部思考模式」下的单局墙钟时长与单轮延迟，据此更新 PRD 的 SM-5 与 OQ-9。此前 20 分钟只是假设。
 
@@ -220,6 +221,8 @@ Medium / Low 发现中，属工程约束的落在 `RULES.md` 与 RFC-008 / RFC-0
 
 > 按 `AGENTS.md` 硬规则 7：冲突不许静默裁决。`/implement-rfc` 在写代码前必须把 §8.2 逐条摆到用户面前。
 
+> [CR-032](changes/CHANGE-REQUEST-032.md) 的代发、重试及引用冲突见 §8.201。以下旧记录保留其当时口径。
+
 ### 8.1 已解决或已登记的冲突
 
 | # | 冲突 | 处理 | 痕迹 |
@@ -257,10 +260,10 @@ Medium / Low 发现中，属工程约束的落在 `RULES.md` 与 RFC-008 / RFC-0
 |---|---|---|---|---|
 | ~~OQ-C6~~ | ~~两阵营同时达成胜利条件判谁赢~~ | — | **已关闭**：不再判平局；夜间同批死亡同时达成时按 **RUL-12** 判 wolf 胜 | 见 C-6 / C-27 |
 | OQ-9（PRD） | 全思考模式下若单局超过 20 分钟，是否允许白天发言降级为非思考模式 | RFC-010、RFC-014 | 先按思考模式实测 | NFR-1 与 SM-5 可能无法同时满足，验收口径会反复 |
-| OQ-10（PRD） | AI 失败/超时时玩家可见的降级行为 | RFC-010 | 重试 1 次 → 极短发言替代 → 复盘标注 | AC 判定标准会变 |
+| OQ-10（PRD，已关闭） | 失败后重试和代发 | 006、007、010 | 按 D68、D69 执行，超时不重试，系统记录不作玩家原话 | 见 §8.201 |
 | OQ-11（PRD） | 玩家为狼时狼人私有频道的 UI 形态 | RFC-005、RFC-011 | 复用白天输入框，夜间仅狼可见 | 界面返工 |
 | OQ-12（PRD，已关闭） | 倒计时与字数上限的具体数值 | RFC-011、RFC-012 | D50 默认 120 秒，可配置，限 300 字 | 依 FR-30、F22、RUL-17，见 C-304 |
-| OQ-5（PRD） | AI 上下文策略（全量 / 摘要 / 检索） | RFC-007 | 全量喂入 + 按轮次摘要 | 延迟与成本结构变化 |
+| OQ-5（PRD） | AI 上下文策略（全量 / 摘要 / 检索） | RFC-007 | 沿用原可见历史策略。D68 限定原话范畴，任何摘要同样遵守。未改变检索或压缩方案 | 延迟与成本结构变化 |
 | OQ-6（PRD） | DeepSeek 具体模型与版本 | RFC-006 | `deepseek-flash` | 延迟与质量基线变化 |
 | OQ-R5（RULES） | `RUL-1` ~ `RUL-11` 由 RULES.md 裁决，用户未逐条确认 | RFC-003、RFC-004 | 按 RULES §6 执行 | 任一条被推翻都要改引擎分支与验收标准 |
 | FE-AS-1 | 对局结束后释放 `GameState`，保留最近 3 局事件流 | RFC-008、RFC-014 | 立即释放 + 快照保留 | 内存策略与「历史对局可看范围」变化 |
@@ -2568,10 +2571,23 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-432 | 关闭 | AC-8。五视口狼票确认、上警、退水与定序达 44×44 且中心可点。单独撤销狼票保护，横屏确认退回 42.89×34 |
 | C-433 | 关闭 | AC-8。身份卡打开时无盲按提交，主动收起后可正常弃权。撤回开卡保护后，实际拦截到弃权、跳过遗言、不开枪各一次。恢复后均为零 |
 
+### 8.201 CR-032 · 代发归属与连续降级（2026-12-23）
+
+负责人在保存[五身份试玩迭代计划](changes/CHANGE-REQUEST-032.md)后回复“允许变更”，接受首轮 C1、C2。PRD D68、D69 已落入功能、规则、验收与测试计划。以下按 PRD、FEATURES、RULES、RFC、计划的顺序裁决。沿用 37 个 RFC，9 个 `Spec changed`，28 个 `Reviewed`。本记录不代表代码或独立评审已通过。
+
+| 冲突 | 本轮结论 |
+|---|---|
+| C-434 · 系统代发与自主原话（C-269、C-271、C-406） | FR-9/12/21/35/56、D68 要求保留系统代发原事件和提示，禁止当作玩家立场。真实同文按原序号保留。C-406 的例子中，直接查 #65 仍定位该条代发，投前找原话则跳过它，仅在 #63 属于对应范围且可核实时才引用。没有合适原话就明示缺失。旧评审仍说明当时的跳转行为。007 §2.6 的旧示意只返回字符串，按 AC-13 及现有封装接口补全超长拒绝分支。沿用 C-54 的调用路径，不扩大 C-57 的例外 |
+| C-435 · 公开告警与私密行动（C-28、C-317） | FR-9/11/46、SEC-5/6、RUL-21 要求按原动作权限或更窄范围说明。私密失败不可凭公开事件、广播、重连、连续警告或诊断透露行动者。对旧局同样过滤。投票等默认动作不冒称代发，不编动机 |
+| C-436 · 超时重试与截止结算（C-270、C-273） | D69、FR-48、NFR-1/9、RUL-22 优先。统一 F11 AC2、F19 AC1、006 AC5 与 010 §2.3。可恢复错误共用剩余预算，超时或取消不重试。尝试、重选与最终降级分开记录，配音失败另计。OQ-10 关闭 |
+
+**实施顺序**。先验 007 的事件来源和权限。004 已评审，006 仍须等 007 的前向约定有效，再接 010 的写入、告警与实时路径。014 在 007 恢复后可并行准备，023 等 014。026 没有新增直接前置，宜复用 010 和 014 的已核实样本。035 等 026，036 等 035，037 等 014 和 023。每次仍按 §3 逐个核对其他前置，不把本段建议当作新增依赖。原同名测试与历史评审只覆盖旧版，012 的降级标记与直接定位要求继续适用。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.375 | CR-032 C1、C2 已接受。006、007、010、014、023、026、035、036、037 置 `Spec changed`，见 §8.201。 |
 | 2026-12-23 | v2.374 | RFC-036 第二轮独立复核关闭 C-430 至 C-433，置 `Reviewed`。 |
 | 2026-12-23 | v2.373 | RFC-036 修正 C-430 至 C-433 的手账交接、原话阅读、行动按钮和键盘遮挡。置 `Implemented`，待独立复核。 |
 | 2026-12-23 | v2.372 | RFC-036 首轮独立评审关闭 C-429。C-430 至 C-433 阻塞，置 `Changes requested`。 |

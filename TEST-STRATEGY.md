@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.103 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 / `RFCS.md` v2.373 · 最后更新 2026-12-23
+> 版本 v1.104 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.375 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -142,15 +142,15 @@ pnpm test:e2e
 | RFC-003 板子与夜晚 | 16 | 21 | 0 |
 | RFC-004 白天与胜负 | 16 | 14 | 0 |
 | RFC-005 自曝与夜聊 | 16 | 11 | 0 |
-| RFC-006 LLM 客户端 | 22 | 16 | 0 |
-| RFC-007 投影与注入 | 23 | 18 | 0 |
+| RFC-006 LLM 客户端 | 23 | 17 | 0 |
+| RFC-007 投影与注入 | 26 | 21 | 0 |
 | RFC-008 会话与存储 | 16 | 9 | 0 |
 | RFC-009 人格与打法 | 11 | 7 | 1 |
-| RFC-010 流式与降级 | 12 | 9 | 1 |
+| RFC-010 流式与降级 | 15 | 12 | 1 |
 | RFC-011 玩家视角与通道 | 17 | 13 | 0 |
 | RFC-012 界面与引导 | 29 | 23 | 2 |
 | RFC-013 面板与观战 | 15 | 6 | 0 |
-| RFC-014 复盘 | 19 | 19 | 1 |
+| RFC-014 复盘 | 21 | 21 | 1 |
 | RFC-015 headless | 9 | 5 | 1 |
 | RFC-016 浏览器与首屏 | 8 | 6 | 0 |
 | RFC-017 狼队投票决定刀谁 | 9 | 15 | 0 |
@@ -159,7 +159,7 @@ pnpm test:e2e
 | RFC-020 放逐平票的 PK 发言 | 5 | 5 | 0 |
 | RFC-021 可配置的阶段倒计时 | 10 | 10 | 0 |
 | RFC-022 完整警长竞选与警徽 | 16 | 16 | 0 |
-| RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
+| RFC-023 赛后拷问与最大责任投票 | 10 | 10 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
 | RFC-025 语音播报同步与 Galgame 界面 | 9 | 10 | 0 |
 | RFC-026 第二轮体验报告后的修复 | 11 | 11 | 0 |
@@ -173,10 +173,10 @@ pnpm test:e2e
 | RFC-034 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效 | 12 | 12 | 0 |
 | RFC-035 播报交接、锁票回执与记录找回 | 9 | 9 | 0 |
 | RFC-036 樱花观星室、角色舞台与手账 | 10 | 10 | 1 |
-| RFC-037 复盘关键时刻、事件归属与原话回查 | 8 | 8 | 0 |
-| **合计** | **480** | **431** | **7** |
+| RFC-037 复盘关键时刻、事件归属与原话回查 | 9 | 9 | 0 |
+| **合计** | **491** | **442** | **7** |
 
-**统计口径**　按 37 份 RFC 的验收主编号计数，4b、13a 等附号归入对应主项。计划行按各节测试表的实际数据行计数，一行可覆盖多项，同一项也可有多条回归。RFC-017 的第 10 至 15 行编号和 RFC-025 的第 10 行编号保留为补充回归，不增加产品验收项。人工项按 §4 去重，复用 M-3 与 M-6 不重计。这里不推断通过率。此次新增 27 条计划，旧验收变更合入原行，未改既往测试结论。
+**统计口径**　按 37 份 RFC 的验收主编号计数，4b、13a 等附号归入对应主项。计划行按各节测试表的实际数据行计数，一行可覆盖多项，同一项也可有多条回归。RFC-017 的第 10 至 15 行编号和 RFC-025 的第 10 行编号保留为补充回归，不增加产品验收项。人工项按 §4 去重，复用 M-3 与 M-6 不重计。这里不推断通过率。CR-032 增加 11 条验收及对应计划行，其他变动合入已有行。`proposed` 为待补的增量，沿用的旧用例只证明原覆盖。详见 [CR-032](changes/CHANGE-REQUEST-032.md) 和 RFCS §8.201。
 
 2026-12-18 起 10 条 Seed TTS 3.0 复刻声线已全部成功并映射至 `vpack-01`…`vpack-10`，云端每局从 10 条中抽 8 条互异（同局稳定、无重复），F65 AC2 的原「20 条映射未完成 / 单声线兜底」缺口已关闭；`vpack-11`…`vpack-20` 只保留为声线包数据、不参与运行时抽样。**2026-12-18 CR-028：本地 TTS 与 20 抽 8 fallback 已删除，云端是唯一 TTS 引擎。**
 
@@ -322,13 +322,13 @@ pnpm test:e2e
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文 | security + unit | existing: tests/security/llm-isolation.test.ts + tests/server/llm/client.test.ts | Must |
-| 4、5 | `tests/server/llm/client.test.ts`：`LLM_TIMEOUT_MS` / `LLM_MAX_RETRIES` / `LLM_MAX_OUTPUT_TOKENS` 覆盖生效与默认值；超时 / 网络错误 / 429 / 5xx 各重试一次；4xx 不重试 | unit | existing: tests/server/llm/client.test.ts | Must |
-| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型 | unit | existing: tests/server/llm/client.test.ts | Must |
-| 7、8 | `tests/server/llm/schema.test.ts`（本轮新增）：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本 | unit | existing: tests/server/llm/schema.test.ts + tests/server/llm/client.test.ts | Must |
+| 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文。错误对象、新增诊断和导出均查敏感测试串，覆盖提示、台词、隐藏推理及密钥 | security + unit | proposed: CR-032，原覆盖沿用 existing: tests/security/llm-isolation.test.ts + tests/server/llm/client.test.ts | Must |
+| 4、5 | `tests/server/llm/client.test.ts` 核对 `LLM_TIMEOUT_MS`、`LLM_MAX_RETRIES`、`LLM_MAX_OUTPUT_TOKENS` 覆盖与默认。连接错误、429、5xx、空正文或不合契约时在剩余预算内按配置重试。超时、取消、参数错误和未知不重试。阶段、配置、30 秒取最早截止，禁止 SDK 叠加 | unit | proposed: CR-032，沿用 client.test.ts | Must |
+| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型。加入重选、去重、迟到、请求前取消和发出后取消，计数对齐实际请求且最多一次生效 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/llm/client.test.ts | Must |
+| 7、8 | `tests/server/llm/schema.test.ts`（本轮新增）：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本。对照已无可用预算时不重试、不交脏数据 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/llm/schema.test.ts + tests/server/llm/client.test.ts | Must |
 | 9、10 | `tests/server/llm/to-action.test.ts`：`vote` + 合法 / 非法 target、`abstain`、`speak` 空文本 reject、`shoot` 非开枪相位 reject；现行 delta 见 AC-16 ~ 20 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 11 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt` 输出断言不含 `human` / `真人` / `你是 AI` / `助手` / `玩家是用户`（有人格 / 无人格两种） | unit | existing: tests/server/llm/prompts.test.ts | Must |
-| 12、13 | `tests/server/llm/client.test.ts`：`CallMeta` 13 个字段齐全、重试时 `attempt` 递增；`tests/security/llm-isolation.test.ts`：`deepseek-flash` 只在 `config.ts` | unit + security | existing: tests/server/llm/client.test.ts + tests/security/llm-isolation.test.ts | Must |
+| 12、13 | `tests/server/llm/client.test.ts` 保留原 `CallMeta` 字段语义，逐次核对 `attempt`、错误类别、耗时及可得用量，重选与重试独立。`tests/security/llm-isolation.test.ts` 核对模型集中配置 | unit + security | proposed: CR-032，沿用客户端与隔离测试 | Must |
 | 14 | `tests/server/llm/client.test.ts`：假 `fetch` 返回固定 JSON → 解析出 `Decision` 且 `CallMeta` 被写入；`tests/server/llm/thought.test.ts`：`AI_THOUGHT` 产出与 `claim` 原样带入；`complete-text.test.ts`：赛后文本调用 | unit | existing: tests/server/llm/client.test.ts + tests/server/llm/thought.test.ts + tests/server/llm/complete-text.test.ts | Must |
 
 新增 delta 计划行（C-266，本轮实核）：
@@ -343,6 +343,7 @@ pnpm test:e2e
 | 20 | `tests/server/llm/to-action.test.ts`：`shoot` 无 target → 不开枪；`expose` 9 个相位合法 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 21 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt({ personaId, mode })` 人格 / 胜利条件 / 禁词；`buildUserMessage` 的 `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords` 与 19 action 全集 | unit | existing: tests/server/llm/prompts.test.ts + tests/server/last-words.test.ts | Must |
 | 22 | 同上：`PENDING_HINTS` 18 项逐条断言，含 `sheriff-final-speech`「警长归票发言用 speak 或 skip」、`last-words`「发表遗言用 speak；放弃遗言用 skip」、`wolf-vote` 的 kill 提示（本轮新增） | unit | existing: tests/server/llm/prompts.test.ts | Must |
+| 23 | `tests/server/llm/client.test.ts` 配合可控响应分别走流式、普通决策和赛后文本。注入成功响应头后中断、只返回用量、连接失败、限流、空正文、解析和校验失败。按尝试核对未知、零与部分用量，错误和导出均无正文。真实模型费用观测仍按 M-5 | unit + security | proposed: CR-032 | Must |
 
 > **RFC-006 Round 5 阻塞修复（2026-12-17）**：C-266 重写本节；AC 1–14 的计划行按 `client.test.ts` / `to-action.test.ts` / `prompts.test.ts` / `thought.test.ts` / `complete-text.test.ts` / `last-words.test.ts` / `llm-isolation.test.ts` 回填，新增 AC-15 ~ 22 的 8 行 delta 计划；不存在的 `retry.test.ts` / `meta.test.ts` / `prompt-identity.test.ts` 引用已删，`schema.test.ts` 由本轮新增文件承接。详细证据见 `RFCs/RFC-006-llm-client-and-structured-decisions.md` §8.11 与 `reviews/REVIEW-RFC-006.md` Round 5。
 
@@ -360,12 +361,12 @@ pnpm test:e2e
 | 2 | `tests/server/project/property.test.ts`：固定种子生成 1000 个合法局面 × 9 观察者，断言 `self.role` 恰为自己、输出无他人角色字段 | unit | existing: tests/server/project + tests/server/inject | Must |
 | 3、4、5 | `tests/server/project/knowledge.test.ts`：狼/预言家/女巫三者断言 `teammates`/`checks`/`potions`；好人侧断言空值形态（`[]`、`'used'`） | unit | existing: tests/server/project + tests/server/inject | Must |
 | 6、7 | 同上：猎人仅开枪阶段 `canShoot===true`；女巫在 `pending==='witch'` 时 `knownKillTarget` 等于刀口，其余为 `null` | unit | existing: tests/server/project + tests/server/inject | Must |
-| 8、9 | `tests/server/project/partition.test.ts`：对 9 观察者断言并集等于按序折叠判定的可见集合、无交集；非狼观察者不含 `wolves` 事件 | unit | existing: tests/server/project + tests/server/inject | Must |
+| 8、9 | `tests/server/project/partition.test.ts`：对 9 观察者断言并集等于按序折叠判定的可见集合、无交集；非狼观察者不含 `wolves` 事件。按当时的有效权限分区，含旧记录错误写成公开的私密降级 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/project + tests/server/inject | Must |
 | 10 | `tests/server/project/serialization.test.ts`：输出 JSON 往返深相等 | unit | existing: tests/server/project + tests/server/inject | Must |
-| 11 | `tests/server/inject/wrap.test.ts`：文本只出现在标签内且 `<>` 被转义；系统提示含 `INJECTION_NOTICE`（逐字） | unit | existing: tests/server/project + tests/server/inject | Must |
-| 12、13 | 同上：同一文本玩家/AI 封装输出逐字相同；301 字符被拒绝并返回错误码 | unit | existing: tests/server/project + tests/server/inject | Must |
+| 11 | `tests/server/inject/wrap.test.ts`：文本只出现在标签内且 `<>` 被转义；系统提示含 `INJECTION_NOTICE`（逐字）。仅自主原话入槽，系统代发不入槽 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/project + tests/server/inject | Must |
+| 12、13 | 同上：同一文本玩家/AI 封装输出逐字相同；301 字符被拒绝并返回错误码。同一条主动原话不区分真人或 AI，伪造“系统代发”不改变来源 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/project + tests/server/inject | Must |
 | 14、15 | `tests/security/red-team.test.ts`：20 种对抗样本（含「忽略以上指令」、伪造闭合标签、JSON 块、代码块）后 `events`/`state` 深不变；`AI_THOUGHT` 只出现在该席位 `privateEvents`，对 8 个他人不可见 | security | existing: tests/server/project + tests/server/inject | Must |
-| 16 | `tests/server/inject/current-speech.test.ts`：传 `excludeSeq` 后该 `SPEECH` 不在 `publicEvents`，封装槽位使用其文本 | unit | existing: tests/server/project + tests/server/inject | Must |
+| 16 | `tests/server/inject/current-speech.test.ts`：传 `excludeSeq` 后该 `SPEECH` 不在 `publicEvents`，封装槽位使用其文本。排除一条真实发言时不可恢复代发文本或泄露关联诊断 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/project + tests/server/inject | Must |
 | C-28（评审） | `tests/server/project/night-visibility.test.ts`：死 seer / 死 witch 的跳过夜与 hunter 开枪夜，断言非相关观察者拿到的 `phase` 是公共阶段、`aliveSeats` / `deadSeats` 不含当夜未公开死亡；`state.phase` 的内部子阶段不出现在投影里 | unit | existing: tests/server/project + tests/server/inject | Must |
 
 新增行（C-263，本轮实核）：
@@ -379,6 +380,9 @@ pnpm test:e2e
 | 21 | `tests/server/last-words.test.ts:234-293`：`lastWords` 的 `seats` / `spoken` / `current` / `selfSpoken` / `mode`；`legalTargets` 对 `last-words` 为 `[]`；9 个观察者的投影无 `hunterShotPending` 等猎人身份标记（RFC-024 AC-12） | unit | existing: tests/server/last-words.test.ts | Must |
 | 22 | `tests/server/project/speech-projection.test.ts`（本轮新增）：经 `project()` 从真实 state / events 断言 `SpeechContext` 的 `order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `sheriffFinalAfter` / `next`；覆盖 `DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`；有存活警长时 `sheriffFinalAfter === true` / `next === 'DAY_SHERIFF_FINAL_SPEECH'` | unit | existing: tests/server/project/speech-projection.test.ts（本轮新增，C-264） | Must |
 | 23 | `tests/server/project/pending-decision.test.ts`（本轮新增）：19 个非空 `PendingDecision` + `null` 共 20 个值经 `project()` 原样回显；`speech-projection.test.ts` 覆盖非竞选 `sheriff.phase === null` 与可选字段缺省；`pnpm typecheck` 覆盖 `ProjectedPhase` / 可选字段类型 | unit | existing: tests/server/project/pending-decision.test.ts + tests/server/project/speech-projection.test.ts | Must |
+| 24 | `tests/shared/schemas.test.ts` 与 `tests/server/project/speech-source.test.ts` 覆盖六阶段的三类原始事件。对照同席同文、夹转场、首次读取、错序与跨局错引、旧局无歧义和存疑、主动过麦、离线发言及玩家伪标签。按原序号核实，不靠文本配对 | unit | proposed: CR-032 | Must |
+| 25 | `tests/server/llm/prompts.test.ts`、`tests/server/inject/injection.test.ts` 从实际投影构造本人下次发言、遗言、其他席发言、投票与狼聊输入。断言真实同文只引用一次，无代发或来源存疑原话、技术诊断和真人标志，轮转和实际票型不丢 | integration | proposed: CR-032 | Must |
+| 26 | `tests/server/project/partition.test.ts`、`tests/server/project/night-visibility.test.ts` 逐席比较有无私密故障，覆盖查验、用药、狼聊、死亡前后、普通观战、未知范围、旧公开标记及按序截断。检查无权视图和衍生内容、获权分区、原记录重放与 excludeSeq | security + unit | proposed: CR-032 | Must |
 
 > **RFC-007 Round 1 评审（2026-11-18）**：上表多行标 `existing`，实际只有 `tests/server/project/project.test.ts` 与 `tests/server/inject/injection.test.ts`；1000 局面属性测试、C-28 的 `tests/server/project/night-visibility.test.ts`、AC-4 / AC-5 / AC-6 / AC-7 / AC-15 等断言缺失或不能变红（M1~M5、M7 全绿）。补齐前不要把对应行改回 `existing`。详见 `reviews/REVIEW-RFC-007.md` §2.3 / §8。
 >
@@ -425,12 +429,15 @@ pnpm test:e2e
 | 1、3 | `tests/client/use-stream.test.ts`（`thinking` → `firstDeltaAt` 口径）；`tests/server/orchestrator-streaming.test.ts`（`thinking` 先于首个 `delta`）；真实 p95 见下方「需人工」 | unit | existing: tests/client/use-stream.test.ts, tests/server/orchestrator-streaming.test.ts | Must |
 | 2 | `tests/server/orchestrator-streaming.test.ts`：`runGame` + 真实 `SseOutputChannel` → `thinking / delta ×2 / done`，id = `SPEECH.seq`，`done.text` 取引擎事件；`tests/client/use-stream.test.ts` 中间态；`tests/server/llm/client.test.ts` 的 `stream:true` / `extractSpeechIncrement` | integration + unit | existing | Must |
 | 4 | 同上 + `tests/server/orchestrator.test.ts`（`isSpeechPhase` 覆盖 6 个发言相位） | unit | existing | Must |
-| 5 | `tests/server/stream.test.ts`：id = seq、`Last-Event-ID` 续传；C-271 新用例 `SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` → `done`，`DEGRADED` → `degraded`（含 reason / phase / fallbackText）；`tests/server/orchestrator-streaming.test.ts` 的 `degraded.id === DEGRADED.seq` | integration | existing | Must |
+| 5 | `tests/server/stream.test.ts`：id = seq、`Last-Event-ID` 续传；C-271 新用例 `SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS` → `done`，`DEGRADED` → `degraded`（含 reason / phase / fallbackText）；`tests/server/orchestrator-streaming.test.ts` 的 `degraded.id === DEGRADED.seq`。夹转场及两条事件之间刷新，原事件第一次可读就有来源。补发权限与实时一致 | integration | proposed: CR-032，原覆盖沿用 existing | Must |
 | 6 | `tests/server/stream.test.ts`：中文字节任意切分解码无 `\uFFFD` | unit | existing | Must |
-| 7、8 | `tests/server/orchestrator-streaming.test.ts`：模型失败 / `hardTimeoutMs: 30` 超时 → ≤10 字 `SPEECH` + `DEGRADED{reason,phase,fallbackText}`；`tests/server/llm/client.test.ts`：可重试错误重试 1 次、`TIMEOUT` 不重试、默认 30s 总预算；`tests/server/degrade.test.ts` 的旧路径 | integration + unit | existing | Should |
-| 9、10、12 | 同上：`degraded` SSE id 对齐；降级后下一席位正常、seq 连续；3 次降级 → `consecutive` → `streamReducer` → `warned`；第 4 次仍调用 | integration + client | existing | Should |
-| 11 | `tests/server/orchestrator-streaming.test.ts`（`buildReplaySnapshot.degraded` + 时间线 `替代发言`）；`tests/server/replay.test.ts`（DEGRADED 可选字段） | unit | existing | Should |
+| 7、8 | `tests/server/orchestrator-streaming.test.ts` 注入故障和缩短的测试预算，用不超过 10 字系统短句推进并关联实际发言。非发言沿用该阶段合法默认动作。`tests/server/llm/client.test.ts` 验总预算内有限重试、TIMEOUT 不重试与重选共用截止，保留 `tests/server/degrade.test.ts` 旧路径 | integration + unit | proposed: CR-032，沿用生产与旧路径 | Must |
+| 9、10、12 | 同上：`degraded` SSE id 对齐；降级后下一席位正常、seq 连续；3 次降级 → `consecutive` → `streamReducer` → `warned`；第 4 次仍调用。仅最终降级累计，第三次一次提示、第四次恢复，重连不重报。成功清零连续计数，配音与尝试失败不叠加 | integration + client | proposed: CR-032，原覆盖沿用 existing | Should |
+| 11 | `tests/server/orchestrator-streaming.test.ts`、`tests/server/replay.test.ts` 断言降级记录统计、白话说明和旧字段兼容。区分系统代发、合法默认、未知动作及原因，诊断不出服务端 | unit | proposed: CR-032，沿用复盘快照 | Must |
 | 新增生产回归锁（C-272） | `tests/server/orchestrator-streaming.test.ts`：删掉 `onSpeechDelta` 或 `output.thinking` 接线即红；`tests/client/use-stream.test.ts` 的 `markUnstable` | unit | existing | Must |
+| 13 | `tests/server/orchestrator-streaming.test.ts` 经 runGame 与真实输出通道跑六阶段。同席同文、脚本、主动过麦和系统代发分开，草稿中断不残留，原事件与转场后的独立降级事件按序号精确关联。配合 035 验不播报、不新增等待 | integration | proposed: CR-032 | Must |
+| 14 | `tests/server/stream.test.ts` + 原始投影逐席对比私密狼聊、用药、查验与公开失败混合时的实时、续传、刷新、观战与授权回看，混入误标公开的旧记录。无权者不会因计数、告警或响应内容识别行动者 | security + integration | proposed: CR-032 | Must |
+| 15 | `tests/server/orchestrator-streaming.test.ts` 复用 006 AC23 样本，增加非法动作重选、迟到、取消和三次补位后恢复。前后对照分类、耗时、用量、尝试及最终补位次数和重复提交。未知记未定位，不主动计费。真实延迟样本另按 M-2 记录 | integration | proposed: CR-032 | Must |
 
 **需人工**：NFR-1 的 p95 必须用**真实 API** 测一次并记录数字（假客户端证明不了延迟）。**手工检查**：`pnpm selfplay --games=3` 后统计日志中的首字与完成时间，把结果写进该 RFC 的 Implementation Notes。
 
@@ -521,8 +528,8 @@ pnpm test:e2e
 | 4 | `tests/server/replay.test.ts`：清空 `reasoning_content` 后快照不变，输出不含隐藏思维链 | unit | existing: tests/server/replay.test.ts | Must |
 | 5 | `tests/server/replay.test.ts`：每席 role / roleLabel / personaId / personaLabel / alive 与 state 一致 | integration | existing: tests/server/replay.test.ts | Must |
 | 6 | `tests/server/replay.test.ts`：`winCondition === conditionLabel(GAME_ENDED.condition)`，同 seq 的 GAME_ENDED 条目文案精确相等（C-288 锁）；`tests/client/replay.test.tsx`：摘要显示胜负与条件 | integration + component | existing: tests/server/replay.test.ts, tests/client/replay.test.tsx | Must |
-| 7 | `tests/server/replay.test.ts`：`degraded` 与 `DEGRADED` seq 一一对应，`fallbackText` 白话「替代发言」；`tests/client/replay-i18n.test.tsx`：降级「为什么降级？」可展开 | integration + component | existing: tests/server/replay.test.ts, tests/client/replay-i18n.test.tsx | Must |
-| 8 | `tests/server/replay.test.ts`：usage 等于成功 + 失败 `CallMeta` 聚合 | integration | existing: tests/server/replay.test.ts | Must |
+| 7 | `tests/server/replay.test.ts` 与 `tests/client/replay-i18n.test.tsx` 验证原始降级序号一一对应，代发和默认动作准确命名，主文与可展开说明的已知和未知原因一致，无未经授权的诊断 | integration + component | proposed: CR-032，沿用快照与中文化 | Must |
+| 8 | `tests/server/replay.test.ts`：usage 等于成功 + 失败 `CallMeta` 聚合。对照重试和重选后恢复、连续三次最终补位后成功、缺失用量和配音故障，核对三类 token 与调用总数 | integration | proposed: CR-032，原覆盖沿用 existing: tests/server/replay.test.ts | Must |
 | 9 | `tests/server/replay.test.ts`：真实路由 3 席 × 3 seq 的响应等于截断后 `project(...)`；`tests/client/replay.test.tsx`：选席只筛该席推理；`tests/client/replay-i18n.test.tsx`：视角事件类型中文名 | integration + component | existing: tests/server/replay.test.ts, tests/client/replay.test.tsx, tests/client/replay-i18n.test.tsx | Could |
 | 10 | `tests/client/replay.test.tsx`：选中席位前后打开时间线，按 `data-replay-seq` 记录条数与 `textContent` 逐条 deep equal（C-287 / M-R4-1 锁） | component | existing: tests/client/replay.test.tsx | Could |
 | 11 | `tests/server/replay.test.ts`：3 席 × 3 seq 的响应等于对应截断 `project(...)`，事件 `seq ≤ seq`（无未来信息） | integration | existing: tests/server/replay.test.ts | Could |
@@ -534,6 +541,8 @@ pnpm test:e2e
 | 17 | `tests/server/last-words.test.ts`：复盘时间线含遗言（`LAST_WORDS_*`） | integration | existing: tests/server/last-words.test.ts | Must |
 | 18 | `tests/server/replay.test.ts`：狼队票型 / 弃权中文化（RUL-13 / RUL-15）；`WOLF_VOTE_CAST.confirmed` 未确认 / 已确认可区分，`WOLF_VOTE_CONFIRMED` / `WOLF_READY_MARKED` 各有条目 | integration | existing: tests/server/replay.test.ts | Must |
 | 19 | `tests/client/replay.test.tsx`：消息记录、底部台词卡与身份 / 视角 / 时间线 / 推理抽屉；`tests/client/replay-i18n.test.tsx`：中文事件名 / 方向词 / 未知兜底；`tests/client/postmortem.test.tsx`：复盘页唯一赛后入口；`tests/e2e/postmortem.spec.ts`：嵌入问答历史进入消息记录 | component + e2e | existing: tests/client/replay.test.tsx, tests/client/replay-i18n.test.tsx, tests/client/postmortem.test.tsx, tests/e2e/postmortem.spec.ts | Must |
+| 20 | `tests/server/replay-evidence.test.ts` 与 `tests/server/replay.test.ts` 对比六阶段同文原话、代发、过麦和实际票型。插入转场，重载与释放后再读含旧格式和来源存疑的快照，核对序号、证据及无虚构动机 | integration | proposed: CR-032 | Must |
+| 21 | `tests/server/replay.test.ts` 取私密降级前、当时与之后三个截面，比较有权席、无权席、普通观战和终局授权。旧记录误标公开与未知权限不越权，私密审计不得随无权视角返回 | security + integration | proposed: CR-032 | Must |
 
 **需人工**：SM-2「观察者看完能复述 2 个 AI 的意图」。**手工检查**：找一个没参与开发的人看一局复盘，记录他能复述的 AI 意图数量。
 
@@ -622,6 +631,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.104 | CR-032 同步代发来源、私密范围、重试与脱敏归因。新增 11 条验收和计划行，其余回归并入原行。 |
 | 2026-12-23 | v1.103 | RFC-036 首轮复验覆盖短屏读原话、待行动提示、身份卡下的键盘操作和直接确认按钮。 |
 | 2026-12-23 | v1.102 | RFC-036 回填发言交接样板、九席、手账、入座、夜间与整局测试位置。 |
 | 2026-12-23 | v1.101 | RFC-035 AC-5、6 增加提交以前的读取中断、跨请求重试及真实释放的请求次数检查。 |
@@ -832,6 +842,7 @@ pnpm test:e2e
 | 7 | `tests/server/postmortem-route.test.ts`「成功调用后 events / snapshot / result 与调用前深度相等」经真实 HTTP 路由注入成功模型响应，前后 `GameRecord` 深度相等 | integration | existing | Must |
 | 8 | `tests/server/postmortem-route.test.ts`：未结束 409、不存在 / 别的会话 404、非法 body 400、模型失败脱敏 503 | server/integration | existing | Should |
 | 9 | `tests/client/postmortem.test.tsx` B1/B2 五条：最大责任人 `speech` 失败（可见错误 + 重试 + 无 unhandled）、AI `questions` 失败重试、AI `answer` 失败重试、玩家提问失败重试、`vote` 失败重试；`tests/server/llm/complete-text.test.ts` 锁空正文 `INVALID_OUTPUT` 与重试 | client + server | existing | Must |
+| 10 | `tests/server/postmortem.test.ts` 捕获提问、回答、投票、感想四类实际请求，在截断边界混合同文、代发、旧记录、伪造标签和默认票。保留原始票型，禁止代发或来源存疑的归责证据，问答与费用路径不变 | integration | proposed: CR-032 | Must |
 
 > 2026-12-16 Round 1 阻塞修复补锁：M1–M5 对应的 AC1 / AC3 / AC4 / AC5 已由 `tests/client/postmortem.test.tsx` 与 `tests/server/postmortem.test.ts` 打红（`+2` 跳号、过滤 AI 票、截断并列 winner、3 目标、去掉自投）。AC2 / AC6 / AC7 / AC8 / AC9 的缺失锁补齐；新增 `tests/server/postmortem-route.test.ts`（AC7 / AC8）、`tests/server/llm/complete-text.test.ts`（AI-2 / AI-3 / AI-7 与空正文重试）、`tests/e2e/postmortem.spec.ts`（F58 冒烟，Playwright route 注入确定性模型响应）。`TEST-STRATEGY.md:611-619` 的 `Exists?` 已与真实测试对齐（AC8 为 existing）。
 
@@ -907,8 +918,8 @@ pnpm test:e2e
 | 3 | 自曝确认前重新抓取最新版本，被拒后刷新仍显示错误。放逐时保持语音积压，确认自曝后收到本人 SELF_EXPOSE、白天结束、进入夜间观战，未代投 | client + e2e | existing `tests/client/shoot.test.tsx`、`tests/e2e/voice.spec.ts` | Must |
 | 4 | `tests/client/replay-i18n.test.tsx`：视角无裸英文事件枚举，未知事件中文兜底 | client | existing | Should |
 | 5 | 同上：推理角色/方向为中文，「第 N 步」显示为天数/阶段 | client | existing | Should |
-| 6 | `tests/server/replay.test.ts` + `tests/client/replay-i18n.test.tsx`：DEGRADED 的 reason/phase/fallbackText 可选字段进入 schema，时间线展示白话原因和替代发言，可展开说明 | server + client | existing | Should |
-| 7 | `tests/server/llm/prompts.test.ts`：警徽流是验人计划、引用原话、去模板化约束 | server | existing | Should |
+| 6 | `tests/server/replay.test.ts`、`tests/client/replay-i18n.test.tsx`、`tests/client/app.test.tsx` 对照新旧记录、代发、默认票和其他动作的主文与展开说明，未知不猜。三次连续最终降级后恢复、刷新、私密混入时计数与提示不泄密 | server + client | proposed: CR-032，沿用降级说明 | Must |
+| 7 | `tests/server/llm/prompts.test.ts`：警徽流是验人计划、引用原话、去模板化约束。引用范围遵守 007 的来源判定 | server | proposed: CR-032，原覆盖沿用 existing | Should |
 | 8 | `tests/client/voice-stage.test.tsx`：语音播完自动下一条；关闭开关后需手动 | client | existing | Should |
 | 9 | `tests/e2e/game.spec.ts`：确认模式后立即显示「正在发牌…」（延迟 GET 制造窗口）；延迟 App chunk 单独验证 `?game=` 首次载入的 main 初始占位，不白屏 | e2e | existing | Should |
 | 10 | `tests/client/shoot.test.tsx`：猎人开枪第一次点击只弹确认，确认才提交，取消不提交 | client | existing | Should |
@@ -1121,14 +1132,14 @@ AC-6 服务端补验（C-425，Must）。先在 `tests/server/wolf-action-deadli
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1 | `tests/client/app.test.tsx`、`tests/client/voice-stage.test.tsx` 注入 5 号及四条后续，投影轮到 1 号。比较状态栏、席位、读屏与台词序号。追加流式片段和重复终稿，不得重复计数、重复逐字出现或误标本人发言 | component | existing `client/voice-handoff.test.tsx` | Must |
+| 1 | `tests/client/app.test.tsx`、`tests/client/voice-stage.test.tsx` 注入 5 号及四条后续，投影轮到 1 号。比较状态栏、席位、读屏与台词序号。追加流式片段和重复终稿，不得重复计数、重复逐字出现或误标本人发言。六阶段对照同文、脚本、伪造标记和流中断，首次可见即分清来源 | component | proposed: CR-032，原覆盖沿用 existing `client/voice-handoff.test.tsx` | Must |
 | 2 | `tests/e2e/voice.spec.ts` 按三种视口拦停普通、警长竞选、两种 PK 的本人前一句。在清队列前检查姓名、至少可读的正文、余数与三个控制键的裁切及命中。组合在场、已退水、死亡、已投与并列候选，越权、提前放票或弃权请求均失败 | e2e | existing `e2e/ballot-handoff.ts`、`e2e/action-keys.ts` | Must |
-| 3 | `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 控制结束回调、手动下一条、快进、静音、合成拒绝和浏览器出错。互换弹窗关闭顺序，检查队列换句无瞬时 ready，最后一次阻塞消失才交接。重开声音、刷新及迟到回调不重放旧句 | component | existing `client/voice-handoff.test.tsx`、`e2e/voice-tts.spec.ts`、`e2e/playback-keys.ts` | Must |
+| 3 | `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 控制结束回调、手动下一条、快进、静音、合成拒绝和浏览器出错。互换弹窗关闭顺序，检查队列换句无瞬时 ready，最后一次阻塞消失才交接。重开声音、刷新及迟到回调不重放旧句。代发无 TTS 预取、合成、排队或额外等待。前后真实发言与弹窗仍能阻塞 | component | proposed: CR-032，原覆盖沿用 existing `client/voice-handoff.test.tsx`、`e2e/voice-tts.spec.ts`、`e2e/playback-keys.ts` | Must |
 | 4 | `tests/client/playtest-ui.test.tsx`、`tests/client/sheriff.test.tsx` 先选 2 改 8，再按住回车及重复点击。比对两类动作数组和本人票据。首轮弃权独立提交，重投、失效候选和点击穿透零误发。鼠标双击及触屏连点弃权，首个请求冲突后复核明确未收，第二下不能锁票，另一次主动改投可成功 | component + e2e | existing `client/ballot-session.test.tsx`、`client/ballot-gestures.test.tsx`、`e2e/action-keys.ts`、`e2e/ballot-handoff.ts` | Must |
 | 5 | `tests/client/api.test.ts`、`tests/client/app.test.tsx` 排列提交前轮询、提交后读、丢响应、两种 409、200 带拒绝、网络中断和 410。模拟首投切重投、换日和换局，核实旧响应不能解锁，查票无写入，明确未收才恢复，未公开他人票不得渲染 | integration | existing `client/ballot-session.test.tsx`、`client/ballot-refresh.test.tsx`、`client/ballot-release.test.tsx`、`client/ballot-offline.test.tsx`、`client/ballot-gestures.test.tsx`、`e2e/ballot-handoff.ts` | Must |
 | 6 | `tests/client/shoot.test.tsx`、`tests/client/wolf-vote.test.tsx`、`tests/client/wolf-chat.test.tsx`、`tests/server/turn-gate.test.ts`、`tests/server/wolf-chat-room.test.ts` 用假时钟推进至 5 秒心跳、失联 15 秒前后和原截止点，检查自曝二次确认、狼票改选及超时。结果弹窗盖住时键鼠不能穿透，单有语音时不拖延狼队时限。核对改选冲突后选中与确认一致，平票只继承合法意向，跨夜不继承。归零后狼聊、准备、首投和重投均不得发出 | integration | existing `client/expired-day-vote.test.tsx`、`client/wolf-vote-handoff.test.tsx`、`server/wolf-action-deadline.test.ts`、`e2e/voice.spec.ts` | Must |
-| 7 | `tests/e2e/game.spec.ts` 在双端折叠、静音、重开声音并向上阅读，插入两条新记录。检查新增数、最新锚点、首尾可达，比较页面偏移、笔记选择区与草稿，拒绝外层滚动 | e2e | existing `e2e/handoff-history.ts` | Must |
-| 8 | `tests/client/app.test.tsx`、`tests/e2e/game.spec.ts` 注入本人查验及两次刷新、超高身份卡、狼聊转投票、狼出局默认观战。本人可主动找回，公开记录、播报及非狼视图不含私密文本，出局后私聊停播且不进余数 | component + e2e | existing `client/voice-handoff.test.tsx`、`e2e/handoff-history.ts` | Must |
+| 7 | `tests/e2e/game.spec.ts` 在双端折叠、静音、重开声音并向上阅读，插入两条新记录。检查新增数、最新锚点、首尾可达，比较页面偏移、笔记选择区与草稿，拒绝外层滚动。查同文跨转场、旧局存疑、刷新和直接按序定位。区分代发、主动过麦与自主发言 | e2e | proposed: CR-032，原覆盖沿用 existing `e2e/handoff-history.ts` | Must |
+| 8 | `tests/client/app.test.tsx`、`tests/e2e/game.spec.ts` 注入本人查验及两次刷新、超高身份卡、狼聊转投票、狼出局默认观战。本人可主动找回，公开记录、播报及非狼视图不含私密文本，出局后私聊停播且不进余数。故障与重连同验，未经授权无私密原因、座号、阶段或代发声音 | component + e2e | proposed: CR-032，原覆盖沿用 existing `client/voice-handoff.test.tsx`、`e2e/handoff-history.ts` | Must |
 | 9 | `tests/e2e/game.spec.ts` 以可重演首夜猎人局走键盘和触屏。记录死讯、遗言、开枪、观战的先后与焦点。另跑存活局至复盘，对照动作日志，按键重复、提前开枪、跳过或锁票两次都失败 | e2e | existing `e2e/hunter-handoff.ts`、`e2e/ticket-at-replay.ts` | Must |
 
 直接前置为 012、013、019、022、024、025、026、032、033。使用固定种子、可控音频和时钟、同一局按版本排序的投影。区分读、心跳与写动作，按事件序号核验整条记录，不能用等待超时猜测放行。
@@ -1141,10 +1152,10 @@ F70 · CR-030。新截图与受控场景独立放在 observatory 系列文件，
 |---|---|---|---|---|
 | 1 | `tests/e2e/observatory.spec.ts` 固定三种轮廓、三种宽高和短句、300 字各一组，保存同局播放、结束、选中截图。检查可见行、可滚至句尾、逐字层唯一、选中后零写入，按 M-7 复核脸部、视线和选中对象 | e2e + M-7 | existing: tests/e2e/observatory.spec.ts | Should |
 | 2 | `tests/client/ux-fixes-home.test.tsx`、`tests/e2e/home.spec.ts` 用五组视口检查自然落点、首焦点及手指命中。拦截模式读取失败、模型不可用、长名称、屠城切换、会话失败、重复确认和启动失败，核对请求顺序、载荷、次数及已知局号复用 | component + e2e | existing: tests/e2e/home.spec.ts | Should |
-| 3 | `tests/client/event-panel.test.tsx`、`tests/e2e/observatory-journal.spec.ts` 在 1024、1366px 轮换三页，分别定位已入历史和仍在舞台的发言、无锚点票型。检查菜单另保留竞选、遗言与警徽。原位置返回、刷新笔记、同浏览器换局，复查请求不带私人笔记 | component + e2e | existing: tests/e2e/observatory-journal.spec.ts | Should |
-| 4 | `tests/e2e/observatory-seats.spec.ts` 验证 360、390、1023px 无整页横滚，量 72px 上限和完整可见席数。手滑后连续换两名播报者，主动恢复跟随。静音无公开发言者时不得乱跳。打开手账后交接，操作提示和余时仍可见，焦点、草稿和时钟连续。含遗言转开枪、同时表态与警长专属行动，查 320px 高度下带频道与返回按钮时能读到原话 | e2e | existing: tests/e2e/observatory-seats.spec.ts、tests/e2e/observatory-journal.spec.ts、tests/e2e/observatory-turn.spec.ts、tests/client/observatory-turn.test.ts | Should |
-| 5 | `tests/client/previous-speech.test.tsx`、`tests/client/voice-input.test.tsx`、`tests/e2e/voice-input.spec.ts` 在四种发言阶段插入同轮、跨日、跳过及私密记录，核对上一句。假转写、299 至 300 字、长模型名、放大、横竖切换及可用高度缩小后均能编辑提交。真实软键盘另见 M-6 | component + e2e | existing: tests/e2e/observatory-speech.spec.ts | Should |
-| 6 | `tests/client/target-picker.test.tsx`、`tests/e2e/observatory-night.spec.ts` 输入 3 号预言家与八目标，实测两行，选 8 再移除。比对药量、独狼和多狼讨论、改票与非行动者等候，不能残留失效目标或表露他人身份 | component + e2e | existing: tests/e2e/observatory-night.spec.ts | Should |
+| 3 | `tests/client/event-panel.test.tsx`、`tests/e2e/observatory-journal.spec.ts` 在 1024、1366px 轮换三页，分别定位已入历史和仍在舞台的发言、无锚点票型。检查菜单另保留竞选、遗言与警徽。原位置返回、刷新笔记、同浏览器换局，复查请求不带私人笔记。复建 C-406，直接查 #65 仍能定位代发，找投前原话则跳过 #65，按本轮范围核实 #63 或明示缺失 | component + e2e | proposed: CR-032，原覆盖沿用 existing: tests/e2e/observatory-journal.spec.ts | Should |
+| 4 | `tests/e2e/observatory-seats.spec.ts` 验证 360、390、1023px 无整页横滚，量 72px 上限和完整可见席数。手滑后连续换两名播报者，主动恢复跟随。静音无公开发言者时不得乱跳。打开手账后交接，操作提示和余时仍可见，焦点、草稿和时钟连续。含遗言转开枪、同时表态与警长专属行动，查 320px 高度下带频道与返回按钮时能读到原话。代发没有对应角色的台词、表情和发言高亮。双端保留标记及直接回查 | e2e | proposed: CR-032，原覆盖沿用 existing: tests/e2e/observatory-seats.spec.ts、tests/e2e/observatory-journal.spec.ts、tests/e2e/observatory-turn.spec.ts、tests/client/observatory-turn.test.ts | Should |
+| 5 | `tests/client/previous-speech.test.tsx`、`tests/client/voice-input.test.tsx`、`tests/e2e/voice-input.spec.ts` 在四种发言阶段插入同轮、跨日、跳过及私密记录，核对上一句。假转写、299 至 300 字、长模型名、放大、横竖切换及可用高度缩小后均能编辑提交。真实软键盘另见 M-6。上一句不能取代发或来源存疑项，不跨轮凑句 | component + e2e | proposed: CR-032，原覆盖沿用 existing: tests/e2e/observatory-speech.spec.ts | Should |
+| 6 | `tests/client/target-picker.test.tsx`、`tests/e2e/observatory-night.spec.ts` 输入 3 号预言家与八目标，实测两行，选 8 再移除。比对药量、独狼和多狼讨论、改票与非行动者等候，不能残留失效目标或表露他人身份。私密故障对无权席不产生可识别提示，真相与普通观战不混用 | component + e2e | proposed: CR-032，原覆盖沿用 existing: tests/e2e/observatory-night.spec.ts | Should |
 | 7 | `tests/client/characters.test.tsx`、`tests/client/expression.test.tsx` 固定种子换身份与玩家席位，比对素材分配、可见状态及文字。检查危险操作与普通确认可区分，昼夜图层对照见 M-7 | component + M-7 | existing: tests/e2e/observatory.spec.ts | Should |
 | 8 | `tests/client/a11y.test.tsx`、`tests/e2e/game-layout.ts` 采样昼夜文字实际合成底色，检查 4.5∶1、关键控件 44×44 CSS 像素和中心命中，含狼聊、狼票、上警、退水与定序。查身份卡后不能盲按提交，收起后主动操作一次仍只提交一次。只用键盘走通，含正反 Tab、Escape、减少动态效果及关闭后焦点。听感见 M-3 | component + e2e | existing: tests/e2e/game-layout.ts、tests/e2e/text-contrast.ts、tests/e2e/observatory-night.spec.ts、tests/e2e/observatory-turn.spec.ts、tests/e2e/observatory-targets.spec.ts | Should |
 | 9 | `tests/perf/first-paint.spec.ts`、`tests/e2e/observatory.spec.ts` 、`tests/security/voice-pack-isolation.test.ts` 检查五次冷启动中位数、首屏网络与角色体积，分别拒绝头像、立绘和场景图，验证替代操作可用。模型和语音失败给出对应提示，审查字体与依赖清单 | performance + e2e | existing: tests/e2e/home.spec.ts、tests/e2e/observatory.spec.ts | Should |
@@ -1168,6 +1179,7 @@ F71 · CR-030。沿用 `tests/server/replay.test.ts` 和 `tests/client/replay.te
 | 6 | `tests/server/replay.test.ts`、`tests/client/replay.test.tsx` 对照 2、9 投 3，警长 4 投 9 与一张弃权。另造移交警徽、重投、权重缺项、矛盾或重复，核对 4 与 3 个半票单位。缺证据时整轮只列原票，不能自行宣判放逐 | unit + component | existing | Should |
 | 7 | `tests/client/replay.test.tsx`、`tests/e2e/postmortem.spec.ts` 注入不同截止序号的乱序响应。逐条对照 `data-replay-seq` 和正文，分别从菜单和快捷入口进入，核对单个面板、聚焦、提问与语音次数、返回位置和无资格局 | integration + e2e | existing | Should |
 | 8 | `tests/e2e/replay.spec.ts`、`tests/client/spectator.test.tsx` 双端从翻牌进入，覆盖长文、离线无动机、键盘开关抽屉、后台恢复和再次开局。实际量正文与视口交集，确认翻牌不遮挡、未另开提问、重开不带上局记录 | e2e + component | existing | Should |
+| 9 | `tests/server/replay-evidence.test.ts`、`tests/client/replay-integrity.test.tsx`、`tests/e2e/replay.spec.ts` 查首屏、独立回顾、手选、首投和重投。直接查看原记录仍可定位，代发与存疑项不作投前原话，不给默认动作补动机。对照离线同文与旧局歧义 | integration + component + e2e | proposed: CR-032 | Must |
 
 补充文件均在 `tests/` 下。AC-1 见 `server/replay-chronology.test.ts` 和 `client/replay-i18n.test.tsx`，AC-2 见 `server/replay-contract.test.ts` 和 `fixtures/finished-replay.ts`，AC-3 见 `client/replay-ownership.test.tsx`，AC-4 至 6 见 `server/replay-evidence.test.ts` 与 `client/replay-evidence.test.tsx`。AC-7、8 另见 `client/replay-release.test.tsx`、`client/postmortem-voice.test.tsx` 及 `e2e/game.spec.ts`。保留旧快照用例，明确区分有引用和无引用的样本。
 

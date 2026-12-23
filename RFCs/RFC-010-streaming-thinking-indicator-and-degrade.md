@@ -2,8 +2,8 @@
 
 **Features**: F18, F19
 **Depends on**: RFC-006
-**Rules**: AI-3, AI-7, API-2, UI-3, UI-5, DATA-1, RUL-15, RUL-17, RUL-22
-> 关联需求：NFR-1、NFR-10
+**Rules**: AI-3, AI-4, AI-5, AI-7, AI-8, AI-9, SEC-1, SEC-5, SEC-6, SEC-7, SEC-8, API-2, API-3, UI-3, UI-5, UI-8, DATA-1, DATA-3, RUL-15, RUL-17, RUL-20, RUL-21, RUL-22, RUL-23
+> 关联需求见 FR-9、FR-21、FR-35、FR-46、FR-48、NFR-1、NFR-9、NFR-10、NFR-13、NFR-16 与 D68、D69。
 **Complexity**: High
 
 ---
@@ -14,7 +14,7 @@
 
 现行生产链路是 RFC-011 的编排层：`game-loop.ts` → `runGame`（`src/server/orchestrator.ts`）→ `SseOutputChannel` → `StreamBus` → `GET /api/games/:id/stream`。正文以引擎的发言事件（`SPEECH` / `SHERIFF_SPEECH` / `LAST_WORDS`）为准；`delta` 只走 SSE，不写事件流。`src/server/llm/speak.ts` / `turn.ts` 是早期无生产调用者的旧路径（仅测试保留）。
 
-延迟数字以 `NFR-1` 为唯一来源（FR-20/FR-21 已改为引用它，本 RFC 不重复定义另一套阈值）。
+延迟数字以 `NFR-1` 为唯一来源。[CR-032](../changes/CHANGE-REQUEST-032.md) 要求在生产链路落实两项可分别验收的变更。C1 让每句系统代发从首次可见起就有明确来源。C2 让服务端能从一次决策追到实际请求及最终动作。判断代发来源无需读取诊断日志。
 
 ## 2. 技术方案
 
@@ -26,10 +26,11 @@ DeepSeek 的思考模式会先输出 `reasoning_content`，再输出正文。UI 
 THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DONE
 ```
 
-现行实现：
-- 每个 AI 发言回合开始前，编排层先向 `OutputChannel.thinking()` 推一条 `thinking`（覆盖 6 个发言相位：`DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_LAST_WORDS` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`）。**这就是「可见进度」**，满足「首字 ≤ 2 秒」的一半。
+生产链路须满足以下约定。
+
+- 每个 AI 发言回合开始前，编排层先向 `OutputChannel.thinking()` 推一条 `thinking`（覆盖 6 个发言相位：`DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_LAST_WORDS` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`）。思考指示或首字渲染出来即为可见进度。消息不携带隐藏推理。
 - 发言相位调用 `decide` 时，编排层提供 `onSpeechDelta`；`decide` 走 `stream: true` 分支，用 `extractSpeechIncrement` 从未完成的 JSON 里提取 `speech` 字段增量并回传 → `output.emit(..., final: false)` → `SseOutputChannel` → `delta` 消息。前端逐字渲染（UI-3）。
-- 定稿仍以引擎写入的发言事件为准（`done.text` 是引擎事件里的 `text`），模型流的正文不直接写事件流。
+- 定稿以引擎发言事件为准。`done` 同时体现该事件的正文与可信来源。未完成、被拒或取消的流式草稿不进入原话、播报或复盘证据。失败后用最终结果替换草稿，结算后丢弃迟到增量。
 
 ### 2.2 SSE 协议
 
@@ -37,7 +38,7 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 - 每条消息 `id` 等于对应事件的 `seq`（API-2）。
 - 事件类型：`thinking`、`delta`（正文增量）、`done`、`degraded`、`error`。
 - `done` 的发言类型由共享 helper `isSpeechEvent` 统一：`SPEECH`、`SHERIFF_SPEECH`、`LAST_WORDS`（`committedMessages` 与编排层的终稿查找共用同一份名单）。
-- `degraded` 对应 `DEGRADED` 事件：`id` 是该事件 `seq`，可选带 `reason` / `phase` / `fallbackText`（与 RFC-026 扩展的 `DEGRADED` payload 对齐），实时消息还带本局 `consecutive`（供 AC-12）。
+- `degraded` 使用 `DEGRADED` 自己的 `seq` 作 `id`。代发时另关联本局原发言的实际 `seq`。按权限提供可用的 `reason`、`phase`、`fallbackText` 和连续告警信息（§2.4）。权限检查同样适用于实时流、补发和快照（§2.5）。
 - 断线后客户端带 `Last-Event-ID` 重连：`StreamBus` 保留最近 200 条，窗口内按 id 续传（同 id 的 `thinking` / `delta` 整段补齐），已提交事件通过 `committedMessages` 补 `done` / `degraded`；断点早于窗口起点时返回 `error`（`SNAPSHOT_REQUIRED`），要求客户端重拉快照。
 
 ### 2.3 超时与降级
@@ -45,34 +46,48 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 | 情形 | 处理 |
 |---|---|
 | 可见进度迟迟不来（> 2s p95 目标） | 不中断，只记录延迟样本 |
-| 单轮 AI 决策 / 发言超过 NFR-1 硬超时 | **30 秒总预算**（含重试，`HARD_TIMEOUT_MS`；取阶段计时与 30 秒的较小值）到点即降级，不再等 RUL-17 的 120 秒阶段计时 |
-| 调用失败 / 不可解析 | 只对可重试错误（网络 / 429 / 5xx / 输出不合契约）重试 1 次，且必须在总预算内；**`TIMEOUT` 不重试**；仍失败则降级 |
-| 降级（6 个发言相位） | 用一句 ≤10 字短句**写入引擎的 `SPEECH`**，追加 `DEGRADED { reason, phase, fallbackText }`，并向 SSE 广播 `degraded`（id = `DEGRADED.seq`）；`done` 的 id = 该 `SPEECH.seq` |
-| 降级（非发言相位） | 按该阶段合法默认动作收尾（`timeoutActionFor` / RUL-22），追加 `DEGRADED` 并广播 `degraded` |
+| 单轮 AI 决策或发言到期 | 以阶段权威截止和本轮原总预算（含重试和重选，最长 30 秒）中较早者为准。到点即结算，已提交的票照计，迟到结果无效 |
+| 调用失败或不可解析 | 按 RFC-006 §4 只在剩余预算内对可重试错误重试，默认最多一次。**`TIMEOUT` 不重试**。最终仍须补位时才记降级 |
+| 降级（6 个发言相位） | 以 ≤10 字系统短句提交 `SPEECH` 动作。保留引擎按相位生成的实际发言事件及其来源，再追加关联该事件的 `DEGRADED`。按权限推送 `done` 和 `degraded` |
+| 降级（非发言相位） | 仍按该阶段合法默认规则收尾（RUL-22），保留真实结果。降级记录和提示仅限有权者，不给默认选择编造动机 |
 | 玩家到点 / 跳过 | 仍按 RUL-22 / `playerAction` 的合法默认动作（发言相位是 `SPEECH_SKIP`，不替玩家编话） |
 
 降级不得中断对局（NFR-10）：降级后引擎照常推进，继续下一个席位；事件 `seq` 连续。
 
-**权威裁决（`RFCS.md` §8.117）**：对「AI 发言相位失败 / 超时的默认动作」，PRD FR-21（超时降级为短发言或重试）与 FEATURES F19 AC2（仍失败用一句极短发言替代并标注）和 RUL-22（到点按该阶段合法默认动作补齐）曾有口径冲突。按 `PRD > FEATURES > RULES > RFC` 裁决：**AI 发言相位采用 ≤10 字短句 `SPEECH` 作为 RUL-22 的「合法默认动作」**；RUL-22 的「不得继续等待、到点必须结算、迟到结果无效」不被放松。玩家到点仍用 `SPEECH_SKIP`。
+沿用 `RFCS.md` §8.117、§8.120 对 C-269、C-270、C-273 的裁决。AI 发言失败采用短句作为 RUL-22 的合法默认动作。真人到点仍用 `SPEECH_SKIP`。D68、D69 补充来源、权限和失败归因，保留时限及胜负规则。
 
 ### 2.4 连续失败
 
-同一局连续 3 次降级后，仍继续尝试下一次调用（`shouldAttempt()` 恒 `true`，不切「全部跳过」），但会向 UI 推一次「模型不稳定」的提示：编排层维护 `DegradationState`，成功一次清零；第 3 次降级起随 `degraded` 消息带上 `consecutive`，前端 `streamReducer` 调用 `markUnstable` 把 `warned` 置位并显示提示（只提示一次）。
+编排层按同局决策最终结果维护 `DegradationState`。每次最终降级只计一次，重试或重选后成功也算一次成功，连续计数清零，累计降级数不减。单次尝试失败、单纯取消、配音失败和重放消息均不额外计降级。
+
+连续 3 次最终降级时向有权者提示一次「模型不稳定」，第 4 次仍按原模式尝试调用（`shouldAttempt()` 恒 `true`）。刷新或续传可恢复已授权告警，不能重复触发。不得静默换脚本、切非思考模式或跳过余下决策。
+
+### 2.5 代发来源与可见范围（D68）
+
+- 服务端按 RFC-007 的来源契约，在原发言首次可供投影、推送或回放时就能识别系统代发。即使尚未追加 `DEGRADED`，也不得暂时归到本人名下。两条记录各保留自己的序号。原发言与降级之间可能穿插转场，必须按本局原事件序号核对，沿用原日次、阶段和席位。
+- 玩家能查到轮到哪席、原短句和「系统代发」标注。代发不作角色台词播报，不增加交接等待。本人及听众后续决策只获知该轮已结束、没有可用表态。真实同文、主动过麦和离线演示按原意处理。不得从文案、座号、相邻位置或玩家自写标签推定来源，也不得借来源标识暴露真人席位。旧局缺失或冲突的关联无法核实时保留记录，注明「来源存疑」，不作本人原话或动机证据。
+- 私密故障在写入时就按原行动或更窄的范围授权，读取时仍按观察者核验。狼聊失败不能因转场变成公开事件。旧记录即使误标公开也要核验，权限不明时不向普通视图提供详情。无权者不能从消息、事件关联、正文、原因、提示时机或连续计数推知行动者、角色阶段或选择。实时流与补发都不得绕过投影权限。已出局但未开启真相的观战仍按普通视野处理，获授权的真相与终局复盘沿用原边界。
+
+### 2.6 从决策追到结果（D69）
+
+主决策、并行投票、狼聊与动作被拒后的重选都要能在服务端按同一决策核对 RFC-006 的各次尝试、耗时、模型、思考模式和可得用量。分别记清请求或输出失败、动作映射被拒、引擎拒绝、重选、最终采纳或补位及后续恢复。能追到实际生效的动作、对应事件和降级记录。只有取消或没有生效动作时不得虚构提交。证据不足则记「未知」，不从成功响应头或最后的短句倒推原因。
+
+调用详情只留在服务端。玩家只看已授权的结果和白话原因，技术诊断不进入对局证据。新增记录和导出遵守 RFC-006 §2.5 的脱敏要求。配音失败另列，不增加模型调用次数或降级数。
 
 ## 3. 交付物
 
 | 文件 | 内容 |
 |---|---|
 | `src/shared/stream.ts` | SSE 消息契约（含 `degraded` 可选字段） |
-| `src/shared/events.ts` | `SPEECH_EVENT_TYPES` / `isSpeechEvent`；`DEGRADED` 可选 payload |
+| `src/shared/events.ts`、`schemas.ts` | 三类发言的可信来源、降级关联和旧事件兼容，沿用 RFC-007 契约 |
 | `src/shared/channels.ts` | `OutputChannel`（`thinking` / `emit` / `degraded`） |
 | `src/server/llm/client.ts` | 模型调用、流式 `speech` 增量、30 秒总预算与重试分类 |
 | `src/server/llm/speech-increment.ts` | 从未完成 JSON 提取 `speech` 增量 |
 | `src/server/llm/degrade.ts` | 超时判定、降级短句、连续失败计数、`HARD_TIMEOUT_MS` |
-| `src/server/orchestrator.ts` | 生产编排：`thinking` / `onSpeechDelta` / `done` / `degraded` 接线；发言降级短句 |
+| `src/server/orchestrator.ts`、`src/server/ai/agent.ts` | 生产编排、原发言与代发关联、私密故障权限、调用到最终动作的核对 |
 | `src/server/channels/sse.ts` | `SseOutputChannel` 把四类发言消息推到总线 |
 | `src/server/stream/bus.ts` | 200 条补偿窗口的 `StreamBus` |
-| `src/server/routes/stream.ts` | SSE 端点与 `committedMessages`（三类发言 → `done`） |
+| `src/server/routes/stream.ts` | SSE 端点与 `committedMessages` 按观察者授权恢复发言、代发和告警 |
 | `src/server/config/phase-timers.ts` | RUL-17 阶段计时（默认 100 / 20 / 120 秒） |
 | `src/client/use-stream.ts` | 前端订阅与逐字渲染 reducer（含 `markUnstable`） |
 | `src/server/llm/speak.ts`、`turn.ts` | **旧路径，无生产调用者**（仅测试 / fixture） |
@@ -85,9 +100,9 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 
 - token 级增量从**未完成的 JSON** 里提取 `speech` 字段（`extractSpeechIncrement`），并正确解码被切开的转义与 UTF-16 代理对；旧的 `llm/stream.ts` 的 `TextDecoder({ stream: true })` 仍保留给历史测试。
 - `delta` 事件不写入对局事件流（它们是 UI 层增量）；只有 `done` 时的完整发言写入引擎（DATA-1）。`done.text` 取引擎发言事件，不取模型原文。
-- 降级短句来自 `DEGRADE_SENTENCES`，写入引擎前校验长度 ≤ 10；短句 `SPEECH` 先提交（推进发言 cursor），之后才追加 `DEGRADED`，所以 `done` 的 id 是 `SPEECH.seq`、`degraded` 的 id 是 `DEGRADED.seq`。
-- 延迟采样点：服务端发出第一个 SSE 事件的时间、客户端渲染首字的时间，两者都记录（NFR-1 的测量口径）。
-- 30 秒是**整轮总预算**：`decide` 用同一个 deadline 限制每次尝试的剩余时间，`TIMEOUT` 不进重试集合；编排层的 `withDeadline` 用 `min(阶段预算, 30s)` 再兜一层。
+- 降级短句来自 `DEGRADE_SENTENCES`，提交前校验长度 ≤ 10。用实际写入的事件序号作关联，不能用动作提交后的版本号或推算的下一个序号替代。
+- 按 NFR-1 从浏览器收到首个 SSE 事件起，分别测至可见进度和完整发言渲染完成。服务端尝试耗时单独记录。
+- 编排层按 §2.3 统一截止。到点或结算时取消在途工作，阻止迟到增量、结果与后续尝试。并行投票、狼聊、拒绝后重选均不得重开整段计时。
 
 ## 5. 验收标准
 
@@ -95,21 +110,24 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 2. 发言正文逐字渲染：生产路径 `runGame` 提供 `onSpeechDelta` → `decide` 的 `stream: true` 分支按 `speech` 增量回调 → SSE `delta`；`done` 前已渲染出至少 2 个中间态（注入 50 字文本的测试；`done.text` 以引擎 `SPEECH` 为准）
 3. 单轮完整发言的 p95 满足 NFR-1 的第二级目标
 4. `thinking` 阶段与 `speaking` 阶段在 UI 上可区分（不同的状态标识）；6 个发言相位都会在调用模型前推 `thinking`
-5. SSE 每条消息的 `id` 等于对应事件的 `seq`；断线重连带 `Last-Event-ID` 后从下一个 `seq` 继续，不重复、不丢失。刷新 / 重连时 `SPEECH`、`SHERIFF_SPEECH`、`LAST_WORDS` 都映射为 `done`，`DEGRADED` 映射为 `degraded`
+5. SSE 消息的 `id` 等于对应事件的 `seq`。在流式中途、原发言已提交而降级记录未到、两者都已提交时分别刷新或用 `Last-Event-ID` 续传。三类发言和可见的 `DEGRADED` 分别恢复为 `done`、`degraded`，终稿和关联不重不漏。超窗重拉快照仍一致
 6. 多字节字符（中文）在任意切分位置都不出现乱码
-7. 单轮发言超过 NFR-1 的 30 秒硬超时（总预算，含重试）时触发降级：产出 `DEGRADED` 事件，且该轮完整发言被替换为不超过 10 个字的 `SPEECH` 短句（不是 `SPEECH_SKIP`）
-8. 调用失败时先重试 1 次（仅可重试错误，且在 30 秒总预算内）；重试成功则不降级；`TIMEOUT` 不再重试
-9. 降级时前端收到 `degraded` 事件（`id` = `DEGRADED.seq`，可带 `reason` / `phase` / `fallbackText` / `consecutive`）并显示可见提示
-10. 降级后对局继续推进：下一席位正常获得发言机会，事件流 `seq` 连续
-11. 复盘数据中标注了发生降级的轮次（`buildReplaySnapshot.degraded`）；时间线在带 `fallbackText` 时说明短句替代，否则说明按合法默认动作补齐
-12. 连续 3 次降级后，第 4 次仍尝试真实调用（不进入全跳过模式），且对局未卡死；`consecutive` 经 `streamReducer` 调 `markUnstable` 把 `warned` 置位并提示一次
+7. 分别让阶段截止和本轮总预算先到。未完成的 AI 公开发言到点只提交一次 ≤10 字系统短句及对应 `DEGRADED`。取消在途请求，迟到增量和结果无效。主动过麦、真人到点仍按原规则处理
+8. 仅在剩余预算内按 RFC-006 重试（默认最多一次），`TIMEOUT` 不重试。注入可恢复错误后成功，核对两次尝试、一次生效、零次降级。动作被拒后重选成功同样不计降级，预算耗尽不再请求
+9. 第一次最终降级就向有权者显示白话说明。代发短句从首次展示即标「系统代发」，`degraded.id` 等于对应 `DEGRADED.seq`。非发言默认动作照实标注，不猜动机或未知原因
+10. 降级后下一席位正常行动，服务端事件 `seq` 连续，重放状态一致。并行投票中已提交的票照计，其余到点按原规则补齐。重连、迟到和重选均不重复发言、补票或延长阶段
+11. 复盘数据能按原事件序号定位降级轮次，并核对短句、实际默认动作和票型。旧记录证据不足时明确来源、动作或原因未知，不从缺少 `fallbackText` 推断补票
+12. 连续三次最终降级仅向有权者告警一次。第 4 次仍按原模式尝试，成功后连续计数清零，累计仍为 3。对照中途成功、配音失败、刷新和断线续传，验证不误报、不重复告警
+13. 六种公开发言阶段均用同席同文、不同轮次及中间转场的样本验证 §2.5。对照自主发言、主动过麦、系统代发、离线脚本和伪造系统标签。原发言首次可读时即能核实来源，之后的降级记录只关联那一条。失败草稿不残留，代发不触发角色播报或额外等待。旧局无法配对时保留原记录并标明来源存疑
+14. 注入私密狼聊与夜间个人行动故障，逐席核对首次投影、实时流、重连、刷新、普通观战和授权回看。原知情范围外不得出现座号、角色阶段、原文、选择或可反推身份的关联与提示。混合公开、私密降级触发连续告警及旧局误标公开时同验
+15. 在生产编排中按 §2.6 复建同批故障及恢复。逐次追到请求、解析、动作拒绝或重选与最终生效结果，比较修复前后的原因分布、耗时、实际调用和最终降级次数、已知用量及重复提交检查。确认技术详情不出服务端，证据不足的原因标「未定位」
 
 ## 6. 边界与测试
 
 - **不做**：复盘的降级展示细节（RFC-014 消费 `DEGRADED` 事件）。
 - **与 NFR-1 的关系**：本 RFC 是 NFR-1 的**唯一实现点**；验收时必须产出真实的 p95 数字，不接受「看起来很快」。
 - **当前契约基线**：27 phase / 18 action / 39 event；相关新增见 §8.17 ~ §8.21。
-- **测试**：流式解析用可控的 chunk 序列（含把中文字节切开的情况）；降级用注入的假客户端模拟超时与失败，不依赖真实 API。生产回归锁在 `tests/server/orchestrator-streaming.test.ts`（`runGame` + 真实 `SseOutputChannel`）。
+- **测试**使用可控的 chunk 序列和假客户端，经 `runGame` 与真实 `SseOutputChannel` 注入中断、空正文、解析失败、动作被拒、取消、超时及恢复。只对已复现且在获批计划内的原因修复复测，不额外发起付费请求。真实模型复测另列样本量、时段与用量，NFR-1 独立取样，不能用试玩汇总或替身数据推算 p95。
 - **性能**：流式解析不得引入明显的额外延迟——每收到一个 chunk 必须立刻转发，不攒批。
 
 ## 7. Open Questions
@@ -124,7 +142,7 @@ THINKING（有 reasoning_content 流入） → SPEAKING（正文流入） → DO
 
 ## 8. Implementation Notes
 
-> 实现记录（`RULES DOC-1`）。前置 RFC-006 已 `Reviewed`。
+> [CR-032 C1、C2](../changes/CHANGE-REQUEST-032.md)（D68、D69）后为 **Spec changed**。§8.1 至 §8.22 保留当时的实现和验证，旧证据不覆盖本轮变更。
 
 ### 8.1 批准记录
 
@@ -396,3 +414,7 @@ RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点�
 | **状态** | RFC-010 Status → `Implemented`（等待下一轮独立评审，不自行改回 `Reviewed`） |
 
 **先红后绿（实跑）**：实现前新增的 7 例全红——5 个服务端例分别因 `signal` 未传入、超时 / 正常结算未 abort、迟到 delta 仍入总线、`toAction` 被拒后重试 2 次、低层 signal 未 abort 失败；2 个 App 例找不到「模型降级」。实现后全绿。
+
+### 8.23 CR-032 C1、C2 · 代发归属与连续降级（Spec changed）
+
+原评审第 14 轮覆盖旧版。AC-5、7 至 12 和新增 AC-13 至 15 要求生产编排从首次可见起标记代发，按实际原事件序号关联，替换同席同文回找。实时与重连均须隔离私密故障。调用重试、动作重选和最终降级分开核对，在原有截止内验证连续告警和恢复。本轮仅更新规格，返工前须核实 RFC-006 并另交实现计划。

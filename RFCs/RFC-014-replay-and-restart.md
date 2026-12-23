@@ -2,7 +2,7 @@
 
 **Features**: F31, F32, F33
 **Depends on**: RFC-007, RFC-008, RFC-009, RFC-013
-**Rules**: AI-5, ARCH-3, DATA-1, DATA-3, DATA-6, API-1, SEC-5, TEST-1, DOC-1, RUL-13, RUL-15, RUL-18, RUL-19
+**Rules**: AI-5, AI-7, ARCH-3, DATA-1, DATA-3, DATA-6, API-1, SEC-5, SEC-6, SEC-7, UI-5, UI-8, TEST-1, DOC-1, RUL-13, RUL-15, RUL-18, RUL-19
 > 关联需求：NFR-13、NFR-17
 **Complexity**: High
 
@@ -12,7 +12,7 @@
 
 复盘是 v1 的**核心展示资产**（PRD D10 / D19）。它的唯一职责是让看的人说出「它是真的在推理」。
 
-为此它必须展示三样东西：**完整时间线**、**所有身份**、以及**每个 AI 每一轮的推理与投票动机**——最后一项只能来自 RFC-007 的 `reason` 字段，不能来自模型的隐藏思维链（AI-5）。
+复盘展示**完整时间线**、**所有身份**和**有据可查的 AI 推理与投票动机**。每轮动机只取同次决定的结构化 `reason`，缺失时明示。系统代发和默认操作保留原记录，不给对应席位补写动机（AI-5、UI-8）。
 
 ## 2. 技术方案
 
@@ -33,7 +33,7 @@ interface ReplaySnapshot {
     personaId: string | null; personaLabel: string | null; alive: boolean;
   }[];
   thoughts: ThoughtEntry[];         // 每 AI 每轮的 reason / 投票动机
-  degraded: number[];               // 发生降级的轮次
+  degraded: number[];               // 最终降级事件 DEGRADED 自身的 seq
   usage?: { calls: number; inputTokens: number; outputTokens: number; cachedTokens: number };
 }
 ```
@@ -44,7 +44,7 @@ interface ReplaySnapshot {
 
 ### 2.2 时间线
 
-`TimelineEntry = { seq; day; phase; text }`，按 `seq` 严格升序。`day === 0` 是「开局」（`GAME_STARTED`），其余条目 `day >= 1`；阶段名与死因走 `phaseLabel` / `causeLabel` 的中文文案。现行共享契约是 27 个 phase / 18 个 action / 39 个 event。
+`TimelineEntry` 保留 `seq`、`day`、`phase`、`text` 和 RFC-037 的可选证据，按 `seq` 严格升序。`day === 0` 是「开局」（`GAME_STARTED`），其余条目 `day >= 1`。阶段名与死因走 `phaseLabel` / `causeLabel` 的中文文案。现行共享契约是 27 个 phase / 18 个 action / 39 个 event。
 
 时间线只派生自已记录的事件，口径如下：
 
@@ -52,7 +52,7 @@ interface ReplaySnapshot {
 - **聚合 / 省略**：`VOTE_CAST` 不单列，票型由 `VOTE_REVEALED` 一条覆盖；`AI_THOUGHT` 进 `thoughts` 而非时间线；`REJECTED` 是失败尝试，不产生条目；`NIGHT_STARTED` 由相邻的 `PHASE_CHANGED` / `DAY_STARTED` 表达。
 - **`VOTE_REVEALED`（RFC-022 §13.4）**：有 `countedVotes` 时逐票显示票权（普通 `（1 票）`、警长 `（1.5 票）`），并附 `｜折算票（警长 N 号）：<目标> 号 X 票（原始 Y 票）…`；没有 `countedVotes` / `sheriffSeat` 的旧事件回退原始票等权文本（不带「折算」）。原始票始终保留供审计。
 - **狼队票型（RUL-13 / RUL-15）**：`WOLF_VOTE_CAST` 读 `confirmed`，显示 `（狼队）·未确认` 或 `（狼队）·已确认`；`WOLF_VOTE_CONFIRMED` 单列「N 号确认狼队投票」，`WOLF_READY_MARKED` 显示「N 号准备完成」；`WOLF_VOTE_REVEALED` 显示「狼队票型：…」（平票附「→ 重投」），弃权写「弃权」。
-- **降级（RFC-010 / RFC-026）**：`DEGRADED` 的可选字段是 `reason` / `phase` / `fallbackText`（旧事件只有 `seat`）。`fallbackText` 非空时时间线写「N 号发言降级：模型超时或调用失败，系统已用短句替代（替代发言：…）」；否则写「…系统已按该阶段合法默认动作补齐」。
+- **降级（RFC-010 / RFC-026）**。保留 `DEGRADED` 的原序号和已记录的替代短句。时间线和展开说明都按已核实的动作区分「系统代发」和「系统按规则执行默认动作」。有可信原因才给出相应白话解释，原因缺失写「原因未知」。旧事件只有 `seat` 时说明该轮降级、具体动作和原因未知，不能从缺少 `fallbackText` 推定补票。
 - **警长 / 遗言**：警长竞选、当选 / 失败、发言顺序、警徽移交 / 撕毁，以及首夜 / 放逐遗言（`LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`）全部进时间线（与 RFC-022 AC-15、RFC-024 AC-10 同一口径）。
 
 ### 2.3 推理展示
@@ -74,7 +74,7 @@ interface ThoughtEntry {
 - `kind`：`phase` 以 `NIGHT` 开头 → `night-action`；`phase` 属于 `DAY_VOTE` / `DAY_VOTE_RUNOFF` / `DAY_SHERIFF_VOTE` / `DAY_SHERIFF_RUNOFF` / `DAY_BADGE_TRANSFER` → `vote`；其余（含没有 `phase` 的旧事件）→ `speech`。
 - `chose`：`decisionAction === 'SHERIFF_ORDER'` 且有 `target` → 「从 N 号开始（detail）」；`BADGE_TRANSFER` → 有 `target` 时「移交给 N 号」、否则 `detail`；有 `target` → `abstain` 为「弃权」，`VOTE` / `SHERIFF_VOTE` 为「投 N 号」，其余为「选择 N 号」；只有 `detail` 时直接用 `detail`；都没有时为空串。
 
-**禁止**用 `reasoning_content` 填充它（AI-5）。它只出现在「调用元数据」里，属于诊断信息。
+禁止用 `reasoning_content` 填充推理或新增诊断记录（AI-5、D69）。保留原有结构化记录供回查，严禁将降级原因填入当事人的 `reason`。
 
 ### 2.4 复盘界面与按玩家看视角（F32）
 
@@ -91,6 +91,13 @@ interface ThoughtEntry {
 复盘页有「再来一局」：新建一局、重新随机身份（含随机玩家座位，§8.13）、不继承任何状态。旧局按 RFC-006 的释放策略处理（FE-AS-2：快照保留，状态释放）。
 
 重开必须携带原局的 `aiMode`：通常取 `view.ai.mode`；**已释放局 `view === null` 时**回退到 `snapshot.aiMode`（终局时从 `GameRecord.aiMode` 值拷贝，快照 schema 为可选以兼容旧快照）。`ApiClient.restart(aiMode)` 把 mode 写进新局请求后启动 `/play`。两者都没有时必须在页面显示 error（「缺少本局 AI 模式，无法确认再来一局」），不能点了没反应。
+
+### 2.6 原始记录、权限与统计（D68、D69）
+
+- 快照按本局原事件保留可信来源。发言首次可见时即可辨别系统代发，另以原发言的 `seq` 关联降级记录，允许两者之间发生转场。沿用原发言的日期、阶段和轮次，原发言与降级记录各保留自己的序号。系统代发标明轮到哪席、原短句与来源，只说明该轮已结束、没有可用表态，不作为该席原话。主动过麦按过麦记录。默认操作保留真实结果，包括投票目标、弃权和票权。
+- 共享类型和 `ReplaySnapshotSchema` 同步支持可选来源与关联，兼容旧快照。旧记录可由可信原事件唯一核实时沿用真实来源。缺失、矛盾或无法唯一核实时，保留记录并标「来源存疑」，不给原话、动机或归责作证。不能凭座号、文本、位置、缺少推理或玩家写的「系统代发」认定来源。状态释放后仍能由快照区分这些情况。
+- 完整时间线仍限获授权的终局复盘。按席位回看只取截止序号内该席当时有权看到的投影，私密故障与原行动同范围。不能将完整复盘的说明、后续降级记录或技术诊断拼入当时视角。切换视角保留原时间线。
+- 谢幕与复盘继续按本局实际模型调用汇总 `usage`，包含失败尝试，三类 token 各自只汇总已取得的值。服务端诊断另记缺失用量为未知，不把未返回的用量认定为实际消耗零。合法性重选只按实际追加的调用计用量。失败后成功不计最终降级，配音失败单独统计。技术详情留在服务端，不增加复盘调用。
 
 ## 3. 交付物
 
@@ -132,8 +139,8 @@ interface ThoughtEntry {
 4. 修改或清空任一决策的 `reasoning_content`，快照内容不变（证明复盘不依赖隐藏思维链）
 5. 快照 `seats` 中每席带人格标签，且与该局的人格分配一致
 6. 快照 `result` 等于 `GAME_ENDED.payload.result`；`winCondition` **精确等于** `conditionLabel(GAME_ENDED.payload.condition)`；时间线中存在同一 `seq` 的 `GAME_ENDED` 条目，文案为「对局结束：<同一个条件文案>」
-7. 快照 `degraded` 列出所有发生降级的轮次，与事件流中的 `DEGRADED` 事件一一对应；`DEGRADED` 时间线读可选 `reason` / `phase` / `fallbackText` 并区分「短句替代（替代发言：…）」与「合法默认动作补齐」，旧事件缺字段也不崩
-8. 快照 `usage` 的调用次数与三类 token 之和等于该局全部 `CallMeta` 的聚合值
+7. 快照 `degraded` 与本局所有 `DEGRADED` 的 `seq` 逐项相等。时间线和展开说明一致区分系统代发、合法默认动作与旧记录动作未知。替代短句可查，投票不写成发言。已知超时和原因未知有不同的白话说明，均不含内部诊断。
+8. 用本局截至终局的 `CallMeta` 逐次核对谢幕与复盘的调用数、已知输入、输出及缓存命中 token。一次失败再成功为两次调用、零次最终降级。连续三次最终补位后第四次成功仍只记三次降级。另加缺用量、重选、配音失败和重复读取快照，按 §2.6 核对，不重复计数。
 9. 选择某个 AI 后，界面展示该 AI 的视角：可见事件集合等于 `project({ state, events, observer: seat, pending: null })` 在截断到 `seq` 时的输出；页面选中席位后按最后一条时间线的 `seq` 调用 `GET /replay/seat/:seat?seq=N` 并显示中文事件类型名
 10. 视角筛选不改变时间线：筛选前后按 `data-replay-seq` 对齐的条目数量与**每一条 `textContent` 完全相等**
 11. 视角筛选下不出现该 AI 当时无权知道的信息（路由级 3 个席位 × 3 个 `seq` 的响应等于对应截断 `project(...)` 输出，且事件 `seq ≤ seq`）
@@ -145,12 +152,14 @@ interface ThoughtEntry {
 17. 首夜与放逐遗言（`LAST_WORDS_STARTED` / `LAST_WORDS` / `LAST_WORDS_SKIPPED`）进入复盘时间线（RFC-024 AC-10）
 18. 狼队票型进入复盘时间线：`WOLF_VOTE_CAST` 的 `confirmed:false` 与 `true` 可区分（未确认 / 已确认），`WOLF_VOTE_CONFIRMED` 与 `WOLF_READY_MARKED` 各有条目，`WOLF_VOTE_REVEALED` 显示票型、平票重投与中文弃权（RUL-13 / RUL-15）
 19. 复盘页现行为「终局 9 人翻牌谢幕（`CurtainCall`）+ 首屏全员身份总览 + 双栏主视图（左栏聚合时间线含票型条与高光标签、右栏『嘴上发言 vs 内心 OS』对照与节点视角）+ 底部唯一赛后拷问宿主 + 无障碍复盘抽屉（`ReplayDrawer`）」（由 RFC-034 演进）：事件类型名与方向词中文化、未知事件有中文兜底；复盘页的赛后拷问保持唯一面板实例，问答历史进入消息记录（与 RFC-023 / RFC-031 / RFC-034 对齐），时间线筛选不变锁（AC-10）与 `AI-5`（仅取 `reason`）严格保留
+20. 覆盖六种公开发言阶段，含同席同文、不同轮次以及代发后转场再记降级。系统代发在原发言处可辨，关联到唯一原序号。真实同文、含伪造系统标签的发言、主动过麦与离线脚本各保留原意。刷新、终局追加审计和释放后再读，原文、序号与来源一致。旧快照缺失或冲突的关联按 §2.6 处理。
+21. 以私密狼聊失败为例，分别在故障前、发生时与转场后核对狼队、非狼席位的回看响应。无权者看不到故障座号、角色阶段、原文及可推知身份的关联或提示。获授权的完整复盘可回查原记录，其他会话无法读取，任何响应都不新增技术诊断。
 
 ## 6. 边界与测试
 
 - **不做**：分享链接与公网只读回放（F51 是 Won't）。
 - **不做**：导出为视频/图片。
-- **与 RFC-010 的接口**：降级轮次来自 `DEGRADED` 事件；若 RFC-010 未实现，`degraded` 为空数组即可，但字段必须存在。
+- **与 RFC-010 的接口**。按实际 `DEGRADED` 事件生成 `degraded`，无事件时为空数组。可用可信原事件与调用样本独立验证快照、路由和展示。
 - **测试**：快照生成用「固定事件流 → 断言快照」的黄金文件测试；视角筛选用属性测试。
 
 ## 7. Open Questions
@@ -164,6 +173,8 @@ interface ThoughtEntry {
 ---
 
 ## 8. Implementation Notes
+
+> [CR-032](../changes/CHANGE-REQUEST-032.md)（D68、D69）使本规格置为 `Spec changed`。AC-7、8 修订原因说明和统计口径，新增 AC-20、21 核对来源与授权。以下为原版实现和验证记录，新验收尚待实现与独立评审。
 
 > CR-030（2026-12-21）联动说明，原验收不变。RFC-037 新增终局快照的可选定位信息。保留 AC-1 的序号、原文和旧快照读取，AC-9 无定位时取末条，显式定位后沿用 RFC-034 的按节点查询。AC-10、19 的完整双栏、筛选不改原文与唯一拷问面板继续验收。
 
