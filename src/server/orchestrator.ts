@@ -1714,7 +1714,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
 
   // 开场时也可能收到玩家消息。只跳过开场的 AI 原话，按实际投影判断各席还需看哪些消息。
   for (const seat of aiWolves) await chatFromAi(seat);
-  const openingEnd = record.events.at(-1)?.seq ?? lastChatSeq;
+  const openingEnd = progress.openingEnd ?? record.events.at(-1)?.seq ?? lastChatSeq;
 
   // AI 准备计时（生产 5 秒；测试 0 立即）
   const readyTimer =

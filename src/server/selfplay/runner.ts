@@ -139,6 +139,7 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
 
       // 一局共用决策状态，传递整轮输入，包括序号、截止、拒绝反馈和取消信号。
       const custom = options.decide({ gameId: record.gameId, seed });
+      const scripted = custom === scriptedAgent;
       const result = await runGame({
         registry,
         session,
@@ -146,14 +147,14 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
         input,
         output: { emit() {}, async flush() {} },
         // 仅内置脚本自动准备。模型和注入的决策器都沿用网页的开场、改选和收尾。
-        wolfAiReady: custom === scriptedAgent ? 'auto' : 'model',
+        wolfAiReady: scripted ? 'auto' : 'model',
         decide: async (turn) => {
           const { ctx } = turn;
           const decision = await custom(turn);
-          if (turn.phase === 'NIGHT_WOLF_CHAT') return decision;
+          // 模型的有效决定、拒绝和无动作都交给共用编排，沿用同一套超时与补位规则。
+          if (!scripted) return decision;
           const action = decision.action;
-          // 假 AI 可能挑到引擎会拒的目标（例如刀队友）；selfplay 要跑完整批，
-          // 所以这里把不合法的选择换成合法回退，而不是让它中断整批。
+          // 只有内置脚本使用随机合法行动修正无目标或非法目标。
           if (
             action === undefined ||
             (options.sanitizeActions !== false && !isLegal(ctx, action))

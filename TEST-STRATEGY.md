@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.113 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.391 · 最后更新 2026-12-23
+> 版本 v1.114 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.393 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -325,6 +325,7 @@ pnpm test:e2e
 | 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文。错误对象、新增诊断和导出均查敏感测试串，覆盖提示、台词、隐藏推理及密钥 | security + unit | existing: tests/security/llm-isolation.test.ts、tests/server/llm/{client,request,usage}.test.ts | Must |
 | 4、5 | `tests/server/llm/client.test.ts` 核对 `LLM_TIMEOUT_MS`、`LLM_MAX_RETRIES`、`LLM_MAX_OUTPUT_TOKENS` 覆盖与默认。连接错误、429、5xx、空正文或不合契约时在剩余预算内按配置重试。超时、取消、参数错误和未知不重试。阶段、配置、30 秒取最早截止，禁止 SDK 叠加。核对未覆盖配置时的 20480。狼票、上警分别延迟 0、6、16、22 秒，核对下一阶段从实际交接起算，原阶段已用时照扣。定向核对狼聊到期时收回在途调用，不对未发出的决定追加超时，不再额外等待输入。分别对照阶段余量和单次请求剩余预算，暂停和重试只更新实际经过的时间。把最后 1 毫秒分别消耗在开窗、取投影、SDK 组包，实发为零时无超时故障 | unit | existing: tests/server/llm/{client,request,agent-decision,complete-text,wolf-time}.test.ts、tests/server/orchestrator-decision-window.test.ts、tests/server/orchestrator-decision-handoff.test.ts、tests/server/orchestrator-wolf-ready.test.ts | Must |
 | 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型。加入重选、去重、迟到、请求前取消和发出后取消，计数对齐实际请求且最多一次生效。引擎连续两次拒绝时，计数止于第二次选择。核对合法补位、继续行动、只记一次故障和故障权限。检查模型狼聊收尾与恢复、开场中途的玩家消息和一次准备只提交一次。最后请求中途改口和从未读消息恢复时各席都要获得最新消息，旧准备不能提前转场。开场连续两次拒绝不借收尾增加请求。用真实故障记录恢复，区分已读与故障落盘前才到达的改口。成功开场与同文跟聊后各换新决策器重入，检查读者和实发的席位及版本序列。两种狼队配置在模型批量对局中重做改选、全失败及脚本对照 | unit | existing: tests/server/llm/{client,request,agent-decision,wolf-first-opinion,wolf-selfplay}.test.ts、tests/server/orchestrator-decision-window.test.ts、tests/server/orchestrator-decision-handoff.test.ts、tests/server/llm/accepted-thought.test.ts、tests/server/llm/wolf-chat-decisions.test.ts、tests/server/orchestrator-wolf-ready.test.ts | Must |
+| 6、12 至 14、23 | 对照两名狼队友在玩家改口后的回应，同局重入前后都能读到尚未处理的建议。普通与批量模型对局分别注入 HTTP 400，逐阶段比对 20 种行动的实发数、采纳动作与参数。另验三狼弃权、女巫两次被拒及竞选发言迟到的实际补位、动机和可见范围 | unit | existing: tests/server/llm/{wolf-chat-restart,selfplay-equivalence,selfplay-fallback}.test.ts | Must |
 | 7、8 | `tests/server/llm/schema.test.ts`：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本。对照已无可用预算时不重试、不交脏数据。核对第二次请求新增用户消息的具体校验内容，系统提示中的字段名不能代替反馈 | unit | existing: tests/server/llm/{schema,client,request,client-output}.test.ts | Must |
 | 9、10 | `tests/server/llm/to-action.test.ts`：`vote` + 合法 / 非法 target、`abstain`、`speak` 空文本 reject、`shoot` 非开枪相位 reject；现行 delta 见 AC-16 ~ 20 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 11 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt` 输出断言不含 `human` / `真人` / `你是 AI` / `助手` / `玩家是用户`（有人格 / 无人格两种） | unit | existing: tests/server/llm/prompts.test.ts | Must |
@@ -631,6 +632,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.114 | 同局恢复时区分开场与跟聊。逐阶段比对批量模型对局与普通编排的故障后行动（C-456、C-460）。 |
 | 2026-12-23 | v1.113 | 逐席核对中断后读到的消息与同版本实发次数、调用前到期和同种子批量对局两条模型路径（C-456、C-457、C-459）。 |
 | 2026-12-23 | v1.112 | 狼队模型提示与实际剩余时间一致，覆盖首次有效意见、同轮改选及故障恢复（C-458、C-459）。 |
 | 2026-12-23 | v1.111 | 模型狼聊继续补验最终请求期间的改口、重入与截止处理（C-456、C-457）。 |

@@ -1844,3 +1844,184 @@ M1–4、8–9 改 `src/server/orchestrator.ts`，复原 `d8c8af56004e139e`。M5
 | 可维护性 | NEEDS WORK | 补三项反例。`orchestrator.ts` 已达 1885 行，超 STYLE-6，1789–1791、1836–1838 仍内联最终指令。建议把狼聊进度与提示分别集中管理，减少入口差异，既有拆分问题单独作非阻塞建议 |
 
 PRD Product Type 为 game + web app。实测 Chrome 1366、360 整局、键盘、语音交接、到点和复盘。依 CR-031 其他浏览器未实测。原生商店、手柄、帧预算、账号及数据库迁移 N/A。本轮全用本地响应，真实付费模型、费用、发言 p95 及忽略取消的底层非流式传输释放未验证，未读 .env 或私有日志。未代验 010 与 014 的整体展示。原仓库只追加本轮评审和索引记录，无提交、推送、合并或任务分支变更。
+
+## Round 11 -- 2026-12-23
+
+**Changes requested · High。** 第十轮的三组原复现均通过，撤回修复时测试均按预期失败。关闭 C-457 和 C-459。C-456 仍有一种恢复遗漏。相邻的批量对局会替故障模型做出不同选择（C-460），同局重入还会重复请求已拿到结果的非聊天决定（C-461）。详见[索引 §8.209](../RFCS.md#8209-rfc-006-round-11-独立复核2026-12-23)。
+
+### R11.1 版本与范围
+
+独立新上下文。分支 `codex/five-role-playtest-plan`，目标 `7e2c43fe6fc45f31daf9606e0644d32872a9c48c`，基线 `299b2c878735f6d0134d0cf63882ec2bf3698943`。§2 状态为 Implemented，§3 和 RFC 抬头及 Forward contract、C-40 共同指向 004、007，均为 Reviewed。第七轮完整评审及后续差异可追溯。`git diff --shortstat 299b2c8 7e2c43f` 得到 `13 files changed, 581 insertions(+), 92 deletions(-)`，六份源码、三份测试和四份文档与 §8.18 相符。`git diff --check 299b2c8 7e2c43f` 退出 0。初始工作区和索引干净，含未跟踪文件检查。
+
+依据评审输入 §2 从三项窄复核开始，沿共同的请求、恢复和故障补位路径扩至全部可决策阶段，保留 006 的 17 行 Must、23 条 AC 和完整门禁。核对 FR-9/12/31/33/34/35/48、NFR-1/3/9/13/14/16、F10/11/16/17/19/20/39、D38/48/50/53/68/69、CR-012 Q-012-3、C-48/50/56 及 007、008、010、014、015、018、019 的相邻契约。时长按 D50 和 RUL-17，未改 010、014 或 015 的状态。以下路径以仓库根目录为准。
+
+### R11.2 阻塞与玩家影响
+
+**C-456，恢复时把已经进入跟聊的 AI 消息一并当成开场而跳过。** 第十轮所列的玩家改口和同文重复已修正。`src/server/ai/wolf-chat-progress.ts:40–56` 能恢复 4 号实际读到的版本 6，但 `src/server/orchestrator.ts:1716–1717,1782–1791` 每次启动都把当时整段历史的末尾设为开场终点。在逐席比较已读位置之前，非玩家的所有旧发言都被跳过。违反 019 §2.4 和 §4 每次有狼发言就重新考虑、同结论不刷屏、每席每夜最多三条的约定，影响 FR-31 的实际协商。
+
+- E2b 用 `table('NIGHT_WOLF_CHAT',1)`、种子 3、10 秒、同局新决策器。4、8 开场都说“刀五”，1 号说“刀六”，4 号“改刀三”，8 号“改刀七”。输入通道先给 200ms 空轮询，再推进到截止。第 5 次决定前仅抛一次中断。对照中 4 号看版本 10，重入时读者为空，4 号仍有一条发言额度。
+- E2c 用真实 `GameLoop`、`ChannelRegistry` 和 `buildApp.inject`，`maxSteps=1`，`HOWL_WOLF_CHAT_MS=10000`，本地 SDK 响应相同，4 号看到“改刀七”时改答“同意七”。先 POST turn ready、play，1 秒时版本 5 POST 玩家发言。在 1.2 秒的第 5 次决定入口中断，确认旧循环已退出，1.5 秒版本 10 再 POST play，状态码依次 200、202、200、202。开场和跟聊前四次请求的席位/版本相同，均为 4/1、8/3、4/6、8/8。连续运行还会有 4/10、8/12，玩家 GET 可见序号 11 的“同意七”。重入后余 8.5 秒，零后续请求，玩家 GET 缺了这句。两组均到 10000ms 才进入狼票，视图均无他人 AI_THOUGHT。这里模拟服务端循环异常退出，不把普通刷新当成中断。
+- 建议按本夜实际开场边界与各席实际读过的版本识别待读跟聊，保留开场不互刷、同文抑制、上限、已准备席和故障席的原语义。补连续运行和新循环对照，同时核实请求次数、玩家看到的回复和本人理由。
+
+**C-460，模型版批量对局把失败改写为脚本行动。** `src/server/selfplay/runner.ts:149–163` 对狼聊已直通，对其他阶段只要 `action === undefined` 就用 `selfplay/scripted-player.ts:166–245` 生成脚本动作，连 `sanitizeActions=false` 也无法绕过该分支。其结果先于 `orchestrator.ts:831–844,1026–1037` 的统一补位生效。违反 FR-35/48、F19、RUL-15/22、015 §2.2 与 006 测试计划第 6 行的合法补位要求。属于原有共用路径，和本轮已修正的模型狼聊共用一个包装函数。
+
+- E4、E5b 和 CLI 均用种子 20261117、玩家 1 号。2、3、8 三狼先各说一次同一意见，收尾同文，首轮投票只在 SDK 的本地 fetch 返回 HTTP 400，或返回 200 后正文挂起至 `LLM_TIMEOUT_MS=200`。普通编排三张弃权。批量对局在 400 时按提交顺序得到 3→1、8→9、2→9，在超时时得到 3→9、8→9、2→1。三席都没有成功返回目标，却都在事件 18 选出 9 号刀口，后者的随机取值分配受请求完成次序影响。故障仍只对狼可见。实际 CLI 的 400 局也有三次故障、相同刀口、62 次请求和 172 条事件，汇总算作成功一局。
+- E6 在 20 个非聊天阶段中重现 17 个差异，包含女巫主动用毒、猎人开枪、发言变为主动跳过。建议只为脚本替身执行脚本兜底。模型已经返回的失败应保留无动作、失败标识及原窗口，交给与网页相同的编排器处理。核对发动技能、弃权、重投、代发来源、故障和动机，不借用未采用理由。三类相同结果保留对照，见下表。
+
+**C-461，同局同版本非聊天请求在提交前中断后再次发出。** 违反 006 AC-6 和 NFR-9。`src/server/game-loop.ts:51–70` 每次重开构造新决策器，`ai/agent.ts:247–276`、`ai/decision-window.ts:20–40` 仅在该实例记轮次。`orchestrator.ts:581–611,796–816,989–1010` 的预取结果和普通决定都是循环局部值。新恢复逻辑仅在狼聊调用，其他决定没有同局去重证据。这里三张票最终各落一次，重复的是实际模型请求，可能改变选择并增加成本。
+
+- E8 用 `GameLoop` 和真实 POST play，种子 20261117、玩家 1、模型模式、`maxSteps=4`，聊天及收尾均答“先刀五”，狼票初次答 `kill 5`。只在第一笔 `registry.submit(WOLF_VOTE)` 写入前抛一次异常，确认循环退出且版本仍为 11。100ms 后再 POST play，限制 3 步以停在同一交接点，若重问则答 `kill 9`。两次均返回 202。2、3、8 号每席两条 `seq=11,selection=1,attempt=1`，SDK 实发 6 次，三票全投 9。无中断时只发 3 次，三票全投 5。两组均进入预言家阶段，GET 不含狼聊或他人动机。E7b 还覆盖单席决策和其他并行投票。
+- 建议按同一局、版本和席位在服务端保留足以完成交付的决定及原截止。重入时重核阶段、当前行动人、是否已提交和是否超时。已发出的决定不能无条件重新首发，过期也不能再应用。保留合法重试和重选的原预算、权限与对局释放。无需增加跨进程存档。
+
+### R11.3 复跑 E6、E7b 的构造与逐阶段结果
+
+仅在隔离探针树给 `tests/server/llm/wolf-first-opinion.test.ts` 临时追加 `it.each([...])('R11 ...', async target => ...)`。运行 `node node_modules/vitest/vitest.mjs run --project unit tests/server/llm/wolf-first-opinion.test.ts -t R11 --reporter=verbose`。用文件原有的 `beforeEach`、`model`、`observeRequests` 与 `modelAgent`。按表中相位逐个从真实建局推进。下列约定是为到达指定场景的测试输入，未改游戏规则。
+
+1. 屠边、1 号玩家、种子 20261117，只有预言家一行改用 42 使 8 号为 AI 预言家。玩家每次 `skip`。普通对照用独立的 `GameRegistry(new InMemoryMetaStore())` 建局，`aiMode='model'`，`runGame({...model,maxSteps:60})`。批量用 `runSelfplay({games:1,seed,playerInput:()=>({kind:'skip'}),decide:make,rng})`。两边同一个工厂 `make({gameId})`。日次非 1 或下文没指定的相位交 `scriptedAgent(input)`。
+2. **准备目标相位**。若要测狼重投，2、3、8 号分别刀 6、7、9。要测夜枪就刀 5。其余刀 7。女巫不用药。2、3 上警且不退水，其余不上警。警长首投都投 2，测警长 PK 和重投时改为 4、5、6 投 2，7、8、9 投 3。测白天 PK 和放逐重投时全员不上警且 2、3 互投，其余弃权。测白天开枪时放逐 5（5 投 3），其余场景放逐 2（2 投 3）。都使用当前席位、当前时间、对应的合法引擎动作。目标阶段的模型回答优先于这些准备动作。
+3. **E6 故障**。指定阶段每名 AI 用 `observeRequests(gameId,()=>new Response(null,{status:400}))`。上警、退水两组脚本随机数固定 0.01，其他组固定 0.99，确保分支可重复。用 `vi.spyOn(GameRegistry.prototype,'submit')` 调用原方法，按提交前的日次和相位，只收录 `ok` 且无 REJECTED 的 AI 动作，比较两边的席位、类型、目标、上警、退水、起点、方向和药。每组断言两边实发大于零，成功采纳非空且序列一致。表中列第一处差异或相同结果。E4、E5b 与 CLI 另用默认随机源验证实际影响。
+4. **E7b 中断**。目标相位用 `modelAgent` 正常答复。狼聊提出意见，狼票选第一个合法目标，查验同理，女巫不用药、猎人不开枪，不上警、不退水，投票选第一个目标，移徽选撕，定序选第一个起点，发言用“同意”。每项均带 reason。在目标相位模型已实际请求后的首个 `registry.submit` 前只抛一次，包含预取完而玩家先交的情况。确认抛错和该版本已有调用，在同一 registry、session、gameId 用新 `make` 再 `runGame(maxSteps=1)`。按 `callsOf(gameId).filter(c=>c.seq===中断版本)` 比较席位数和去重后席位数。末列给出版本及同版调用总数，均无合法重选。聊天对照在版本 1 先有 2 号，恢复后同版多了 3 号，2 号未重复。
+
+| 目标阶段 | E6 普通编排 | E6 模型批量 | E7b 版本，调用数 |
+|---|---|---|---|
+| NIGHT_WOLVES | 弃权 | 9 | 8，3→6 |
+| NIGHT_WOLF_RUNOFF | 6 | 9 | 13，3→6 |
+| NIGHT_SEER | 1 | 9 | 14，1→2 |
+| NIGHT_WITCH | 不用药 | 毒 9 | 16，1→2 |
+| NIGHT_HUNTER_SHOOT | 不开枪 | 枪 9 | 53，1→2 |
+| DAY_HUNTER_SHOOT | 不开枪 | 枪 9 | 81，1→2 |
+| DAY_SHERIFF_SIGNUP | 不上警 | 上警 | 19，8→16 |
+| DAY_SHERIFF_SPEECH | 系统短句 | 跳过 | 30，1→2 |
+| DAY_SHERIFF_WITHDRAW | 留警 | 退水 | 33，2→4 |
+| DAY_SHERIFF_VOTE | 弃权 | 弃权 | 36，6→12 |
+| DAY_SHERIFF_PK | 系统短句 | 跳过 | 45，1→2 |
+| DAY_SHERIFF_RUNOFF | 2 | 3 | 48，6→12 |
+| DAY_BADGE_TRANSFER | 撕徽 | 撕徽 | 81，1→2 |
+| DAY_SHERIFF_ORDER | 8 起顺时针 | 6 起逆时针 | 53，1→2 |
+| DAY_SHERIFF_FINAL_SPEECH | 系统短句 | 跳过 | 64，1→2 |
+| DAY_LAST_WORDS | 系统短句 | 跳过 | 51，1→2 |
+| DAY_SPEECH | 系统短句 | 跳过 | 55，1→2 |
+| DAY_PK_SPEECH | 系统短句 | 跳过 | 57，1→2 |
+| DAY_VOTE | 弃权 | 弃权 | 66，7→14 |
+| DAY_VOTE_RUNOFF | 4 号投 2 | 4 号投 3 | 60，7→14 |
+
+### R11.4 独立全量、定向和探针
+
+**双副本。** `git worktree add --detach <目录> 7e2c43fe6fc45f31daf9606e0644d32872a9c48c` 两份，Windows 临时目录 `C:\Users\10713\AppData\Local\Temp\hr11-43b1-a` 跑全量，同级 `hr11-43b1-b` 跑探针。首次沙箱无法写 Git 登记，退出 128，沙箱内校验首次因 Git 所有者不符退出 1。改用获准的宿主执行环境后核对成功，未改 Git 安全设置。三处运行前与恢复后均为同一 HEAD，`git status --short --untracked-files=all` 空，无叠加文件。857 份 `git ls-files -z` 顺序逐一读取，`路径=内容 SHA-256 小写十六进制` 用 LF 连接后 SHA-256 均为 `3d4c3d019cbfddb8fc62ca1208861869f95102caf1209cd29c99c895d189776c`。`git ls-files -s -z` 摘要均为 `4615246c3b6d6c6cd6d617d27fa20df175116e732f5d82a3b4b56f70c6be5cf7`，锁文件均为 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。测试与生产配置一致。
+
+两树同为 Node v22.24.0、pnpm 10.33.0、Python 3.12.16、FFmpeg/ffprobe 9.0.2。`pnpm install --frozen-lockfile --offline --package-import-method=copy` 均退出 0，281 包，Vitest 5.1.0、Playwright 1.65.1。TEMP/TMP 分设在各树 `node_modules\.reviewtmp`，缓存、构建和对局互相独立。先完成 A 全量并通知主会话，B 只在进程内模拟，不开端口。A 无探针。
+
+**A 命令及关键原始输出，退出均为 0。** `pnpm verify` 无过滤，meta 包含全新构建、产物扫描与服务健康检查，首屏使用当轮生产产物。
+
+```text
+pnpm exec vitest run --project unit tests/server/llm tests/server/orchestrator-wolf-ready.test.ts tests/server/orchestrator-decision-window.test.ts tests/server/orchestrator-decision-handoff.test.ts tests/server/wolf-chat-room.test.ts tests/server/replay-thoughts.test.ts tests/server/last-words.test.ts tests/security/llm-isolation.test.ts tests/engine/wolf-chat.test.ts tests/engine/wolf-vote.test.ts tests/server/selfplay
+ Test Files  29 passed (29)
+      Tests  364 passed (364)
+pnpm verify
+ Test Files  63 passed (63)
+      Tests  629 passed (629)
+[meta] format:check 退出码 0，用时 6445ms
+All matched files use Prettier code style!
+[meta] lint 退出码 0，用时 20598ms
+[meta] typecheck 退出码 0，用时 21288ms
+[meta] unit 退出码 0，用时 16238ms
+ Test Files  145 passed (145)
+      Tests  1513 passed (1513)
+Statements   : 96.07% ( 1249/1300 )
+Branches     : 89.95% ( 896/996 )
+Functions    : 98.63% ( 288/292 )
+Lines        : 97.08% ( 1131/1165 )
+[meta] build 退出码 0，用时 2226ms
+[meta] dist sha256 1a6373451bbaa9789b8abf0e60097a0010793c0b4d34cbdec29d64623685290b
+ Test Files  12 passed (12)
+      Tests  90 passed (90)
+[verify] pnpm test · 120.6s · 0
+  3 passed (3.7s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.3s · 0
+  145 passed (2.6m)
+[verify] pnpm test:e2e · 155.3s · 0
+```
+
+设 `HOWL_FAKE_AI=1` 后 `pnpm selfplay --games=10 --seed=42 --out="$env:TEMP\sim"` 输出 `跑完 10 局：成 10 / 败 0；狼人胜率 90.0%；平均 162.5 条事件、0.1 秒`。另用 Node 检查 42–51 的 JSONL，逐局序号从 1 连续且恰一个 GAME_ENDED，合计 1625 事件、零降级、零模型请求。汇总含实际耗时，SHA-256 为 `31a1e07e0dda847c2177769298c1bf9a45a107b66b72a877d282e335f852b49e`。
+
+
+**B 定向与单点回退。** `node node_modules/vitest/vitest.mjs run --project unit` 加 A 定向相同全部路径。M1 前与 E8 恢复后各一次，均退出 0，`Test Files  29 passed (29)`、`Tests  364 passed (364)`。下文 W、T、F、S 分别指 `tests/server/llm/` 下的 wolf-chat-decisions、wolf-time、wolf-first-opinion、wolf-selfplay，R 指 `tests/server/orchestrator-wolf-ready`，后缀均为 `.test.ts`。每次先保存当前字节，单处修改并回读核实，finally 恢复并对照全部字节和 SHA-256。表内是摘要前 16 位。M 组仅运行所列文件，不筛用例，均退出 1，失败位置都为预期行为。
+
+| 项 | 唯一改动，注入 → 恢复 | 实际断言与败/过 |
+|---|---|---|
+| M1 C-456 | wolf-chat-progress 跳过实发记录，324b79a8f4a3bf88 → 319d1505f6fbda71 | W 2/11，229 行读者多一次 8 或 4，含同文重入 [4,4,8] |
+| M2 C-456 | 同文件将落盘序号写为已读，194308fe5f183102 → 319d1505f6fbda71 | W 2/11，229 行只剩 [8] 或 [4] |
+| M3 C-457 | orchestrator-deadline 取投影后到期返回超时，c4bb421b7a9f13b6 → 08b0b58b072bda8f | T 1/11，83 行多 4 号私密 DEGRADED |
+| M4 C-457 | orchestrator 去掉未实发判别，80189b63155707da → 44f63844c9db5355 | T 1/11，83 行组包到期多 4 号故障 |
+| M5 C-457 | client 移除 onSend 的实发标记，fecf06a1f4b1fcfe → 9911fa1154826cfe | R 3/7，314 行在途的三组故障均变成空 |
+| M6 C-459 | runner 将模型准备退回 auto，8936114716f7741e → a31ed533ffda66e8 | S 4/2，107、110 行两类模型狼缺意见或故障，两个脚本对照仍绿 |
+| M7 C-459 | to-action 关闭开场意见要求，b64e864ecb04c90a → 026badae72a7e3bb | S+F 17/3，F 88、116 行意见和故障均为空 |
+
+**正向与相邻试验。** B 同一定向前缀，限表内文件和 `-t R11 --reporter=verbose`。E 组只临时追加单个测试文件，独立回读后运行。R、W、F 恢复摘要分别为 `f4bb5e74d79aef58`、`18911c1bf185ba92`、`70bddd0024c02e45`。按名称未选中 R 10 项、W 13 项、F 14 项，已在前后两轮各 364 项中执行。以下记录含探针自身的修正。
+
+| 组、文件、注入摘要 | 退出码，败/过及解释 |
+|---|---|
+| E1、E1b R 36bcc15e7773273c、3080457edabf7f92 | 各 0，0/2。第十轮 E7 原 HTTP 路径。1 秒发“改刀六”，4 号同文，8 号跟聊开始前打断，1.5 秒重开。重建与复用决策器均 200/202/200/202，版本 5→6→6。E1b 分开统计观察时刻，2 秒时均仅 4/1、8/3、4/6、8/6，selection/attempt 均 1/1。静默收尾多一次 8/7，有新版本。两组 GET 200，无他人动机 |
+| E2、E2b W 0035a461b8f51b72、985d948a1d862624 | 1，2/0，首版直接把通道跳至截止，未触发预定中断，不作证据。补一次 200ms 正常轮询后 1，1/1，见 R11.2 |
+| E2c R 314a8bba97b4d554 | 1，1/1。HTTP 路径在重入组缺最后一条可见发言 |
+| E3、E3b W 5b07baf11727b470、5126d4a3ca32a5d9 | 1，1/6。首版全 AI 正常对照误计为 3 次，实际还有 3 次收尾。按两轮改正后 0，0/7。10 秒末余 1ms，第 3、4、5 次读时钟到期覆盖开窗、投影后、SDK 组包。玩家 1 号三组决定入口 0/0/1，全 AI 后两组 0/1，实发、记账和故障均零。余量不耗尽时分别实发 2、6。七组均三准备进入狼票 |
+| E4 F ac1e955535a80c48 | 1，1/1。HTTP 400，仅批量路径未弃权 |
+| E5、E5b F f397a343a6f8ebfa、0dbf5c5cd3f573f6 | 1，2/0。初版把 Promise 当答复，实际每组产生 6 次 SCHEMA_ERROR，不能证明超时。改为 Response 持有不结束的 ReadableStream 后 1，1/1，两边均恰三次 TIMEOUT，无新增重试 |
+| E6 F 570b5919d234aa10 | 1，17/3。实发数两边相同，17 个阶段补位动作不一致 |
+| E7、E7b F ae9000cf1d9a6c03、ea1f3b3556a4223c | 1，21/0。初版只截首个 AI 提交，4 种暗投中玩家已先改版，另将聊天同版不同席误算重复。改为截预取后的首笔并只查同席同版，1，20/1，见 R11.3 |
+| E8 R b83d998e37db395d | 1，1/1。真实 POST play 相同版本三席首发共 6 次，对照 3 次 |
+
+**实际 CLI。** 在 B 用 `node --import tsx --input-type=module - <seed> <ready|chat|fix|400>`。标准输入先把全局 fetch 完全替换成本地 JSON/SSE，设本地假凭据、`HOWL_FAKE_AI=0`、`HOWL_DIAGNOSTICS=0`，将 `--games=1 --seed=<seed> --out=<独占目录>` 写入 argv，再导入 `scripts/selfplay.ts`。按待办取第一个合法投票或查验目标，狼票排除队友，女巫不用药、猎人不开枪、不上警、发言跳过。ready 始终准备，chat 每次“刀一号”，fix 收到改选反馈才给该意见。每局核对完整事件序号、唯一终局、实际请求、首夜讨论、准备、故障和票。
+
+| 种子 | ready 请求/事件 | chat 请求/事件 | fix 请求/事件 | 首夜讨论数、故障数（按左侧顺序） |
+|---|---|---|---|---|
+| 20261117 | 58/160 | 58/166 | 61/166 | 0/3、3/0、1/0 |
+| 3 | 70/211 | 70/217 | 74/219 | 0/2、2/0、1/0 |
+| 42 | 70/186 | 70/192 | 73/192 | 0/3、3/0、1/0 |
+
+九组均退出 0，首夜三准备三票、无引擎拒绝。投票请求里可见原话数各等于该局首夜讨论数，实际 fetch 数和汇总一致。另用种子 20261117、chat 的回答，首轮狼票改 HTTP 400。第一版断言截到转场，仅取到两次降级，退出 1。纳入紧随转场的末席审计后，三次降级齐全，仍因三张票都指定具体目标而触发弃权断言，退出 1，见 C-460。两次 CLI 对局本身均成局。
+
+**恢复与收尾。** 采用双副本规则，A 全量通过后未做探针，B 定向前后全绿，所有单点已按字节恢复。新增反例与其对照可区分，不将恢复后绿当成反例消失。三处核对一致后省去第二次全量。核对真实路径、登记、HEAD 及 `git status --porcelain --untracked-files=all --ignored -z`，重复核对清单摘要一致。A 53659 项含依赖及临时产物 53416、覆盖率 1、构建 108（102 与 public 逐字节相同）、测试日志 53、Playwright 81。B 51861 项均在 node_modules 下，含 11 个本地 CLI 目录各两份输出。`git worktree remove` 两次退出 0。Git 已解除登记，残余各只有 node_modules，各 354 个真实目录、675 个目标属于本树的联接、0 文件。未跟随联接，两次确认后整体移入回收站，核实两项原路径与原处消失。原仓库 HEAD、索引、状态复核未变。
+
+
+### R11.5 逐条验收
+
+下列简称默认指 `tests/server/llm/*.test.ts`。行号标识本轮确有执行的断言或用例。E2c 说明 019 的跟聊要求仍未满足，E6 说明 015 的同一编排入口仍有偏差。模型输入和动作纯映射与最终实际提交分开判断。
+
+| AC | 结论 | 退化时会失败的检查 |
+|---|---|---|
+| 1 | 通过 | `tests/security/llm-isolation:21–28` 要求端点至少命中一次，且仅在 client.ts |
+| 2 | 通过 | 同文件 32–45 校验唯一文件及逐个客户端源文件无密钥名。另核 config:49 仅取一次 |
+| 3 | 通过 | client:52–66、request:106–158、usage:36–76 对比含隐藏属性的错误、调用记录和旧导出不含合成敏感串 |
+| 4 | 通过 | client:166–189 直接核对 30000/1/20480 默认和 1234/3/2048 覆盖值 |
+| 5 | 通过 | client:72–123,243–334、request:75–161,240–300、agent-decision:139–165 区分可重试、超时、取消和预算。orchestrator-decision-window、handoff 核重选及交接。T:43–85、R:303–353、E3b、M3–5 双向锁定发前到期与在途截止，关闭 C-457 |
+| 6 | **失败** | client:198–238、request:182–237、agent-decision:98–109,168–199 核同实例去重和取消。W:162–252、E1b、M1–2 重验第十轮两种等待及同文恢复。缺 E2c 跟聊、E6 批量失败和 E7b/E8 的同键跨循环断言，后者直接违反本条 |
+| 7 | 通过 | schema:34–54 拒绝缺 reason，client:17–29 验成功解析 check 和目标 |
+| 8 | 通过 | client:127–162 检查重试消息新增的字段校验错误，request:284–300 验过期时停止。F:298–342 检查重选仍附反馈与剩余时间 |
+| 9 | 映射通过 | to-action:27–39,60–65 校验票、非法目标与弃权，E6 首投故障对照也弃权 |
+| 10 | 通过 | to-action:68–94 验空发言、错阶段开枪拒绝 |
+| 11 | 通过 | prompts:37–69 在有人格和无人格两种情形检查禁词 |
+| 12 | 记录通过 | client:30–47,87–88、request:182–237、agent-decision:112–137 检查一次一条、实发前零计次、重试和改选独立。E8 多发的三条也如实记录，去重失败见 AC-6 |
+| 13 | 通过 | llm-isolation:49–52 验模型名唯一来源，client:30–47、complete-text:131–152 检查实发模型、思考与配置 |
+| 14 | 通过 | client:17–48 用假 fetch 比对结果和次数。thought:31–45、accepted-thought:44–62,136–240 检查本人理由、原 claim、采纳事件和自动准备不借用理由 |
+| 15 | 通过 | schema:34–66 对比 19 动作、两方向、非法枚举、200 字 reason 和保留长 speech |
+| 16 | 映射与开场通过 | to-action:118–125,159–179 覆盖两轮狼票和准备。F:67–157、S:54–151、CLI 和 M6–7 重验首条意见、改选、同文、故障与脚本，关闭 C-459。模型票失败后所做动作另见 C-460 |
+| 17 | 映射通过 | to-action:216–235,261–336 比较六个警长动作的布尔值、起点、方向、撕徽及错阶段 |
+| 18 | 映射通过 | to-action:236–309,381–418 核对五阶段票种、合法目标、两类重投及移徽禁弃 |
+| 19 | 映射通过 | to-action:46–57,68–76,349–376、client-output:39 核六相位、空串、错阶段、301 字输入和 300 字截断。故障代发另见 C-460 |
+| 20 | 映射通过 | to-action:96–116,200–211,434–445 校验不开枪、非法目标和九种自曝相位 |
+| 21 | 通过 | prompts:72–86,156–184,204–213,393–450、`tests/server/last-words:254–266`、game-mode:101–124、T:87–199 检查人格、胜利条件、19 动作、警长、发言和遗言。核实实发、重试、暂停和重投的倒计时与无权席排除 |
+| 22 | 通过 | prompts:556–575 逐项匹配 18 个可达待办，含警长归票、遗言和狼票，按 §2.4 排除遗留 kill |
+| 23 | 通过 | request:75–206,304–388、usage:78–228、usage-lifecycle、complete-text:53–235 分别核实断流、取消、解析、结构、部分用量、零与未知、赛后独立预算和跨局释放 |
+
+### R11.6 五维与限制
+
+| 维度 | 结论 | 依据与建议 |
+|---|---|---|
+| RFC 一致性 | FAIL | C-461 同键重复，C-456 漏读，C-460 实际补位不一致。按 R11.2 补重入和入口对照 |
+| RULES | FAIL | 先发后超时与准备截止已核实。批量模型故障绕过 RUL-15、RUL-22 规定的默认选择，需共用原编排。未新增引擎分支、配置依赖或未经裁决规则 |
+| 安全 | PASS，限本轮范围 | `wolf-chat-progress.ts:40–56` 仅读同局同夜相关席位的服务端元数据。E1b/E2c/E8 的 GET 和 E4 私密降级均未扩大权限。`llm/prompts/history.ts:191–196` 保留狼聊转义。修复时勿把决策缓存交给无权客户端 |
+| 性能 | NEEDS WORK | 首屏、脚本和时限检查通过。E7b 上警同版从 8 次请求变 16 次，增加费用与等待。建议随局释放用于恢复的决定 |
+| 可维护性 | NEEDS WORK | 聚合 C-460、C-461 同因路径，用 R11.3 表驱动回归。非阻塞建议继续按 STYLE-6 拆分仍过长的 orchestrator，并按 AI-6 提取 1770、1817 附近的内联指令 |
+
+PRD Product Type 为 game + web app。实测本机 Chrome 完整桌面 1366、手机 360、键盘、语音、到期和复盘用例。按 CR-031 其他浏览器未实测。商店认证、手柄、实时帧预算、存档迁移与关系库迁移为 N/A。未读 .env 或私有日志，所有模型响应来自本地。真实模型 100 局、付费成本、外部服务和连续发言 p95 未验证。没有在本轮替 010、014 验收完整展示。原件仅追加此轮评审和维护 RFCS.md，无提交、推送、合并或删除任务分支。
