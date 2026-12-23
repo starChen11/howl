@@ -6,7 +6,8 @@ import { loadLlmConfig } from '../llm/config';
 import { SeatDecisions } from './decision-window';
 import { toAction } from '../llm/to-action';
 import { logGame } from '../diagnostics';
-import { usageMetaLog } from '../llm/usage';
+import { withUsageScope } from '../llm/usage';
+import type { CallMetaSink } from '../llm/meta';
 
 /**
  * AI 的行动来源（RFC-012 的整局入口）。
@@ -245,7 +246,13 @@ export function createLlmAgent(input: {
     );
   };
 
-  async function choose(
+  function choose(args: Parameters<Decider>[0], selections: SeatDecisions) {
+    return withUsageScope(input.gameId, args.signal, (signal, metaLog) =>
+      select({ ...args, signal }, selections, metaLog),
+    );
+  }
+
+  async function select(
     {
       seat,
       ctx,
@@ -259,6 +266,7 @@ export function createLlmAgent(input: {
       engineRetry,
     }: Parameters<Decider>[0],
     selections: SeatDecisions,
+    metaLog: CallMetaSink,
   ): Promise<AgentDecision> {
     if (signal?.aborted) return { action: undefined };
     const seq = decisionWindow?.seq ?? input.seq?.();
@@ -268,6 +276,7 @@ export function createLlmAgent(input: {
     const config = loadLlmConfig(process.env);
     const turn = selections.begin(seat, window, config.timeoutMs, engineRetry === true);
     if (!turn) return { action: undefined };
+    if (wolfChat) wolfChat.deadlineAt = turn.deadlineAt;
     const local = turn.controller.signal;
     const active = signal ? AbortSignal.any([signal, local]) : local;
     const personaId = ctx.self.personaId ?? null;
@@ -282,7 +291,7 @@ export function createLlmAgent(input: {
           : { action: undefined, degraded: true };
       try {
         const outcome = await runDecide(
-          { config, metaLog: usageMetaLog },
+          { config, metaLog },
           {
             gameId: input.gameId,
             seq: turn.seq,

@@ -17,7 +17,7 @@ import { buildReplaySnapshot } from '../replay/snapshot';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
 
-import { pendingBatch, settleBatch, type MetaStore } from './meta-store';
+import { pendingBatch, pendingWolfReply, settleBatch, type MetaStore } from './meta-store';
 
 /**
  * 基于 `MetaStore` 的门面（RFC-008 §2.4）：**不自建存储**。
@@ -155,6 +155,10 @@ export class GameRegistry {
 
   pendingBatch(gameId: string, version: number, phase: string, day: number) {
     return pendingBatch(this.store, gameId, version, phase, day);
+  }
+
+  pendingWolfReply(gameId: string, version: number, day: number, now: () => number) {
+    return pendingWolfReply(this.store, gameId, version, day, now);
   }
 
   /** 由事件流重建状态。**不缓存**可变状态（§4）。 */

@@ -667,3 +667,52 @@ All files        |   96.07 |    89.95 |   98.63 |   97.08 |
 - `src/server/ai/{agent,decision-delivery,decision-window,orchestrator-deadline}.ts`、`src/server/orchestrator.ts`、`src/server/store/{game-registry,meta-store}.ts`
 - `tests/server/llm/{decision-delivery,decision-resume,selfplay-equivalence}.test.ts`、`tests/server/orchestrator-decision-window.test.ts`
 - `TEST-STRATEGY.md`、`RFCS.md`、本文件
+
+### 8.21 第十二轮后修正狼聊交付和在途释放（2026-12-23，C-462、C-463）
+
+分支 `codex/five-role-playtest-plan`，基线 `f288c9ae31a8c580f8a739dbffc177bd8299203f`。第十二轮已关闭 C-456、C-460、C-461。主会话在独立工作树核实 863 份文件，暂时绕过狼票恢复，`decision-resume` 从六项通过变为重复请求 2、2、3、3、8、8，退出 1。还原后六项通过，摘要 `2A236727C601BD8C6D8C04EC2E66B55AB312C8CAC236A70A586EB7CD5759F65B`，核对字节后回收。
+
+本轮按 §8.13 的调用明细随局释放、§8.15 至 §8.19 的狼聊补读及原意见、§8.19 批准计划第 2、3 项的同局交付与释放清理，补齐同一操作中遗漏的两处交接。核对 004、007 仍为 Reviewed。未修改玩法、AI 预算、真人动作、对外协议、可见范围、语音或引擎。仍只保护同一进程内重进，不保存跨进程的决定。
+
+**C-462，AC-6**。沿用 R12.2，改为在 4 号说“同意七”的写入前中断。修前重开仍停在版本 10，缺最后一句。修后保留原话，8 号收到后继续判断。投影已读进度照旧。只有已通过同文、发言上限与准备检查、即将写入的模型选择才会暂留。重新进入仍须同局同夜、同版本、本人有资格、阶段且原模型预算未到期。聊天一旦有新事件就不携带旧选择。到期清除原话，成功写入后只按实际行动记动机。收尾若有新发言，交付后再准备。
+
+```text
+修前 exit 1  {"before":10,"after":10,"attempts":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,8,1,1],[4,10,1,1]],"codes":[200,202,200,202],"cycles":2,"sends":5}
+修后 exit 0  {"before":10,"after":12,"attempts":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,8,1,1],[4,10,1,1],[8,12,1,1]],"codes":[200,202,200,202],"cycles":2,"sends":6}
+Visible: ["刀五","刀五","改刀六","刀三","刀七","同意七"]
+狼票 exit 0  {"before":11,"old":3,"attempts":[[2,11,1,1],[3,11,1,1],[8,11,1,1]],"codes":[202,202],"cycles":2,"sends":9,"votes":[5,5,5]}
+```
+
+**C-463，AC-5、6、12 至 14**。在同一存储的两个注册器间直接释放或自动释放，先确认三张狼票已实发并挂起。原实现取消三单后又留下三笔 ABORTED，旧循环报空事件流。改挂首条狼聊，释放后原实现未取消，再回 500 还会重试。现在用局内撤销信号覆盖实发、重试和改选。清理时只撤销对应的在途调用并解除写入资格，不保留永久黑名单。旧循环读到已释放记录正常退出，保留关闭输入与刷出通道的步骤。普通取消仍按实发计次，其他局及今后合法的新赛后调用可独立记账。用量快照保留原语义。
+
+```text
+{"automated":false,"sends":3,"aborts":3,"ended":null,"events":0,"calls":[],"size":0}
+{"automated":true,"sends":3,"aborts":3,"ended":null,"events":0,"calls":[],"size":0}
+{"automated":false,"sends":1,"aborts":1,"ended":null,"events":0,"calls":[],"size":0}
+{"automated":true,"sends":1,"aborts":1,"ended":null,"events":0,"calls":[],"size":0}
+```
+
+**验证**。狼聊新增边界先跑 16 项，6 败 10 过。补充玩家改口两组，最后 18 项通过。超限释放每组连续新建 25 局，让最早五局先停在聊天或狼票，分别验证 200、500、正常交付和 410 后的记录与信号。连同查验和独立计费共六项通过。初版夹具将首聊席位误作首票席位，按实际 2 号修正。主会话初版已清空明细但批量返回时仍读空流，补齐后两组均通过。第一次合跑 47 个文件，狼聊剩 1 毫秒的用例因恢复入口多读时钟失败。改成仅有待交原话才检查恢复时间，原断言不变。再次 `pnpm exec vitest run --project unit` 沿用 §8.20 范围，47 个文件 561 项均过。其他验收按 §8.13 至 §8.20 断言一并复验。
+
+沿用 §8.17 正式构建的限流及改选样本，屠城、屠边各 12 次本地请求，均在版本 23 交接 4 号女巫，刀口 9 号。§8.19 的自动对局 CLI 模型样本为 65 次本地请求、首夜三票弃权、三笔故障、一个终局。十局纯脚本共 1,625 条事件，十个终局，无失败、无模型调用。13 份临时报告核对后已回收。未调用付费服务，未测真实费用或发言延迟。
+
+`pnpm verify` 退出 0，含 Google Chrome 的语音与整局检查。按 CR-031 未实测其他浏览器。
+
+```text
+      Tests  629 passed (629)
+[meta] lint 退出码 0，用时 4664ms
+[meta] format:check 退出码 0，用时 5973ms
+[meta] typecheck 退出码 0，用时 11466ms
+      Tests  1600 passed (1600)
+All files        |   96.07 |    89.95 |   98.63 |   97.08 |
+[meta] build 退出码 0，用时 1033ms
+[meta] dist sha256 d1a8e7a295d9fe0546973173016e18e80ddef0c18c89c220c146aa52e11dda88
+      Tests  90 passed (90)
+[verify] pnpm test · 73.6s · 0
+  3 passed (3.8s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.4s · 0
+  145 passed (2.4m)
+[verify] pnpm test:e2e · 146.1s · 0
+```
+
+本轮文件为 `src/server/ai/{agent,decision-delivery}.ts`、`src/server/llm/{client,request,usage}.ts`、`src/server/orchestrator.ts`、`src/server/store/{game-registry,meta-store}.ts`、`tests/server/llm/{wolf-chat-restart,release-inflight}.test.ts`、`TEST-STRATEGY.md`、本文件、`RFCS.md` 及独立评审者追加的 `reviews/REVIEW-RFC-006.md`。

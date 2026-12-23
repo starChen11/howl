@@ -10,6 +10,14 @@ type Choose = (
   feedback?: string,
 ) => Promise<AgentDecision>;
 
+export interface WolfReply {
+  seat: number;
+  decision: AgentDecision;
+  deadlineAt: number;
+  final: boolean;
+  seq: number;
+}
+
 /** 只在模型路径建立。一次决定跨越请求、可能的引擎拒绝和最终写入。 */
 export class DecisionDelivery {
   private readonly selections = new SeatDecisions();
@@ -79,6 +87,8 @@ export class DecisionDelivery {
 /** 同一批暗投按席写入。进度版跟随已经落盘的动作，模型请求仍用原始投影版。 */
 export class DecisionBatch {
   private readonly seats: Partial<Record<number, DecisionDelivery>> = {};
+  private reply?: WolfReply;
+  private timer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private version: number,
@@ -94,6 +104,20 @@ export class DecisionBatch {
     return (this.seats[seat] ??= new DecisionDelivery(seat, window));
   }
 
+  /** 狼聊串行提交。只保留通过同文、额度及准备条件核对后正要提交的那一条。 */
+  queueReply(reply: WolfReply, now: number) {
+    clearTimeout(this.timer);
+    this.reply = reply;
+    this.timer = setTimeout(() => this.close(), Math.max(0, reply.deadlineAt - now));
+    this.timer.unref?.();
+  }
+
+  pendingReply(version: number, day: number, now: () => number) {
+    if (!this.matches(version, 'NIGHT_WOLF_CHAT', day) || !this.reply) return;
+    if (now() < this.reply.deadlineAt) return this.reply;
+    this.close();
+  }
+
   advance(
     version: number,
     next: number,
@@ -101,7 +125,8 @@ export class DecisionBatch {
     action?: Action,
     state?: GameState,
   ) {
-    if (version !== this.version) return false;
+    // 狼聊中任何新消息都可能改变刀口，不能像同批暗投一样携带到新版本。
+    if (this.phase === 'NIGHT_WOLF_CHAT' || version !== this.version) return false;
     if (state && (state.phase !== this.phase || state.day !== this.day)) return false;
     if (!action && events.some((e) => e.type !== 'AI_THOUGHT' && e.type !== 'DEGRADED'))
       return false;
@@ -122,6 +147,8 @@ export class DecisionBatch {
   }
 
   close() {
+    clearTimeout(this.timer);
+    delete this.reply;
     for (const entry of Object.values(this.seats)) entry?.close();
   }
 }

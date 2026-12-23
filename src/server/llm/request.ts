@@ -4,7 +4,7 @@ import type { LlmConfig } from './config';
 import type { CallMeta, CallMetaSink } from './meta';
 import { LlmError, mapError, RETRYABLE } from './request-error';
 import { collectUsage, readResponse, type Tokens } from './request-response';
-import { usageMetaLog } from './usage';
+import { withUsageScope, usageMetaLog } from './usage';
 
 type Messages = { role: 'system' | 'user' | 'assistant'; content: string }[];
 
@@ -34,6 +34,13 @@ function stopped(deadlineAt: number, signal?: AbortSignal): LlmError | undefined
 export async function runRequest<T>(
   options: RequestOptions<T>,
 ): Promise<{ value: T; meta: CallMeta }> {
+  if (options.metaLog && options.metaLog !== usageMetaLog) return sendAttempts(options);
+  return withUsageScope(options.context.gameId, options.signal, (signal, metaLog) =>
+    sendAttempts({ ...options, signal, metaLog }),
+  );
+}
+
+async function sendAttempts<T>(options: RequestOptions<T>): Promise<{ value: T; meta: CallMeta }> {
   const { config, deadlineAt, signal } = options;
   const metaLog = options.metaLog ?? usageMetaLog;
   for (let attempt = 1; attempt <= 1 + config.maxRetries; attempt += 1) {

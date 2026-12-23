@@ -9,7 +9,7 @@ import { sheriffOrderOptions } from '@engine/phases/sheriff';
 import { WOLF_CHAT_LIMIT } from '@engine/phases/wolf-chat';
 
 import type { DecisionWindow } from './ai/decision-window';
-import type { DecisionDelivery } from './ai/decision-delivery';
+import type { DecisionDelivery, WolfReply } from './ai/decision-delivery';
 import {
   decideInWindow,
   openDecisionWindow,
@@ -661,7 +661,7 @@ async function retryRejectedDecision(
   const simultaneous =
     state.phase === 'DAY_SHERIFF_SIGNUP' || state.phase === 'DAY_SHERIFF_WITHDRAW';
   const currentTurn = async () => {
-    const current = await deps.registry.getGame(record.gameId);
+    const current = await loadForPlay(deps.registry, record.gameId);
     if (current === undefined) return undefined;
     const latest = deps.registry.stateOf(current);
     if (
@@ -795,26 +795,54 @@ async function appendDecisionAudit(
     : { record: next, degradedSeq, degradedVisible };
 }
 
+class ReleasedGame extends Error {
+  constructor(readonly record: GameRecord) {
+    super('对局已释放');
+  }
+}
+
+// 释放后仍保留对局编号及可能的终局快照。旧循环应停止，不能重放空事件流。
+async function loadForPlay(registry: GameRegistry, id: string) {
+  const record = await registry.getGame(id);
+  if (record?.events.length === 0) throw new ReleasedGame(record);
+  return record;
+}
+
 export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResult> {
-  const { registry, session, input } = deps;
+  const progress = { steps: 0, skipped: 0 };
+  let record: GameRecord;
+  try {
+    record = await advanceGame(deps, progress);
+  } catch (error) {
+    if (!(error instanceof ReleasedGame)) throw error;
+    record = error.record;
+  }
+  deps.input.close();
+  await deps.output.flush();
+  return { record, ...progress };
+}
+
+async function advanceGame(
+  deps: OrchestratorDeps,
+  progress: Pick<OrchestratorResult, 'steps' | 'skipped'>,
+) {
+  const { registry, session } = deps;
   const maxSteps = deps.maxSteps ?? 500;
   const targetId = deps.gameId ?? session.gameIds[session.gameIds.length - 1] ?? '';
-  const initial = await registry.getGame(targetId);
+  const initial = await loadForPlay(registry, targetId);
   if (initial === undefined) throw new Error('没有可推进的对局');
   let record: GameRecord = initial;
 
-  let steps = 0;
-  let skipped = 0;
   let voteBatch: Record<number, PrefetchedDecision> | null = null;
   let voteBatchKey = '';
   // 同一局连续降级计数（AC-12）：成功一次清零，第 3 次降级后随 `degraded` 消息
   // 带上 `consecutive`，前端据此置 `warned` 并显示「模型不稳定」。
   let degradationState: DegradationState = initialDegradation();
 
-  while (steps < maxSteps) {
+  while (progress.steps < maxSteps) {
     // 每轮都从存储重读：路由可能刚写入了玩家的发言，用读前的旧记录提交会把它覆盖掉
     // （评审 C-113 的双写丢更新）。
-    const fresh = await registry.getGame(record.gameId);
+    const fresh = await loadForPlay(registry, record.gameId);
     if (fresh !== undefined) record = fresh;
     let state = registry.stateOf(record);
     if (state.phase === 'FINISHED') break;
@@ -836,7 +864,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
             .sort((a, b) => a - b)) {
             const prefetched = voteBatch[key];
             if (prefetched === undefined) continue;
-            const latest = await registry.getGame(record.gameId);
+            const latest = await loadForPlay(registry, record.gameId);
             if (latest === undefined) break;
             const latestState = registry.stateOf(latest);
             if (latestState.phase !== state.phase || latestState.day !== state.day) break;
@@ -895,7 +923,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           }
         }
         // 并发调用期间玩家可能已经投票并推进了相位；重读后再继续。
-        const latest = await registry.getGame(record.gameId);
+        const latest = await loadForPlay(registry, record.gameId);
         if (latest !== undefined) record = latest;
         state = registry.stateOf(record);
         if (`${state.phase}|${state.day}` !== key) continue;
@@ -924,7 +952,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     // 而是让 AI 队友发言/准备、等玩家自由聊天或时间到，再把相位推进到投票。
     if (state.phase === 'NIGHT_WOLF_CHAT') {
       record = await driveWolfChat(deps, record);
-      steps += 1;
+      progress.steps += 1;
       continue;
     }
 
@@ -963,7 +991,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       const until = Date.now() + (deps.wolfVoteDelayMs ?? 0);
       while (Date.now() < until) {
         await new Promise((resolve) => setTimeout(resolve, 50));
-        const latest = await registry.getGame(record.gameId);
+        const latest = await loadForPlay(registry, record.gameId);
         if (latest === undefined) break;
         const latestState = registry.stateOf(latest);
         if (latestState.phase !== state.phase) break;
@@ -990,7 +1018,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       // 路由可能已经收下了玩家的动作并唤醒了等待；轮询（stale）先看到状态变化时，
       // 这不是「没有动作」，而是「这一回合已经由服务端处理」。不能落入下面的 break。
       if (playerResult === null) {
-        steps += 1;
+        progress.steps += 1;
         continue;
       }
       action = playerResult;
@@ -1055,7 +1083,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     if (action.action === undefined) {
       // 玩家已被路由抢先确认/投票：重读后继续，不要停在旧回合上。
       if (state.phase === 'NIGHT_WOLVES' || state.phase === 'NIGHT_WOLF_RUNOFF') {
-        steps += 1;
+        progress.steps += 1;
         continue;
       }
       // 有行动者却没有动作：说明 AI 没给出动作，不能静默停在这里。
@@ -1064,7 +1092,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
 
     // **提交前再读一次**：等玩家输入的那段时间里，路由可能已经写入了别的动作
     // （比如玩家自己 POST 上来的发言）。用等待前的 `record` 提交会把它覆盖掉（B-R6-1）。
-    const latest = (await registry.getGame(record.gameId)) ?? record;
+    const latest = (await loadForPlay(registry, record.gameId)) ?? record;
     // 等待期间玩家可能已经通过路由提交了这条发言。重读之后如果「该谁行动」变了，
     // 就不要再提交一次——否则会多出一条 `REJECTED / NOT_YOUR_TURN`（B-R7-1）。
     const latestState = registry.stateOf(latest);
@@ -1083,7 +1111,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           : (latestState.speech?.spoken ?? []).includes(seat as never))) ||
       (state.phase === 'DAY_SHERIFF_FINAL_SPEECH' && latestState.sheriffFinalSpeechDone === true);
     if (latestState.day !== state.day || !stillTheirTurn || alreadyActed) {
-      steps += 1;
+      progress.steps += 1;
       continue;
     }
 
@@ -1097,7 +1125,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       // 版本冲突 = 别人（玩家路由请求或上一轮循环）刚提交过：重读即可，
       // 不能当成致命错误把整局停在这里。
       if (result.code === 'ALREADY_APPLIED') {
-        steps += 1;
+        progress.steps += 1;
         continue;
       }
       break;
@@ -1119,7 +1147,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           speechPhase ? speechFallback : undefined,
         );
         if (resubmitted === undefined) {
-          steps += 1;
+          progress.steps += 1;
           continue;
         }
         result = resubmitted.result;
@@ -1138,7 +1166,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
         ].includes(payload.code ?? '')
       ) {
         record = result.record;
-        steps += 1;
+        progress.steps += 1;
         continue;
       } else {
         throw new Error(`动作被拒绝：${detail}`);
@@ -1181,14 +1209,11 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       }
     }
 
-    steps += 1;
-    if (action.action?.type === 'SPEECH_SKIP') skipped += 1;
+    progress.steps += 1;
+    if (action.action?.type === 'SPEECH_SKIP') progress.skipped += 1;
   }
 
-  input.close();
-  await deps.output.flush();
-
-  return { record, steps, skipped };
+  return record;
 }
 
 /**
@@ -1227,7 +1252,7 @@ async function isCurrentPlayerTurn(
   seat: number,
 ): Promise<boolean> {
   const latest = await registry.getGame(gameId);
-  if (latest === undefined) return false;
+  if (latest === undefined || latest.events.length === 0) return false;
   const state = registry.stateOf(latest);
   return state.day === day && isStillTheirTurn(phase, state, seat);
 }
@@ -1342,7 +1367,7 @@ async function playerAction(
       // 等输入时的 `ctx` 是进入等待前的快照：玩家可能在等待开始后才经路由提交
       // WOLF_VOTE（确认后才会唤醒等待）。这里必须重读最新状态，才能自动确认
       // 当前选择，而不是用旧快照把它覆盖成弃权（P-TIMEOUT / RUL-15）。
-      const latestRecord = await deps.registry.getGame(gameId);
+      const latestRecord = await loadForPlay(deps.registry, gameId);
       const latestState =
         latestRecord === undefined ? undefined : deps.registry.stateOf(latestRecord);
       const own = latestState?.wolfVotes?.find((vote) => vote.seat === seat);
@@ -1611,12 +1636,13 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       : (deps.turnGate.startedAtFor(chatGateKey, now) ?? startedAt);
   const remainingMs = (now = (deps.now ?? Date.now)()) => chatStart(now) + chatMs - now;
 
+  let reply: WolfReply | undefined;
   const decideWithinChat = async (
     seat: number,
     instruction?: string,
   ): Promise<AgentDecision | undefined> => {
     // 开场、跟聊和最终意见都用本次投影的快照序号。真人门闸只影响阶段起点。
-    record = (await registry.getGame(record.gameId)) ?? record;
+    record = (await loadForPlay(registry, record.gameId)) ?? record;
     const current = registry.stateOf(record);
     if (!sameNight(current)) return { action: undefined };
     if (seenThrough[seat] === current.seq) return { action: undefined };
@@ -1639,12 +1665,21 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       ...(instruction === undefined ? {} : { instruction }),
     });
     if (decision.timedOut && wolfChat.sent === false) return { action: undefined };
+    if (wolfChat.deadlineAt !== undefined && !decision.degraded && !decision.timedOut) {
+      reply = {
+        seat,
+        decision,
+        deadlineAt: wolfChat.deadlineAt,
+        seq: current.seq,
+        final: instruction !== undefined,
+      };
+    }
     return decision.timedOut ? undefined : decision;
   };
   const markDegraded = async (seat: number): Promise<void> => {
     // 等模型时玩家可能经路由写入 WOLF_CHAT；必须重读最新事件流再追加，
     // 不能用等待前的 record（否则会把并发发言覆盖掉）。
-    const latest = (await registry.getGame(record.gameId)) ?? record;
+    const latest = (await loadForPlay(registry, record.gameId)) ?? record;
     if (!sameNight(registry.stateOf(latest))) return;
     if (needsOpinion) failedOpening.add(seat);
     record = await registry.appendEvents(latest, [
@@ -1664,10 +1699,18 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     ]);
   };
 
-  const submit = async (seat: number, action: Action, decision?: AgentDecision): Promise<void> => {
-    record = (await registry.getGame(record.gameId)) ?? record;
+  const submit = async (
+    seat: number,
+    action: Action,
+    decision?: AgentDecision,
+    resumed = false,
+  ): Promise<void> => {
+    const latest = await registry.getGame(record.gameId);
+    if (!latest?.events.length) return;
+    record = latest;
     const state = registry.stateOf(record);
     if (!sameNight(state)) return;
+    if (resumed && (reply?.seq !== state.seq || ready(state, seat))) return;
     // 路由先提交准备再唤醒输入。到期和唤醒都只补尚未准备的席位。
     if (action.type === 'WOLF_READY' && ready(state, seat)) return;
     // 路由可在等待最终回复期间收到新消息。先把它交给队友，不能用旧回复结束讨论。
@@ -1677,6 +1720,15 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       const previous = messagesOf(state, seat);
       const text = action.text.slice(0, WOLF_CHAT_LIMIT).trim();
       if (previous.length >= maxMessages || !text || text === previous.at(-1)?.text.trim()) return;
+    }
+    if (decision && reply?.decision === decision) {
+      const now = (deps.now ?? Date.now)();
+      if (now >= reply.deadlineAt || remainingMs(now) <= 0) return;
+      if (reply.seq === state.seq) {
+        registry
+          .pendingBatch(record.gameId, state.seq, state.phase, state.day)
+          .queueReply(reply, now);
+      }
     }
     const result = await registry.submit(session, record, atCommit(deps, action), state.seq);
     if (!result.ok) return;
@@ -1729,6 +1781,37 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     await submit(seat, { type: 'WOLF_READY', ts: (deps.now ?? Date.now)(), seat: seat as never });
   };
 
+  // 已读只代表请求看到过这条消息。若中断在实际写入之前，先交还原回答，再处理未读。
+  if (aiReady === 'model') {
+    const saved = registry.pendingWolfReply(
+      record.gameId,
+      initialState.seq,
+      initialState.day,
+      deps.now ?? Date.now,
+    );
+    if (
+      saved &&
+      remainingMs() > 0 &&
+      aiWolves.some((seat) => seat === saved.seat) &&
+      !ready(initialState, saved.seat)
+    ) {
+      const { seat, decision, final } = saved;
+      if (
+        decision.action?.type === 'WOLF_CHAT' ||
+        (final && decision.action?.type === 'WOLF_READY')
+      ) {
+        reply = saved;
+        await submit(seat, decision.action, decision, true);
+        if (
+          final &&
+          decision.action.type === 'WOLF_CHAT' &&
+          messagesOf(registry.stateOf(record), seat).length > messagesOf(initialState, seat).length
+        )
+          await markReady(seat);
+      }
+    }
+  }
+
   // 开场时也可能收到玩家消息。只跳过开场的 AI 原话，按实际投影判断各席还需看哪些消息。
   for (const seat of aiWolves) await chatFromAi(seat);
   const openingEnd = progress.openingEnd ?? record.events.at(-1)?.seq ?? lastChatSeq;
@@ -1758,7 +1841,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         continue;
       }
       const decision = await decideWithinChat(seat, instruction);
-      record = (await registry.getGame(record.gameId)) ?? record;
+      record = (await loadForPlay(registry, record.gameId)) ?? record;
       if (!sameNight(registry.stateOf(record))) break;
       if (pendingPlayerChat() && remainingMs() > 0) {
         if (decision === undefined || decision.degraded) await markDegraded(seat);
@@ -1792,7 +1875,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
 
   try {
     for (;;) {
-      record = (await registry.getGame(record.gameId)) ?? record;
+      record = (await loadForPlay(registry, record.gameId)) ?? record;
       const state = registry.stateOf(record);
       if (!sameNight(state)) break;
 
@@ -1805,7 +1888,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         for (const seat of aiWolves) {
           if (seat !== author) await chatFromAi(seat, event.seq);
         }
-        record = (await registry.getGame(record.gameId)) ?? record;
+        record = (await loadForPlay(registry, record.gameId)) ?? record;
         if (!sameNight(registry.stateOf(record))) break;
       }
       if (!sameNight(registry.stateOf(record))) break;
@@ -1834,7 +1917,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         await finishDiscussion(
           '玩家已经有足够时间讨论/或已经准备。现在给最终意见：如果还有新的意见，输出 action=chat 并在 speech 里说明；否则输出 action=ready 表示准备完成。',
         );
-        record = (await registry.getGame(record.gameId)) ?? record;
+        record = (await loadForPlay(registry, record.gameId)) ?? record;
         if (!sameNight(registry.stateOf(record))) break;
         if (pendingPlayerChat()) {
           aiReadyUnlocked = false;
@@ -1853,7 +1936,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         kind: 'action',
       });
 
-      record = (await registry.getGame(record.gameId)) ?? record;
+      record = (await loadForPlay(registry, record.gameId)) ?? record;
       if (!sameNight(registry.stateOf(record))) break;
 
       if (input.kind === 'timeout') continue;

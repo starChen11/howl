@@ -1,4 +1,4 @@
-import { CallMetaLog, type CallMeta } from './meta';
+import { CallMetaLog, type CallMeta, type CallMetaSink } from './meta';
 
 /** 沿用费用汇总的四个字段。逐次记录仅留在服务端（RFC-006 §2.5）。 */
 export interface UsageTotals {
@@ -14,6 +14,27 @@ export interface UsageDetails extends UsageTotals {
 }
 
 const logs = new Map<string, CallMetaLog>();
+const active = new Set<{ gameId: string; controller: AbortController }>();
+
+/** 只撤销释放时仍在运行的调用。同局稍后由玩家主动发起的赛后请求有自己的生命周期。 */
+export async function withUsageScope<T>(
+  gameId: string,
+  signal: AbortSignal | undefined,
+  run: (activeSignal: AbortSignal, sink: CallMetaSink) => Promise<T>,
+) {
+  const request = { gameId, controller: new AbortController() };
+  active.add(request);
+  const release = request.controller.signal;
+  try {
+    return await run(signal ? AbortSignal.any([release, signal]) : release, {
+      record(meta) {
+        if (active.has(request)) recordUsage(gameId, meta);
+      },
+    });
+  } finally {
+    active.delete(request);
+  }
+}
 
 export function recordUsage(gameId: string, meta: CallMeta): void {
   if (gameId !== meta.gameId) throw new Error('调用记录的对局编号不一致');
@@ -53,6 +74,11 @@ export function usageOf(gameId: string): UsageTotals {
 
 /** 对局释放时按局清空。测试或批量对局启动前可清空进程内全部统计。 */
 export function resetUsage(gameId?: string): void {
+  for (const request of active) {
+    if (gameId !== undefined && request.gameId !== gameId) continue;
+    active.delete(request);
+    request.controller.abort();
+  }
   if (gameId === undefined) logs.clear();
   else logs.delete(gameId);
 }

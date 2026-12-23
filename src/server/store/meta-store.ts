@@ -40,6 +40,16 @@ export function pendingBatch(
   return batch;
 }
 
+export function pendingWolfReply(
+  store: MetaStore,
+  gameId: string,
+  version: number,
+  day: number,
+  now: () => number,
+) {
+  return deliveries.get(store)?.get(gameId)?.pendingReply(version, day, now);
+}
+
 export function settleBatch(
   store: MetaStore,
   gameId: string,
