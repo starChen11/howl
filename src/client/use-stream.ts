@@ -89,7 +89,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
         phase: 'done',
         seat: message.seat,
         // 空文本的 `done` 是「跳过发言」或没有正文的事件，不能把已经逐字收到的正文抹掉。
-        text: message.text.length > 0 ? message.text : state.text,
+        text: message.text.length > 0 ? message.text : sameSpeech ? state.text : '',
         firstDeltaAt: sameSpeech ? state.firstDeltaAt : null,
         sawThinking: sameSpeech ? state.sawThinking : false,
         lastId: message.id,

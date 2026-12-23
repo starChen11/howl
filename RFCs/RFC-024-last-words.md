@@ -164,6 +164,8 @@ lastWords?: {
 
 ## 9. Implementation Notes
 
+> CR-030（2026-12-21）联动说明，原验收不变。RFC-012 AC-25 增加死讯弹窗后的键盘隔离。RFC-035 复走首夜遗言、开枪和观战，遗言归属与死亡处理顺序不变。
+
 **Status**: Reviewed（Round 2 复核通过）
 
 ### 9.1 实现概要

@@ -41,6 +41,7 @@ export function TruthModal({
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
+      if (dialogRef.current?.closest('[inert]')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -77,7 +78,12 @@ export function TruthModal({
   if (!active) return null;
 
   return (
-    <div className="truth-modal__backdrop" role="presentation" onClick={onClose}>
+    <div
+      className="truth-modal__backdrop"
+      data-dialog-layer="truth"
+      role="presentation"
+      onClick={onClose}
+    >
       <section
         className="truth-modal"
         role="dialog"

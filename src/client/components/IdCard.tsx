@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import type { ProjectedContext } from '@shared/project';
 
 import { dayLabel } from '@shared/phase-labels';
@@ -17,12 +18,14 @@ export function IdCard({
   ctx,
   character,
   mobileOpen = false,
+  panelRef,
   onCloseMobile,
 }: {
   ctx: ProjectedContext;
   character?: CharacterProfile;
   /** 移动端（< 1024px）是否由顶栏「我的身份」按钮展开。 */
   mobileOpen?: boolean;
+  panelRef?: Ref<HTMLElement>;
   onCloseMobile?: () => void;
 }) {
   const role = ctx.self.role;
@@ -32,6 +35,16 @@ export function IdCard({
   return (
     <section
       id="player-idcard-panel"
+      ref={panelRef}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        // 短卡已显示全文时，浏览器的 End 会把外层菜单滚出视口。
+        if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey)
+          return;
+        if (event.key !== 'Home' && event.key !== 'End') return;
+        event.preventDefault();
+        event.currentTarget.scrollTop = event.key === 'Home' ? 0 : event.currentTarget.scrollHeight;
+      }}
       className={`idcard idcard--${faction}${mobileOpen ? ' idcard--mobile-open' : ''}`}
       data-role={role}
       data-char={character?.id}
@@ -39,6 +52,20 @@ export function IdCard({
     >
       <div className="idcard__head">
         <h2>你的身份</h2>
+        {role === 'seer' && ctx.knowledge.checks.length > 0 ? (
+          <button
+            type="button"
+            className="button idcard__checks"
+            onClick={(event) => {
+              const card = event.currentTarget.closest<HTMLElement>('.idcard');
+              if (!card) return;
+              card.focus({ preventScroll: true });
+              card.scrollTop = card.scrollHeight;
+            }}
+          >
+            查看查验结果
+          </button>
+        ) : null}
         {onCloseMobile === undefined ? null : (
           <button type="button" className="button idcard__mobile-close" onClick={onCloseMobile}>
             收起

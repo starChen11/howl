@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SpeechFeed } from '@client/components/SpeechFeed';
@@ -36,7 +36,169 @@ describe('CR-020 · 投票回执', () => {
   });
 });
 
+describe('RFC-026 · 普通放逐的选票只属于当前一轮', () => {
+  function table() {
+    const initial: ProjectedContext = {
+      self: { seat: 3, role: 'villager', alive: true, personaId: null },
+      day: 1,
+      phase: 'DAY_VOTE',
+      pending: 'vote',
+      aliveSeats: [1, 2, 3, 4],
+      deadSeats: [],
+      publicEvents: [],
+      privateEvents: [],
+      legalTargets: [1, 2, 4, 'abstain'],
+      knowledge: {
+        teammates: [],
+        checks: [],
+        potions: { heal: 'used', poison: 'used' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+    };
+    let current = initial;
+    let version = 1;
+    let respond = () => {};
+    const pending = new Promise<void>((resolve) => {
+      respond = resolve;
+    });
+    const submit = vi.fn(async () => {
+      await pending;
+      return { ok: true as const };
+    });
+    const client = {
+      game: async () => ({ version, view: current }),
+      openStream: () => () => undefined,
+      submit,
+    } as unknown as ApiClient;
+    render(<App gameId="g" client={client} />);
+    return {
+      respond,
+      submit,
+      update(patch: Partial<ProjectedContext>) {
+        current = { ...current, ...patch };
+        version++;
+      },
+    };
+  }
+
+  it.each([2, 'abstain'] as const)(
+    '改选后提交 %s，在途不可二次确认或弃权，回执来自本人票',
+    async (target) => {
+      const { respond, submit, update } = table();
+      fireEvent.click(await screen.findByRole('button', { name: '投 1 号' }));
+      fireEvent.click(screen.getByRole('button', { name: '投 2 号' }));
+      expect(submit).not.toHaveBeenCalled();
+      const confirm = screen.getByRole('button', { name: target === 2 ? '确认投给 2 号' : '弃权' });
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      expect(screen.queryByRole('region', { name: '投票回执' })).toBeNull();
+      const buttons = screen.getByRole('region', { name: '投票' }).querySelectorAll('button');
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) {
+        expect(button.disabled).toBe(true);
+        fireEvent.click(button);
+      }
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit).toHaveBeenCalledWith('g', {
+        expectedVersion: 1,
+        action: { type: 'VOTE', seat: 3, target, ts: expect.any(Number) },
+      });
+      update({
+        pending: null,
+        legalTargets: [],
+        privateEvents: [
+          {
+            seq: 2,
+            ts: 1,
+            gameId: 'g',
+            type: 'VOTE_CAST',
+            visibleTo: 'self:3',
+            payload: { seat: 3, target },
+          },
+        ],
+      });
+      respond();
+      const receipt = await screen.findByRole('region', { name: '投票回执' });
+      expect(receipt.textContent).toContain(target === 2 ? '投给 2 号' : '选择弃权');
+      expect(screen.queryByRole('region', { name: '投票' })).toBeNull();
+    },
+  );
+
+  it('合法名单独立于轮次提示，名单撤回后不能提交，重新获准后必须重选', async () => {
+    const { update, submit } = table();
+    fireEvent.click(await screen.findByRole('button', { name: '投 2 号' }));
+    update({ pending: null, legalTargets: [] });
+    await waitFor(() => expect(screen.queryByRole('region', { name: '投票' })).toBeNull());
+    // 本人未投，新的可见候选已经到达，不需要等到本人的串行轮次提示。
+    update({ legalTargets: [2, 4, 'abstain'] });
+    const candidate = await screen.findByRole('button', { name: '投 2 号' });
+    expect(screen.queryByRole('button', { name: '投 1 号' })).toBeNull();
+    expect(candidate.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('button', { name: '确认投给 2 号' })).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('首投切到重投即使同一个人仍是候选，也要重新选择，失效或出局时不能确认', async () => {
+    const { update, submit } = table();
+    fireEvent.click(await screen.findByRole('button', { name: '投 2 号' }));
+    expect(screen.getByRole('button', { name: '确认投给 2 号' })).toBeTruthy();
+    update({ phase: 'DAY_VOTE_RUNOFF', legalTargets: [2, 4] });
+    await waitFor(() => expect(screen.queryByRole('button', { name: '弃权' })).toBeNull());
+    const candidate = screen.getByRole('button', { name: '投 2 号' });
+    expect(candidate.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByRole('button', { name: '确认投给 2 号' })).toBeNull();
+    fireEvent.click(candidate);
+    update({ aliveSeats: [1, 3, 4], deadSeats: [2] });
+    await waitFor(() => expect(screen.queryByRole('button', { name: '投 2 号' })).toBeNull());
+    expect(screen.queryByRole('button', { name: '确认投给 2 号' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '投 4 号' }));
+    update({
+      self: { seat: 3, role: 'villager', alive: false, personaId: null },
+      aliveSeats: [1, 4],
+      deadSeats: [2, 3],
+      pending: null,
+      legalTargets: [],
+    });
+    await waitFor(() => expect(screen.queryByRole('region', { name: '投票' })).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
+
 describe('CR-020 · 发言流滚动跟随', () => {
+  it('折叠后新发言进入记录，展开回到刚才读到的地方', () => {
+    const lines = [{ id: 1, seat: 3, text: '首行' }];
+    const { rerender } = render(<SpeechFeed lines={lines} />);
+    const list = screen.getByRole('list');
+    Object.defineProperty(list, 'scrollHeight', { value: 1300, configurable: true });
+    list.scrollTop = 72;
+    fireEvent.scroll(list);
+    fireEvent.click(screen.getByRole('button', { name: '收起记录' }));
+    rerender(<SpeechFeed lines={[...lines, { id: 2, seat: 2, text: '接下来的话' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: /展开记录（2）/ }));
+    expect(screen.getByRole('list').scrollTop).toBe(72);
+    expect(screen.getByText('首行')).toBeTruthy();
+  });
+
+  it('先滚动、后到 scroll 事件时，同一批记录重绘不能抢回末尾或重复计入新发言', () => {
+    const first = [{ id: 1, seat: 3, text: '旧发言' }];
+    const second = [...first, { id: 2, seat: 4, text: '下一条' }];
+    const { rerender } = render(<SpeechFeed lines={first} />);
+    const list = screen.getByRole('list');
+    Object.defineProperty(list, 'scrollHeight', { value: 1000 });
+    Object.defineProperty(list, 'clientHeight', { value: 200 });
+    list.scrollTop = 0;
+    rerender(<SpeechFeed lines={[...first]} />);
+    expect(list.scrollTop).toBe(0);
+    fireEvent.scroll(list);
+    rerender(<SpeechFeed lines={second} />);
+    rerender(<SpeechFeed lines={first} />);
+    rerender(<SpeechFeed lines={second} />);
+    expect(list.scrollTop).toBe(0);
+    expect(screen.getByRole('button', { name: /有新发言 · 1 条/ })).toBeTruthy();
+  });
+
   it('用户到底部时新发言跟到可见；上翻后被新发言提示，不抢滚动', async () => {
     const scroll = vi.fn();
     const original = (HTMLElement.prototype as unknown as { scrollIntoView?: unknown })
@@ -53,7 +215,9 @@ describe('CR-020 · 发言流滚动跟随', () => {
       scroll.mockClear();
 
       rerender(<SpeechFeed lines={second} />);
-      expect(scroll).toHaveBeenCalled();
+      // UI-7：实际跟到列表底部，不能把外层牌桌一起带走。
+      expect(list.scrollTop).toBeGreaterThanOrEqual(list.scrollHeight - list.clientHeight);
+      expect(scroll).not.toHaveBeenCalled();
 
       list.scrollTop = 0;
       fireEvent.scroll(list);
@@ -63,8 +227,12 @@ describe('CR-020 · 发言流滚动跟随', () => {
       expect(screen.getByRole('button', { name: /有新发言 · 1 条/ })).toBeTruthy();
       expect(scroll).not.toHaveBeenCalled();
 
+      expect(list.scrollTop).toBe(0);
       fireEvent.click(screen.getByRole('button', { name: /有新发言 · 1 条/ }));
-      await waitFor(() => expect(scroll).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(list.scrollTop).toBeGreaterThanOrEqual(list.scrollHeight - list.clientHeight),
+      );
+      expect(scroll).not.toHaveBeenCalled();
     } finally {
       (HTMLElement.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView = original;
     }

@@ -1,3 +1,4 @@
+import type { Phase } from './domain';
 import type { Claim } from './events';
 import type { AiMode } from './api';
 
@@ -7,11 +8,26 @@ import type { AiMode } from './api';
  * 服务端生成、客户端渲染；同一个类型，避免两边字段错位。
  */
 
+/** 仅用于终局回看的原始事件证据。旧快照没有这些引用。 */
+export interface ReplayVote {
+  seat: number;
+  target: number | 'abstain';
+  halfVotes?: number;
+  thoughtSeq?: number;
+}
+
+export type ReplayEvidence =
+  | { kind: 'speech'; seat: number; text: string; thoughtSeq?: number }
+  | { kind: 'ballot'; votes: ReplayVote[]; sheriffSeat?: number | null; opensPk?: true }
+  | { kind: 'exile'; seat: number; ballotSeq?: number }
+  | { kind: 'end' };
+
 export interface TimelineEntry {
   seq: number;
   day: number;
   phase: string;
   text: string;
+  evidence?: ReplayEvidence;
 }
 
 export interface ReplaySeat {
@@ -53,3 +69,20 @@ export interface ReplaySnapshot {
     cachedTokens: number;
   };
 }
+
+/** 原话结算允许的直接转场。终局生成引用和读取旧记录使用同一组边界。 */
+export const SPEECH_EXITS: Readonly<Partial<Record<Phase, readonly Phase[]>>> = {
+  DAY_SPEECH: ['DAY_SHERIFF_FINAL_SPEECH', 'DAY_VOTE'],
+  DAY_SHERIFF_FINAL_SPEECH: ['DAY_VOTE'],
+  DAY_PK_SPEECH: ['DAY_VOTE_RUNOFF'],
+  DAY_SHERIFF_SPEECH: ['DAY_SHERIFF_WITHDRAW'],
+  DAY_SHERIFF_PK: ['DAY_SHERIFF_RUNOFF'],
+  DAY_LAST_WORDS: [
+    'NIGHT_HUNTER_SHOOT',
+    'DAY_HUNTER_SHOOT',
+    'DAY_BADGE_TRANSFER',
+    'DAY_SHERIFF_ORDER',
+    'DAY_SPEECH',
+    'NIGHT_WOLF_CHAT',
+  ],
+};

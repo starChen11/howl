@@ -15,7 +15,8 @@
 
 .result-modal {
   position: relative;
-  overflow: hidden;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
   width: min(26rem, 100%);
   padding: 22px 24px 20px;
   border-radius: 20px;
@@ -57,6 +58,7 @@
 }
 
 .result-modal__body {
+  white-space: pre-line;
   margin: 0 0 16px;
   font-size: 1rem;
   line-height: 1.65;

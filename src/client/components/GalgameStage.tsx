@@ -1,7 +1,89 @@
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+
+import { restoreBoardFocus } from '../board-focus';
 import { expressionForPublicState } from '../characters/expression';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { BEFORE_STAGE_HIDE } from '../use-history-origin';
 import type { Announcement } from '../voice';
 import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
+
+/** 只滚动播报区。局部响应同步提示或按键时，不把展开键和菜单带走。 */
+function showPart(stage: HTMLElement, part: Element, end = false) {
+  const top = stage.getBoundingClientRect().top + stage.clientTop;
+  const rect = part.getBoundingClientRect();
+  const before = rect.top - top;
+  const after = rect.bottom - top - stage.clientHeight;
+  if (before >= 0 && after <= 0) return;
+  const alignBottom = rect.height > stage.clientHeight ? end : after > 0;
+  stage.scrollTop += alignBottom ? after : before;
+}
+
+/** 舞台消失前保存阅读位置。只恢复舞台内的焦点，保留已经转入对话框和输入区的焦点。 */
+function trackStage(stage: HTMLElement | null) {
+  if (!stage) return;
+  // 聚焦之后才收到同步提示时，浏览器不会再替按钮滚动。
+  const keepControl = () => {
+    if (stage.scrollHeight <= stage.clientHeight) return;
+    const active = stage.querySelector('.galgame-stage__toolbar button:focus-visible');
+    if (active) showPart(stage, active);
+  };
+  stage.addEventListener('focusin', keepControl);
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(keepControl);
+  resize?.observe(stage);
+  const body = stage.querySelector('.galgame-stage__body');
+  if (body) resize?.observe(body);
+  return () => {
+    stage.removeEventListener('focusin', keepControl);
+    resize?.disconnect();
+    stage.dispatchEvent(new Event(BEFORE_STAGE_HIDE, { bubbles: true }));
+    if (!stage.contains(document.activeElement)) return;
+    queueMicrotask(() => {
+      if (document.activeElement !== document.body) return;
+      restoreBoardFocus(
+        document.querySelector(
+          '.galgame-stage__surface, .galgame-stage--streaming .galgame-stage__text, .voice-muted-bar button',
+        ),
+        'menu',
+      );
+    });
+  };
+}
+
+/** WebKit 不会把推进按钮内的滚动正文列为 Tab 停靠点。直接在按钮上读，不嵌套控件。 */
+function readSpeech(event: KeyboardEvent<HTMLElement>) {
+  if (
+    event.defaultPrevented ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)
+  )
+    return;
+  const text =
+    event.currentTarget.querySelector<HTMLElement>('.galgame-stage__text') ?? event.currentTarget;
+  const stage = text.closest<HTMLElement>('.galgame-stage');
+  // 短句由舞台接管，避免原生翻页在下一次 Home / End 定位后继续滚动。
+  const scroller = text.scrollHeight > text.clientHeight ? text : stage;
+  if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+  event.preventDefault();
+  if (event.key === 'Home' || event.key === 'End') {
+    const end = event.key === 'End';
+    text.scrollTop = end ? text.scrollHeight : 0;
+    if (stage && stage.scrollHeight > stage.clientHeight) return showPart(stage, text, end);
+  } else {
+    const line = parseFloat(getComputedStyle(text).lineHeight);
+    const distance = event.key.startsWith('Page')
+      ? Math.max(line, scroller.clientHeight - line)
+      : line;
+    scroller.scrollTop += event.key.endsWith('Up') ? -distance : distance;
+  }
+  if (scroller === stage) return;
+  // 舞台本身可能高于横屏剩下的空间，按键时把正文带到眼前。
+  text.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
 
 /** 实时 SSE 流式台词（AI 正在逐字生成但尚未提交为正式事件，UI-3）。 */
 export interface LiveStreamLine {
@@ -20,6 +102,7 @@ export interface LiveStreamLine {
  */
 export function GalgameStage({
   current,
+  highlighted = false,
   queueLength,
   preparing,
   audioBlocked,
@@ -37,6 +120,7 @@ export function GalgameStage({
   onAutoAdvanceToggle,
 }: {
   current: Announcement | null;
+  highlighted?: boolean;
   queueLength: number;
   preparing: boolean;
   audioBlocked: boolean;
@@ -55,6 +139,12 @@ export function GalgameStage({
   onMuteToggle?: () => void;
   onAutoAdvanceToggle?: () => void;
 }) {
+  const words = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    // 逐字到达时保留阅读位置。正式切到下一句，从新句开头读。
+    if (words.current) words.current.scrollTop = 0;
+  }, [current?.seq]);
+
   if (current === null) {
     if (liveStream !== null && liveStream.text.length > 0) {
       const liveProfile = characterForSeat(characters, liveStream.seat);
@@ -64,6 +154,8 @@ export function GalgameStage({
       });
       return (
         <section
+          key="streaming"
+          ref={trackStage}
           className="galgame-stage galgame-stage--streaming voice-stage"
           role="region"
           aria-label="当前发言"
@@ -95,7 +187,12 @@ export function GalgameStage({
                   <i />
                 </span>
               </span>
-              <span className="galgame-stage__text voice-stage__text" aria-live="polite">
+              <span
+                className="galgame-stage__text voice-stage__text"
+                aria-live="polite"
+                tabIndex={0}
+                onKeyDown={readSpeech}
+              >
                 {liveStream.text}
                 <span className="galgame-stage__stream-caret" aria-hidden="true">
                   ▍
@@ -176,10 +273,27 @@ export function GalgameStage({
 
   return (
     <section
+      key="playback"
       className="galgame-stage voice-stage"
       role="region"
       aria-label="当前发言"
       data-char={profile.id}
+      data-seq={current.seq}
+      aria-current={highlighted || undefined}
+      ref={trackStage}
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          event.defaultPrevented ||
+          document.querySelector('[data-dialog-layer]')
+        )
+          return;
+        event.stopPropagation();
+        // 选字时将 Esc 的默认行为留给输入法。
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        if (!event.repeat) onAdvance();
+      }}
     >
       <button
         type="button"
@@ -196,19 +310,15 @@ export function GalgameStage({
           }
           onAdvance();
         }}
+        aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown Home End"
         onKeyDown={(event) => {
-          if (audioBlocked) {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              onResumeBlocked();
-            }
-            return;
-          }
-          if (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            onAdvance();
-          }
+          readSpeech(event);
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (audioBlocked) onResumeBlocked();
+          else onAdvance();
         }}
       >
         <span className="galgame-stage__portrait-slot" key={current.seat}>
@@ -232,7 +342,7 @@ export function GalgameStage({
               <i />
             </span>
           </span>
-          <span className="galgame-stage__text voice-stage__text" aria-live="polite">
+          <span ref={words} className="galgame-stage__text voice-stage__text" aria-live="polite">
             {current.text}
             <span className="galgame-stage__cursor" aria-hidden="true">
               ▾

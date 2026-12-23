@@ -1,6 +1,8 @@
+import { isSpeechEvent } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/votes';
 
+import { dateText, eventDate, type EventDate } from '../event-date';
 import { directionLabel, sheriffFailureReasonLabel } from '../game-state';
 
 /**
@@ -16,7 +18,8 @@ import { directionLabel, sheriffFailureReasonLabel } from '../game-state';
 
 export interface PanelEntry {
   seq: number;
-  day: number;
+  day: number | null;
+  night?: boolean;
   kind: 'death' | 'banish' | 'vote' | 'sheriff' | 'last-words';
   text: string;
   /** 发言流里可以定位到的 `seq`；没有对应发言时为 `null`。 */
@@ -34,15 +37,10 @@ function ballotText(vote: { seat: number; target: number | 'abstain' }, weight?:
 
 export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
   const entries: PanelEntry[] = [];
-  let day = ctx.day;
+  let date: EventDate = { day: null };
 
   // 发言事件按 seq 递增，方便「找此前的最后一条」。
-  const speeches = ctx.publicEvents
-    .filter(
-      (event) =>
-        event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
-    )
-    .map((event) => event.seq);
+  const speeches = ctx.publicEvents.filter(isSpeechEvent).map((event) => event.seq);
 
   const anchorFor = (seq: number): number | null => {
     let found: number | null = null;
@@ -54,14 +52,14 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
   };
 
   for (const event of ctx.publicEvents) {
+    date = eventDate(date, event);
     if (event.type === 'DAY_STARTED') {
       const payload = event.payload as { day: number; diedLastNight: number[] };
-      day = payload.day;
       // 夜间死亡在「天亮」时公布——这才是玩家看到的死亡播报（C-135）。
       for (const seat of payload.diedLastNight) {
         entries.push({
           seq: event.seq,
-          day,
+          ...date,
           kind: 'death',
           text: `${seat} 号出局`,
           anchor: anchorFor(event.seq),
@@ -76,7 +74,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       if (payload.cause === 'lynch' || payload.cause === 'shoot') {
         entries.push({
           seq: event.seq,
-          day,
+          ...date,
           kind: payload.cause === 'lynch' ? 'banish' : 'death',
           text:
             payload.cause === 'lynch' ? `${payload.seat} 号被放逐` : `${payload.seat} 号被开枪带走`,
@@ -91,7 +89,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const payload = event.payload as { seats: number[]; mode: 'first-night' | 'exile' };
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'last-words',
         text: `${payload.mode === 'first-night' ? '首夜' : '白天'}遗言：${payload.seats.map((seat) => `${seat} 号`).join('、')}`,
         anchor: anchorFor(event.seq),
@@ -103,7 +101,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const payload = event.payload as { seat: number; text: string };
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'last-words',
         text: `${payload.seat} 号遗言：${payload.text}`,
         anchor: event.seq,
@@ -115,10 +113,10 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const payload = event.payload as { seat: number };
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'last-words',
         text: `${payload.seat} 号放弃遗言`,
-        anchor: event.seq,
+        anchor: anchorFor(event.seq),
       });
       continue;
     }
@@ -145,7 +143,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       }
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'vote',
         text,
         anchor: anchorFor(event.seq),
@@ -158,7 +156,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const candidates = (event.payload as { candidates: number[] }).candidates;
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text:
           candidates.length === 0
@@ -174,7 +172,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       if (!payload.withdraw) continue;
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `${payload.seat} 号退水`,
         anchor: anchorFor(event.seq),
@@ -196,7 +194,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
           : `｜平票：${payload.tied.map((seat) => `${seat} 号`).join('、')}`;
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `警长投票（${round}）：${parts.join('，')}${tied}`,
         anchor: anchorFor(event.seq),
@@ -208,7 +206,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const seat = (event.payload as { seat: number }).seat;
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `${seat} 号当选警长`,
         anchor: anchorFor(event.seq),
@@ -220,7 +218,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const reason = (event.payload as { reason: string }).reason;
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `本局无警长（${sheriffFailureReasonLabel(reason)}）`,
         anchor: anchorFor(event.seq),
@@ -232,7 +230,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const payload = event.payload as { from: number; to: number };
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `${payload.from} 号把警徽交给 ${payload.to} 号`,
         anchor: anchorFor(event.seq),
@@ -244,7 +242,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       const seat = (event.payload as { seat: number }).seat;
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `${seat} 号撕掉警徽`,
         anchor: anchorFor(event.seq),
@@ -259,7 +257,7 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
       };
       entries.push({
         seq: event.seq,
-        day,
+        ...date,
         kind: 'sheriff',
         text: `警长决定从 ${payload.startSeat} 号开始（${directionLabel(payload.direction)}）`,
         anchor: anchorFor(event.seq),
@@ -290,9 +288,9 @@ export function EventPanel({
                 if (entry.anchor !== null) onJump?.(entry.anchor);
               }}
               disabled={entry.anchor === null}
-              aria-label={`第 ${entry.day} 天，${entry.text}，跳到发言`}
+              aria-label={`${dateText(entry)}，${entry.text}，跳到发言`}
             >
-              第 {entry.day} 天 · #{entry.seq}
+              {dateText(entry)} · #{entry.seq}
             </button>
             <span className="panel__text">{entry.text}</span>
           </li>

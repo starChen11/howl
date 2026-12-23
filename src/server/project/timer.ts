@@ -28,7 +28,10 @@ export function phaseTimer(
       : loadPhaseTimers(timersOrEnv as NodeJS.ProcessEnv);
   const timeoutMs = timeoutForPhase(phase, timers);
   if (timeoutMs === null) return null;
-  const total = Math.max(1, Math.round(timeoutMs / 1000));
+  // 狼队允许操作到截止前最后一毫秒。先减去实际用时，再把剩余量向上取整。
+  const wolf =
+    phase === 'NIGHT_WOLF_CHAT' || phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF';
+  const total = Math.max(1, wolf ? Math.ceil(timeoutMs / 1000) : Math.round(timeoutMs / 1000));
 
   let startedAt: number | null = null;
   let phaseStartIndex = -1;
@@ -84,11 +87,12 @@ export function phaseTimer(
   // （CR-020 / RUL-23）。调用方给出门闸记录的起点后，事件时间不再决定这段计时。
   if (startedAtOverride !== undefined) startedAt = startedAtOverride;
 
-  const elapsed = Math.max(0, (now - startedAt) / 1000);
+  const elapsed = Math.max(0, now - startedAt);
+  const remaining = (wolf ? timeoutMs : total * 1000) - elapsed;
   return {
     phase,
     totalSeconds: total,
-    remainingSeconds: Math.max(0, Math.ceil(total - elapsed)),
+    remainingSeconds: Math.ceil(Math.max(0, remaining) / 1000),
     startedAt,
   };
 }

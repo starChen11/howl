@@ -1,9 +1,11 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.62 · 来源 `PRD.md` v0.18 / `FEATURES.md` v1.12 / `RULES.md` v1.19 / `RFCS.md` v2.288 · 最后更新 2026-12-21
+> 版本 v1.101 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 / `RFCS.md` v2.369 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
+
+> [CR-031](changes/CHANGE-REQUEST-031.md) 生效后，端到端和首屏性能只在本机 Google Chrome 实跑。历史基线和旧版实测保留当时的运行环境。
 
 ## 0. STEP 0 · 基线
 
@@ -55,6 +57,29 @@ $ pnpm test:e2e    ⇒ 16 passed
 
 RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 e2e 猎人遗言路径已落地；
 其 `## RFC-024` 小节中的 `Exists?` 已从 `proposed` 回填为 `existing`。
+
+---
+
+### 0.4 观星室改版前（2026-12-21，CR-030）
+
+在提交 `96977c1` 的独立工作树用锁文件安装依赖。已有 Vitest 单元及集成文件 113 个，分布在 `tests/` 的引擎、共享、服务端、安全等目录。另有 `tests/client/` 36 个、`tests/meta/` 9 个，Playwright 在 `tests/e2e/` 7 个、`tests/perf/` 1 个。以下为完整复跑的输出节选，覆盖已有测试。下文 `proposed` 表示尚待实现的断言，即使同名文件已存在也不能按新标准判通过。
+
+```text
+pnpm test
+ Test Files  149 passed (149)
+      Tests  1436 passed (1436)
+   Duration  54.31s (tests 57%, environment 23%, import 17%, setup 1%, transform 1%, worker 1%)
+ Test Files  9 passed (9)
+      Tests  70 passed (70)
+   Duration  70.80s (tests 100%)
+
+pnpm test:e2e
+  31 passed (7.5m)
+```
+
+首跑 `tests/server/turn-gate.test.ts:90` 在预期最多 0 毫秒时测到 1 毫秒，覆盖率子进程也曾复现。单文件重跑 10 条均通过，保留计时波动记录。环境缺少默认 Python 启动器和音视频工具时有 7 项声线检查失败。在测试进程指定本机 Python 与临时 FFmpeg / ffprobe 后，声线检查、覆盖率检查及上述完整命令通过。新计时断言优先用可控时钟。三引擎结果包含主路径及各项目已配置的专用用例，不等于每例在三引擎都执行过。
+
+本次只扩展浏览器游戏的界面、交互及终局数据检查。按 §1 略过原生客户端、数据库迁移与命令行产品测试。无真实模型、付费配音、真机或真人体验结论。下列验证应先补失败用例，记录修正前后的同一动作与证据，再按规则回归。
 
 ---
 
@@ -112,23 +137,23 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | RFC | 验收标准 | 计划测试行 | 需人工检查 |
 |---|---|---|---|
-| RFC-001 工程骨架与共享契约 | 16 | 14 | 0 |
-| RFC-002 引擎内核 | 16 | 11 | 0 |
-| RFC-003 板子与夜晚 | 16 | 10 | 0 |
-| RFC-004 白天与胜负 | 16 | 8 | 0 |
+| RFC-001 工程骨架与共享契约 | 16 | 16 | 0 |
+| RFC-002 引擎内核 | 16 | 12 | 0 |
+| RFC-003 板子与夜晚 | 16 | 21 | 0 |
+| RFC-004 白天与胜负 | 16 | 14 | 0 |
 | RFC-005 自曝与夜聊 | 16 | 11 | 0 |
 | RFC-006 LLM 客户端 | 22 | 16 | 0 |
-| RFC-007 投影与注入 | 23 | 17 | 0 |
+| RFC-007 投影与注入 | 23 | 18 | 0 |
 | RFC-008 会话与存储 | 16 | 9 | 0 |
 | RFC-009 人格与打法 | 11 | 7 | 1 |
-| RFC-010 流式与降级 | 12 | 8 | 1 |
+| RFC-010 流式与降级 | 12 | 9 | 1 |
 | RFC-011 玩家视角与通道 | 17 | 13 | 0 |
 | RFC-012 界面与引导 | 29 | 23 | 2 |
 | RFC-013 面板与观战 | 15 | 6 | 0 |
 | RFC-014 复盘 | 19 | 19 | 1 |
 | RFC-015 headless | 9 | 5 | 1 |
 | RFC-016 浏览器与首屏 | 8 | 6 | 0 |
-| RFC-017 狼队投票决定刀谁 | 15 | 15 | 0 |
+| RFC-017 狼队投票决定刀谁 | 9 | 15 | 0 |
 | RFC-018 狼队夜间讨论改为限时聊天室 | 8 | 8 | 0 |
 | RFC-019 狼队自由投票与确认 | 8 | 8 | 0 |
 | RFC-020 放逐平票的 PK 发言 | 5 | 5 | 0 |
@@ -136,7 +161,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-022 完整警长竞选与警徽 | 16 | 16 | 0 |
 | RFC-023 赛后拷问与最大责任投票 | 9 | 9 | 0 |
 | RFC-024 首夜与放逐遗言 | 12 | 12 | 0 |
-| RFC-025 语音播报同步与 Galgame 界面 | 10 | 10 | 0 |
+| RFC-025 语音播报同步与 Galgame 界面 | 9 | 10 | 0 |
 | RFC-026 第二轮体验报告后的修复 | 11 | 11 | 0 |
 | RFC-027 AI 发言真人声线与人格语境演绎 | 8 | 8 | 0 |
 | RFC-028 玩家语音输入 | 10 | 10 | 0 |
@@ -146,9 +171,14 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | RFC-032 二次元萌系双态视觉体系与核心交互体验修复 | 14 | 14 | 0 |
 | RFC-033 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台 | 14 | 14 | 0 |
 | RFC-034 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效 | 12 | 12 | 0 |
-| **合计** | **460** | **382** | **6** |
+| RFC-035 播报交接、锁票回执与记录找回 | 9 | 9 | 0 |
+| RFC-036 樱花观星室、角色舞台与手账 | 10 | 10 | 1 |
+| RFC-037 复盘关键时刻、事件归属与原话回查 | 8 | 8 | 0 |
+| **合计** | **480** | **431** | **7** |
 
-**覆盖率**：460 / 460 条验收标准都有对应的测试行（按逐节表格重算；v1.60 补齐 `## RFC-028` 10 条 AC / 10 行计划测试，先于实现）。2026-12-18 起 10 条 Seed TTS 3.0 复刻声线已全部成功并映射至 `vpack-01`…`vpack-10`，云端每局从 10 条中抽 8 条互异（同局稳定、无重复），F65 AC2 的原「20 条映射未完成 / 单声线兜底」缺口已关闭；`vpack-11`…`vpack-20` 只保留为声线包数据、不参与运行时抽样。**2026-12-18 CR-028：本地 TTS 与 20 抽 8 fallback 已删除，云端是唯一 TTS 引擎。**全部 34 个 RFC 均已纳入本表。
+**统计口径**　按 37 份 RFC 的验收主编号计数，4b、13a 等附号归入对应主项。计划行按各节测试表的实际数据行计数，一行可覆盖多项，同一项也可有多条回归。RFC-017 的第 10 至 15 行编号和 RFC-025 的第 10 行编号保留为补充回归，不增加产品验收项。人工项按 §4 去重，复用 M-3 与 M-6 不重计。这里不推断通过率。此次新增 27 条计划，旧验收变更合入原行，未改既往测试结论。
+
+2026-12-18 起 10 条 Seed TTS 3.0 复刻声线已全部成功并映射至 `vpack-01`…`vpack-10`，云端每局从 10 条中抽 8 条互异（同局稳定、无重复），F65 AC2 的原「20 条映射未完成 / 单声线兜底」缺口已关闭；`vpack-11`…`vpack-20` 只保留为声线包数据、不参与运行时抽样。**2026-12-18 CR-028：本地 TTS 与 20 抽 8 fallback 已删除，云端是唯一 TTS 引擎。**
 
 ## RFC-001: 工程骨架与共享契约
 
@@ -432,34 +462,37 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-012: 对局界面、新手引导与响应式
 
-> 2026-12-17 Round 7 重写（C-280）。原表 8 行指向 6 个不存在的 `tests/e2e/*.spec.ts`，且没有现行 UI / TurnGate / VoiceStage / 整局入口 / 不双写 / delta 的计划。现行 RFC-012 有 **29 条 AC**（原 AC-15 重复：读屏仍为 AC-15，整局入口重编号为 AC-16、不双写为 AC-17；新增 18 ~ 29）。Round 8 C-284 同步 AC-9：席位只读（按钮 `disabled`，有 `aria-label`），另由 1023px 用例锁 `<1024px` 单列。
-> 测试证据的权威记录见 RFC-012 §8.4 / §8.23。
+> CR-030 调整 AC-1、6、9、15、25，保留原表合行编号。`existing` 对应旧证据（§8.4、§8.23 及后续轮次）。新增回归见 §8.26 至 §8.29 和后续各轮。近期的短屏和中段阅读记录见 §8.178 至 §8.180 与本 RFC 末尾的实现演示。浏览器用例在 `game.spec.ts`、`status.spec.ts`、`browsers.spec.ts` 与 `result-batches.spec.ts` 登记，布局和键盘操作详见 `tests/e2e/game-layout.ts` 及 `tests/e2e/game-keyboard.ts`。主屏常驻九席和菜单只读列表并存，沿用 D63。读屏为 AC-15，整局入口和不双写为 AC-16、17。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、14 | `tests/client/components.test.tsx`：StatusBar 状态条四行、`role=timer` 不逐秒播报、三态有文字；`tests/client/app.test.tsx`：IdCard / 读屏区整页存在；`tests/e2e/game.spec.ts` 主路径看到状态条 / 讨论内容 / 菜单 / 计时器 | component + e2e | existing: tests/client/components.test.tsx, tests/client/app.test.tsx, tests/client/a11y.test.tsx, tests/e2e/game.spec.ts | Must |
-| 2、3 | `tests/client/components.test.tsx`：hover / focus / click 显示解释并有 `aria-describedby`；`tests/client/a11y.test.tsx`：八个术语都在引导里；`tests/security/no-hardcoded-terms.test.ts`：扫描 `src/client/` 无术语字面量 | component + static | existing: tests/client/components.test.tsx, tests/client/a11y.test.tsx, tests/security/no-hardcoded-terms.test.ts | Must |
-| 4、5 | `tests/client/components.test.tsx`：`SpeechInput` 的提示语是独立段落、不代填；`OnboardingHints` 关闭写 `localStorage`，重挂载不再出现 | component | existing: tests/client/components.test.tsx | Must |
-| 6、7 | `tests/client/game-state.test.ts`：`buildBoard` 的当前 / 已发言 / 已出局与跨天重置，按 `DAY_STARTED.speechStartSeat` 推导下一位；`tests/client/components.test.tsx`：席位三态 + 可访问名称 + 键盘选中；`tests/client/last-words.test.tsx`：遗言状态 | unit + component | existing: tests/client/game-state.test.ts, tests/client/components.test.tsx, tests/client/last-words.test.tsx | Must |
+| 1、14 | 保留阶段、本人、记录、菜单及计时器语义。新增 360×720 和 1280×800 真实长模型名与离线局，竞选中、4 号当选有 1.5 票、警徽移交及无警长，逐帧验证实际可见且不会提前宣布结果 | component + e2e | existing `tests/client/components.test.tsx`、`tests/client/app.test.tsx`、`tests/client/a11y.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/status-handoff.test.tsx`、`tests/e2e/status.spec.ts` | Must |
+| 2、3 | `tests/client/components.test.tsx`：hover / focus / click 显示解释并有 `aria-describedby`；`tests/client/a11y.test.tsx`：八个术语都在引导里；`tests/security/no-hardcoded-terms.test.ts`：扫描 `src/client/` 无术语字面量。360×720 下逐一用键盘、点按和悬停展开术语。先对照 `TERMS` 核实八个词头与完整释义，再检查每个字的实际命中、触发键位置与描述关联，菜单无横向溢出。连点不同术语只显示对应解释，滚动使静止指针下方换词时保留键盘焦点的解释 | component + static + e2e | existing: tests/client/components.test.tsx, tests/client/a11y.test.tsx, tests/security/no-hardcoded-terms.test.ts, tests/e2e/menu-interactions.ts, tests/e2e/browsers.spec.ts | Must |
+| 4、5 | `tests/client/components.test.tsx`：`SpeechInput` 的提示语是独立段落；`OnboardingHints` 关闭写 `localStorage`，重挂载不再出现。`tests/client/result-batches.test.tsx` 检查普通发言和遗言初值均为空、提示与输入关联 | component | existing: tests/client/components.test.tsx, tests/client/result-batches.test.tsx | Must |
+| 6、7 | 保留跨日、席位状态、键盘和遗言。构造牌局轮到本人但 5 号正播、交接完成和无语音三种投影，只有实际发声席位高亮，本人等待与可行动不混淆，警长及竞选标记不消失。公开出局后主桌与菜单均读到发言进度和出局文字，检查 2、9 号及遗言队列 | unit + component + e2e | existing `tests/client/game-state.test.ts`、`tests/client/components.test.tsx`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts` | Should（F26），键盘 Must（F30） |
 | 8、10 | `tests/e2e/game.spec.ts`：360px `scrollWidth - clientWidth <= 0`；390px 输入区与状态条 / 计时器几何不重叠、`elementFromPoint` 真可点；`waitForMyTurn` 走完夜间 / 弹窗 | e2e | existing: tests/e2e/game.spec.ts | Must |
-| 9 | `tests/e2e/game.spec.ts`：1100×800 `.app__main` 两栏（`.app__side` 身份卡 + 菜单入口 / `.feed` 发言流）；1023px 单列（`gridTemplateColumns` 只有 1 列）；未开菜单 `.seats` count 0；「菜单（ESC）→ 席位」tab 打开 `.seats` 可见且 9 个 `.seat__button`、1 号按钮可见（席位只读展示：App 不传 `onSelect`，按钮 `disabled`，各有 `aria-label`；C-281 / C-284 改写，不再用「至少两列」假绿） | e2e | existing: tests/e2e/game.spec.ts | Must |
-| 11 | `tests/e2e/game.spec.ts`：真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts`：VoiceStage 的 Enter / 空格 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/components.test.tsx | Must |
-| 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、正文 / 次要文字真实 computed 对比度 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts | Must |
-| 15 | `tests/client/a11y.test.tsx`：`boardAnnouncement` 含身份 / 阶段 / 轮到谁、席位有 list 语义；`tests/client/app.test.tsx`：`role=status` 公告且不含倒计时；`tests/client/components.test.tsx`：`role=timer` 的 `aria-live=off` | component | existing: tests/client/a11y.test.tsx, tests/client/app.test.tsx, tests/client/components.test.tsx | Must |
+| 9 | 1023、1024、1100、1280px 验证单列与两栏分界、身份和记录直接可达、菜单可打开。不开菜单已有九席，桌面九列，手机头像条 ≤ 72px，菜单席位页另有九个带可访问名称的只读按钮。区分主屏与菜单，不能用选择器计数替代可见性。矮桌面另查 1024×600、1024×700、1280×650、1280×720、1366×768。2 号已说、3 号在播、4 号思考或连接波动时，讨论标题、前文和提示能同时看见，菜单、下一条与折叠按钮可用。横屏 568×320、720×360、844×390 和 360×568 对照，用触摸、鼠标、键盘收起再展开，展开后不借自动滚动就能读到一行，键盘焦点保留。轮到本人时重开和切回公开页直接看到末行，不移动整页。横屏发言与投票，从操作区反向 Tab 回记录。Enter 或空格收起重开，切公开与狼队，两端反复按 Home、End。按键前后确认焦点框可见、命中原控件且对应首尾行可读。同步提示常驻时 640×360 和 568×320 公开、狼聊首尾与提示均可见，复验收起、重开、静音。正常联网用 360×568、375×639、360×640、720×360 从操作区打开身份再直达记录，End 后 Home 两端可读，焦点轮廓可见。身份与同步提示同在时复查。同步时另查横屏 539×360、512×320，保留首尾、焦点框、署名、菜单、频道与提示。360×320 再按 Tab 读到提交按钮，完整可见且能点中，暂选和草稿不变 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/status.spec.ts`、`tests/e2e/browsers.spec.ts`、`reading-space.ts`、`mobile-reading.ts`、`reading-keys.ts`、`channel-history.ts` | Must |
+| 11 | `tests/e2e/game.spec.ts`：猎人遗言中长按回车关闭菜单，松键无误发，再次主动操作只提交一次。换行后先松 Shift、输入法选字、按键连发都不得发出或跳过空白及已有遗言。按住回车或空格，从空白或已有稿件 Tab 到发表、跳过按钮，两者都不能产生原生点击或发请求。松开后再按，两键均只触发一次。开枪、放逐、自曝、狼聊核对跨焦点连发和主动提交。开枪和放逐另查空格抬起、原生点击和真实动作回执。单独挂载发言框复验按钮保护。真 Tab 到发言框 → Enter 提交；真 Tab 到投票按钮 → Enter；`tests/client/components.test.tsx`：席位按钮 Enter 选中；`tests/e2e/voice.spec.ts` 的发言框 Enter 与 `tests/client/voice-stage.test.tsx` 的语音舞台 Enter / 空格。上翻时等待新话。语音不可用时同批提醒仅建立一次。键盘选中并激活后，焦点交给可见的记录列表，紧接着从末尾翻回开头，无须重新 Tab。保留输入和未选状态。上翻期间新增两条并轮到本人，激活提醒前查首行、列表焦点、提醒命中和外层偏移。查看身份及重连不丢草稿或暂选，不触发提交。720×360 连按两次 PageDown，568×320、360×720、1024×600 用滚轮停在长话中段。减少动态效果时复查 667×375 和同步中的 360×420。核实先后或同时来的两条消息和本人输入框不挤走眼前的字，检查原文序号、字符位置、焦点、未读数、外层偏移和主动回到最新。360×720 切至 568×320 后再转回复看 | e2e + component | existing: tests/e2e/game.spec.ts, tests/e2e/voice.spec.ts, tests/client/voice-stage.test.tsx, tests/client/components.test.tsx, tests/client/last-words.test.tsx, tests/client/action-keys.test.tsx, tests/e2e/action-keys.ts, tests/e2e/menu-interactions.ts, tests/e2e/browsers.spec.ts, tests/e2e/game-keyboard.ts, tests/e2e/reading-keys.ts, tests/e2e/reading-position.ts | Must |
+| 12、13 | `tests/client/a11y.test.tsx`：CSS 无无替代的 `outline:none`、`:focus-visible` 有可见 outline、相关颜色 ≥ 4.5:1；`tests/e2e/game.spec.ts`：Tab 后 computed outline 可见、昼夜顶栏、白天发言正文、座号、时间、席位和术语真实文字区域必须命中。各类有可见样本，术语触发键至少八个，逐层合成实际底色再测 4.5∶1。白天沿用席位主路径的发言阶段，筛选“对比度”同时运行昼夜两项 | component + e2e | existing: tests/client/a11y.test.tsx, tests/e2e/game.spec.ts, tests/e2e/game-layout.ts | Must |
+| 15 | 已有 `role=status` 公告本人、阶段和轮次，`role=timer` 不逐秒播报，席位保留列表语义。补听时检查发声者、下一步与切换后的文字。计时单独变化不能重复播整条公告，听感见 M-3 | component | existing `tests/client/a11y.test.tsx`、`tests/client/app.test.tsx`、`tests/client/components.test.tsx`、`tests/client/turn-status.test.tsx` | Must |
 | 16 | `tests/server/game-loop.test.ts`：`POST /play` 后一局推进到 `FINISHED`、`seq` 连续、重复 `/play` 不开双循环；`tests/server/release-and-entry.test.ts`：真实路由入口 | integration | existing: tests/server/game-loop.test.ts, tests/server/release-and-entry.test.ts | Must |
-| 17 | `tests/server/channels.test.ts`：路由先写入时编排层重读后跳过，整局无 `REJECTED`；`tests/server/game-loop.test.ts`：整局事件流无重复提交 / 无 `REJECTED` | integration | existing: tests/server/channels.test.ts, tests/server/game-loop.test.ts | Must |
+| 17 | `tests/server/channels.test.ts`：路由先写入时编排层重读后跳过；`tests/server/game-loop.test.ts`：整局事件流无重复提交 / 无 `REJECTED` | integration | existing: tests/server/channels.test.ts, tests/server/game-loop.test.ts | Must |
 | 18 | `tests/server/phase-timer.test.ts`：默认狼聊 100 / 狼队投票 20 / 其余 27 phase 中限时相位 120 秒、`HOWL_*_MS` 覆盖、自动相位无 timer；`tests/server/speech.test.ts`：`/timer` 与主视图同口径、410；`tests/server/turn-gate.test.ts`：`startedAtFor` 覆盖主视图与 `/timer` | unit + integration | existing: tests/server/phase-timer.test.ts, tests/server/speech.test.ts, tests/server/turn-gate.test.ts | Must |
 | 19 | `tests/client/turn-status.test.tsx`（C-283 新增）：关键结果弹窗挡着时 `api.turnStatus` 报 `blocked`、点「知道了」报 `ready`；语音舞台播放时 `blocked`、点「下一条」队列清空后 `ready`，断言 `blocked → ready → blocked → ready`；blocked 期间 5 秒重报心跳、转 ready 后停止（C-284 顺带补锁）；`tests/server/turn-gate.test.ts`：blocked 不 `read` / ready 才放行 / 放行点即起点 / pause → resume / 15 秒心跳 / 刷新不回满 | client + integration | existing: tests/client/turn-status.test.tsx, tests/server/turn-gate.test.ts | Must |
-| 20 | `tests/server/voice-gate.test.ts` + `voice-wait-placement.test.ts` + `voice-visibility.test.ts`：只拦真人、心跳 / 15 秒放行 / 可见性；`tests/client/voice-stage.test.tsx`：Galgame 队列、Enter / 空格、队列空发 `played`、错误立即 `off`、自动推进开关、TTS 回退；`tests/e2e/voice.spec.ts`、`voice-tts.spec.ts`：舞台不露输入区 / TTS 路由 | server + client + e2e | existing: tests/server/voice-gate.test.ts, tests/server/voice-wait-placement.test.ts, tests/server/voice-visibility.test.ts, tests/client/voice-stage.test.tsx, tests/e2e/voice.spec.ts, tests/e2e/voice-tts.spec.ts | Must |
-| 21 | `tests/server/wolf-chat-room.test.ts`：100 秒聊天室 / 多条聊 / 准备门槛；`tests/server/strengthen.test.ts`：空 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不推进；`tests/client/shoot.test.tsx`：30 秒门槛 / 脚本局 5 秒 / 多条聊天 / 空消息不触发 onChat / 只算本夜 | server + client | existing: tests/server/wolf-chat-room.test.ts, tests/server/strengthen.test.ts, tests/client/shoot.test.tsx | Must |
-| 22 | `tests/client/shoot.test.tsx`：RUL-15 自由选目标 / 待确认 / 确认 `confirmed:true` / 锁定 / 无弃权 / 实时票型；`tests/server/wolf-vote-visibility.test.ts` + `tests/engine/wolf-vote.test.ts`：只统计已确认票、重投不能弃权 | client + server + unit | existing: tests/client/shoot.test.tsx, tests/server/wolf-vote-visibility.test.ts, tests/engine/wolf-vote.test.ts | Must |
+| 20 | `tests/server/voice-gate.test.ts` + `voice-wait-placement.test.ts` + `voice-visibility.test.ts`：只拦真人、心跳 / 15 秒放行 / 可见性；`tests/client/voice-stage.test.tsx`：Galgame 队列、Enter / 空格、队列空发 `played`、错误立即 `off`、自动推进开关、TTS 回退；`tests/e2e/voice.spec.ts`、`voice-tts.spec.ts`：舞台不露输入区 / TTS 路由。在 Chrome 的桌面、横屏和竖屏视口从台词按钮和实时正文使用方向、翻页、首尾键，逐字检查首末字可见。滚读不报播完，主动推进后才放行。实时文字结束有可用的焦点落点。语音交接用同一时刻的舞台和输入状态，短暂同现也必须失败。播放与放行均完成后等待已开始的轮询读取结束再关页。隔离副本模拟跨次采样、同现、末次读取迟到、读取及播放错误，正例与原有真实播放、发送顺序和断言一并保留 | server + client + e2e | existing: tests/server/voice-gate.test.ts, tests/server/voice-wait-placement.test.ts, tests/server/voice-visibility.test.ts, tests/client/voice-stage.test.tsx, tests/e2e/voice.spec.ts, tests/e2e/voice-tts.spec.ts, tests/e2e/browsers.spec.ts, tests/e2e/reading-keys.ts | Must |
+| 21 | `tests/server/wolf-chat-room.test.ts`：100 秒聊天室 / 多条聊 / 准备门槛；`tests/server/strengthen.test.ts`：空 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不推进；`tests/client/wolf-chat.test.tsx`：30 秒门槛 / 脚本局 5 秒 / 多条聊天 / 空消息不触发 onChat / 只算本夜 | server + client | existing: tests/server/wolf-chat-room.test.ts, tests/server/strengthen.test.ts, tests/client/wolf-chat.test.tsx | Must |
+| 22 | `tests/client/wolf-vote.test.tsx`：RUL-15 自由选目标 / 待确认 / 确认 `confirmed:true` / 锁定 / 无弃权 / 实时票型；`tests/server/wolf-vote-visibility.test.ts` + `tests/engine/wolf-vote.test.ts`：只统计已确认票、重投不能弃权 | client + server + unit | existing: tests/client/wolf-vote.test.tsx, tests/server/wolf-vote-visibility.test.ts, tests/engine/wolf-vote.test.ts | Must |
 | 23 | `tests/client/sheriff.test.tsx`：上警 / 退水 / 竞选投票 / 1.5 票 / 归票 / 警徽移交与撕徽 / 首日标签；`tests/server/sheriff-integration.test.ts`：整条警长流程 | client + integration | existing: tests/client/sheriff.test.tsx, tests/server/sheriff-integration.test.ts | Must |
-| 24 | `tests/client/last-words.test.tsx`：死者本人输入 / 跳过 / 已发言三态；`tests/server/last-words.test.ts`：首夜 / 放逐遗言归属；`tests/engine/last-words.test.ts`：先遗言再开枪 | client + server + unit | existing: tests/client/last-words.test.tsx, tests/server/last-words.test.ts, tests/engine/last-words.test.ts | Must |
-| 25 | `tests/client/key-result.test.tsx`：天亮 / 放逐 / 入夜 / 终局弹窗；`tests/client/app.test.tsx`：弹窗未关时 `turnStatus blocked`（与 AC-19 同测）；`tests/e2e/game.spec.ts`：整页弹窗 | component + e2e | existing: tests/client/key-result.test.tsx, tests/client/app.test.tsx, tests/e2e/game.spec.ts | Must |
-| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点；`tests/client/playtest-ui.test.tsx`：设置开关 | component + e2e | existing: tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx | Must |
-| 27 | `tests/server/playtest-regressions.test.ts`：AI 决策永不返回时到点合法默认结算；`tests/client/settlement.test.tsx`（新增）：计时 0 → 「时间到，正在…」，3 秒宽限 → 「刷新状态」 | integration + client | existing: tests/server/playtest-regressions.test.ts, tests/client/settlement.test.tsx | Must |
-| 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned` | component | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts | Must |
-| 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts | Must |
+| 24 | `tests/client/last-words.test.tsx`：死者本人输入 / 跳过 / 已发言三态，核对长按与连击下空框和已有草稿的内容、动作次数及类型；`tests/server/last-words.test.ts`：首夜 / 放逐遗言归属；`tests/engine/last-words.test.ts`：先遗言再开枪 | client + server + unit | existing: tests/client/last-words.test.tsx, tests/server/last-words.test.ts, tests/engine/last-words.test.ts | Must |
+| 25 | 天亮、放逐、开枪、自曝的阻塞提示首焦点与正反 Tab 循环。首夜猎人在「天亮了」时连续两次 Shift+Tab 后按住 Enter，焦点回到遗言后模拟自动重复，松开前后都无误操作。新按键仍可主动提交。需确认的结果不接受遮罩点击，Chrome 用真实坐标对准遮在下面的跳过按钮，验证双击和连续触摸不穿透。补 Escape、点击确认、层叠关闭、焦点回到有效操作、信息入夜自动收起与本人私密结果不弹，未关不上报 ready。用真实投影检查同批猎人开枪、自曝、公布死讯、入夜的先后与再轮询。受控时钟核对 1999、2000 毫秒和连续渲染 | integration + component + e2e | existing `tests/client/key-result.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/client/last-words.test.tsx`、`tests/client/turn-status.test.tsx`、`tests/client/result-batches.test.tsx`、`tests/server/visible-results.test.ts`、`tests/e2e/result-batches.spec.ts`、`tests/e2e/browsers.spec.ts`、`tests/e2e/dialog-gestures.ts` | Must |
+| 26 | `tests/client/game-menu.test.tsx`（C-282 新增）：`role=dialog aria-modal` 初始焦点在容器内、Tab / Shift+Tab 循环、Escape 关闭还焦点；`tests/e2e/game.spec.ts`：真浏览器打开菜单 → 24 次 Tab 不逃出 → Shift+Tab → Escape 还焦点。补菜单与真相视图长按关闭、记事板持续输入、菜单遮罩连击。按住记事板回车，分别用 Escape、关闭和外侧点击离开，Chrome 核对原草稿、零动作和松开后主动提交。记事板的空格也不带入草稿。分辨原处连点、换位置和稍后点，核对焦点和主动提交。`tests/client/playtest-ui.test.tsx`：设置开关。菜单期间原入口卸载、禁用或无法聚焦时，关闭后回常驻入口。收起引导立即聚焦帮助。Chrome 分别用同局投影驱动狼聊转狼票和遗言转开枪，核对原入口有效时的草稿、失效后的焦点圈、中心点命中、长按零动作、再次按键才能行动。实局投票另记确认按钮原生点击次数。增测首夜受控狼聊时逐字检查身份与技能、菜单九点及坐标点击。键鼠交替从输入区跨回合退出，核对可见焦点与松键后的主动操作。 | component + e2e | existing: tests/client/action-keys.test.tsx, tests/e2e/action-keys.ts, tests/e2e/game-keyboard.ts, tests/client/game-menu.test.tsx, tests/e2e/game.spec.ts, tests/client/playtest-ui.test.tsx, tests/client/truth-modal.test.tsx, tests/client/last-words.test.tsx, tests/e2e/browsers.spec.ts, tests/e2e/dialog-gestures.ts, tests/e2e/menu-interactions.ts | Must |
+| 27 | `tests/server/playtest-regressions.test.ts`：AI 决策永不返回时到点合法默认结算；`tests/client/settlement.test.tsx`：计时 0 → 「时间到，正在…」，2999 毫秒无刷新，3000 毫秒可点「刷新状态」，同时保留实时时钟测试 | integration + client | existing: tests/server/playtest-regressions.test.ts, tests/client/settlement.test.tsx | Must |
+| 28 | `tests/client/app.test.tsx`：live `degraded` 与 committed `DEGRADED` 均显示「（模型降级）」、刷新后仍在，流内前两次无全局说明、第三次页面恰有一条状态提示；`tests/client/use-stream.test.ts`：连续 3 次降级 `warned`。同席同文的竞选、普通发言、归票和遗言按原序号逐行核对。只合并同一事件的流式正文和提交。对照异文、间隔、两次正常、仅前或后补位、晚到的投影、正常刷新与仅快照，核对公开票型点击后目标原话、标记、可见与高亮。先读列表开头，再从票型找到 #50，不能高亮同文的 #27（C-406） | component + e2e | existing: tests/client/app.test.tsx, tests/client/use-stream.test.ts, tests/client/speech-lines.test.ts, tests/e2e/browsers.spec.ts, tests/e2e/sheriff-lines.ts | Must |
+| 29 | `tests/shared/domain.test.ts`（PHASES 27）、`tests/shared/actions.test.ts`（ACTION_TYPES 18）、`tests/shared/events.test.ts`（GAME_EVENT_TYPES 39）；`tests/client/playtest-ui.test.tsx`：投票回执 / 滚动跟随 / 第 1 天竞选标签 / 自动推进；`tests/server/ai-mode.test.ts`：AI 模式 API；`tests/e2e/game.spec.ts`：模式确认 / 发牌占位。中段的字随原发言的序号和字符位置恢复。实际浏览器验证沿用 AC-11，覆盖单独与同时到达的两条消息、尺寸变化与交接 | unit + client + integration + e2e | existing: tests/shared/domain.test.ts, tests/shared/actions.test.ts, tests/shared/events.test.ts, tests/client/playtest-ui.test.tsx, tests/server/ai-mode.test.ts, tests/e2e/game.spec.ts, tests/e2e/reading-position.ts | Must |
+
+第十七轮复核补验（AC-1、9 至 11、26）。`tests/e2e/browsers.spec.ts` 与 `identity-window.ts` 使用首夜本人投影和 Chrome 触控。720×360 保持 7 号第一句到狼票，展开与收起均核对菜单九点、真实触控中心、Esc 返回及当前台词。切换女巫或预言家，另验暂选后查身份、横转竖屏和已查验记录。1024×600 用滚轮和键盘查女巫技能、药剂和余量，另测 1024×700、1280×650 与两个常规桌面。逐字取非空白字符中心，先测卡片两端，再只滚动卡内阅读中段。检查可用候选和操作按钮的九点命中、焦点和未代发动作。
+
+第二十二轮补验（AC-1、9 至 12、18、28）。`tests/e2e/browsers.spec.ts` 与 `fallback-notice.ts` 让 4 号当选，比较连续两次与三次补位。360×320、360×361、539×320、540×320、568×320 从记录按 End 后逐次 Tab 到发言与投票确认，检查输入空间、正文末行、焦点、每一行按钮文字、提示、席位、倒计时及菜单。转到 360×720 再回到 375×320，不重新聚焦，长模型名出现后仍保留草稿或暂选。明确确认前无动作，之后发言与投票各一次。用可控时钟另测时间到、刷新状态与仍在处理的提示，不重写牌局动作。
 
 **需人工**：屏幕阅读器的实际听感（VoiceOver 走一遍第一夜到第一次投票）。**手工检查**：VoiceOver（macOS）确认身份、阶段、轮到谁三件事都能听到。
 
@@ -524,12 +557,12 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2 | `tests/e2e/browsers.spec.ts`：Playwright 三个 engine（chromium/firefox/webkit）跑主路径 | e2e | existing: tests/e2e/browsers.spec.ts + tests/perf/first-paint.spec.ts | Should |
-| 3 | `tests/e2e/capabilities.spec.ts`：注入删掉 `EventSource` 的脚本，断言显示中文提示且不白屏 | e2e | existing: tests/e2e/browsers.spec.ts + tests/perf/first-paint.spec.ts | Should |
-| 4 | 复用 RFC-010 的 `Last-Event-ID` 断言 | integration | existing: tests/e2e/browsers.spec.ts + tests/perf/first-paint.spec.ts | Should |
-| 5 | `tests/perf/first-paint.test.ts`：5 次取中位数断言 ≤2 秒 | performance | existing: tests/e2e/browsers.spec.ts + tests/perf/first-paint.spec.ts | Should |
-| 6、7 | `tests/perf/bundle.test.ts`：断言首屏 JS 不含复盘页与流式模块标识；全部产物不含 LLM 调用代码或密钥 | security | existing: tests/e2e/browsers.spec.ts + tests/perf/first-paint.spec.ts | Should |
-| 8 | `tests/e2e/first-paint.spec.ts`：从加载到按钮可点期间网络请求不含 `/api/games` | e2e | existing: tests/e2e/browsers.spec.ts + tests/perf/first-paint.spec.ts | Should |
+| 1、2 | 使用本机 Google Chrome 跑通开局、发言与投票，保留全部界面和语音用例。逐项对比两个命令和显式选择 chromium 的清单。检查项目唯一且使用 chrome 通道，指定已移除或未知的项目须失败 | e2e + meta | existing: tests/e2e/browsers.spec.ts + tests/meta/workflow.test.ts，另见[入口验证](docs/process/TOOLING-TESTS.md) | Should |
+| 3 | `tests/e2e/browsers.spec.ts`：注入删掉 `EventSource` 的脚本，断言显示中文提示且不白屏 | e2e | existing: tests/e2e/browsers.spec.ts | Should |
+| 4 | 复用 RFC-010 的 `Last-Event-ID` 断言 | integration | existing: tests/server/stream.test.ts | Should |
+| 5 | `tests/perf/first-paint.spec.ts`：5 次取中位数断言 ≤2 秒 | performance | existing: tests/perf/first-paint.spec.ts | Should |
+| 6、7 | `tests/perf/first-paint.spec.ts`：断言首屏 JS 不含复盘页与流式模块标识；全部产物不含 LLM 调用代码或密钥 | security | existing: tests/perf/first-paint.spec.ts + tests/meta/build.test.ts | Should |
+| 8 | `tests/e2e/browsers.spec.ts`：从加载到按钮可点期间网络请求不含 `/api/` 和 `/characters/` | e2e | existing: tests/e2e/browsers.spec.ts | Should |
 
 ---
 
@@ -543,6 +576,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | M-4 | SM-2 观察者能否复述 AI 意图 | 需要真实人类观察者 | 找一个未参与开发的人 |
 | M-5 | SM-1 的真实 100 局成功率 | 真实 API + 费用 | 开发者在 M7 后执行一次 |
 | M-6 | 移动端真机手感 | 模拟器不覆盖真实输入法与键盘弹起 | 开发者，一部真机 |
+| M-7 | 三位角色发言转投票的双端截图与昼夜构图（RFC-036） | 人物表情是否清晰、视线先落到谁、同一房间能否辨认要看实际画面 | 开发者并排检查短句、长句、操作态、夜间与缺图，对照几何和键盘结果 |
 
 这些必须在对应 RFC 的 `## Implementation Notes` 中记录结果，否则等于没做。
 
@@ -552,10 +586,10 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 缺口 | 说明 | 处置 |
 |---|---|---|
-| 无已有测试 | 项目尚未写第一行代码 | 从 RFC-001 起按本计划逐条落地 |
+| 旧测试无法证明本次新增目标 | 初版无代码的记录见 §0.1，当前已有测试见 §0.4 | 同一问题先复现，再验证 `proposed` 行，人工未验如实记录 |
 | NFR 的量化指标 | NFR-8（首屏）有测试；NFR-1（延迟）只能靠 M-2 人工实测 | 接受，已在 M-2 记录 |
 | 成本观测 | 只能靠 M-5 的真实跑 | 接受 |
-| 跨浏览器真机 | 只覆盖 Playwright 三引擎 | 接受，见 M-6 |
+| 非 Chrome 浏览器和真机 | Chrome 视口模拟不能证明其他浏览器或实体设备兼容 | D67 接受此风险，未实测平台单列。真机手感见 M-6 |
 
 ---
 
@@ -588,6 +622,45 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.101 | RFC-035 AC-5、6 增加提交以前的读取中断、跨请求重试及真实释放的请求次数检查。 |
+| 2026-12-23 | v1.100 | RFC-035 AC-6 增加服务端收到迟到动作时的截止判断和结算对照。 |
+| 2026-12-23 | v1.99 | RFC-035 补充弃权冲突后的连续操作、狼队暂选与归零前后的客户端验证。 |
+| 2026-12-23 | v1.98 | CR-031 统一 Chrome 自动验收，保留原有桌面、手机和语音场景。 |
+| 2026-12-23 | v1.97 | RFC-035 回填九项交接、票据、读取与连续操作的验证入口，区分狼队并行和白天放票。 |
+| 2026-12-23 | v1.96 | RFC-032 在狼聊播报和折叠记录时加入断线同步，验证身份、正文和焦点（AC-2、5、8）。 |
+| 2026-12-23 | v1.95 | RFC-032 验证舞台查原话时的换句、短屏折叠时的身份正文和操作（AC-2、8、9）。 |
+| 2026-12-23 | v1.94 | RFC-032 验证查看身份后收放记录与播报中途跳转（AC-2、8、9）。 |
+| 2026-12-22 | v1.93 | RFC-032 验证滚回台词后再次翻读与收起展开入口（AC-2、8、9）。 |
+| 2026-12-22 | v1.92 | RFC-032 验证播报空档的阅读位置与重新回到舞台（AC-2、8、9）。 |
+| 2026-12-22 | v1.91 | RFC-032 验证短屏主动滚回舞台和换人时保留阅读位置（AC-2、8、9）。 |
+| 2026-12-22 | v1.90 | RFC-032 验证跳转中换人播报及主动回到末尾（AC-2、8、9）。 |
+| 2026-12-22 | v1.89 | RFC-032 联合验证菜单跳转后原话可读、焦点、折叠和播报队列（AC-2、8、9）。 |
+| 2026-12-22 | v1.88 | RFC-032 补充播报按键、口述预览、短句与降级提示、公开发言定位和文件行数检查（AC-2、5、7 至 9、12）。 |
+| 2026-12-22 | v1.87 | RFC-012 补同席同文的事件序号、流与投影交接、补位标记与票型跳转检查（AC-23、28、29）。 |
+| 2026-12-22 | v1.86 | RFC-012 补连续降级后的完整输入与选择、按钮文字、转屏和结算刷新（AC-1、9 至 12、18、28）。 |
+| 2026-12-22 | v1.85 | RFC-012 补小于 540px 的同步、首尾和提交入口。查中段翻页、滚轮、减少动态效果、转屏和交接后的原字、未读数及焦点（AC-9、11、29）。 |
+| 2026-12-22 | v1.84 | RFC-012 补短屏同步、身份与新发言的首尾和焦点检查，以及语音交接与真实音频结束后的读请求检查（AC-9、11、20）。 |
+| 2026-12-22 | v1.83 | RFC-012 补横屏展开、换频道、最新发言的焦点和正式或流式台词键盘翻读（AC-9、11、20）。 |
+| 2026-12-22 | v1.82 | RFC-012 补充矮桌面原话与实时提示、横屏重开与频道切换后的直接阅读（AC-9）。 |
+| 2026-12-22 | v1.81 | RFC-012 补横屏狼票与用药、查验、桌面卡片滚动和菜单触控回焦（AC-1、9 至 11、26）。 |
+| 2026-12-22 | v1.80 | RFC-012 补首夜身份与菜单实际命中、鼠标转键盘跨回合焦点（AC-9、26）。 |
+| 2026-12-22 | v1.79 | RFC-032 新增查阅身份、短屏思考与长发言、频道切换及减少动态效果时的公开事件定位（AC-2 至 5、8、9）。 |
+| 2026-12-22 | v1.78 | RFC-012 补动态移除菜单控件、狼聊与遗言跨操作焦点、投票即时点击（AC-11、26）。 |
+| 2026-12-22 | v1.77 | RFC-012 AC-11 至 13 补跨焦点按键、单行表单、本人确认回执与可见文字对比度检查。 |
+| 2026-12-22 | v1.76 | RFC-032 AC-2、3 补充字号不变时的短屏读首尾、折叠恢复、长发言、确认区、重绘、连续定位和菜单自然落点。 |
+| 2026-12-22 | v1.75 | RFC-012 AC-2、3、11 补齐词表与释义全文、回车和空格移焦、原生点击、提交回执和松键后主动操作。 |
+| 2026-12-22 | v1.74 | RFC-037 AC-4、5、7、8 核对回顾卡作者、三引擎的抽屉连击与回车、主动重开后的新局显示。 |
+| 2026-12-22 | v1.73 | RFC-012 补 AC-2、3、11、26、28，核对手机术语的逐字命中、输入法、跨区长按与连续降级提示。 |
+| 2026-12-21 | v1.72 | RFC-037 AC-4、5、7、8 补末条发言配对、同条与跨条署名、主动重选和三引擎抽屉返回路径。 |
+| 2026-12-21 | v1.71 | RFC-012 AC-11、24 至 26 补菜单长按、遮罩与触屏连击、松开后主动操作和真相视图回归。 |
+| 2026-12-21 | v1.70 | RFC-037 补真实首夜和撕徽样本，三引擎验手机谢幕进入、长原话与理由首行、键盘重看及时间线位置，修正拒绝和转场测试路径。 |
+| 2026-12-21 | v1.69 | RFC-012 补齐同批结果、长按、席位状态、两秒播报和三秒宽限，以及原生三引擎核对放逐再查票等回归。 |
+| 2026-12-21 | v1.68 | RFC-037 按首轮反例补齐旧日期、同轮投票动机、失配、长文首屏与释放局的验证位置。 |
+| 2026-12-21 | v1.67 | RFC-012 补交接、状态可见性及键盘验证，更新拆分后的狼队回归路径。 |
+| 2026-12-21 | v1.66 | RFC-037 回填八条验收的日期、署名、唱票权重、动机配对、视角释放和双端返回测试 |
+| 2026-12-21 | v1.65 | RFC-026 按第四轮评审补真实路由到界面的跨天回执、自曝拒绝，以及先后收到播报时的过期回合测试 |
+| 2026-12-21 | v1.64 | RFC-026 补齐 AC-2 的候选、播报与投票交接回归，补测独立狼队时限和 AC-3 在补听时自曝进入夜晚的路径 |
+| 2026-12-21 | v1.63 | CR-030 增列 035 至 037 的 27 项计划和 M-7。修订 012、026、032 验收用例，按现行主编号与表格重算总览。新增用例均待实施 |
 | 2026-12-21 | v1.62 | RFC-028 Round 1 阻塞项（B1–B2）与非阻塞项（N1–N8）修复同步：拆出 `tests/client/voice-input-engine.test.ts`（4/4，补齐 M17/M21/递归静态锁），`tests/client/voice-input.test.tsx`（5/5）补齐 M10/M11/M12/M13/M22/M24/超字恢复/同 tick 多段续拼与 `stop()→abort()` 锁；同步 client 36/36（305/305）与 `test:perf` 882ms 实测结果；引用 `RFCS.md` v2.288 |
 | 2026-12-21 | v1.61 | RFC-028 实现完成回填：`## RFC-028` 10 条测试行全部改为 `existing`，指向 `tests/client/voice-input.test.tsx`、`tests/client/ux-fixes.test.tsx`、`tests/client/a11y.test.tsx`、`tests/e2e/voice-input.spec.ts` 与既有安全/性能/E2E 回归（client 35/35 303 条、过滤 unit 110/110 1109 条、Chromium 26/26、Firefox 2/2）；引用 `RFCS.md` v2.286 |
 | 2026-12-21 | v1.60 | 补齐 `## RFC-028: 玩家语音输入`（10 条 AC / 10 行，全部 `proposed`，测试计划先于实现），总览升至 460 AC / 382 行 / 6 人工（全部 34 个 RFC 齐备）；引用 `RFCS.md` v2.285 |
@@ -653,7 +726,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 5 | 同上：未确认可改、确认锁定；`WOLF_VOTE_LOCKED` / `NO_WOLF_VOTE` / `WOLF_KILL_WOLF` / `NOT_YOUR_TURN`；未确认票不计票 | unit | existing | Must |
 | 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-vote-visibility.test.ts`：票型事件仅狼可见（含 `WOLF_VOTE_CONFIRMED` 的狼 / 民 / 死者投影矩阵） | unit + integration | existing | Must |
 | 7 | `tests/server/wolf-chat-room.test.ts`：玩家是狼时随时选择/确认；等待开始后才提交的未确认票，超时自动确认当前选择（普通轮 / 重投） | integration | existing | Must |
-| 8 | `tests/client/shoot.test.tsx`：投票界面显示实时票型并区分未确认/已确认；重投只有并列者；投完显示等待态 | unit(jsdom) | existing | Must |
+| 8 | `tests/client/wolf-vote.test.tsx`：投票界面显示实时票型并区分未确认/已确认；重投只有并列者；投完显示等待态 | unit(jsdom) | existing | Must |
 | 10 | `tests/server/llm/to-action.test.ts`：`kill` 在 `NIGHT_WOLVES` 与 `NIGHT_WOLF_RUNOFF` 都翻译成 `WOLF_VOTE` | unit | existing | Must |
 | 11 | `tests/server/orchestrator.test.ts`：LLM 形状的决策在重投也能推进，不停住 | integration | existing | Must |
 | 9 | `tests/engine/wolf-vote.test.ts`：旧 `WOLF_KILL` 仍能推进（兼容） | unit | existing | Should |
@@ -672,7 +745,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 1 | `tests/engine/wolf-chat.test.ts`：同一狼连发两条，相位仍为 NIGHT_WOLF_CHAT | unit | existing | Must |
 | 2 | 同上：部分狼准备不推进；全员准备 → NIGHT_WOLVES | unit | existing | Must |
 | 3 | `tests/server/wolf-chat-room.test.ts`：短时限下自动准备并推进 | integration | existing | Must |
-| 4 | `tests/client/shoot.test.tsx`：倒计时、`已准备 x/y`、30 秒前按钮禁用 | unit(jsdom) | existing | Must |
+| 4 | `tests/client/wolf-chat.test.tsx`：倒计时、`已准备 x/y`、30 秒前按钮禁用 | unit(jsdom) | existing | Must |
 | 5 | 同上：30 秒前不可点；App 脚本局传 5（C-248，`HOWL_WOLF_READY_MS=0` 仅 e2e 压时） | unit(jsdom) | existing | Must |
 | 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-chat-room.test.ts`：弃权票不计；全员弃权不产生刀口 | unit | existing | Must |
 | 7 | `tests/engine/wolf-vote.test.ts`：重投阶段弃权被拒 | unit | existing | Must |
@@ -687,8 +760,8 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 3 | `tests/engine/wolf-vote.test.ts`：`confirmed:false` 的未确认票不计票，全员确认才结算 | unit | existing | Must |
 | 4 | `tests/server/wolf-chat-room.test.ts`：到点自动确认当前选择（普通轮 / 重投，含等待开始后才写入的选择；P-TIMEOUT） | integration | existing | Must |
 | 5 | `tests/engine/wolf-vote.test.ts`：重投不能弃权；平票继承并列者的未确认选择（`confirmed:false`、可改），确认后才计票 | unit | existing | Must |
-| 6 | `tests/client/shoot.test.tsx`：`pending:null` 且 `wolfVoteOpen` 时点选发 `WOLF_VOTE`；选目标 → 改选 → 确认提交 `confirmed:true` → 确认后不再询问；`tests/server/orchestrator.test.ts`：玩家确认后同一投票阶段不再被询问 | unit(jsdom) + integration | existing | Must |
-| 7 | `tests/client/shoot.test.tsx` + `tests/server/game-loop.test.ts`：脚本局准备门槛 5 秒（`HOWL_WOLF_READY_MS` 可压时）；脚本狼随机选择并确认 | unit(jsdom) + integration | existing | Must |
+| 6 | `tests/client/wolf-vote.test.tsx`：`pending:null` 且 `wolfVoteOpen` 时点选发 `WOLF_VOTE`；选目标 → 改选 → 确认提交 `confirmed:true` → 确认后不再询问；`tests/server/orchestrator.test.ts`：玩家确认后同一投票阶段不再被询问 | unit(jsdom) + integration | existing | Must |
+| 7 | `tests/client/wolf-chat.test.tsx` + `tests/server/game-loop.test.ts`：脚本局准备门槛 5 秒（`HOWL_WOLF_READY_MS` 可压时）；脚本狼随机选择并确认 | unit(jsdom) + integration | existing | Must |
 | 8 | `tests/server/wolf-chat-room.test.ts`：固定 `decide` 返回同文不重复；每句不同时每 AI 每夜最多 3 条（开场计入，玩家发言不能绕过） | integration | existing | Must |
 
 ## RFC-020: 放逐平票的 PK 发言
@@ -716,7 +789,7 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 7 | `tests/server/phase-timer.test.ts`：「单个环境变量会同时改变倒计时上限」`HOWL_LAST_WORDS_MS`、「非法值明确报错」、「遗言按…重新计时」 | unit | existing | Must |
 | 8 | `tests/server/playtest-regressions.test.ts`「CR-020 · 限时阶段到点必须结算」（白天投票 AI 永不返回 → 合法默认票）；`tests/server/timeout-action.test.ts`：`timeoutActionFor` 8 个旧相位 + sheriff 默认 + 重投缺候选不猜 | unit + integration | existing | Must |
 | 9 | `tests/server/turn-gate.test.ts`：未 ready 的 `/timer` 与主视图返回整轮 120，ready 后按 env override 从门闸放行点起算 37 并带同一 `startedAt`；既有 ready → 120 用例 | integration | existing | Must |
-| 10 | `tests/client/app.test.tsx`：服务端 `totalSeconds=120 / remainingSeconds=90` 时 status timer 显示 90；`tests/client/shoot.test.tsx`：`currentRemaining=42` 覆盖本地 `chatSeconds=100` | client | existing | Must |
+| 10 | `tests/client/app.test.tsx`：服务端 `totalSeconds=120 / remainingSeconds=90` 时 status timer 显示 90；`tests/client/wolf-chat.test.tsx`：`currentRemaining=42` 覆盖本地 `chatSeconds=100` | client | existing | Must |
 
 ## RFC-022: 完整警长竞选与警徽
 
@@ -821,11 +894,15 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-026: 第二轮体验报告后的修复
 
+> 2026-12-21 · 第四轮返工（C-314 至 C-316）。AC-2、3 用脚本决策逐步推进真实对局（`tests/fixtures/day-vote.ts`）。在 `tests/client/expired-day-vote.test.tsx` 通过实际路由和 App 验证放逐被自曝打断，次日可选、弃权入口可用、确认后仅锁当日新票。确认自曝前已失去资格时不发送，显示原因。已发请求在 HTTP 200 内被拒后仍显示中文提示，旧拒绝不得干扰新成功。补查 `tests/client/api.test.ts`。在 `tests/server/expired-turn.test.ts` 交换播报和等待就绪的先后顺序。自曝或已提交的警下票应使旧等待退出，不读输入也不覆盖后续计时。用 `tests/server/turn-gate.test.ts` 的可控时钟复验暂停与恢复的精确起点。正常等待、真实失联与狼队时限均沿用原测试。
+
+> 2026-12-21 · AC-2 的并行操作回归（C-313）。在 `tests/client/turn-status.test.tsx` 和 `tests/e2e/voice.spec.ts` 持续播放队友语音，狼聊到期仍可选刀口。在 `tests/server/wolf-vote-handoff.test.ts` 保持语音心跳，用可控时钟验证狼票首投和重投仍等阻塞结果关闭，放行后按原截止点结算，白天投票仍等语音。若语音等待中本人已通过路由完成动作，不等旧回合的放行信号，不二次读取输入。沿用 `tests/server/wolf-chat-room.test.ts` 验证超时确认暂选目标。
+
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/playtest-ui.test.tsx`：女巫刀口是自己时无自救按钮、说明不能自救，毒药与不用药仍可用 | client | existing | Must |
-| 2 | `tests/server/day-vote-visibility.test.ts`：玩家 3/7 号、前面玩家未投票时仍有 DAY_VOTE 投票权；已投/非投票阶段为 false；`buildApp` 的真实 GET 路由在 `nextActor=1` 时返回 `pending=vote` 和候选 | server | existing | Must |
-| 3 | `tests/client/shoot.test.tsx`：自曝提交用确认前重新抓取的最新版本；被拒后刷新仍显示错误（完整 SELF_EXPOSE 走完白天的 e2e 未新增） | client | partially | Must |
+| 2 | 3、7 号在前席未投时从真实 GET 取得全部候选，验普通放逐和重投、已投、死亡与非投票期。让语音替身停在最后数条，测试首次绘制、换句空隙及结果叠加。关闭与听完两种顺序、快进、静音和失败后才可选。选中及快进零投票，连按确认仅一票且有回执，首投可单独弃权，重投无弃权，切轮和资格丢失清空过期目标 | server + component + e2e | existing `tests/server/day-vote-visibility.test.ts`、`tests/client/playtest-ui.test.tsx`、`tests/client/app.test.tsx`、`tests/e2e/game.spec.ts`、`tests/e2e/voice.spec.ts`，复用 `tests/e2e/helpers.ts` | Must |
+| 3 | 自曝确认前重新抓取最新版本，被拒后刷新仍显示错误。放逐时保持语音积压，确认自曝后收到本人 SELF_EXPOSE、白天结束、进入夜间观战，未代投 | client + e2e | existing `tests/client/shoot.test.tsx`、`tests/e2e/voice.spec.ts` | Must |
 | 4 | `tests/client/replay-i18n.test.tsx`：视角无裸英文事件枚举，未知事件中文兜底 | client | existing | Should |
 | 5 | 同上：推理角色/方向为中文，「第 N 步」显示为天数/阶段 | client | existing | Should |
 | 6 | `tests/server/replay.test.ts` + `tests/client/replay-i18n.test.tsx`：DEGRADED 的 reason/phase/fallbackText 可选字段进入 schema，时间线展示白话原因和替代发言，可展开说明 | server + client | existing | Should |
@@ -923,13 +1000,13 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 
 ## RFC-032: 二次元萌系双态视觉体系与核心交互体验修复
 
-> v1.55（Round 2 阻塞修复回填）：14 条 AC / 14 行，全部 `existing`；F66 为 Should，其中 P0 交互与响应式阻塞修复按 Must 级回归门禁把关。零新增运行时依赖与外部字体，不改 `src/engine/` 与 `src/server/`。
+> v1.55 的 14 行旧验收已有覆盖。CR-030 更新 AC-2、3，新增正文、滚动和点击断言已落实，F66 的产品优先级为 Should。保留原交互回归、首屏预算与引擎隔离。
 
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/a11y.test.tsx`：解析 `global.css` 的白天 `:root` 与黑夜 `[data-theme='night']` 六位 hex Token（含 `--border`、`--selected-fg`）、`--accent-grad` 两端与半透明 `--accent-soft*` 合成背景，断言实色/渐变/合成选中与悬停态对比度均 ≥ 4.5:1 且无 `--accent-soft`+`--accent` 配对；`tests/client/ux-fixes.test.tsx` 断言昼夜 `data-theme` 切换 | client + a11y | existing | Must |
-| 2 | `tests/e2e/game.spec.ts`（`AC-2 / AC-4 · 360×720 手机端发言与投票态`）：同局覆盖 `DAY_SPEECH` 与 `DAY_VOTE`，断言 `scrollWidth <= clientWidth`、`.app__main` 与 `.feed__list` 计算 `overflowY` 为 `auto`/`scroll`、`.feed` 与 `.app__main`/视口真实裁剪交集高 > 60px、实际滚动偏移 > 0、菜单按钮可点 | e2e | existing | Must |
-| 3 | `tests/e2e/game.spec.ts`（`AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口与侧栏内不被裁切`）：断言两个视口下「菜单（ESC）」按钮 `bottom <= viewport.height`、`bottom <= main.bottom` 且 `elementFromPoint` 直接命中 | e2e | existing | Must |
+| 2 | 360×720 同局发言态和投票态，先量自然布局再滚动列表。检验无整页横滚、菜单能点击、记录首行正文见于视口及所有裁切祖先交集。另测主动折叠和短屏时的展开入口、展开后至少一行完整正文、能滚至首尾。只剩标题或只能脚本强滚都失败 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/voice.spec.ts`、`tests/e2e/readable-history.ts` | Should |
+| 3 | 1100×800 和 1280×800 两种桌面宽度，用视口和裁切祖先交集量完整菜单入口。验证中心点命中按钮或其子元素并实际点击打开，再用 Escape 关闭，布局不能依赖某侧身份栏的选择器 | e2e | existing `tests/e2e/game.spec.ts`、`tests/e2e/readable-history.ts` | Should |
 | 4 | `tests/client/a11y.test.tsx`（无隐藏 `.input__hint` 规则）+ `tests/e2e/game.spec.ts`（`AC-2 / AC-4`）：轮到玩家发言时 `#speech-hint` 可见且计算样式 `display !== 'none'`、输入框不代填 | client + e2e | existing | Must |
 | 5 | `tests/client/ux-fixes.test.tsx`：向 `App` 注入 `stream.phase === 'thinking'`（`seat: 4`），断言渲染「4 号正在思考…」；切到 `done` 后提示消失 | client | existing | Must |
 | 6 | `tests/client/ux-fixes.test.tsx`：`NightAction` 传入 `currentRemaining=18` 断言显示 18 秒而非 10 秒；选中目标带 `.button--selected` 且 `controls.css` 全局定义 `.button--selected`；`#wolf-chat` 具 `.night__input` 类；传入 `currentRemaining=75` / `timerStartedAt` 模拟刷新后准备门槛保留已流逝进度 | client | existing | Must |
@@ -942,8 +1019,30 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 13 | `pnpm test:perf` 3/3 通过（5 次冷启动合计 903ms ≪ 2000ms，首页零 `/api/` 请求）；`git diff main --name-only -- src/engine` 为空 | perf + static | existing | Must |
 | 14 | 门禁验证：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `pnpm build` / `vitest --project client`（27/27，260/260）/ Chromium + Firefox e2e / `pnpm test:perf` / `node scripts/trace-check.mjs .` 全绿（3 处既有未改文件的 Windows 环境差异如实记入 `RFC-032 ## Implementation Notes`） | regression | existing | Must |
 
-**测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。前置：`RFC-012` / `RFC-016` / `RFC-025` / `RFC-026` 均已 `Reviewed`。
+**测试数据与替身**：客户端单测在 jsdom 中使用既有 fake API / fake SSE / fake SpeechRecognition；e2e 沿用 `HOWL_FAKE_AI=1` 固定 seed；`a11y.test.tsx` 直接解析真实 CSS 源码计算 WCAG 相对亮度比值。直接前置为 `RFC-012`、`RFC-016`、`RFC-025`、`RFC-026`，当前状态见 `RFCS.md` §2。
 
+CR-030 把实际正文和可操作性纳入 AC-2、3。用文字范围逐行检查祖先交集与左右和中心命中，列表滚轮读到首条，键盘 End 到末条，再执行原有高度和滚动检查。补 360×568、640、701、720 高度，狼人和村民长发言、展开与静音后正文。检查阅读首行时切换投票与自曝确认，回到底部后取消确认仍能读末行，保留两档桌面宽度的自然位置点击、Escape 和焦点。`tests/client/playtest-ui.test.tsx` 核对只跟随列表、往回读时折叠和展开维持原位、同批数据重绘和暂时移走的尾行不重复累计，`tests/client/spectator.test.tsx` 核对连续两次跳到同一条时也能展开并定位。
+
+第四轮返工在原计划补齐联合场景。`tests/e2e/browsers.spec.ts` 调用 `mobile-reading.ts`，以共享的 `speech-fixture.ts` 和受控事件驱动 Chrome。发言者和思考者不同，360×568、640、720 检查完整可读的一行、展开收起、同步异常与恢复、静音、自曝确认和取消。展开身份时实测角色、技能、队友、菜单命中和回焦，长内容用 End 阅读。另测 390×844、横屏、切到桌面再返回。实局发言与投票检查草稿、选票和记录位置。另从折叠后打开身份返回正文，点击及回车展开、手动切换频道和点新增提示会收起身份。核实思考、发言和待确认仍在，自动切换、到达新话和主动折叠不关身份。减少动态效果时跳转首个绘制帧就定位，高亮原话且整页不动。狼聊 4 条与公开 7 条来回切换不报新增。`tests/client/reading-state.test.tsx` 另验真实新增、尾行重现、轮次变化、普通动效和重复跳转。验收 13、14 中的用例数、体积与耗时为历史样本，当前证据以对应轮次的实施记录及评审报告为准。
+
+第五轮返工沿用上述验收，补短屏、语音与遗言的交叉路径。从 `tests/e2e/browsers.spec.ts` 驱动。接续前置的滚读和原话焦点检查，播放区的台词和四个工具按钮分别短按、连按和松开再按，模拟自动播放受阻、上一句恢复成功或失败的迟到回调，验证队列、菜单和焦点（`playback-keys.ts`）。360×720 打开身份卡时，带降级标记的短句与署名应同时可读。短屏有降级提示或先按 Home 再折叠，检查首尾真实字形和作者命中（`mobile-reading.ts`）。在 568×320、720×360 写发言时，先回到最旧记录。收起重开、公开与狼队频道来回切换，核对两页各自的首行直接可读、末行不丢失、整页不被滚走。1024×600 关闭浏览器合成能力读首条，7、8 号追加发言并轮到本人时计数两条、首行不丢、完整列表和两频道都能命中，不移动外层，点提醒后能读末尾（`channel-history.ts`）。从口述短句增长到 301 字，查预览滚动、草稿、实时操作、停止、失败、横屏 Tab 读预览、读开头或末尾时不追加按键转到 360×320 再回 720×360 核对聚焦与原端点、结束或报错时的焦点回落、留在草稿时不抢焦点、横向溢出及发言中保留确认入口，另测遗言、竞选和狼聊（`recording-layout.ts`）。同一席位同文的发言与遗言分别定位。放弃时使用最近可见的原话，无话禁用，播放中主动查原话不能推进或重复显示（`record-jumps.ts`、`tests/client/event-panel.test.tsx`）。组件另测选字、重复键、流式收尾与标记归属。按实际客户端目录检查文件行数。读屏文案、术语与提示保留在 `tests/client/a11y-status.test.tsx`。
+
+
+第六轮返工沿用 AC-2、8、9 的公开事件定位。Chrome 执行 `tests/e2e/record-jumps.ts` 的「翻到末尾后查之前的原话」。6 号正在说，另有一句排队，读者先按 End 到记录末尾，再由 Esc、点击或回车打开菜单，查找 2 号放弃遗言时对应的 3 号原话。验证菜单关闭、焦点、首字与所有裁切祖先的交集、实际点命中、事件序号、播报队列、页面位置和零操作请求。覆盖 360×720、1366×768、568×320、720×360、折叠后再找、重复定位、两种动效偏好及普通关闭。
+
+第七轮返工沿用 AC-2、8、9。复用 Chrome 的「翻到末尾后查之前的原话」，在 360×720 普通动效下从末尾跳到序号 35，等列表开始移动时结束 6 号的播报。验证 7 号接续、38 号记录进入历史、队列和焦点正确、35 号记录的首字仍完整可见且能命中。再次跳转中主动按 End，下一句回到历史后仍留在末尾。保留静止队列、减少动态效果、菜单两种入口、折叠及零请求断言。另查窄横屏和桌面，撤回新增保护须能重新触发故障。
+
+第八轮返工沿用 AC-2、8、9。继续用 Chrome 的「翻到末尾后查之前的原话」检查第 35 条原话和后续换人，再在 568×320 从公开频道向上滚回舞台，保留列表焦点。播报从 8 号交给 9 号后，主区仍留在玩家主动选择的位置，台词首字能完整看见并点中，上一句进入历史，未发出行动。继续检查主动按 End 返回末尾。在队列非空的组件用例中，聚焦「下一条」后自然换句，控制键仍应有焦点。对照 Home、End、事件跳转、滚到半屏和不同短屏高度，保留原有动效、聚焦、计数和语音路径。对照横屏变宽时滚轮到达末尾前后的按钮中心，保留单次实点、实际命中和展开后不再滚动的检查。撤回保护须能重现问题。
+
+第九轮返工（AC-2、8、9）。沿用第 5 轮和相邻返工的记录与舞台范围。用菜单、Home、滚轮和返回末行四种操作比较播报直接切换、播报空档、思考提示、先查再听与先空闲后主动查阅。Chrome 保留 568×320、720×360、360×420、普通和减少动态效果、360×568/720 及桌面对照。保留第 35 条开头或主动停留处、未读计数、当前语音和键盘焦点。新消息不写外层位置。拖回舞台或继续翻页后不抢位置，确认上滚仍能返回新句与快进等控件。另核对折叠、菜单、重新展开和切频道及无动作请求。保留独立核验与全部自动化。桌面列表原先能装下全部记录时，查到旧话后也要保证舞台展开时能读到该条，仍在看末行时保留跟随。用实际滚轮事件与键盘检查两种意图，核对实际首字可见、命中以及文档位置。
+
+第十轮返工（AC-2、8、9）。沿用第五轮与相邻返工范围。覆盖先查旧话、主动返回播报、空档中再次翻读与继续等下一人的不同选择。用滚轮、PageDown、PageUp、Home、End、新消息、重开记录、菜单与舞台焦点逐项实际操作。对比普通与减少动态效果、已排队与稍后到达、思考提示、列表和外层分别滚动、移动到末尾后是否继续跟随、滚动或跳转中遇到播报切换。同时以触屏核对收起时换句、菜单与重新展开。360×420 验证双频道、未读和同步提示同时显示仍可完整读首行。记录选择时检验实际可见的正文行与命中，不依赖焦点或高亮推断。未重新翻读仍看台词，不让自动重排或恢复滚动抢走玩家选择。保持原有键盘、未读计数、时限、语音和权限。逐项反证、完整自动化与全新上下文评审。
+
+第十一轮返工（AC-2、8、9）。同一组阅读和键盘操作沿用第五轮的批准。补查「身份卡打开」与折叠、展开、阅读及返回的组合。核对按键、鼠标和触屏收起前后，6 号与 7 号直接交接、先空闲再播、思考与同步、静音和重开声音、短屏横竖切换。检查焦点和展开键完整命中，身份信息仍可读，菜单与语音操作不会失联。对照 720×435 上只露列表空白、上下各档高度、部分正文、完整首行与已回到播报开头的差别。验证滚轮、键盘、没有继续翻读、随后再翻读和普通与减少动态效果。保留先查旧话再回舞台、再次翻到正文、停在原话、主动查看身份与收起后的相邻状态。再查原话平滑滚动首帧、到达前后依次结束播报，再送入下一句。若滚动通知晚于播报切换，用收起前的位置辨别玩家是否已回到台词。查找期间保留选中和未读状态，主动终止跳转仍可改选。消息不能挪动整页，不替玩家关闭仍在查看的信息、提交或快进。先复现，撤回单处保护核实回归，跑完整验证并交独立评审。
+
+第十二轮返工（AC-2、8、9）。沿用第五轮已批准的原话、菜单和播报范围。第 35 条原话从菜单可达时，分别从正在听发言、正在翻读发言列表、折叠记录、打开身份卡或切换频道进入。对照点菜单和从列表按 Esc，经点击、键盘与触屏定位。让第 38 条在原话选择、首帧和到达后结束，检查已有下一句或先空档再开口，也检查短句接长句、主动滚回舞台再看原话。核对发言、焦点、未读、整页位置和操作次数，包含两种浏览器动效偏好及横竖短屏。旧的展开、查当前句、到末尾、手动改选和本人控制仍然有效。先跑原路径对照，复用原有供玩家主动查阅的定位逻辑。对本人发言、投票、夜间与遗言等共享操作区，在先看身份或先收记录、两种尺寸方向和换人时，用实际可见边缘与命中核实角色、长内容末行、菜单与展开入口，不允许固定标题遮字。首夜狼聊有台词时，回到声音按钮和台词，检查能完整看到首字和控制。改动限短屏身份布局、列表、定位辅助、受影响的入口和对应测试。反向验证后还原，实跑完整验证，再交全新上下文复核。
+
+第十三轮返工（AC-2、5、8）。沿用第五轮获批的手机身份、折叠、同步和舞台按键范围。用 13 号种子走到第二夜，白天公开发言的增量超出回补窗口。狼队 7 号开始播报时，1 号查看身份并收起讨论。先查看正常联网下的末个播报按钮，再经浏览器原生事件流收到同步提示。保持对该按钮的焦点和实际命中，逆向切换四个控制，台词 Home、End 和再次 Home 能看到首字与末字，全程不触发游戏行动。另测白天第 38 条长句，翻到句尾再回到首字，按键时核实可见范围和实际命中。核对 540×320、568×320、360×420、812×375 的身份、菜单、展开和同步提示。相邻检查覆盖先收记录、思考后失联、短句与长句、投票和本人发言等共用区域，保留草稿、选中项、同步全文、原播放与时限。先在目标版本复现，再按字节还原反向探针并重验。保留原有验收场景，运行完整 Chrome 套件。
 
 ## RFC-033: 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台
 
@@ -1009,3 +1108,75 @@ RFC-024 的 14 条引擎用例、7 条服务端用例、7 条客户端用例与 
 | 10 | 全量门禁：`pnpm typecheck` / `pnpm lint` / `pnpm format:check` / `vitest --project client`（36/36，305/305）/ 过滤 `unit`（110/110，1109/1109）/ `meta/build`（6/6）/ `pnpm build` / `pnpm test:perf`（3/3，882ms）/ Chromium + Firefox e2e / `verify-skills` / `trace-check`（0 FAIL）全绿（Windows 既有基线记入 `RFC-028 §6.4`） | regression | existing | Must |
 
 **测试数据与替身**：单测与 e2e 均使用注入的假 `SpeechRecognition` / 自定义 `SpeechInputEngine`（不请求真实麦克风、不联网、符合 `TEST-4`）；前置：`RFC-025` 须 `Reviewed`（已满足）。
+
+## RFC-035: 播报交接、锁票回执与记录找回
+
+F69 · CR-030。沿用 `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 和 `tests/e2e/voice.spec.ts` 的替身与现有用例，下列交叉场景按测试主题拆分。Exists 列的补充路径相对 `tests/`，Chrome 用例从 `e2e/browsers.spec.ts` 进入。
+
+AC-5、6 核对补验（C-428，Must）。在 `tests/client/ballot-offline.test.tsx` 与 `tests/e2e/ballot-handoff.ts` 交错提交前背景读取失败、提交冲突或断线、核对失败和网络恢复。放逐、警下及狼队各验证可继续读本局、恢复本人操作，禁止重复提交。覆盖首次进局时中断，普通断线零复盘请求，明确收到 410 后只读同局复盘，沿用终局及重投断言。
+
+AC-6 服务端补验（C-425，Must）。先在 `tests/server/wolf-action-deadline.test.ts` 使用真实会话、HTTP 路由与可控时钟，停在尚未自动结算的原阶段。分别验证狼聊、准备、首投与平票重投的暂选、直接确认和确认已有意向。按本轮服务端正式起点计时，截止前 1 毫秒可操作，恰好归零及之后拒收，伪造动作时间无效。迟到时版本、事件和意向不变，不唤醒通道。保留版本冲突及席位校验、未开始和暂停时段、换轮计时与非整秒配置。对照 `tests/server/wolf-chat-room.test.ts` 和 `tests/server/wolf-vote-handoff.test.ts` 确认到时仍自动结算截止前已收到的意向。
+
+| Criterion | Test | Level | Exists? | Priority |
+|---|---|---|---|---|
+| 1 | `tests/client/app.test.tsx`、`tests/client/voice-stage.test.tsx` 注入 5 号及四条后续，投影轮到 1 号。比较状态栏、席位、读屏与台词序号。追加流式片段和重复终稿，不得重复计数、重复逐字出现或误标本人发言 | component | existing `client/voice-handoff.test.tsx` | Must |
+| 2 | `tests/e2e/voice.spec.ts` 按三种视口拦停普通、警长竞选、两种 PK 的本人前一句。在清队列前检查姓名、至少可读的正文、余数与三个控制键的裁切及命中。组合在场、已退水、死亡、已投与并列候选，越权、提前放票或弃权请求均失败 | e2e | existing `e2e/ballot-handoff.ts`、`e2e/action-keys.ts` | Must |
+| 3 | `tests/client/voice-stage.test.tsx`、`tests/client/turn-status.test.tsx` 控制结束回调、手动下一条、快进、静音、合成拒绝和浏览器出错。互换弹窗关闭顺序，检查队列换句无瞬时 ready，最后一次阻塞消失才交接。重开声音、刷新及迟到回调不重放旧句 | component | existing `client/voice-handoff.test.tsx`、`e2e/voice-tts.spec.ts`、`e2e/playback-keys.ts` | Must |
+| 4 | `tests/client/playtest-ui.test.tsx`、`tests/client/sheriff.test.tsx` 先选 2 改 8，再按住回车及重复点击。比对两类动作数组和本人票据。首轮弃权独立提交，重投、失效候选和点击穿透零误发。鼠标双击及触屏连点弃权，首个请求冲突后复核明确未收，第二下不能锁票，另一次主动改投可成功 | component + e2e | existing `client/ballot-session.test.tsx`、`client/ballot-gestures.test.tsx`、`e2e/action-keys.ts`、`e2e/ballot-handoff.ts` | Must |
+| 5 | `tests/client/api.test.ts`、`tests/client/app.test.tsx` 排列提交前轮询、提交后读、丢响应、两种 409、200 带拒绝、网络中断和 410。模拟首投切重投、换日和换局，核实旧响应不能解锁，查票无写入，明确未收才恢复，未公开他人票不得渲染 | integration | existing `client/ballot-session.test.tsx`、`client/ballot-refresh.test.tsx`、`client/ballot-release.test.tsx`、`client/ballot-offline.test.tsx`、`client/ballot-gestures.test.tsx`、`e2e/ballot-handoff.ts` | Must |
+| 6 | `tests/client/shoot.test.tsx`、`tests/client/wolf-vote.test.tsx`、`tests/client/wolf-chat.test.tsx`、`tests/server/turn-gate.test.ts`、`tests/server/wolf-chat-room.test.ts` 用假时钟推进至 5 秒心跳、失联 15 秒前后和原截止点，检查自曝二次确认、狼票改选及超时。结果弹窗盖住时键鼠不能穿透，单有语音时不拖延狼队时限。核对改选冲突后选中与确认一致，平票只继承合法意向，跨夜不继承。归零后狼聊、准备、首投和重投均不得发出 | integration | existing `client/expired-day-vote.test.tsx`、`client/wolf-vote-handoff.test.tsx`、`server/wolf-action-deadline.test.ts`、`e2e/voice.spec.ts` | Must |
+| 7 | `tests/e2e/game.spec.ts` 在双端折叠、静音、重开声音并向上阅读，插入两条新记录。检查新增数、最新锚点、首尾可达，比较页面偏移、笔记选择区与草稿，拒绝外层滚动 | e2e | existing `e2e/handoff-history.ts` | Must |
+| 8 | `tests/client/app.test.tsx`、`tests/e2e/game.spec.ts` 注入本人查验及两次刷新、超高身份卡、狼聊转投票、狼出局默认观战。本人可主动找回，公开记录、播报及非狼视图不含私密文本，出局后私聊停播且不进余数 | component + e2e | existing `client/voice-handoff.test.tsx`、`e2e/handoff-history.ts` | Must |
+| 9 | `tests/e2e/game.spec.ts` 以可重演首夜猎人局走键盘和触屏。记录死讯、遗言、开枪、观战的先后与焦点。另跑存活局至复盘，对照动作日志，按键重复、提前开枪、跳过或锁票两次都失败 | e2e | existing `e2e/hunter-handoff.ts`、`e2e/ticket-at-replay.ts` | Must |
+
+直接前置为 012、013、019、022、024、025、026、032、033。使用固定种子、可控音频和时钟、同一局按版本排序的投影。区分读、心跳与写动作，按事件序号核验整条记录，不能用等待超时猜测放行。
+
+## RFC-036: 樱花观星室、角色舞台与手账
+
+F70 · CR-030。保留 `tests/e2e/browsers.spec.ts`、`tests/perf/first-paint.spec.ts` 的现有回归。先完成第 1 行的过渡样板和 M-7 对照，保留自然布局的浏览器原图，再扩展到其他阶段。
+
+| Criterion | Test | Level | Exists? | Priority |
+|---|---|---|---|---|
+| 1 | `tests/e2e/voice.spec.ts` 固定三种轮廓、三种宽高和短句、300 字各一组，保存同局播放、结束、选中截图。检查可见行、可滚至句尾、逐字层唯一、选中后零写入，按 M-7 复核脸部、视线和选中对象 | e2e + M-7 | proposed | Should |
+| 2 | `tests/client/ux-fixes-home.test.tsx`、`tests/e2e/game.spec.ts` 用五组视口检查自然落点、首焦点及手指命中。拦截模式读取失败、模型不可用、长名称、屠城切换、会话失败、重复确认和启动失败，核对请求顺序、载荷、次数及已知局号复用 | component + e2e | proposed | Should |
+| 3 | `tests/client/event-panel.test.tsx`、`tests/e2e/game.spec.ts` 在 1024、1366px 轮换三页，分别定位已入历史和仍在舞台的发言、无锚点票型。检查菜单另保留竞选、遗言与警徽。原位置返回、刷新笔记、同浏览器换局，复查请求不带私人笔记 | component + e2e | proposed | Should |
+| 4 | `tests/e2e/game.spec.ts` 验 360、390、1023px 无整页横滚，量 72px 上限和完整可见席数。手滑后连续换两名播报者，主动恢复跟随。静音无公开发言者时不得乱跳。打开手账后交接，操作提示和余时仍可见，焦点、草稿和时钟连续 | e2e | proposed | Should |
+| 5 | `tests/client/voice-input.test.tsx`、`tests/e2e/voice-input.spec.ts` 在四种发言阶段插入同轮、跨日、跳过及私密记录，核对上一句。假转写、299 至 300 字、长模型名、放大、横竖切换及可用高度缩小后均能编辑提交。真实软键盘另见 M-6 | component + e2e | proposed | Should |
+| 6 | `tests/client/target-picker.test.tsx`、`tests/e2e/game.spec.ts` 输入 3 号预言家与八目标，实测两行，选 8 再移除。比对药量、独狼和多狼讨论、改票与非行动者等候，不能残留失效目标或表露他人身份 | component + e2e | proposed | Should |
+| 7 | `tests/client/characters.test.tsx`、`tests/client/expression.test.tsx` 固定种子换身份与玩家席位，比对素材分配、可见状态及文字。检查危险操作与普通确认可区分，昼夜图层对照见 M-7 | component + M-7 | proposed | Should |
+| 8 | `tests/client/a11y.test.tsx`、`tests/e2e/game.spec.ts` 采样昼夜文字实际合成底色，检查 4.5∶1、关键控件 44×44 CSS 像素和中心命中。只用键盘走通，含正反 Tab、Escape、减少动态效果及关闭后焦点。听感见 M-3 | component + e2e | proposed | Should |
+| 9 | `tests/perf/first-paint.spec.ts`、`tests/e2e/game.spec.ts`、`tests/security/voice-pack-isolation.test.ts` 检查五次冷启动中位数、首屏网络与角色体积，分别拒绝头像、立绘和场景图，验证替代操作可用。模型和语音失败给出对应提示，审查字体与依赖清单 | performance + e2e | proposed | Should |
+| 10 | `tests/e2e/game.spec.ts` 同一固定种子跑双端整局并切换前后台，存档阶段、思考、结算与动作次数。复跑 `browsers.spec.ts`、`voice.spec.ts`、`voice-tts.spec.ts`、`voice-input.spec.ts`、`replay.spec.ts`、`postmortem.spec.ts`，在 Chrome 上逐项报告 | e2e | proposed | Should |
+
+直接前置为 012、013、016、028、032、033、034、035。语音识别与播放使用替身，模型模式验证用本地协议响应。截图必须来自可操作页面，留下视口、浏览器、种子、语音与动作状态。先测自然视口，不能靠定位器自动滚动后截图掩盖初始遮挡。
+
+## RFC-037: 复盘关键时刻、事件归属与原话回查
+
+F71 · CR-030。沿用 `tests/server/replay.test.ts` 和 `tests/client/replay.test.tsx` 中的终局、旧快照及视角对照。新增证据只在终局构造，不能在局中接口上多出字段。
+
+| Criterion | Test | Level | Exists? | Priority |
+|---|---|---|---|---|
+| 1 | `tests/client/event-panel.test.tsx`、`tests/server/replay.test.ts` 使用首夜无相位前的狼聊、准备、空夜、首日竞选、天亮前后开枪及连带事件、第二夜和第三夜。对照每条日期和可见性，不能用当前天数覆盖早期记录，也不能按相位前缀回到昨夜 | unit + component | existing | Should |
+| 2 | `tests/shared/schemas.test.ts`、`tests/server/replay.test.ts` 用真实终局事件构造并解析四类证据，覆盖旧快照、错误引用、在局、未授权、释放局 410、无重开模式。比较每个接口的字段与错误，缺失不得触发收费或丢失历史 | integration | existing | Should |
+| 3 | `tests/client/replay.test.tsx` 在身份分配、跳过、唱票、死亡及终局上依次筛选 4、2 号，确认无冒名气泡。另选 5 号发言，断言作者和原文不随观察者变化 | component | existing | Should |
+| 4 | `tests/server/replay-thoughts.test.ts`、`tests/client/replay.test.tsx` 造同人多次发言、竞选、遗言、末票连带转场、投票重投、真人、降级、重复或缺少决策字段。以实际审计尾部的序号核对唯一配对，错误目标或仅有其他自由文本均不能出现对应动机 | integration + component | existing | Should |
+| 5 | `tests/client/replay.test.tsx`、`tests/e2e/replay.spec.ts` 放逐前插入阶段切换与审计。验警长归票、PK 全跳过、连续平票、自曝、无证据各自默认落点。检查首屏对照优先级、独立回顾不改变选中节点，往返还原同一记录和位置 | component + e2e | existing | Should |
+| 6 | `tests/server/replay.test.ts`、`tests/client/replay.test.tsx` 对照 2、9 投 3，警长 4 投 9 与一张弃权。另造移交警徽、重投、权重缺项、矛盾或重复，核对 4 与 3 个半票单位。缺证据时整轮只列原票，不能自行宣判放逐 | unit + component | existing | Should |
+| 7 | `tests/client/replay.test.tsx`、`tests/e2e/postmortem.spec.ts` 注入不同截止序号的乱序响应。逐条对照 `data-replay-seq` 和正文，分别从菜单和快捷入口进入，核对单个面板、聚焦、提问与语音次数、返回位置和无资格局 | integration + e2e | existing | Should |
+| 8 | `tests/e2e/replay.spec.ts`、`tests/client/spectator.test.tsx` 双端从翻牌进入，覆盖长文、离线无动机、键盘开关抽屉、后台恢复和再次开局。实际量正文与视口交集，确认翻牌不遮挡、未另开提问、重开不带上局记录 | e2e + component | existing | Should |
+
+补充文件均在 `tests/` 下。AC-1 见 `server/replay-chronology.test.ts` 和 `client/replay-i18n.test.tsx`，AC-2 见 `server/replay-contract.test.ts` 和 `fixtures/finished-replay.ts`，AC-3 见 `client/replay-ownership.test.tsx`，AC-4 至 6 见 `server/replay-evidence.test.ts` 与 `client/replay-evidence.test.tsx`。AC-7、8 另见 `client/replay-release.test.tsx`、`client/postmortem-voice.test.tsx` 及 `e2e/game.spec.ts`。保留旧快照用例，明确区分有引用和无引用的样本。
+
+首轮返工补测仍按以上八项验收。AC-1 用带日期和无日期的旧公告。AC-2、4 的实际拒绝见 `tests/server/replay-thoughts.test.ts`，同轮降级和遗言转场见 `tests/server/replay-evidence.test.ts`，生产快照及错目标、跨日错配见 `tests/server/replay-production.test.ts` 和 `tests/client/replay-integrity.test.tsx`。AC-5 至 7 加入警徽移交、当前请求错序号及过期 410。AC-8 在 `tests/client/replay-release.test.tsx` 与 `tests/e2e/replay.spec.ts` 核对错过终局后的请求数、同局校验、128 字原话与理由首行同屏、键盘展开及重开。终局样本与音频替身见 `tests/fixtures/replay-view.ts` 和 `tests/helpers/postmortem-audio.ts`。
+
+直接前置为 013、014、023、031、034。用可重放的事件序列和旧版快照各一套，并保留真实服务端生成快照的整合样例。复用已有赛后语音和请求替身，禁止新增模型推理。
+
+第二轮返工补测仍沿用八项验收。AC-1、6 在 `tests/server/replay-live.test.ts` 用真实局内投影对照首夜、后续夜聊与准备，另测屠城撕徽前后的唱票和旧快照正文。在 `tests/client/event-panel.test.tsx` 区分可校准的旧记录与缺少日期的片段。AC-4、5、7、8 在 `tests/client/curtain-call.test.tsx` 检查收起后的焦点，`tests/e2e/browsers.spec.ts` 调用 `tests/e2e/replay-readability.ts`，用 Chrome 检查滚轮点入、键盘重看、时间线保位、长原话配短理由、用量摘要加独立回顾。与 `tests/e2e/replay.spec.ts` 共用真实结算、释放快照及首末行可读性断言。进入后先验两段首行及焦点，再主动滚动。
+
+第三轮返工在 `tests/client/replay-integrity.test.tsx` 追加 AC-4、5，覆盖末条仍是发言的可解析快照，分别保留和移除末次动机。核对首屏独立配对、当前节点、本人主动选择、没有配对时的唱票或终局、同一条原话不误标为另一段。AC-7、8 在 `tests/client/replay-evidence.test.tsx` 断言推理跳转焦点，在 `tests/e2e/replay-readability.ts` 的真实谢幕路径上逐个点击身份、视角和推理，覆盖 Escape 与关闭键还焦点、下次键盘导航。沿用 Chrome 原始用例。
+
+第四轮返工补 AC-4、5、7、8 的回归。`tests/client/replay-integrity.test.tsx` 同时断言回顾卡片和主动选择后卡片内部的可见作者与无障碍名称。`tests/e2e/browsers.spec.ts` 调用 `tests/e2e/replay-gestures.ts`，用释放后的真实快照进入完整复盘，在 360×720、1280×800 下查验重开按钮中心上方的遮罩和关后原位命中，单击、双击、连续触摸都不得建局。三个抽屉按住回车关闭后焦点归还，松开再按能重开，主动再来一局只建局和启动各一次，并确认新牌桌可见、旧菜单已关且没有报错。
+
+### 本批仍需人工核对
+
+自动化不能判定真人读屏听感、软键盘手感或人物表情是否清晰。分别按 §4 的 M-3、M-6、M-7 留证，未做的环境逐项写明。可邀请五位新玩家尝试辨认当前说话者、找到旧发言并解释一次锁票，四位能独立完成可作为观察参考。该试玩建议不替代可复现用例，也不增加发布门槛。

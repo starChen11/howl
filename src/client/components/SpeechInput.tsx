@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
 
 import type { SpeechInputEngine } from '../audio/speech-input';
+import { isUnintendedActivation } from '../use-dialog-input';
 import { useVoiceInput } from '../use-voice-input';
 import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
 
@@ -66,6 +67,10 @@ export function SpeechInput({
     <form
       className="input"
       aria-label="发言区"
+      onKeyDown={(event) => {
+        // 独立挂载时也沿用牌桌的按键规则。
+        if (isUnintendedActivation(event.nativeEvent)) event.preventDefault();
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         submitDraft();
@@ -93,10 +98,11 @@ export function SpeechInput({
           onDraft?.(event.target.value);
         }}
         onKeyDown={(event) => {
-          // Enter 提交、Shift+Enter 换行——否则纯键盘用户要按很多次 Tab。
+          // 选字和换行留给编辑器。先松 Shift 时，仍按住的 Enter 不能变成提交。
           if (event.key !== 'Enter' || event.shiftKey) return;
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           event.preventDefault();
-          submitDraft();
+          if (!event.repeat) submitDraft();
         }}
       />
       <div className="input__actions">

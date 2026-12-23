@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Role } from '@shared/domain';
 
+import { restoreBoardFocus } from '../board-focus';
 import { OnboardingHints } from './OnboardingHints';
 
 /** ESC 菜单：帮助与设置从主界面收进来，避免底部操作区越来越挤。 */
@@ -36,18 +37,18 @@ export function GameMenu({
 }) {
   const [tab, setTab] = useState<'help' | 'seats' | 'events' | 'notes' | 'settings'>('help');
   const dialogRef = useRef<HTMLElement>(null);
-  const restoreFocus = useRef<HTMLElement | null>(null);
+  const helpTab = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null);
 
   useEffect(() => {
     if (!open) {
-      // 关闭后把焦点还给打开菜单的人；否则键盘用户会被留在已卸载的节点上。
-      const previous = restoreFocus.current;
-      restoreFocus.current = null;
-      if (previous !== null && previous.isConnected) previous.focus();
+      const previous = opener.current;
+      opener.current = null;
+      // 主动跳到原话时，记录已接管焦点。普通关闭才回到原来的按钮或输入框。
+      if (previous && document.activeElement === document.body) restoreBoardFocus(previous, 'menu');
       return;
     }
-    const active = document.activeElement;
-    restoreFocus.current = active instanceof HTMLElement ? active : null;
+    opener.current = document.activeElement ?? document.body;
     // 初始焦点落在对话框容器本身（tabIndex=-1）：读屏会先报出「游戏菜单」，
     // 下一次 Tab 再进入关闭按钮与 tab 列表。
     dialogRef.current?.focus();
@@ -90,7 +91,7 @@ export function GameMenu({
 
   if (!open) return null;
   return (
-    <div className="menu__backdrop" role="presentation" onClick={onClose}>
+    <div className="menu__backdrop" data-dialog-layer="menu" role="presentation" onClick={onClose}>
       <section
         className="menu"
         role="dialog"
@@ -118,6 +119,7 @@ export function GameMenu({
           ).map(([id, label]) => (
             <button
               key={id}
+              ref={id === 'help' ? helpTab : undefined}
               type="button"
               role="tab"
               aria-selected={tab === id}
@@ -131,7 +133,11 @@ export function GameMenu({
         {tab === 'help' ? (
           <div className="menu__body">
             <p>{phaseHint}</p>
-            <OnboardingHints role={role} goal="先听一两轮，再决定信谁。" />
+            <OnboardingHints
+              role={role}
+              goal="先听一两轮，再决定信谁。"
+              onDismiss={() => helpTab.current?.focus()}
+            />
           </div>
         ) : null}
         {tab === 'seats' ? <div className="menu__body">{seatsPanel}</div> : null}

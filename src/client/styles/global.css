@@ -9,17 +9,21 @@
 @import './stage.css';
 @import './picker.css';
 @import './actions.css';
+@import './phone-discussion.css';
+@import './short-table.css';
+@import './compact-history.css';
 @import './curtain.css';
 @import './replay.css';
 @import './replay-drawer.css';
 @import './postmortem.css';
+@import './replay-moments.css';
 
 /*
  * Howl 二次元萌系双态视觉基座（RFC-032 / CR-029 C1）。
  *
  * 三条硬约束：
  * 1. 360px 宽度下零横向滚动 —— 所有容器使用 min(100%, …) 与 minmax(0, 1fr)；
- * 2. 焦点必须可见 —— 零裸 outline: none，统一由 :focus-visible 提供高亮环；
+ * 2. 焦点必须可见 —— 零裸 outline: none，用 :focus-visible 和牌桌键盘操作提供高亮环；
  * 3. 零外部字体、零不支持的父选择器、双态全部通过 WCAG AA（≥ 4.5:1）。
  */
 
@@ -129,6 +133,7 @@ body {
 }
 
 /* 焦点：任何可交互元素都必须清晰可见（A11Y-2） */
+:where([data-board-keyboard]) :focus,
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;

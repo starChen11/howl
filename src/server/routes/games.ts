@@ -16,14 +16,13 @@ import type { PendingDecision } from '@shared/project';
 import type { GameState } from '@shared/domain';
 
 import { project } from '../project';
-import { loadPhaseTimers } from '../config/phase-timers';
-import { phaseTimer, type PhaseTimer } from '../project/timer';
+import { isLateWolfAction, viewTimer, viewerActionActor } from './turn-timer';
 import { replay } from '@engine/replay';
 import { buildTruth, canSeeTruth } from '../view/truth';
 import { TruthViewSchema } from '@shared/truth';
 import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { ReplaySnapshot } from '@shared/replay';
-import { nextActor, pendingForPhase, seatToSpeak } from '../orchestrator';
+import { pendingForPhase } from '../orchestrator';
 import { isWithinLimit } from '../speech';
 import {
   answerPostmortem,
@@ -32,7 +31,7 @@ import {
 } from '../postmortem';
 import { resolveSession } from '../session';
 import { aiModesResponse, defaultAiMode } from '../ai-mode';
-import type { GameRecord, GameRegistry } from '../store/game-registry';
+import type { GameRegistry } from '../store/game-registry';
 import type { ChannelRegistry } from '../channels/session';
 import type { GameLoop } from '../game-loop';
 import { turnKey } from '../channels/turn';
@@ -82,49 +81,6 @@ export interface GameRoutesOptions {
 
 function validationError(message: string, issues: string[] = []): ApiError {
   return { error: 'VALIDATION_FAILED', message, issues };
-}
-
-/**
- * 当前「该行动」的席位，和投影默认 `pending` 同一口径（RFC-018 / RFC-022）：
- * 狼聊 / 狼队投票时玩家自己就是行动者；其余相位取发言游标或下一名行动者。
- */
-function viewerActionActor(state: GameState, playerSeat: number): number | undefined {
-  const player = state.seats.find((seat) => seat.seat === playerSeat);
-  const playerIsWolf = player?.role === 'wolf' && player.alive === true;
-  const playerVoteConfirmed = (state.wolfVotes ?? []).some(
-    (vote) => vote.seat === playerSeat && vote.confirmed !== false,
-  );
-  const wolfVoting =
-    (state.phase === 'NIGHT_WOLVES' || state.phase === 'NIGHT_WOLF_RUNOFF') &&
-    playerIsWolf &&
-    !playerVoteConfirmed;
-  return (state.phase === 'NIGHT_WOLF_CHAT' || wolfVoting) && playerIsWolf
-    ? playerSeat
-    : (seatToSpeak(state) ?? nextActor(state));
-}
-
-/**
- * 服务端权威倒计时（RUL-17 / RUL-23）。
- *
- * 全部相位复用同一套 `phaseTimer`，没有 60 秒快路径：总时长来自可配置阶段计时。
- * 玩家本人的回合再用 `TurnGate.startedAtFor` 覆盖起点——语音播完、弹窗关闭、
- * 输入区可操作后的那一刻才起算；尚未放行时给整轮时长，不预扣等待。
- */
-function viewTimer(
-  record: GameRecord,
-  state: GameState,
-  channels: ChannelRegistry,
-): PhaseTimer | null {
-  const timers = loadPhaseTimers();
-  let timer = phaseTimer(record, state.phase, timers);
-  if (timer === null) return null;
-  if (viewerActionActor(state, record.playerSeat) === record.playerSeat) {
-    const startedAt = channels
-      .turnFor(record.gameId)
-      .startedAtFor(turnKey(state.phase, state.day, record.playerSeat));
-    timer = phaseTimer(record, state.phase, timers, Date.now(), startedAt ?? Date.now());
-  }
-  return timer;
 }
 
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {
@@ -557,6 +513,10 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         error: 'NOT_YOUR_SEAT',
         message: `只能操作自己的席位（${record.playerSeat} 号）`,
       });
+    }
+
+    if (isLateWolfAction(parsed.data, record, registry, channels)) {
+      return reply.code(400).send(validationError('本轮已到时，正在结算。'));
     }
 
     const result = await registry.submit(

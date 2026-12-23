@@ -105,6 +105,8 @@ POST /api/games/:id/voice
 
 ## Implementation Notes
 
+> CR-030（2026-12-21）联动说明，原验收不变。RFC-026、035 复用既有语音状态，改变普通投票的客户端可操作时点与补听提示。播放心跳、失联放行、非本人阶段的时钟与降级链沿用现有约定。上方队列清单还应含竞选和警长 PK 的 `SHERIFF_SPEECH`，仍排除本人发言与跳过，按 RFC-022 和 RFC-035 §2 处理。
+
 2026-12-09 首轮实现：
 
 - 新增 `src/server/channels/voice.ts` 的 `VoiceGate` 与 `ChannelRegistry.voiceFor`；

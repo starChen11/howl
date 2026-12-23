@@ -150,6 +150,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
     // 点击「进入完整复盘」收起谢幕板，顶部出现「重看谢幕」可再次展开
     await user.click(within(curtain).getByRole('button', { name: '进入完整复盘' }));
     expect(screen.queryByRole('region', { name: '终局翻牌谢幕' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: '节点详情' }));
     await user.click(screen.getByRole('button', { name: '重看谢幕' }));
     expect(screen.getByRole('region', { name: '终局翻牌谢幕' })).toBeTruthy();
 
@@ -169,12 +170,14 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '2 号发言：我是普通平民。',
+      evidence: { kind: 'speech' as const, seat: 2, text: '我是普通平民。', thoughtSeq: 11 },
     };
     const emptySeerSpeech = {
       seq: 14,
       day: 1,
       phase: 'DAY_SPEECH',
       text: '3 号发言：我是预言家但还没查。',
+      evidence: { kind: 'speech' as const, seat: 3, text: '我是预言家但还没查。', thoughtSeq: 15 },
     };
     const fakeVillagerSnap: ReplaySnapshot = {
       ...base,
@@ -185,6 +188,14 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
           seq: 18,
           day: 1,
           phase: 'DAY_VOTE',
+          evidence: {
+            kind: 'ballot',
+            sheriffSeat: null,
+            votes: [
+              { seat: 1, target: 2, halfVotes: 2 },
+              { seat: 5, target: 2, halfVotes: 2 },
+            ],
+          },
           text: '1 号投 2 号（1 票），5 号投 2 号（1 票）｜折算票：2 号 2 票（原始 2 票）',
         },
       ],
@@ -214,7 +225,13 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
     expect(badges.some((b) => b.badge === '最大票王' && b.seat === 2)).toBe(true);
 
     // 2) 狼人自指自己为狼：不得误标「反水查杀」
-    const selfAccuseEntry = { seq: 20, day: 1, phase: 'DAY_SPEECH', text: '2 号发言：怀疑自己。' };
+    const selfAccuseEntry = {
+      seq: 20,
+      day: 1,
+      phase: 'DAY_SPEECH',
+      text: '2 号发言：怀疑自己。',
+      evidence: { kind: 'speech' as const, seat: 2, text: '怀疑自己。', thoughtSeq: 21 },
+    };
     const selfAccuseSnap: ReplaySnapshot = {
       ...base,
       timeline: [selfAccuseEntry],
@@ -241,6 +258,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '2 号发言：3 号像狼。',
+      evidence: { kind: 'speech' as const, seat: 2, text: '3 号像狼。', thoughtSeq: 31 },
     };
     const teammateAccuseSnap: ReplaySnapshot = {
       ...base,

@@ -10,31 +10,33 @@ export interface Announcement {
   label?: string;
 }
 
-/** 从公开事件和自己可见的狼聊里取发言；玩家自己的输入不播。 */
+/** 同一局的投影按序号累积。只播放他人的公开原话及存活狼的本队聊天。 */
 export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Announcement[] {
-  return [...ctx.publicEvents, ...ctx.privateEvents]
-    .filter(
-      (event) =>
-        (event.type === 'SPEECH' ||
-          event.type === 'SHERIFF_SPEECH' ||
-          event.type === 'LAST_WORDS' ||
-          event.type === 'WOLF_CHAT_POSTED') &&
-        (event.payload as { seat: number }).seat !== selfSeat,
+  const lines = new Map<number, Announcement>();
+  for (const event of [...ctx.publicEvents, ...ctx.privateEvents]) {
+    if (event.type === 'WOLF_CHAT_POSTED') {
+      if (ctx.self.role !== 'wolf' || !ctx.self.alive || event.visibleTo !== 'wolves') continue;
+    } else if (
+      !['SPEECH', 'SHERIFF_SPEECH', 'LAST_WORDS'].includes(event.type) ||
+      event.visibleTo !== 'public'
     )
-    .map((event) => ({
+      continue;
+    const { seat, text } = event.payload as { seat: number; text?: string };
+    if (seat === selfSeat || !text?.trim() || lines.has(event.seq)) continue;
+    lines.set(event.seq, {
       seq: event.seq,
-      seat: (event.payload as { seat: number }).seat,
-      text: (event.payload as { text?: string; seat: number }).text ?? '',
+      seat,
+      text,
       kind:
         event.type === 'WOLF_CHAT_POSTED'
-          ? ('wolf-chat' as const)
+          ? 'wolf-chat'
           : event.type === 'LAST_WORDS'
-            ? ('last-words' as const)
-            : ('speech' as const),
+            ? 'last-words'
+            : 'speech',
       ...(event.type === 'SHERIFF_SPEECH' ? { label: '竞选发言' } : {}),
-    }))
-    .filter((entry) => entry.text.trim() !== '')
-    .sort((a, b) => a.seq - b.seq);
+    });
+  }
+  return [...lines.values()].sort((a, b) => a.seq - b.seq);
 }
 
 /** 每个 AI 座位一个稳定的音色参数（浏览器合成器的音色/音高/语速）。 */

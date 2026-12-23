@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -66,6 +66,31 @@ function fullTruth(): TruthView {
 }
 
 describe('RFC-033 AC-11 · 观战真相浮层抽屉', () => {
+  it('按住关闭真相视图的键不会立即重新打开它，松开后仍能开启', async () => {
+    const user = userEvent.setup();
+    const client = {
+      game: async () => ({ version: 8, seed: 13, view: deadSpectatorView() }),
+      openStream: () => () => undefined,
+      truth: async () => fullTruth(),
+    } as unknown as ApiClient;
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    const result = screen.queryByRole('button', { name: '知道了' });
+    if (result) await user.click(result);
+    const trigger = await screen.findByRole('button', { name: '打开真相视图' });
+    await user.click(trigger);
+    const panel = await screen.findByRole('dialog', { name: '真相视图' });
+    await user.tab();
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: '关闭' }));
+    await user.keyboard('{Enter>}');
+    expect(document.activeElement).toBe(trigger);
+    expect(fireEvent.keyDown(trigger, { key: 'Enter', repeat: true })).toBe(false);
+    await user.keyboard('{/Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: '真相视图' })).toBeTruthy();
+  });
+
   it('打开后以 aria-modal 浮层分阵营展示 9 席，不撑高 .app__footer，Escape 关闭并归还焦点', async () => {
     const user = userEvent.setup();
     const client = {

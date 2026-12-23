@@ -328,12 +328,21 @@ describe('C-184 · 玩家动作被拒 → 实现缺陷', () => {
 });
 
 describe('C-186 · 多局跑完内存不线性增长', () => {
-  it('30 局的堆增长在合理范围内', async () => {
+  // 此处验证整批堆增长。忙时也要等同一批 30 局跑完再比较。
+  it('30 局的堆增长在合理范围内', { timeout: 30_000 }, async () => {
     const before = process.memoryUsage().heapUsed;
-    await runSelfplay({ games: 30, seed: 400, decide: () => scriptedAgent, maxSteps: 400 });
+    const outcomes = await runSelfplay({
+      games: 30,
+      seed: 400,
+      decide: () => scriptedAgent,
+      maxSteps: 400,
+    });
     const after = process.memoryUsage().heapUsed;
 
-    // 30 局的状态都已释放；增长超过 96MB 说明有泄漏
+    expect(outcomes.map((game) => game.seed)).toEqual(
+      Array.from({ length: 30 }, (_, i) => 400 + i),
+    );
+    expect(outcomes.filter((game) => !game.ok).map((game) => game.seed)).toEqual([]);
     expect(after - before).toBeLessThan(96 * 1024 * 1024);
   });
 });

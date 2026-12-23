@@ -58,11 +58,14 @@ export class TurnGate {
    * 等到客户端说「能操作」，返回本轮倒计时的起点。
    * 已放过行的 key 再调用返回同一个起点，刷新不会把时间重置。
    */
-  async waitForReady(key: string): Promise<number> {
-    if (this.started?.key === key) return this.started.at;
-
+  async waitForReady(key: string): Promise<number>;
+  async waitForReady(key: string, stillCurrent: () => Promise<boolean>): Promise<number | null>;
+  async waitForReady(key: string, stillCurrent?: () => Promise<boolean>): Promise<number | null> {
     const waitStartedAt = this.now();
     for (;;) {
+      // 在写入起点和消费 ready 之前核实。旧回合退出后不能再唤醒并覆盖新计时。
+      if (stillCurrent && !(await stillCurrent())) return null;
+      if (this.started?.key === key) return this.started.at;
       const now = this.now();
       if (this.readyKeys.includes(key)) {
         this.started = { key, at: now, pausedAt: null };

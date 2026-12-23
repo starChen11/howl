@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { check } from './helpers/check';
 import { pnpm, pnpmBackground, waitForHttp, delay } from './helpers/run';
 
 /**
@@ -17,25 +18,25 @@ const START_HEALTH = `http://127.0.0.1:${START_PORT}/api/health`;
 
 describe('AC-1 · 五条命令', () => {
   it('pnpm typecheck 退出 0', async () => {
-    const result = await pnpm(['typecheck']);
+    const result = await check('typecheck');
 
     expect(result.code, result.stderr).toBe(0);
   });
 
   it('pnpm lint 退出 0', async () => {
-    const result = await pnpm(['lint']);
+    const result = await check('lint');
 
     expect(result.code, result.stderr).toBe(0);
   });
 
   it('pnpm test 的单元与集成部分退出 0', async () => {
-    const result = await pnpm(['exec', 'vitest', 'run', '--project', 'unit']);
+    const result = await check('unit', () => pnpm(['exec', 'vitest', 'run', '--project', 'unit']));
 
     expect(result.code, result.stderr).toBe(0);
   });
 
   it('pnpm build 退出 0', async () => {
-    const result = await pnpm(['build']);
+    const result = await check('build');
 
     expect(result.code, result.stderr).toBe(0);
   });

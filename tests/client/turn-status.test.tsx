@@ -50,11 +50,14 @@ function view(partial: Partial<ProjectedContext> = {}): ProjectedContext {
   } as ProjectedContext;
 }
 
-function fakeClient(initial: ProjectedContext) {
+function fakeClient(
+  initial: ProjectedContext,
+  timer?: { totalSeconds: number; remainingSeconds: number },
+) {
   let current = initial;
   const turnCalls: string[] = [];
   const client = {
-    game: async () => ({ version: 10, view: current }),
+    game: async () => ({ version: 10, view: current, timer }),
     openStream: () => () => undefined,
     draft: async () => undefined,
     submit: async () => ({ ok: true as const }),
@@ -105,6 +108,134 @@ function installSpeech() {
 }
 
 describe('AC-19 · App 的 TurnGate 接线', () => {
+  it.each(['chat', 'wolf-vote', 'wolf-runoff'] as const)(
+    'RFC-026 · 狼队 %s 已经放行，队友播报不能把操作和计时再次暂停',
+    async (pending) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        installSpeech();
+        const initial = view({
+          phase: 'NIGHT',
+          self: { seat: 1, role: 'wolf', alive: true, personaId: null },
+          pending,
+          publicEvents: [],
+          wolfVoteOpen: pending !== 'chat',
+        });
+        const { client, turnCalls, setView } = fakeClient(initial, {
+          totalSeconds: 20,
+          remainingSeconds: 8,
+        });
+        render(<App gameId="g" client={client} />);
+        await waitFor(() => expect(turnCalls).toEqual(['ready']));
+        setView({
+          ...initial,
+          privateEvents: [
+            {
+              gameId: 'g',
+              seq: 11,
+              ts: 0,
+              type: 'WOLF_CHAT_POSTED',
+              visibleTo: 'wolves',
+              payload: { seat: 2, text: '再看一下 3 号。', round: 'night-chat' },
+            },
+          ],
+        });
+        await screen.findByRole('region', { name: '当前发言' });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+        expect(turnCalls).not.toContain('blocked');
+        expect(screen.getByRole('timer').textContent).toContain('7 秒');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('补听 5 号只点亮 5 号，本人待接手。快进后再交接，同轮计时不重复播报', async () => {
+    installSpeech();
+    const user = userEvent.setup();
+    const start = view({
+      aliveSeats: [1, 2, 3, 4, 5],
+      deadSeats: [6, 7, 8, 9],
+      publicEvents: [
+        {
+          gameId: 'g',
+          seq: 1,
+          ts: 1,
+          type: 'DAY_STARTED',
+          visibleTo: 'public',
+          payload: { day: 2, diedLastNight: [], speechStartSeat: 5 },
+        } as never,
+      ],
+      sheriffSeat: 5,
+      badge: 'held',
+      pending: null,
+    });
+    const { client, setView, turnCalls } = fakeClient(start, {
+      totalSeconds: 120,
+      remainingSeconds: 44,
+    });
+    const { container } = render(<App gameId="g" client={client} />);
+    await user.click(await screen.findByRole('button', { name: '知道了' }));
+    const active = () =>
+      Array.from(container.querySelectorAll('.seat-card--speaking'), (s) =>
+        s.getAttribute('data-seat'),
+      );
+    const info = () => container.querySelector('.status')?.textContent;
+    const announcement = container.querySelector('.sr-only[role="status"]');
+    if (!announcement) throw new Error('缺少牌局公告');
+    expect(active()).toEqual(['5']);
+    setView({
+      ...start,
+      pending: 'speak',
+      publicEvents: [
+        ...start.publicEvents,
+        {
+          gameId: 'g',
+          seq: 2,
+          ts: 2,
+          type: 'SPEECH',
+          visibleTo: 'public',
+          payload: { seat: 5, text: '我先听 1 号的看法。' },
+        } as never,
+      ],
+    });
+    await screen.findByRole('region', { name: '当前发言' });
+    await waitFor(() => expect(turnCalls.at(-1)).toBe('blocked'));
+    expect(active()).toEqual(['5']);
+    expect(container.querySelector('[data-seat="5"]')?.getAttribute('aria-label')).toMatch(
+      /播报中.*警长/,
+    );
+    expect(container.querySelector('[data-seat="1"]')?.textContent).toContain('待接手');
+    expect(info()).toMatch(/5 号播报中.*你待接手/);
+    expect(announcement.textContent).toMatch(/你是 1 号.*5 号播报中.*你.*发言/);
+    expect(announcement.textContent).not.toContain('轮到 1 号');
+    await user.click(screen.getByRole('button', { name: /菜单（ESC）/ }));
+    await user.click(screen.getByRole('tab', { name: '席位' }));
+    expect(screen.getByRole('button', { name: /5 号：播报中.*警长/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 号：待接手/ })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: '下一条' }));
+    await waitFor(() => expect(turnCalls.at(-1)).toBe('ready'));
+    expect(active()).toEqual(['1']);
+    expect(info()).toContain('1 号发言');
+    expect(announcement.textContent).toContain('轮到 1 号发言');
+    expect(announcement.textContent).not.toContain('播报中');
+    expect(container.querySelector('[data-seat="5"]')?.textContent).toContain('已发言');
+    const changes = vi.fn();
+    const observer = new MutationObserver(changes);
+    observer.observe(announcement, { childList: true, subtree: true, characterData: true });
+    try {
+      const timer = screen.getByRole('timer');
+      const before = timer.textContent;
+      await waitFor(() => expect(timer.textContent).not.toBe(before), { timeout: 2500 });
+      expect(changes).not.toHaveBeenCalled();
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it('关键结果弹窗还开着时上报 blocked，关闭后上报 ready', async () => {
     const user = userEvent.setup();
     const { client, turnCalls } = fakeClient(view());

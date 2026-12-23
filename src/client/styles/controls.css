@@ -101,6 +101,29 @@
   overflow-wrap: anywhere;
 }
 
+/* 临时识别结果留在输入区内，停止按钮始终在滚动框外。 */
+.app__footer .voice-input__preview {
+  line-height: 1.45;
+  max-height: calc(2.9em + 14px);
+  scroll-margin-block: 5px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+/* 口述结束由识别回调移焦，Firefox 在点按后按 Home 读预览时不会自动画出焦点圈。 */
+.app__footer :is(.voice-input__preview, [data-voice-input]):focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-height: 639px) {
+  .app__footer .voice-input__preview {
+    margin-top: 0;
+    padding-block: 2px;
+    max-height: calc(1.45em + 6px);
+  }
+}
+
 .voice-input__error {
   margin-top: 4px;
 }
@@ -218,15 +241,14 @@
 
 /* 术语解释：定位浮层气泡，不撑跳文档流 */
 .glossary {
-  display: inline-flex;
+  position: relative;
+  display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
-  vertical-align: middle;
 }
 
 .term {
-  position: relative;
   display: inline-block;
 }
 
@@ -250,7 +272,7 @@
   bottom: calc(100% + 6px);
   z-index: 40;
   width: max-content;
-  max-width: min(260px, 76vw);
+  max-width: min(260px, 100%);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);

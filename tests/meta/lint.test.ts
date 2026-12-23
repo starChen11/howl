@@ -1,7 +1,7 @@
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
-import { pnpm } from './helpers/run';
+import { check } from './helpers/check';
 
 /**
  * RFC-001 AC-14 / AC-15。
@@ -52,7 +52,7 @@ describe('AC-14 · ESLint 规则等级', () => {
   });
 
   it('pnpm lint 退出 0', async () => {
-    const result = await pnpm(['lint']);
+    const result = await check('lint');
 
     expect(result.code, result.stderr).toBe(0);
   });
@@ -60,7 +60,7 @@ describe('AC-14 · ESLint 规则等级', () => {
 
 describe('AC-15 · 格式化与 e2e 门禁', () => {
   it('pnpm format:check 退出 0', async () => {
-    const result = await pnpm(['format:check']);
+    const result = await check('format:check');
 
     expect(result.code, result.stderr).toBe(0);
   });

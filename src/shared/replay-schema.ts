@@ -19,6 +19,32 @@ const ClaimSchema = z.object({
   accuses: z.array(z.object({ target: z.number().int(), as: z.enum(['wolf', 'seer']) })).optional(),
 });
 
+const seat = z.number().int().min(1).max(9);
+const reference = z.number().int().positive();
+const evidence = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('speech'),
+    seat,
+    text: z.string().refine((text) => text.trim().length > 0),
+    thoughtSeq: reference.optional(),
+  }),
+  z.object({
+    kind: z.literal('ballot'),
+    votes: z.array(
+      z.object({
+        seat,
+        target: z.union([seat, z.literal('abstain')]),
+        halfVotes: z.union([z.literal(2), z.literal(3)]).optional(),
+        thoughtSeq: reference.optional(),
+      }),
+    ),
+    sheriffSeat: seat.nullable().optional(),
+    opensPk: z.literal(true).optional(),
+  }),
+  z.object({ kind: z.literal('exile'), seat, ballotSeq: reference.optional() }),
+  z.object({ kind: z.literal('end') }),
+]);
+
 export const ReplaySnapshotSchema = z.object({
   gameId: z.string(),
   seed: z.number().int(),
@@ -34,6 +60,8 @@ export const ReplaySnapshotSchema = z.object({
       day: z.number().int(),
       phase: z.string(),
       text: z.string(),
+      // 个别条目的可选引用损坏时仍可阅读原记录。
+      evidence: evidence.optional().catch(undefined),
     }),
   ),
   seats: z.array(

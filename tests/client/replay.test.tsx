@@ -9,6 +9,7 @@ import { ThoughtCard } from '@client/components/ThoughtCard';
 import { Timeline } from '@client/components/Timeline';
 import { ReplayPage } from '@client/pages/ReplayPage';
 import { pairThoughtForEntry, speechForThought } from '@client/replay-helpers';
+import { snapshot } from '../fixtures/replay-view';
 import type { ReplaySnapshot } from '@shared/replay';
 
 /**
@@ -18,59 +19,6 @@ import type { ReplaySnapshot } from '@shared/replay';
  */
 
 afterEach(cleanup);
-
-const snapshot: ReplaySnapshot = {
-  gameId: 'g',
-  seed: 1,
-  finishedAt: 0,
-  result: 'wolf',
-  winCondition: '神职全部出局',
-  timeline: [
-    { seq: 1, day: 0, phase: 'LOBBY', text: '身份分配完成' },
-    { seq: 2, day: 1, phase: 'NIGHT_WOLF_CHAT', text: '3 号夜聊' },
-    { seq: 3, day: 1, phase: 'DAY_SPEECH', text: '3 号发言：我是预言家' },
-    {
-      seq: 4,
-      day: 1,
-      phase: 'DAY_VOTE',
-      text: '1 号投 3 号（1.5 票），2 号投 3 号（1 票）｜折算票（警长 1 号）：3 号 2.5 票（原始 2 票）',
-    },
-  ],
-  seats: [
-    {
-      seat: 1,
-      role: 'wolf',
-      roleLabel: '狼人',
-      personaId: 'blunt',
-      personaLabel: '直来直去',
-      alive: true,
-    },
-    {
-      seat: 3,
-      role: 'seer',
-      roleLabel: '预言家',
-      personaId: null,
-      personaLabel: null,
-      alive: false,
-    },
-  ],
-  thoughts: [
-    {
-      seq: 2,
-      seat: 1,
-      kind: 'speech',
-      reason: '我要悍跳预言家',
-      chose: '',
-      // 模拟意外注入的隐藏思维链字段：AI-5 严禁在主气泡展示它
-      ...({ reasoning_content: 'HIDDEN_CHAIN_OF_THOUGHT_MUST_NOT_SHOW' } as Record<
-        string,
-        unknown
-      >),
-    },
-    { seq: 3, seat: 3, kind: 'speech', reason: '3 号发言太急，像好人', chose: '' },
-  ],
-  degraded: [3],
-};
 
 describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs 内心 OS」（AI-5）', () => {
   it('不打开抽屉即可见全员身份、人格、存活状态与 reason 内心 OS，且绝不展示 reasoning_content', () => {
@@ -104,12 +52,14 @@ describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs �
       day: 1,
       phase: 'DAY_SPEECH',
       text: '1 号发言：我站边真预言家。',
+      evidence: { kind: 'speech' as const, seat: 1, text: '我站边真预言家。', thoughtSeq: 11 },
     };
     const degradedSpeechEntry = {
       seq: 12,
       day: 1,
       phase: 'DAY_SPEECH',
       text: '3 号发言：先听大家说说。',
+      evidence: { kind: 'speech' as const, seat: 3, text: '先听大家说说。' },
     };
     const speechThought = {
       seq: 11,
@@ -164,9 +114,7 @@ describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs �
     await user.click(within(timeline).getByRole('button', { name: '3 号发言：先听大家说说。' }));
 
     const compare = screen.getByRole('region', { name: '发言与内心 OS 对照' });
-    expect(
-      within(compare).getByText('该节点无 AI 内心独白（真人回合或公开系统事件）。'),
-    ).toBeTruthy();
+    expect(within(compare).getByText('没有与这次发言对应的 AI 动机记录。')).toBeTruthy();
     const cards = compare.querySelectorAll('.os-compare');
     const voteCard = [...cards].find((el) =>
       el.textContent?.includes('投票理由绝不可配给降级发言'),

@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { ROLE_LABELS, TERMS, type TermKey } from '@shared/terms';
 
-import { TermHint } from './TermHint';
+import { TermHint, useTermHints } from './TermHint';
 
 /**
  * 新手引导（RFC-012 §2.2 / AC-5）。
@@ -22,7 +22,16 @@ const GLOSSARY: TermKey[] = [
   'bait',
 ];
 
-export function OnboardingHints({ role, goal }: { role: string; goal: string }) {
+export function OnboardingHints({
+  role,
+  goal,
+  onDismiss,
+}: {
+  role: string;
+  goal: string;
+  onDismiss?: () => void;
+}) {
+  const hints = useTermHints();
   const [dismissed, setDismissed] = useState(() => {
     try {
       return localStorage.getItem(ONBOARDING_KEY) === '1';
@@ -44,7 +53,7 @@ export function OnboardingHints({ role, goal }: { role: string; goal: string }) 
           术语下面有下划线的地方，悬停或聚焦可以看到解释：
           <span className="glossary">
             {GLOSSARY.map((key) => (
-              <TermHint key={key} termKey={key}>
+              <TermHint key={key} termKey={key} group={hints}>
                 {TERMS[key].label}
               </TermHint>
             ))}
@@ -57,6 +66,7 @@ export function OnboardingHints({ role, goal }: { role: string; goal: string }) 
         className="button"
         onClick={() => {
           setDismissed(true);
+          onDismiss?.();
           try {
             localStorage.setItem(ONBOARDING_KEY, '1');
           } catch {

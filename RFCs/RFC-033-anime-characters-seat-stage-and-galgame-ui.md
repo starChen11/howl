@@ -108,6 +108,8 @@
 
 ## 6. Implementation Notes
 
+> CR-030（2026-12-21）联动说明，原验收不变。RFC-035 区分当前台词和轮次。RFC-036 复用九席、五种身份卡与现有资源，身份摘要常驻、完整卡片可展开。保留 AC-4、6、7、9 的座号、真实状态、可读信息和两步确认。侧栏位置服从 RFC-012 修订版。
+
 > 实现记录（`RULES DOC-1`）。前置 `RFC-012`、`RFC-013`、`RFC-025`、`RFC-032` 均已 `Reviewed`。分支：`rfc/033-anime-characters-seat-stage-and-galgame-ui`。
 
 ### 6.1 批准与设计决策 / 偏离说明

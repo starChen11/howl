@@ -314,6 +314,7 @@ export function PostmortemPanel({
     <section
       className={`postmortem${embedded ? ' postmortem--embedded' : ''}`}
       aria-label="赛后拷问"
+      tabIndex={-1}
       aria-busy={busy}
     >
       {embedded ? null : <h2>赛后拷问 / 甩锅</h2>}

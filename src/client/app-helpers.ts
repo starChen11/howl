@@ -1,8 +1,9 @@
-import { isSpeechEvent } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
 
 import type { SpeechLine } from './components/SpeechFeed';
+import { dateText, eventDate, openingWolfSeq, type EventDate } from './event-date';
 import { buildBoard, isSheriffElectionPhase } from './game-state';
 import type { StreamState } from './use-stream';
 
@@ -82,18 +83,28 @@ export function currentNightWolfEvents<T extends { type: string; payload: unknow
   return events.slice(start);
 }
 
-export function currentWolfVotes(
-  events: { type: string; payload: unknown }[],
-): { seat: number; target: number | 'abstain'; confirmed: boolean }[] {
-  const votes = new Map<number, { seat: number; target: number | 'abstain'; confirmed: boolean }>();
-  for (const event of currentNightWolfEvents(events)) {
+/** 狼队重投保留并列目标的意向。唱票后所有人都要重新确认（RFC-019）。 */
+export function currentWolfVotes(events: EventEnvelope[]) {
+  const votes = new Map<number, GameEventMap['WOLF_VOTE_CAST']>();
+  let boundary = 0;
+  let tied: GameEventMap['WOLF_VOTE_REVEALED']['tied'];
+  for (const event of events) {
+    if (event.type === 'WOLF_VOTE_REVEALED' || event.type === 'WOLF_KILL_CHOSEN') {
+      votes.clear();
+      boundary = event.seq;
+      tied = undefined;
+      if (event.type === 'WOLF_VOTE_REVEALED') {
+        const result = event.payload as GameEventMap['WOLF_VOTE_REVEALED'];
+        tied = result.tied;
+        for (const vote of result.votes) {
+          if (vote.target !== 'abstain' && tied?.includes(vote.target))
+            votes.set(vote.seat, { ...vote, confirmed: false });
+        }
+      }
+    }
     if (event.type === 'WOLF_VOTE_CAST') {
-      const payload = event.payload as {
-        seat: number;
-        target: number | 'abstain';
-        confirmed: boolean;
-      };
-      votes.set(payload.seat, payload);
+      const vote = event.payload as GameEventMap['WOLF_VOTE_CAST'];
+      votes.set(vote.seat, { ...vote, confirmed: vote.confirmed !== false });
     }
     if (event.type === 'WOLF_VOTE_CONFIRMED') {
       const payload = event.payload as { seat: number };
@@ -101,30 +112,18 @@ export function currentWolfVotes(
       if (existing !== undefined) votes.set(payload.seat, { ...existing, confirmed: true });
     }
   }
-  return [...votes.values()];
+  return { votes: [...votes.values()], boundary, tied };
 }
 
 export function buildEventTimes(safeView: ProjectedContext | null): Map<number, string> {
   if (safeView === null) return new Map<number, string>();
   const times = new Map<number, string>();
   const all = [...safeView.publicEvents, ...safeView.privateEvents].sort((a, b) => a.seq - b.seq);
-  let day = 1;
-  let night = 1;
-  let current = `第 ${night} 夜`;
+  const opening = openingWolfSeq(all, safeView.day);
+  let date: EventDate = { day: null };
   for (const event of all) {
-    if (event.type === 'GAME_STARTED') {
-      day = 1;
-      night = 1;
-      current = `第 ${night} 夜`;
-    } else if (event.type === 'NIGHT_STARTED') {
-      night += 1;
-      current = `第 ${night} 夜`;
-    } else if (event.type === 'DAY_STARTED') {
-      day = (event.payload as { day?: number }).day ?? day;
-      current = `第 ${day} 天`;
-    }
-    if (event.type.startsWith('SHERIFF')) current = `第 ${day} 天`;
-    times.set(event.seq, current);
+    date = event.seq === opening ? { day: 1, night: true } : eventDate(date, event);
+    times.set(event.seq, dateText(date));
   }
   return times;
 }
@@ -153,11 +152,10 @@ export function buildSpeechLines(
       }
     }
   });
-  const committed = safeView.publicEvents
-    .filter(
-      (event) =>
-        event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS',
-    )
+  // 发言、归票和遗言可以逐字相同。按时间排好的日志只合并同一事件的重放。
+  const committed: SpeechLine[] = safeView.publicEvents
+    .filter(isSpeechEvent)
+    .filter((event, index, list) => list[index - 1]?.seq !== event.seq)
     .map((event) => {
       const payload = event.payload as { seat: number; text: string };
       const when = eventTimes.get(event.seq);
@@ -173,10 +171,6 @@ export function buildSpeechLines(
             : {}),
         ...(degradedSeqs.has(event.seq) ? { degraded: true } : {}),
       };
-    })
-    .filter((line, index, list) => {
-      const previous = list[index - 1];
-      return previous === undefined || previous.seat !== line.seat || previous.text !== line.text;
     });
   const liveText =
     stream.phase === 'degraded'
@@ -184,19 +178,24 @@ export function buildSpeechLines(
       : stream.phase === 'speaking' || stream.phase === 'done'
         ? stream.text
         : null;
-  if (liveText === null) return committed;
+  if (!liveText?.trim()) return committed;
   const liveLine: SpeechLine = {
     id: LIVE_STREAM_LINE_ID,
     seat: stream.seat ?? 0,
     text: liveText,
     ...(stream.phase === 'degraded' ? { degraded: true } : {}),
   };
-  const matchesLive = (line: SpeechLine) =>
-    line.seat === liveLine.seat && line.text === liveLine.text;
-  if (committed.some(matchesLive)) {
-    return liveLine.degraded === true
-      ? committed.map((line) => (matchesLive(line) ? { ...line, degraded: true } : line))
-      : committed;
+  // 正文的流式片段与终稿共用序号。补位公告有自己的序号，和原话之间还可能有阶段变化。
+  const matchId = stream.phase !== 'degraded' && stream.speechId !== null;
+  for (let i = committed.length - 1; i >= 0; i -= 1) {
+    const line = committed[i];
+    if (line === undefined || line.seat !== liveLine.seat) continue;
+    // 投影尚未跟上新一句时保留临时行。重播旧公告时也不能标记它之后的同文发言。
+    if (stream.speechId !== null && line.id < stream.speechId) break;
+    if (stream.lastId !== null && line.id > stream.lastId) continue;
+    if (matchId ? line.id !== stream.speechId : line.text !== liveText) continue;
+    if (liveLine.degraded) line.degraded = true;
+    return committed;
   }
   return [...committed, liveLine];
 }
@@ -207,7 +206,7 @@ export function buildWolfLines(
 ): SpeechLine[] {
   if (safeView === null || safeView.self.role !== 'wolf') return [];
   return safeView.privateEvents
-    .filter((event) => event.type === 'WOLF_CHAT_POSTED')
+    .filter((event) => event.type === 'WOLF_CHAT_POSTED' && event.visibleTo === 'wolves')
     .map((event) => {
       const payload = event.payload as { seat: number; text: string };
       return {

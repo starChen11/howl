@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -110,10 +110,186 @@ async function renderApp(ctx: ProjectedContext) {
   const { client, submitted } = fakeClient(ctx);
   render(<App gameId="g" client={client} />);
   await screen.findByRole('heading', { name: '你的身份' });
+  const confirm = screen.queryByRole('button', { name: '知道了' });
+  if (confirm) await userEvent.setup().click(confirm);
   return { submitted };
 }
 
 describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
+  it('首夜死讯下连按两次反向 Tab 再回车只确认结果，焦点回到遗言且零动作', async () => {
+    const user = userEvent.setup();
+    const { client, submitted } = fakeClient(view());
+    render(<App gameId="g" client={client} />);
+    const confirm = await screen.findByRole('button', { name: '知道了' });
+    for (let i = 0; i < 2; i++) {
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(confirm);
+    }
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '遗言' }));
+    expect(submitted).toEqual([]);
+  });
+
+  it('确认后的长按不跳过遗言，松开再按仍能主动跳过一次', async () => {
+    const user = userEvent.setup();
+    const { client, submitted } = fakeClient(view());
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Enter>}');
+    const input = screen.getByRole('textbox', { name: '遗言' });
+    expect(document.activeElement).toBe(input);
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+    await user.keyboard('{/Enter}');
+    expect(submitted).toEqual([]);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject({ type: 'SPEECH_SKIP', seat: 1 });
+  });
+
+  it.each(['', '我还没写完这段遗言'])('关菜单时按住回车不能跳过或发送「%s」', async (draft) => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    const box = screen.getByRole('textbox', { name: '遗言' });
+    if (draft) await user.type(box, draft);
+    else box.focus();
+    await user.keyboard('{Escape}');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭' }));
+    await user.keyboard('{Enter>}');
+    expect(document.activeElement).toBe(box);
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(box, { key: 'Enter', repeat: true });
+    await user.keyboard('{/Enter}');
+    expect(submitted).toEqual([]);
+    expect((box as HTMLTextAreaElement).value).toBe(draft);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject(
+      draft ? { type: 'SPEECH', text: draft } : { type: 'SPEECH_SKIP' },
+    );
+  });
+
+  it('死讯遮罩不接受确认，点知道了后同次连击不跳过，下一次单击可跳过', async () => {
+    const { client, submitted } = fakeClient(view());
+    render(<App gameId="g" client={client} />);
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = screen.getByRole('button', { name: '知道了' });
+    if (!dialog.parentElement) throw Error('缺少结果遮罩');
+    fireEvent.click(dialog.parentElement, { detail: 1 });
+    expect(screen.queryByRole('alertdialog')).toBe(dialog);
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.click(confirm, { detail: 1 });
+    const skip = screen.getByRole('button', { name: '跳过' });
+    for (const detail of [2, 3]) fireEvent.click(skip, { detail });
+    expect(submitted).toEqual([]);
+    fireEvent.click(skip, { detail: 1 });
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action.type).toBe('SPEECH_SKIP');
+  });
+
+  it('双击菜单外侧不会按下遗言区的发表，主动点击仍只发一条', async () => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    const box = screen.getByRole('textbox', { name: '遗言' });
+    await user.type(box, '先听后面几位');
+    await user.keyboard('{Escape}');
+    const backdrop = screen.getByRole('dialog', { name: '游戏菜单' }).parentElement;
+    if (!backdrop) throw Error('缺少菜单遮罩');
+    fireEvent.click(backdrop, { detail: 1 });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const submit = screen.getByRole('button', { name: '发表遗言' });
+    fireEvent.click(submit, { detail: 2 });
+    expect(submitted).toEqual([]);
+    await user.click(submit);
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action).toMatchObject({ type: 'SPEECH', text: '先听后面几位' });
+  });
+
+  it.each([
+    { offset: 42, delay: 100, kind: '移到别处' },
+    { offset: 0, delay: 650, kind: '稍后再点原处' },
+  ])('触屏邻近连点不能穿过菜单，$kind 后仍可操作', async ({ offset, delay }) => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    await user.keyboard('{Escape}');
+    const cover = screen.getByRole('dialog', { name: '游戏菜单' }).parentElement;
+    if (!cover) throw Error('缺少菜单遮罩');
+    function tap(target: Element, x: number, time: number, adjustedX = x) {
+      const down = new MouseEvent('pointerdown', { bubbles: true, clientX: x, clientY: 600 });
+      Object.defineProperty(down, 'pointerType', { value: 'touch' });
+      fireEvent(target, down);
+      const click = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: adjustedX,
+        clientY: 600,
+      });
+      Object.defineProperty(click, 'timeStamp', { value: time });
+      fireEvent(target, click);
+    }
+    tap(cover, 150, 1000);
+    const skip = screen.getByRole('button', { name: '跳过' });
+    // WebKit 可能把合成点击吸附到附近的控件，真实触点只移了 12px。
+    tap(skip, 162, 1070, 175);
+    for (const instant of [1270, 1450]) tap(skip, 162, instant);
+    expect(submitted).toEqual([]);
+    tap(skip, 150 + offset, 1450 + delay);
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]?.action.type).toBe('SPEECH_SKIP');
+  });
+
+  it('记事板可连续输入空格与换行，按住 Escape 关闭后不能立刻重开菜单', async () => {
+    const user = userEvent.setup();
+    const { submitted } = await renderApp(view());
+    const words = screen.getByRole('textbox', { name: '遗言' });
+    words.focus();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('tab', { name: '记事板' }));
+    const notes = screen.getByRole('textbox', { name: '记事板内容' });
+    notes.focus();
+    for (const key of [' ', 'Enter']) {
+      expect(fireEvent.keyDown(notes, { key })).toBe(true);
+      expect(fireEvent.keyDown(notes, { key, repeat: true })).toBe(true);
+      fireEvent.keyUp(notes, { key });
+    }
+    await user.keyboard('{Escape>}');
+    expect(document.activeElement).toBe(words);
+    expect(fireEvent.keyDown(words, { key: 'Escape', repeat: true })).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.keyboard('{/Escape}{Escape}');
+    expect(screen.getByRole('dialog', { name: '游戏菜单' })).toBeTruthy();
+    expect(submitted).toEqual([]);
+  });
+
+  it.each(['', '这句话还没写完'])(
+    '换行、松 Shift 和输入法选字都不能代交遗言「%s」',
+    async (draft) => {
+      const { submitted } = await renderApp(view());
+      const words = screen.getByRole('textbox', { name: '遗言' });
+      fireEvent.change(words, { target: { value: draft } });
+      expect(fireEvent.keyDown(words, { key: 'Enter', shiftKey: true })).toBe(true);
+      fireEvent.keyUp(words, { key: 'Shift' });
+      expect(fireEvent.keyDown(words, { key: 'Enter', repeat: true })).toBe(false);
+      fireEvent.keyUp(words, { key: 'Enter' });
+      for (const candidate of [{ isComposing: true }, { keyCode: 229 }]) {
+        expect(fireEvent.keyDown(words, { key: 'Enter', ...candidate })).toBe(true);
+        for (const name of ['发表遗言', '跳过']) {
+          const button = screen.getByRole('button', { name });
+          button.focus();
+          expect(fireEvent.keyDown(button, { key: 'Enter', ...candidate })).toBe(false);
+          expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+        }
+        words.focus();
+        fireEvent.keyUp(words, { key: 'Enter' });
+      }
+      expect(submitted).toEqual([]);
+      fireEvent.keyDown(words, { key: 'Enter' });
+      await waitFor(() => expect(submitted).toHaveLength(1));
+      expect(submitted[0]?.action.type).toBe(draft ? 'SPEECH' : 'SPEECH_SKIP');
+    },
+  );
+
   it('死者轮到自己时显示「遗言」输入框，提交 SPEECH', async () => {
     const user = userEvent.setup();
     const { submitted } = await renderApp(view());
@@ -148,7 +324,7 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     await user.click(screen.getByRole('tab', { name: '席位' }));
 
     expect(screen.getAllByText('遗言').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('1 号：发表遗言（你）')).toBeTruthy();
+    expect(screen.getByLabelText('1 号：发表遗言 · 已出局（你）')).toBeTruthy();
   });
 
   it('两名死者依序发言后：已说完者显示「已发言」，当前者仍是「发表遗言」', async () => {
@@ -159,15 +335,21 @@ describe('RFC-024 AC-10 · 死者本人的遗言输入', () => {
     };
 
     await renderApp(twoSpeakersView([1]));
+    expect(
+      document.querySelector('.seat-card[data-seat="1"] .seat-card__status')?.textContent,
+    ).toContain('已发言 · 已出局');
+    expect(
+      document.querySelector('.seat-card[data-seat="7"] .seat-card__status')?.textContent,
+    ).toContain('发表遗言 · 已出局');
     await openSeats();
-    expect(screen.getByLabelText('1 号：已发言（你）')).toBeTruthy();
-    expect(screen.getByLabelText('7 号：发表遗言')).toBeTruthy();
+    expect(screen.getByLabelText('1 号：已发言 · 已出局（你）')).toBeTruthy();
+    expect(screen.getByLabelText('7 号：发表遗言 · 已出局')).toBeTruthy();
 
     cleanup();
     await renderApp(twoSpeakersView([1, 7]));
     await openSeats();
-    expect(screen.getByLabelText('1 号：已发言（你）')).toBeTruthy();
-    expect(screen.getByLabelText('7 号：已发言')).toBeTruthy();
+    expect(screen.getByLabelText('1 号：已发言 · 已出局（你）')).toBeTruthy();
+    expect(screen.getByLabelText('7 号：已发言 · 已出局')).toBeTruthy();
   });
 
   it('发言流与事件面板都能看到遗言', async () => {

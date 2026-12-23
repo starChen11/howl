@@ -1,5 +1,5 @@
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
-import type { SeatView } from '../game-state';
+import { seatStatus, type PresentedSeat } from '../board-presentation';
 import { CharacterAvatar } from './CharacterAvatar';
 
 /**
@@ -13,7 +13,7 @@ export function SeatGrid({
   characters,
   onSelect,
 }: {
-  seats: SeatView[];
+  seats: PresentedSeat[];
   characters?: CharacterAssignment;
   onSelect?: (seat: number) => void;
 }) {
@@ -24,15 +24,7 @@ export function SeatGrid({
         {seats.map((seat) => {
           const character =
             characters === undefined ? undefined : characterForSeat(characters, seat.seat);
-          const status = seat.speaking
-            ? seat.alive
-              ? '正在发言'
-              : '发表遗言'
-            : seat.hasSpoken
-              ? '已发言'
-              : !seat.alive
-                ? '已出局'
-                : '未发言';
+          const status = seatStatus(seat);
 
           const tags = [
             seat.sheriff === true ? '警长' : null,

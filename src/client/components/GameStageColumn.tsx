@@ -1,10 +1,12 @@
+import { useEffect, useRef } from 'react';
+
 import type { ProjectedContext } from '@shared/project';
 
 import type { ApiClient, GameViewResponse } from '../api';
 import { LIVE_STREAM_LINE_ID, phaseHintOf } from '../app-helpers';
 import type { CharacterAssignment } from '../characters/roster';
 import type { buildBoard } from '../game-state';
-import { announcementsFrom, type Announcement } from '../voice';
+import type { useVoiceHandoff } from '../use-voice-handoff';
 import type { LiveStreamLine } from './GalgameStage';
 import { SpeechFeed, type SpeechLine } from './SpeechFeed';
 import { VoiceStage } from './VoiceStage';
@@ -25,16 +27,13 @@ export function GameStageColumn({
   lines,
   wolfLines,
   wolfActive,
-  highlightSeq,
+  jump,
+  onReadHistory,
   thinkingSeat,
   liveStream = null,
   streamError,
-  voiceOn,
+  voice,
   autoAdvance,
-  voiceCurrent,
-  onVoiceActiveChange,
-  onVoiceCurrentChange,
-  onVoiceOnChange,
   onAutoAdvanceChange,
 }: {
   gameId: string;
@@ -46,42 +45,60 @@ export function GameStageColumn({
   lines: SpeechLine[];
   wolfLines: SpeechLine[];
   wolfActive: boolean;
-  highlightSeq: number | null;
+  jump: { seq: number } | null;
+  onReadHistory: () => void;
   thinkingSeat: number | null;
   liveStream?: LiveStreamLine | null;
   streamError: boolean;
-  voiceOn: boolean;
+  voice: ReturnType<typeof useVoiceHandoff>;
   autoAdvance: boolean;
-  voiceCurrent: Announcement | null;
-  onVoiceActiveChange: (active: boolean) => void;
-  onVoiceCurrentChange: (current: Announcement | null) => void;
-  onVoiceOnChange: (enabled: boolean) => void;
   onAutoAdvanceChange: (enabled: boolean) => void;
 }) {
   // AC-7：正在舞台播报（已提交或实时流式）的当前发言不在下方历史记录区重复渲染，
   // 播完/跳过后平滑入 Log；静音模式下由 SpeechFeed 直接呈现流式正文。
+  const { enabled: voiceOn, current: voiceCurrent, historyBefore } = voice;
   const stageHasLiveStream = voiceOn && voiceCurrent === null && liveStream !== null;
+  const column = useRef<HTMLDivElement>(null);
+  // 同一句只显示一处。主动查阅已公开、排队中的原话，不改变播报位置。
   const visibleLines =
-    voiceCurrent !== null
-      ? lines.filter((line) => line.id < voiceCurrent.seq)
+    historyBefore !== undefined
+      ? lines.filter(
+          (line) => line.id < historyBefore || (line.id === jump?.seq && line.id > historyBefore),
+        )
       : stageHasLiveStream
         ? lines.filter((line) => line.id !== LIVE_STREAM_LINE_ID)
         : lines;
   const visibleWolfLines =
-    voiceCurrent === null ? wolfLines : wolfLines.filter((line) => line.id < voiceCurrent.seq);
+    historyBefore === undefined ? wolfLines : wolfLines.filter((line) => line.id < historyBefore);
   const lastExpose = [...display.publicEvents]
     .reverse()
     .find((event) => event.type === 'SELF_EXPOSE');
   const selfExposedSeat =
     lastExpose === undefined ? null : ((lastExpose.payload as { seat?: number }).seat ?? null);
 
+  useEffect(() => {
+    if (!jump) return;
+    // 等菜单交还焦点。后续轮询和队列推进都不能再次把读者拉回来。
+    queueMicrotask(() => {
+      const stage = column.current?.querySelector<HTMLElement>(
+        '.galgame-stage[aria-current="true"]',
+      );
+      if (!stage || stage.closest('[inert]') || document.querySelector('[data-dialog-layer]'))
+        return;
+      const text = stage.querySelector<HTMLElement>('.voice-stage__text');
+      if (text) text.scrollTop = 0;
+      stage.querySelector<HTMLButtonElement>('.galgame-stage__surface')?.focus();
+    });
+  }, [jump]);
+
   return (
-    <div className="app__stage-col">
+    <div className="app__stage-col" ref={column}>
       {voiceOn ? (
         <VoiceStage
           gameId={gameId}
           api={api}
-          announcements={announcementsFrom(display, display.self.seat)}
+          announcements={voice.announcements}
+          highlightSeq={jump?.seq ?? null}
           phase={display.phase}
           phaseHint={phaseHintOf(display, board)}
           autoAdvance={autoAdvance}
@@ -90,15 +107,15 @@ export function GameStageColumn({
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
           selfExposedSeat={selfExposedSeat}
-          onMuteToggle={() => onVoiceOnChange(false)}
+          onMuteToggle={() => voice.setEnabled(false)}
           onAutoAdvanceToggle={() => onAutoAdvanceChange(!autoAdvance)}
-          onActiveChange={onVoiceActiveChange}
-          onCurrentChange={onVoiceCurrentChange}
+          onActiveChange={voice.onActiveChange}
+          onCurrentChange={voice.setCurrent}
         />
       ) : (
         <div className="voice-muted-bar" role="region" aria-label="语音已静音">
           <span className="voice-muted-bar__text">语音已静音 · 纯文字讨论流模式</span>
-          <button type="button" className="button" onClick={() => onVoiceOnChange(true)}>
+          <button type="button" className="button" onClick={() => voice.setEnabled(true)}>
             开启语音
           </button>
         </div>
@@ -107,11 +124,12 @@ export function GameStageColumn({
         lines={visibleLines}
         wolfLines={visibleWolfLines}
         wolfActive={wolfActive}
-        highlightSeq={highlightSeq}
+        spectator={!view.view.self.alive}
+        jump={jump}
+        onRead={onReadHistory}
         thinkingSeat={thinkingSeat}
         streamError={streamError}
         characters={characters}
-        collapsible={voiceCurrent !== null}
       />
     </div>
   );

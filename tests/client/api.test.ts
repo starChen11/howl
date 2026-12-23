@@ -19,6 +19,63 @@ function clientReturning(body: unknown, ok = true) {
   });
 }
 
+describe('RFC-026 · 自曝只认这次请求的新事件', () => {
+  const request = { expectedVersion: 8, action: { type: 'SELF_EXPOSE', ts: 0, seat: 1 } } as const;
+  const rejection = {
+    gameId: 'g',
+    seq: 9,
+    visibleTo: 'self:1',
+    type: 'REJECTED',
+    payload: {
+      actionType: 'SELF_EXPOSE',
+      code: 'PHASE_MISMATCH',
+      message: '阶段 NIGHT_WOLF_CHAT 不接受 SELF_EXPOSE',
+    },
+  };
+  const success = {
+    gameId: 'g',
+    seq: 9,
+    type: 'SELF_EXPOSE',
+    visibleTo: 'public',
+    payload: { seat: 1 },
+  };
+
+  it('200 里只有新拒绝时用中文反馈，旧成功和后续其他事件不能盖掉它', async () => {
+    const client = clientReturning({
+      version: 10,
+      events: [{ ...success, seq: 7 }, rejection, { seq: 10, type: 'DAY_STARTED' }],
+    });
+    const result = await client.submit('g', request);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/当前阶段.*无法自曝/) },
+    });
+    if (!result.ok) expect(result.error.message).not.toMatch(/NIGHT|SELF_EXPOSE|PHASE_MISMATCH/);
+  });
+
+  it('历史拒绝不会覆盖本次真正成功的自曝', async () => {
+    const client = clientReturning({
+      version: 10,
+      events: [{ ...rejection, seq: 8 }, success, { seq: 10, type: 'PLAYER_DIED' }],
+    });
+    expect(await client.submit('g', request)).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    { ...success, seq: 8 },
+    { ...success, visibleTo: 'server' },
+    { ...success, gameId: 'other' },
+    { ...success, payload: { seat: 2 } },
+    { ...success, seq: 10 },
+  ])('缺少可核实的本人新事件时不声称自曝成功（%#）', async (event) => {
+    const result = await clientReturning({ version: 9, events: [event] }).submit('g', request);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('尚未确认自曝结果') },
+    });
+  });
+});
+
 describe('truth 响应校验', () => {
   it('合法响应被解析成 TruthView', async () => {
     const client = clientReturning({
@@ -113,5 +170,114 @@ describe('RFC-031 · ApiClient.voicePostmortemAudio 赛后语音接线', () => {
       }) as unknown as typeof fetch,
     });
     expect(await offline.voicePostmortemAudio('g', 2, '异常时返回 null')).toBeNull();
+  });
+});
+
+describe.each(['VOTE', 'SHERIFF_VOTE'] as const)('RFC-035 · %s 只认本次收到的本人回执', (type) => {
+  const request = { expectedVersion: 8, action: { type, seat: 1, ts: 0, target: 8 } } as const;
+  const event = {
+    gameId: 'g',
+    seq: 9,
+    ts: 0,
+    visibleTo: 'self:1',
+    type: type === 'VOTE' ? 'VOTE_CAST' : 'SHERIFF_VOTE_CAST',
+    payload: { seat: 1, target: 8 },
+  };
+  const wrongType = type === 'VOTE' ? 'SHERIFF_VOTE_CAST' : 'VOTE_CAST';
+
+  it('成功保留版本、序号和真实目标，弃权也有票据', async () => {
+    for (const target of [8, 'abstain'] as const) {
+      const input = { ...request, action: { ...request.action, target } };
+      const result = await clientReturning({
+        version: 10,
+        events: [{ ...event, payload: { seat: 1, target } }],
+      }).submit('g', input);
+      expect(result).toMatchObject({ ok: true, version: 10, receipt: { seq: 9, target } });
+    }
+  });
+
+  it.each([
+    ['旧回执', { seq: 8 }],
+    ['晚于响应版本', { seq: 10 }],
+    ['别局', { gameId: 'x' }],
+    ['可见性不符', { visibleTo: 'self:3' }],
+    ['他人', { payload: { seat: 2, target: 8 } }],
+    ['错误的投票类型', { type: wrongType }],
+    ['无效目标', { payload: { seat: 1, target: 0 } }],
+    ['上轮已唱票', { type: 'VOTE_REVEALED' }],
+  ] as const)('%s 需重读', async (_, patch) => {
+    const result = await clientReturning({ version: 9, events: [{ ...event, ...patch }] }).submit(
+      'g',
+      request,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      version: 9,
+      error: { message: expect.stringContaining('核对') },
+    });
+  });
+
+  it('末票与公开唱票按序号判定，不能用前轮唱票或下一轮的本人票报成功', async () => {
+    const reveal = {
+      ...event,
+      seq: 10,
+      type: type === 'VOTE' ? 'VOTE_REVEALED' : 'SHERIFF_VOTE_REVEALED',
+      visibleTo: 'public',
+      payload: { votes: [{ seat: 1, target: 8 }] },
+    };
+    for (const events of [
+      [reveal],
+      [reveal, { ...event, seq: 11 }],
+      [event, { ...reveal, type: 'DAY_STARTED' }],
+      [event, { ...reveal, visibleTo: 'self:2' }],
+    ]) {
+      const result = await clientReturning({ version: 11, events }).submit('g', request);
+      expect(result.ok).toBe(false);
+    }
+    for (const events of [
+      [event, reveal],
+      [reveal, event],
+    ]) {
+      const result = await clientReturning({ version: 10, events }).submit('g', request);
+      expect(result).toMatchObject({ ok: true, version: 10, receipt: { seq: 9, target: 8 } });
+    }
+  });
+
+  it('200 里的本人拒绝不能变成成功，也不会转发原始消息', async () => {
+    const rejection = {
+      ...event,
+      type: 'REJECTED',
+      payload: { code: 'PHASE_MISMATCH', actionType: type, message: 'hidden raw data' },
+    };
+    const result = await clientReturning({
+      version: 9,
+      events: [{ ...event, seq: 5 }, rejection],
+    }).submit('g', request);
+    expect(result).toMatchObject({
+      ok: false,
+      version: 9,
+      error: { message: expect.stringContaining('未生效') },
+    });
+    expect(JSON.stringify(result)).not.toContain('hidden raw data');
+  });
+
+  it('投票动作的 410 直接标明已释放，不能当成可重选的普通失败', async () => {
+    const client = new ApiClient({
+      fetchImpl: async () =>
+        Response.json({ error: 'GAME_EXPIRED', message: '对局已释放' }, { status: 410 }),
+    });
+    expect(await client.submit('g', request)).toMatchObject({ ok: false, released: true });
+  });
+
+  it.each(['VERSION_MISMATCH', 'ALREADY_APPLIED'])('409 %s 需按已知的新版本核对', async (error) => {
+    const stub = new ApiClient({
+      fetchImpl: async () =>
+        Response.json({ version: 12, error, message: '版本有变' }, { status: 409 }),
+    });
+    expect(await stub.submit('g', request)).toMatchObject({
+      ok: false,
+      version: 12,
+      error: { error },
+    });
   });
 });

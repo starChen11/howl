@@ -110,6 +110,9 @@
 
 .seat--dead .seat__button {
   color: var(--muted);
+}
+
+.seat--dead .seat__nick {
   text-decoration: line-through;
 }
 
@@ -195,6 +198,7 @@
 
 .feed__line {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
@@ -205,6 +209,7 @@
   overflow-wrap: anywhere;
 }
 
+.galgame-stage[aria-current='true'],
 .feed__line--highlight {
   border-color: var(--accent);
   outline: 2px solid var(--accent);
@@ -292,8 +297,7 @@
 }
 
 .feed__new {
-  align-self: flex-start;
-  margin-top: 6px;
+  margin-left: auto;
   padding: 4px 12px;
   border: 1px solid var(--accent);
   border-radius: 999px;
