@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.109 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.384 · 最后更新 2026-12-23
+> 版本 v1.110 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.386 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -324,7 +324,7 @@ pnpm test:e2e
 |---|---|---|---|---|
 | 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文。错误对象、新增诊断和导出均查敏感测试串，覆盖提示、台词、隐藏推理及密钥 | security + unit | existing: tests/security/llm-isolation.test.ts、tests/server/llm/{client,request,usage}.test.ts | Must |
 | 4、5 | `tests/server/llm/client.test.ts` 核对 `LLM_TIMEOUT_MS`、`LLM_MAX_RETRIES`、`LLM_MAX_OUTPUT_TOKENS` 覆盖与默认。连接错误、429、5xx、空正文或不合契约时在剩余预算内按配置重试。超时、取消、参数错误和未知不重试。阶段、配置、30 秒取最早截止，禁止 SDK 叠加。核对未覆盖配置时的 20480。狼票、上警分别延迟 0、6、16、22 秒，核对下一阶段从实际交接起算，原阶段已用时照扣 | unit | existing: tests/server/llm/{client,request,agent-decision,complete-text}.test.ts、tests/server/orchestrator-decision-window.test.ts、tests/server/orchestrator-decision-handoff.test.ts | Must |
-| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型。加入重选、去重、迟到、请求前取消和发出后取消，计数对齐实际请求且最多一次生效。引擎连续两次拒绝时，计数止于第二次选择。核对合法补位、继续行动、只记一次故障和故障权限 | unit | existing: tests/server/llm/{client,request,agent-decision}.test.ts、tests/server/orchestrator-decision-window.test.ts、tests/server/orchestrator-decision-handoff.test.ts、tests/server/llm/accepted-thought.test.ts | Must |
+| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型。加入重选、去重、迟到、请求前取消和发出后取消，计数对齐实际请求且最多一次生效。引擎连续两次拒绝时，计数止于第二次选择。核对合法补位、继续行动、只记一次故障和故障权限。检查模型狼聊收尾与恢复、开场中途的玩家消息和一次准备只提交一次 | unit | existing: tests/server/llm/{client,request,agent-decision}.test.ts、tests/server/orchestrator-decision-window.test.ts、tests/server/orchestrator-decision-handoff.test.ts、tests/server/llm/accepted-thought.test.ts、tests/server/llm/wolf-chat-decisions.test.ts、tests/server/orchestrator-wolf-ready.test.ts | Must |
 | 7、8 | `tests/server/llm/schema.test.ts`：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本。对照已无可用预算时不重试、不交脏数据。核对第二次请求新增用户消息的具体校验内容，系统提示中的字段名不能代替反馈 | unit | existing: tests/server/llm/{schema,client,request,client-output}.test.ts | Must |
 | 9、10 | `tests/server/llm/to-action.test.ts`：`vote` + 合法 / 非法 target、`abstain`、`speak` 空文本 reject、`shoot` 非开枪相位 reject；现行 delta 见 AC-16 ~ 20 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 11 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt` 输出断言不含 `human` / `真人` / `你是 AI` / `助手` / `玩家是用户`（有人格 / 无人格两种） | unit | existing: tests/server/llm/prompts.test.ts | Must |
@@ -631,6 +631,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.110 | RFC-006 狼聊回归对照 RFC-018、019 的准备、当夜消息、重入与最终意见约束（C-453 至 C-455）。 |
 | 2026-12-23 | v1.109 | RFC-006 补齐并发计时、拒绝后补位、理由留存、生产胜利条件和错误反馈的回归对照（C-448 至 C-452）。 |
 | 2026-12-23 | v1.108 | RFC-006 补齐请求与改选计数、流式中断、错误分类、阶段剩余时限、可得用量与释放的实跑文件。 |
 | 2026-12-23 | v1.107 | RFC-007、013 联合验证旧判断归属、夜间拒绝、遗言与开枪及移徽之间的真相权限。 |
@@ -761,12 +762,12 @@ pnpm test:e2e
 |---|---|---|---|---|
 | 1 | `tests/engine/wolf-chat.test.ts`：同一狼连发两条，相位仍为 NIGHT_WOLF_CHAT | unit | existing | Must |
 | 2 | 同上：部分狼准备不推进；全员准备 → NIGHT_WOLVES | unit | existing | Must |
-| 3 | `tests/server/wolf-chat-room.test.ts`：短时限下自动准备并推进 | integration | existing | Must |
+| 3 | `tests/server/wolf-chat-room.test.ts`：短时限下自动准备并推进。`tests/server/orchestrator-wolf-ready.test.ts` 从第 1、8 席对照路由唤醒和 100 秒到期只补未准备者 | integration | existing | Must |
 | 4 | `tests/client/wolf-chat.test.tsx`：倒计时、`已准备 x/y`、30 秒前按钮禁用 | unit(jsdom) | existing | Must |
 | 5 | 同上：30 秒前不可点；App 脚本局传 5（C-248，`HOWL_WOLF_READY_MS=0` 仅 e2e 压时） | unit(jsdom) | existing | Must |
 | 6 | `tests/engine/wolf-vote.test.ts` + `tests/server/wolf-chat-room.test.ts`：弃权票不计；全员弃权不产生刀口 | unit | existing | Must |
 | 7 | `tests/engine/wolf-vote.test.ts`：重投阶段弃权被拒 | unit | existing | Must |
-| 8 | `tests/server/wolf-chat-room.test.ts`：AI 在讨论阶段能推进/回应（脚本路径） | integration | existing | Must |
+| 8 | `tests/server/wolf-chat-room.test.ts`：AI 在讨论阶段能推进/回应（脚本路径）。`tests/server/llm/wolf-chat-decisions.test.ts` 比较两名队友开场中及结束后收到的消息，`tests/server/orchestrator-wolf-ready.test.ts` 对照前夜玩家是否说过话 | integration | existing | Must |
 
 ## RFC-019: 狼队自由投票与确认
 
@@ -779,7 +780,7 @@ pnpm test:e2e
 | 5 | `tests/engine/wolf-vote.test.ts`：重投不能弃权；平票继承并列者的未确认选择（`confirmed:false`、可改），确认后才计票 | unit | existing | Must |
 | 6 | `tests/client/wolf-vote.test.tsx`：`pending:null` 且 `wolfVoteOpen` 时点选发 `WOLF_VOTE`；选目标 → 改选 → 确认提交 `confirmed:true` → 确认后不再询问；`tests/server/orchestrator.test.ts`：玩家确认后同一投票阶段不再被询问 | unit(jsdom) + integration | existing | Must |
 | 7 | `tests/client/wolf-chat.test.tsx` + `tests/server/game-loop.test.ts`：脚本局准备门槛 5 秒（`HOWL_WOLF_READY_MS` 可压时）；脚本狼随机选择并确认 | unit(jsdom) + integration | existing | Must |
-| 8 | `tests/server/wolf-chat-room.test.ts`：固定 `decide` 返回同文不重复；每句不同时每 AI 每夜最多 3 条（开场计入，玩家发言不能绕过） | integration | existing | Must |
+| 8 | `tests/server/wolf-chat-room.test.ts`：固定 `decide` 返回同文不重复；每句不同时每 AI 每夜最多 3 条（开场计入，玩家发言不能绕过）。`tests/server/llm/wolf-chat-decisions.test.ts` 覆盖真人参聊和全 AI 狼队的最终意见、恢复、同文和三条上限，保留主动准备和实际理由 | integration | existing | Must |
 
 ## RFC-020: 放逐平票的 PK 发言
 
