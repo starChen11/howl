@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.405 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
+> 版本 v2.406 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -44,7 +44,7 @@
 | [RFC-003](RFCs/RFC-003-roles-night-phase-and-strict-rules.md) | 板子分配、夜晚阶段与严格规则 | F1, F3, F8 | Medium | Reviewed |
 | [RFC-004](RFCs/RFC-004-day-speeches-votes-and-win-check.md) | 白天发言、投票与胜负判定 | F4, F5, F6 | Medium | Reviewed |
 | [RFC-005](RFCs/RFC-005-wolf-self-expose-and-night-chat.md) | 狼人自曝与夜间私聊 | F9, F10 | Medium | Reviewed |
-| [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Implemented |
+| [RFC-006](RFCs/RFC-006-llm-client-and-structured-decisions.md) | LLM 接入与结构化决策 | F11, F16, F17, F20 | High | Reviewed |
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
@@ -2731,10 +2731,19 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 |---|---|
 | C-465 | 保留未关闭。触发条件 A（`E-B1`/`E-B2`、`P6`/`P9`/`P10`）与 HTTP 400 触发条件 B（`E-A6-STATUS-400`/`E-WOLF-STATUS-400`、`P4`/`P5`）均已双向闭环；但 `src/server/orchestrator.ts:624-635` 仍以 `settledAt >= commitDeadline` 判定拖延，导致同批席位立即返回 HTTP 408（`LlmError('TIMEOUT')`，未拖延 `Promise.all`）且 `settledAt` 停顿至截止时，快席仍绕过 `commitDeadline` 落盘（`E-A6-STATUS-408`、`E-WOLF-STATUS-408`，均命中 `orchestrator.ts:625:60`）。按 `RUL-22`、`AI-3`、`006 AC-5` 与 `TEST-STRATEGY` v1.118 改为记录每席自身完成时刻后复核 |
 
+### 8.214 RFC-006 Round 16 独立复核（2026-12-23）
+
+待审 `067c034`，上轮 `c417f27`。双副本全量 `pnpm verify`、定向 37 文件 502 项、10 局脚本对局、`trace-check`、`verify-skills` 与探针恢复后定向检查均通过。`settledAt` 启发式已彻底移除，改用逐席实测 `budgetExpiredAt` 与 `DecisionDelivery.expiredDeadline`；C-465 全部触发条件与 `M11` 经双向验证关闭，无新增阻塞项。RFC-006 置 `Reviewed`，其余状态不变。详见[第十六轮报告](reviews/REVIEW-RFC-006.md#round-16----2026-12-23)。
+
+| 编号 | 复核结论与依据 |
+|---|---|
+| C-465 | 关闭。正向验证 `commit-deadline-batch.test.ts`（11/11）、`R16-STACK-408-SIGNUP`/`WOLVES`（命中 `atCommit`）、`R16-STALL-AT-PREFETCH-400`/`408`、`R16-STALL-408-MODEL-CUTOFF`、`STRICT_ETIMEDOUT_prefetchVotes`/`atCommit`、`R16-MIX-REAL-TIMEOUT-400`、`R16-REAL-408-AT-MODEL-DEADLINE-DRIFT` 与 `R16-EXPIRED-DELIVERY-DEADLINE` 全部符合契约；反向变异 `P1`（回退 `settledAt`）2 failed、`P3`（移除 `expiredDeadline`）6 failed、`P6`/`P7`/`P9`/`P10`/`P11`/`P13`/`P14`/`P15` 全部按预期变红 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.406 | RFC-006 第十六轮独立复核关闭 C-465（`settledAt` 已移除、改用逐席 `budgetExpiredAt` 与 `expiredDeadline`），置 `Reviewed`。见 §8.214。 |
 | 2026-12-23 | v2.405 | RFC-006 取消并行批次 `settledAt` 启发式、改用逐席实测 `budgetExpiredAt`（关闭 C-465 早期 HTTP 408 绕过），置 `Implemented` 待独立复核。见 RFC-006 §8.25。 |
 | 2026-12-23 | v2.404 | RFC-006 第十五轮独立复核确认 C-465 触发条件 A、HTTP 400 分支及 `M11` 已修复，但早期真实 `TIMEOUT`（HTTP 408）在 `settledAt` 停顿跨线时仍绕过截止，C-465 保留未关闭，置 `Changes requested`。见 §8.213。 |
 | 2026-12-23 | v2.403 | RFC-006 修正并行批次按时快席保留与非超时降级截止判定（C-465），补齐 `M11` 回归锁，置 `Implemented` 待独立复核。见 RFC-006 §8.24。 |
