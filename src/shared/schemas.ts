@@ -202,6 +202,7 @@ export const DegradedPayloadSchema = z.object({
   phase: z.string().optional(),
   fallbackText: z.string().optional(),
   speechSeq: z.number().int().positive().optional(),
+  chatSeenThrough: z.number().int().nonnegative().optional(),
 });
 
 /** 狼队投票（RUL-13）。 */

@@ -36,7 +36,12 @@ export function openDecisionWindow(
 ): DecisionWindow {
   const startedAt = (deps.now ?? Date.now)();
   const hardLimit = Math.min(deps.hardTimeoutMs ?? HARD_TIMEOUT_MS, HARD_TIMEOUT_MS);
-  return { seq, startedAt, deadlineAt: Math.min(phaseEnd, startedAt + hardLimit) };
+  return {
+    seq,
+    startedAt,
+    deadlineAt: Math.min(phaseEnd, startedAt + hardLimit),
+    phaseDeadlineAt: phaseEnd,
+  };
 }
 
 /** 到点既要让编排器能立即结算，也要通知还在执行的请求停止。 */

@@ -1,7 +1,7 @@
 import type { Action } from '@shared/actions';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 
-import { decide, LlmError } from '../llm/client';
+import { decide, LlmError, type WolfChatContext } from '../llm/client';
 import { loadLlmConfig } from '../llm/config';
 import { SeatDecisions, type DecisionWindow } from './decision-window';
 import { toAction } from '../llm/to-action';
@@ -28,6 +28,7 @@ export type Decider = (input: {
   seat: number;
   ctx: ProjectedContext;
   decisionWindow?: DecisionWindow;
+  wolfChat?: WolfChatContext;
   engineRetry?: boolean;
   /** 引擎的真实相位——投影把夜间折成 `'NIGHT'`，AI 不能靠它选动作。 */
   phase: string;
@@ -262,6 +263,7 @@ export function createLlmAgent(input: {
     onSpeechDelta,
     signal,
     decisionWindow,
+    wolfChat,
     engineRetry,
   }) => {
     if (signal?.aborted) return { action: undefined };
@@ -287,6 +289,10 @@ export function createLlmAgent(input: {
             gameId: input.gameId,
             seq: turn.seq,
             deadlineAt: turn.deadlineAt,
+            ...(decisionWindow?.phaseDeadlineAt === undefined
+              ? {}
+              : { phaseDeadlineAt: decisionWindow.phaseDeadlineAt }),
+            ...(wolfChat === undefined ? {} : { wolfChat }),
             selection: ++turn.count,
             ctx,
             mode: input.mode,
@@ -314,6 +320,7 @@ export function createLlmAgent(input: {
             seat: seat as never,
             phase: phase as never,
             day: ctx.day,
+            requireWolfChat: wolfChat?.requireOpinion === true,
             legalTargets: ctx.legalTargets,
             ...(ctx.sheriffOrderOptions === undefined
               ? {}

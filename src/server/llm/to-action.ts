@@ -1,5 +1,6 @@
 import type { Action } from '@shared/actions';
 import type { Phase, SeatId, SpeechDirection } from '@shared/domain';
+import { WOLF_CHAT_LIMIT } from '@engine/phases/wolf-chat';
 
 import type { Decision } from './schema';
 
@@ -13,6 +14,7 @@ import type { Decision } from './schema';
  */
 
 export interface DecisionContext {
+  requireWolfChat?: boolean;
   seat: SeatId;
   phase: Phase;
   day: number;
@@ -101,6 +103,13 @@ function phaseAllows(action: Decision['action'], ctx: DecisionContext): boolean 
 }
 
 export function toAction(decision: Decision, ctx: DecisionContext, ts: number): DecisionResult {
+  if (
+    ctx.phase === 'NIGHT_WOLF_CHAT' &&
+    ctx.requireWolfChat &&
+    (decision.action !== 'chat' || !decision.speech?.slice(0, WOLF_CHAT_LIMIT).trim())
+  ) {
+    return { reject: '本夜还需要一条有效意见。请用 action=chat，在 speech 写明刀口建议或战术。' };
+  }
   if (!phaseAllows(decision.action, ctx)) {
     return { reject: `阶段 ${ctx.phase} 不接受动作 ${decision.action}` };
   }

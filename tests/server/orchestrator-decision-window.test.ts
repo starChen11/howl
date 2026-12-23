@@ -26,9 +26,12 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
     expect(calls[0]?.signal?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect.soft(calls[0]?.signal?.reason).toMatchObject({ name: 'TimeoutError' });
-    expect
-      .soft(calls[0]?.decisionWindow)
-      .toEqual({ seq: state.seq, startedAt: start + 776, deadlineAt: start + 913 });
+    expect.soft(calls[0]?.decisionWindow).toEqual({
+      seq: state.seq,
+      startedAt: start + 776,
+      deadlineAt: start + 913,
+      phaseDeadlineAt: start + 913,
+    });
     await vi.advanceTimersByTimeAsync(1_000);
     const { record } = await running;
     expect(calls).toHaveLength(1);
@@ -123,6 +126,7 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
       seq: state.seq,
       startedAt: start + 1_600,
       deadlineAt: start + 2_000,
+      phaseDeadlineAt: start + 2_000,
     });
     expect(calls[0]?.signal?.reason).toMatchObject({ name: 'TimeoutError' });
     expect(deps.output.emit.mock.calls.map(([chunk]) => chunk.text)).toContain('及时');
@@ -162,6 +166,7 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
         seq: state.seq,
         startedAt: start,
         deadlineAt: start + 80,
+        phaseDeadlineAt: start + (phase === 'NIGHT_WOLVES' ? 20_000 : 120_000),
       });
       expect(calls[0]?.engineRetry).not.toBe(true);
       expect(calls[1]?.decisionWindow).toBe(calls[0]?.decisionWindow);
@@ -203,6 +208,7 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
         seq: state.seq,
         startedAt: start + 800,
         deadlineAt: start + 925,
+        phaseDeadlineAt: start + 925,
       });
     }
     const votes = record.events.filter((event) => event.type === 'WOLF_VOTE_CAST');
@@ -248,6 +254,7 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
           seq,
           startedAt: at,
           deadlineAt: start + (seat === 1 ? 800 : 0) + 4_500,
+          phaseDeadlineAt: start + (seat === 1 ? 800 : 0) + 4_500,
         });
       }
     },
@@ -272,6 +279,7 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
       seq: state.seq,
       startedAt: start,
       deadlineAt: start + 30_000,
+      phaseDeadlineAt: start + 120_000,
     });
   });
 });

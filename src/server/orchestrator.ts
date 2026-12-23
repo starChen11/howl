@@ -1,7 +1,7 @@
 import type { Action } from '@shared/actions';
 import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { GameState, SpeechDirection } from '@shared/domain';
-import { isSpeechEvent, type EventEnvelope } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/events';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 import { effectiveVisibility, isVisibleTo } from '@shared/visibility';
 
@@ -24,6 +24,7 @@ import {
   recordSuccess,
   type DegradationState,
 } from './llm/degrade';
+import type { WolfChatContext } from './llm/client';
 import { project } from './project';
 import { turnKey } from './channels/turn';
 import type { GameRecord, GameRegistry, SessionRecord } from './store/game-registry';
@@ -69,6 +70,7 @@ export interface OrchestratorDeps {
     signal?: AbortSignal;
     /** 决策前的版本与绝对时限。引擎拒绝后换动作也沿用第一次的值。 */
     decisionWindow?: DecisionWindow;
+    wolfChat?: WolfChatContext;
     engineRetry?: boolean;
   }) => Promise<AgentDecision>;
   /** 提前结束（测试用）。 */
@@ -1534,9 +1536,9 @@ async function playerAction(
 /**
  * 狼队讨论（RUL-14）：限时聊天室。
  *
- * - AI 队友开局各说一句；`wolfReadyMs` 之后自动准备（生产 5 秒，测试可为 0）。
+ * - 模型队友先提出本夜意见，脚本队友在 `wolfReadyMs` 之后自动准备。
  * - 玩家通过路由自由发言；每收到一条新消息，AI 队友会基于更新后的上下文回一句。
- * - 讨论到时（默认 50 秒）或玩家说「准备完成」后，未准备者由服务端代为准备。
+ * - 讨论到时或玩家说「准备完成」后，未准备者由服务端代为准备。
  *
  * 计时只在这里发生，引擎保持纯函数（ARCH-4）。
  */
@@ -1577,10 +1579,27 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     );
   // 重入时按席恢复本夜的进度，末尾尚未回应的玩家发言仍要交给队友。
   let lastChatSeq = nightStart;
+  let needsOpinion = aiReady === 'model';
+  const failedOpening = new Set<number>();
   for (const event of initial.events) {
-    if (event.seq <= nightStart || event.type !== 'WOLF_CHAT_POSTED') continue;
-    const { seat } = event.payload as { seat: number };
-    if (seat !== playerSeat) seenThrough[seat] = event.seq;
+    if (event.seq <= nightStart) continue;
+    if (needsOpinion && event.type === 'DEGRADED') {
+      const { seat, phase, chatSeenThrough } = event.payload as GameEventMap['DEGRADED'];
+      if (phase === 'NIGHT_WOLF_CHAT') {
+        failedOpening.add(seat);
+        // 故障记录落盘之前，队友可能已经改口。旧存档缺少快照版本时优先补读。
+        if (chatSeenThrough !== undefined && chatSeenThrough < event.seq)
+          seenThrough[seat] = chatSeenThrough;
+      }
+    }
+    if (event.type !== 'WOLF_CHAT_POSTED') continue;
+    const { seat, text } = event.payload as GameEventMap['WOLF_CHAT_POSTED'];
+    if (!aiWolves.includes(seat)) continue;
+    seenThrough[seat] = event.seq;
+    if (text.trim()) {
+      needsOpinion = false;
+      failedOpening.delete(seat);
+    }
   }
   const pendingPlayerChat = () =>
     playerIsWolf && aiReady === 'model' && (playerChats(record).at(-1)?.seq ?? 0) > lastChatSeq;
@@ -1620,6 +1639,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         pending: 'chat',
       }),
       phase: 'NIGHT_WOLF_CHAT',
+      wolfChat: { requireOpinion: needsOpinion, remainingMs },
       ...(instruction === undefined ? {} : { instruction }),
     });
     return decision.timedOut ? undefined : decision;
@@ -1629,6 +1649,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     // 不能用等待前的 record（否则会把并发发言覆盖掉）。
     const latest = (await registry.getGame(record.gameId)) ?? record;
     if (!sameNight(registry.stateOf(latest))) return;
+    if (needsOpinion) failedOpening.add(seat);
     record = await registry.appendEvents(latest, [
       {
         gameId: latest.gameId,
@@ -1636,7 +1657,12 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         ts: Date.now(),
         type: 'DEGRADED',
         visibleTo: 'wolves',
-        payload: { seat, reason: 'chat-timeout-or-error', phase: 'NIGHT_WOLF_CHAT' },
+        payload: {
+          seat,
+          reason: 'chat-timeout-or-error',
+          phase: 'NIGHT_WOLF_CHAT',
+          ...(needsOpinion ? { chatSeenThrough: seenThrough[seat] } : {}),
+        },
       },
     ]);
   };
@@ -1658,6 +1684,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     const result = await registry.submit(session, record, atCommit(deps, action), state.seq);
     if (!result.ok) return;
     record = result.record;
+    if (seat !== playerSeat && result.events.some((event) => event.type === 'WOLF_CHAT_POSTED')) {
+      needsOpinion = false;
+      failedOpening.delete(seat);
+    }
     // 自动准备、重复表态或被引擎拒绝的发言都没有可归属的模型理由。
     if (!decision?.thought || decision.degraded) return;
     const expected = action.type === 'WOLF_CHAT' ? 'WOLF_CHAT_POSTED' : 'WOLF_READY_MARKED';
@@ -1675,6 +1705,11 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
 
   const chatFromAi = async (seat: number, trigger?: number): Promise<void> => {
     if (trigger !== undefined && (seenThrough[seat] ?? 0) >= trigger) return;
+    // 已用完开场的改选机会。只有新玩家消息才值得再问这名队友。
+    if (failedOpening.has(seat)) {
+      if (trigger === undefined || !playerChats(record).some((e) => e.seq === trigger)) return;
+      failedOpening.delete(seat);
+    }
     const current = registry.stateOf(record);
     const count = messagesOf(current, seat).length;
     if (count >= maxMessages || (trigger === undefined && (count > 0 || ready(current, seat))))
@@ -1720,6 +1755,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       const current = registry.stateOf(record);
       if (!sameNight(current) || pendingPlayerChat()) break;
       if (ready(current, seat)) continue;
+      if (failedOpening.has(seat)) {
+        await markReady(seat);
+        continue;
+      }
       const decision = await decideWithinChat(seat, instruction);
       record = (await registry.getGame(record.gameId)) ?? record;
       if (!sameNight(registry.stateOf(record))) break;

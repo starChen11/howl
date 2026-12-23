@@ -7,7 +7,7 @@ import { DecisionLog, type DecisionKey } from './decision-log';
 import { HARD_TIMEOUT_MS } from './degrade';
 import type { CallMeta, CallMetaSink } from './meta';
 import { DecisionSchema, type Decision } from './schema';
-import { buildSystemPrompt, buildUserMessage } from './prompts/base';
+import { buildSystemPrompt, buildUserMessage, wolfClock } from './prompts/base';
 import { LlmError } from './request-error';
 import { runRequest } from './request';
 
@@ -32,6 +32,9 @@ export interface DecideInput {
   ctx: ProjectedContext;
   /** 本轮固定的绝对截止时间（毫秒），动作被拒后重选也沿用。 */
   deadlineAt?: number;
+  /** 阶段时限与单次请求的预算分开。狼聊还需跟随真人计时的暂停和恢复。 */
+  phaseDeadlineAt?: number;
+  wolfChat?: WolfChatContext;
   /** 本轮第几次选动作，与同次调用内的 HTTP 重试分开计数。 */
   selection?: number;
   /** 人格 id（RFC-009）：决定风格段与 `maxOutputTokens`。 */
@@ -46,6 +49,11 @@ export interface DecideInput {
   signal?: AbortSignal;
   /** 白天发言：每收到一段 speech 文本就回调一次（token 级流式）。 */
   onDelta?: (text: string) => void;
+}
+
+export interface WolfChatContext {
+  requireOpinion: boolean;
+  remainingMs: () => number;
 }
 
 export interface DecideResult {
@@ -75,6 +83,10 @@ async function decideOnce(
     Date.now() + Math.min(config.timeoutMs, HARD_TIMEOUT_MS),
   );
 
+  const gamePrompt = {
+    role: 'user' as const,
+    content: buildUserMessage(input.ctx, input.wolfChat?.requireOpinion),
+  };
   const messages: {
     role: 'system' | 'user' | 'assistant';
     content: string;
@@ -83,7 +95,7 @@ async function decideOnce(
       role: 'system',
       content: buildSystemPrompt({ personaId: input.personaId ?? null, mode: input.mode }),
     },
-    { role: 'user', content: buildUserMessage(input.ctx) },
+    gamePrompt,
   ];
   if (input.instruction !== undefined) {
     messages.push({ role: 'user', content: input.instruction });
@@ -115,7 +127,16 @@ async function decideOnce(
     },
     deadlineAt,
     signal: input.signal,
-    messages,
+    // 每次尝试从同一段原始提示生成新倒计时，保留后续追加的校验反馈。
+    messages() {
+      const remainingMs =
+        input.wolfChat?.remainingMs() ?? (input.phaseDeadlineAt ?? Infinity) - Date.now();
+      const clock = wolfClock(input.ctx, remainingMs);
+      if (clock === undefined) return messages;
+      return messages.map((message) =>
+        message === gamePrompt ? { ...message, content: `${message.content}\n${clock}` } : message,
+      );
+    },
     onSend,
     onDelta: input.onDelta,
     maxTokens: (attempt) => maxTokensFor(config, input.personaId ?? null) * (attempt === 1 ? 1 : 2),

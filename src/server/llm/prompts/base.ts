@@ -149,8 +149,29 @@ function speechLines(ctx: ProjectedContext): string[] {
   return lines;
 }
 
+/** 仅给本阶段有行动权的狼显示剩余时间。 */
+export function wolfClock(ctx: ProjectedContext, remainingMs: number): string | undefined {
+  if (
+    ctx.phase !== 'NIGHT' ||
+    ctx.self.role !== 'wolf' ||
+    !ctx.self.alive ||
+    !Number.isFinite(remainingMs)
+  )
+    return;
+  const label =
+    ctx.pending === 'chat'
+      ? '讨论'
+      : ctx.pending === 'wolf-vote'
+        ? '投票'
+        : ctx.pending === 'wolf-runoff'
+          ? '重投'
+          : undefined;
+  if (label === undefined) return;
+  return `本轮狼队${label}剩余 ${Math.ceil(Math.max(0, remainingMs) / 1000)} 秒。`;
+}
+
 /** 把知情清单渲染成用户消息。 */
-export function buildUserMessage(ctx: ProjectedContext): string {
+export function buildUserMessage(ctx: ProjectedContext, requireWolfChat = false): string {
   const alive = ctx.aliveSeats.join('、');
   const dead = ctx.deadSeats.length === 0 ? '无' : ctx.deadSeats.join('、');
 
@@ -240,9 +261,18 @@ export function buildUserMessage(ctx: ProjectedContext): string {
   lines.push(
     `当前需要你做出：${ctx.pending ?? '无'} 决策${pendingHint === undefined ? '' : `（${pendingHint}）`}。`,
   );
-  lines.push(
-    '狼队讨论限时 50 秒、投票限时 10 秒。讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
-  );
+  if (
+    ctx.phase === 'NIGHT' &&
+    ctx.pending === 'chat' &&
+    ctx.self.role === 'wolf' &&
+    ctx.self.alive
+  ) {
+    lines.push(
+      requireWolfChat
+        ? '本夜请先提出一条刀口建议或战术意见。用 action=chat，将非空意见写入 speech，先让队友看到再准备。'
+        : '讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
+    );
+  }
   lines.push(
     '可选动作：kill、check、heal、poison、none、vote、abstain、speak、skip、shoot、expose、chat、ready。',
   );

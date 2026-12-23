@@ -216,6 +216,8 @@ describe('B3 · 私有事件（狼聊、查验）要进提示', () => {
     const wolfCtx: ProjectedContext = {
       ...CTX,
       self: { seat: 1, role: 'wolf', alive: true, personaId: null },
+      phase: 'NIGHT',
+      pending: 'chat',
       privateEvents: [
         {
           gameId: 'g',
@@ -231,6 +233,8 @@ describe('B3 · 私有事件（狼聊、查验）要进提示', () => {
     const message = buildUserMessage(wolfCtx);
     expect(message).toContain('只有你能看到的信息');
     expect(message).toContain('今晚刀 4 号');
+    expect(message).toContain('action=ready');
+    expect(message).not.toMatch(/(?:限时|剩余)\s*\d+\s*秒/);
   });
 });
 
@@ -333,8 +337,7 @@ describe('RUL-13 · 提示词包含狼队票型', () => {
     expect(message).toContain('4 号投了 2 号（狼队投票）');
     expect(message).toContain('狼队票型：4→2、8→2');
     expect(message).toContain('平票（2、3）');
-    expect(message).toContain('action=ready');
-    expect(message).toContain('讨论限时 50 秒');
+    expect(message).not.toMatch(/(?:限时|剩余)\s*\d+\s*秒/);
   });
 });
 

@@ -6,6 +6,8 @@ import { LlmError, mapError, RETRYABLE } from './request-error';
 import { collectUsage, readResponse, type Tokens } from './request-response';
 import { usageMetaLog } from './usage';
 
+type Messages = { role: 'system' | 'user' | 'assistant'; content: string }[];
+
 interface RequestOptions<T> {
   config: LlmConfig;
   baseURL: string;
@@ -14,7 +16,7 @@ interface RequestOptions<T> {
   context: Pick<CallMeta, 'gameId' | 'seat' | 'seq' | 'day' | 'phase' | 'selection'>;
   deadlineAt: number;
   signal: AbortSignal | undefined;
-  messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
+  messages: Messages | (() => Messages);
   maxTokens: (attempt: number) => number;
   onSend?: (() => void) | undefined;
   onDelta?: ((text: string) => void) | undefined;
@@ -83,7 +85,8 @@ export async function runRequest<T>(
         .create(
           {
             model: config.model,
-            messages: options.messages,
+            messages:
+              typeof options.messages === 'function' ? options.messages() : options.messages,
             temperature: config.temperature,
             max_tokens: options.maxTokens(attempt),
             ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),

@@ -5,6 +5,8 @@ export interface DecisionWindow {
   readonly seq: number;
   readonly startedAt: number;
   readonly deadlineAt: number;
+  /** 阶段原截止点。单次调用的上限只约束 deadlineAt。 */
+  readonly phaseDeadlineAt?: number;
 }
 
 interface Selection {

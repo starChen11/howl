@@ -309,6 +309,8 @@ export interface GameEventMap {
     fallbackText?: string;
     /** 本局原始发言事件序号，不能用降级序号减一推算。 */
     speechSeq?: number;
+    /** 狼聊故障时这次请求已看到的版本，用于恢复仍在途的玩家消息。 */
+    chatSeenThrough?: number;
   };
 }
 
