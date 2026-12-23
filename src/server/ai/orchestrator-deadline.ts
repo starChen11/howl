@@ -53,16 +53,25 @@ export async function decideInWindow(
   record?: GameRecord,
 ): Promise<AgentDecision> {
   const now = deps.now ?? Date.now;
-  const remaining = decisionWindow.deadlineAt - now();
-  const timedOut = { action: undefined, timedOut: true };
+  const started = now();
+  const remaining = decisionWindow.deadlineAt - started;
   // 构建投影也可能用完最后的余量。狼聊未开始的决定无需向队友报告故障。
-  if (remaining <= 0) return input.wolfChat ? { action: undefined } : timedOut;
+  if (remaining <= 0) {
+    return input.wolfChat
+      ? { action: undefined }
+      : {
+          action: undefined,
+          timedOut: true,
+          budgetExpiredAt: started,
+          deadlineAt: decisionWindow.deadlineAt,
+        };
+  }
 
   const controller = new AbortController();
   const { signal } = controller;
-  const expire = () => {
+  const expire = (at = now(), cutoff = decisionWindow.deadlineAt): AgentDecision => {
     controller.abort(new DOMException('决策已到截止时间', 'TimeoutError'));
-    return timedOut;
+    return { action: undefined, timedOut: true, budgetExpiredAt: at, deadlineAt: cutoff };
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<AgentDecision>((resolve) => {
@@ -107,8 +116,9 @@ export async function decideInWindow(
       result.deadlineAt ?? Number.POSITIVE_INFINITY,
       delivery?.deadlineAt() ?? Number.POSITIVE_INFINITY,
     );
+    const finishedAt = now();
     // 同步解析等工作可能阻塞定时器。即使回包先跑到微任务队列，也按绝对截止点判定。
-    if (now() >= cutoff) return expire();
+    if (finishedAt >= cutoff) return expire(finishedAt, cutoff);
     return result.action !== undefined &&
       !result.degraded &&
       !result.timedOut &&
@@ -116,7 +126,8 @@ export async function decideInWindow(
       ? { ...result, deadlineAt: cutoff }
       : result;
   } catch (error) {
-    if (signal.aborted || now() >= decisionWindow.deadlineAt) return expire();
+    const at = now();
+    if (signal.aborted || at >= decisionWindow.deadlineAt) return expire(at);
     throw error;
   } finally {
     clearTimeout(timer);

@@ -25,6 +25,7 @@ export class DecisionDelivery {
   private pending: Promise<AgentDecision> | undefined;
   private rejection?: string;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private expiredDeadline: number | undefined;
   private closed = false;
 
   constructor(
@@ -34,6 +35,7 @@ export class DecisionDelivery {
 
   private expire() {
     // 只留已经用过预算的标记，防止配置变长或重进 /play 后重新请求。
+    this.expiredDeadline ??= this.deadlineAt();
     this.close();
     this.result = { action: undefined, timedOut: true };
     return this.result;
@@ -52,7 +54,7 @@ export class DecisionDelivery {
   }
 
   deadlineAt() {
-    return this.selections.deadlineFor(this.seat) ?? this.window.deadlineAt;
+    return this.selections.deadlineFor(this.seat) ?? this.expiredDeadline ?? this.window.deadlineAt;
   }
 
   private async select(choose: Choose) {

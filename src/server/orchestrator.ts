@@ -53,6 +53,8 @@ export interface AgentDecision {
   timedOut?: boolean;
   /** 本次模型选择有效的绝对截止点（取模型预算与阶段截止的更早者）。 */
   deadlineAt?: number;
+  /** 仅当该席决策自身实测耗尽截止预算时记录的实际到期时刻，不涵盖提前返回的 408。 */
+  budgetExpiredAt?: number;
 }
 
 export interface OrchestratorDeps {
@@ -621,16 +623,20 @@ async function prefetchVotes(
       return [seat, { decision, window }] as const;
     }),
   );
-  const siblingTimedOut = pairs.some(([, entry]) => entry.decision.timedOut === true);
-  const settledAt = siblingTimedOut ? (deps.now ?? Date.now)() : undefined;
+  const maxBudgetExpiredAt = pairs.reduce(
+    (max, [, entry]) =>
+      entry.decision.budgetExpiredAt !== undefined && entry.decision.budgetExpiredAt > max
+        ? entry.decision.budgetExpiredAt
+        : max,
+    Number.NEGATIVE_INFINITY,
+  );
   return Object.fromEntries(
     pairs.map(([seat, entry]): [number, PrefetchedDecision] => [
       seat,
-      settledAt !== undefined &&
       entry.decision.action !== undefined &&
       !entry.decision.degraded &&
       !entry.decision.timedOut &&
-      settledAt >= commitDeadline(entry.window, entry.decision)
+      maxBudgetExpiredAt >= commitDeadline(entry.window, entry.decision)
         ? { ...entry, preservedOnTime: true }
         : entry,
     ]),

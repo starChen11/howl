@@ -826,3 +826,39 @@ node scripts/verify-skills.mjs：OK
 按 CR-031 未实测 Firefox / WebKit；未调用真实付费大模型，未测真实费用与发言延迟分位数。
 
 本轮文件为 `src/server/ai/agent.ts`、`src/server/orchestrator.ts`、`tests/server/llm/commit-deadline-batch.test.ts`、`TEST-STRATEGY.md`、本文件、`RFCS.md` 及独立评审者追加的 `reviews/REVIEW-RFC-006.md`（Round 14）。状态置为 `Implemented`，移交全新上下文独立评审（Round 15）。
+
+### 8.25 第十五轮后取消 `settledAt` 启发式、改用逐席 `budgetExpiredAt`（2026-12-23，C-465 收口）
+
+分支 `codex/five-role-playtest-plan`，基线 `c417f27864d8f9998da35ca05fce8f4047894a10`。第十五轮独立复核确认 C-465 触发条件 A（提交阶段 1ms/5ms 漂移保留快席）、HTTP 400 分支与 `M11` 均已闭环，并指出 `orchestrator.ts:625` 仍以 `Promise.all` 之后的 `settledAt` 判定拖延，导致同批提前返回 HTTP 408（`LlmError('TIMEOUT')`）在 `settledAt` 停顿跨线时可绕过截止。本轮彻底移除 `settledAt` 启发式，改由每席自身的 `decideInWindow` 实测是否真正耗尽预算：
+
+- **逐席实测 `budgetExpiredAt`（`src/server/ai/orchestrator-deadline.ts` / `decision-delivery.ts` / `agent.ts`）**：
+  - `DecisionDelivery.expire()` 清理前保留 `expiredDeadline = this.deadlineAt()`，保证即使单次模型预算早于阶段截止到期，`delivery.deadlineAt()` 仍能返回原更紧截止点（不改变 `expire()` 返回对象形状）。
+  - `createLlmAgent` 在超时返回分支同时携带 `deadlineAt: turn.deadlineAt`。
+  - `decideInWindow` 仅在确实到达截止预算时（开窗前已到期、定时器触发、或回包后单次 `now()` 读数 `finishedAt >= cutoff`）通过 `expire(at, cutoff)` 记录 `budgetExpiredAt: at`；提前返回的 HTTP 408 或早于截止的合成 `timedOut` 因 `finishedAt < cutoff` 不带 `budgetExpiredAt`。
+- **移除 `Promise.all` 之后的 `settledAt`（`src/server/orchestrator.ts`）**：`prefetchVotes` 不再在 `Promise.all` 后读取时钟，仅取同批各席最大的 `entry.decision.budgetExpiredAt` 与快席自身的 `commitDeadline(entry.window, entry.decision)` 比较，达标才标记 `preservedOnTime: true`。
+- **先红后绿回归锁**：在 `tests/server/llm/commit-deadline-batch.test.ts`（11 项，358 行）补齐 `DAY_SHERIFF_SIGNUP` 与 `NIGHT_WOLVES` 同批立即返回 HTTP 408 且于第 2 次 `postDecide` 时钟读数跨过 `phaseDeadline` 的场景；修复前两项均按预期复现绕过并失败，修复后 11/11 全绿。同步更新 `TEST-STRATEGY.md`（v1.119，引用 `RFCS.md v2.405`）。
+
+完整门禁实跑（`HOWL_PYTHON` 指向本机 Python 3.12.16、`ffmpeg`/`ffprobe` 在 PATH、`DEEPSEEK_API_KEY` 清空，未调用付费模型）：
+
+```text
+定向 37 个文件（含 commit-deadline.test.ts 与 commit-deadline-batch.test.ts）：37 passed (37), 502 passed (502)
+pnpm verify：
+  client：Test Files 63 passed (63), Tests 629 passed (629)
+  [meta] lint 退出码 0，用时 6165ms
+  [meta] format:check 退出码 0，用时 7964ms
+  [meta] typecheck 退出码 0，用时 15588ms
+  [meta] unit 退出码 0，用时 17310ms（Test Files 153 passed (153), Tests 1651 passed (1651)）
+  引擎覆盖率：Stmts 96.07% / Branch 89.95% / Funcs 98.63% / Lines 97.08%
+  [meta] build 退出码 0，用时 1123ms，dist sha256 83d7f4d84a88932f3efa6f238e91e3e22fd425fa2407852a73c75869deb85c5b
+  meta：Test Files 12 passed (12), Tests 90 passed (90)
+  [verify] pnpm test · 87.0s · 0（基础合计 2,370 passed）
+  [verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.6s · 0（3 passed）
+  [verify] pnpm test:e2e · 169.2s · 0（Chrome 145 passed）
+HOWL_FAKE_AI=1 HOWL_DIAGNOSTICS=0 pnpm selfplay --games=10 --seed=42：10/10 成功，1,625 事件，10 个终局，0 次模型调用
+node scripts/trace-check.mjs .：0 failure(s), 15 warning(s)
+node scripts/verify-skills.mjs：OK
+```
+
+按 CR-031 未实测 Firefox / WebKit；未调用真实付费大模型，未测真实费用与发言延迟分位数。
+
+本轮文件为 `src/server/ai/{agent,decision-delivery,orchestrator-deadline}.ts`、`src/server/orchestrator.ts`、`tests/server/llm/commit-deadline-batch.test.ts`、`TEST-STRATEGY.md`、本文件、`RFCS.md` 及独立评审者追加的 `reviews/REVIEW-RFC-006.md`（Round 15）。状态置为 `Implemented`，移交全新上下文独立评审（Round 16）。

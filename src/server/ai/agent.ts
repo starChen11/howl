@@ -288,7 +288,7 @@ export function createLlmAgent(input: {
       if (Date.now() >= turn.deadlineAt)
         return wolfChat?.sent === false
           ? { action: undefined }
-          : { action: undefined, degraded: true, timedOut: true };
+          : { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt };
       try {
         const outcome = await runDecide(
           { config, metaLog },
@@ -319,7 +319,7 @@ export function createLlmAgent(input: {
 
         if (active.aborted) return { action: undefined };
         if (Date.now() >= turn.deadlineAt)
-          return { action: undefined, degraded: true, timedOut: true };
+          return { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt };
         if ('duplicate' in outcome) return { action: undefined };
 
         const translated = toAction(
@@ -365,7 +365,7 @@ export function createLlmAgent(input: {
         // 不在这里替模型选目标。返回无动作 + degraded，让编排层按该阶段的合法默认值收尾；
         // 脚本替身有自己的偏好，不能冒充这个模型最终作下的决定。
         return timedOut
-          ? { action: undefined, degraded: true, timedOut: true }
+          ? { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt }
           : { action: undefined, degraded: true };
       }
     }

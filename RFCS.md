@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.403 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
+> 版本 v2.405 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -2723,10 +2723,20 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-464 | 关闭（原狼聊缺陷）。连续与重入在模型/阶段截止点均不写入迟到原话与动机，单点回退 M3/M4 分别触发 5 项和 1 项失败；非狼聊新增逻辑的问题另记 C-465 |
 | C-465 | 新增阻塞。`src/server/orchestrator.ts:623-637,664` 的 `preservedAt = settledAt` 在两方向违背契约：(A) 同批一席超时后提交间墙钟前进 1ms，其余按时快席全部误判 `DEGRADED { reason: 'timeout' }`（`E-B1`–`E-B3`，狼票三狼全弃、警长 7 席全不上警）；(B) 同批一席快速返回非超时 `degraded: true` 时，`settledAt` 允许另一席在 `phaseDeadline` 绕过 `commitDeadline` 落盘（`E-A6` 对照 `E-A6-ctrl`）。按 `FR-48`、`RUL-22`、`AI-3`、`F19`、`F64`、`006 AC-5/6` 与 `C-448` / `§8.20` 修复 |
 
+### 8.213 RFC-006 Round 15 独立复核（2026-12-23）
+
+待审 `c417f27`，上轮 `13ac00e`。双副本全量 `pnpm verify`、10 局脚本对局、`trace-check`、`verify-skills` 与探针恢复后定向检查均通过。`M11` 回归锁与 C-465 触发条件 A（1ms/5ms 墙钟漂移保留快席）及 HTTP 400 分支均已双向验证修复，但早期真实 `TIMEOUT`（HTTP 408）在 `settledAt` 停顿跨线时仍可绕过 `commitDeadline`。C-465 保留未关闭，006 置 `Changes requested`，其余状态不变。详见[第十五轮报告](reviews/REVIEW-RFC-006.md#round-15----2026-12-23)。
+
+| 编号 | 复核结论与依据 |
+|---|---|
+| C-465 | 保留未关闭。触发条件 A（`E-B1`/`E-B2`、`P6`/`P9`/`P10`）与 HTTP 400 触发条件 B（`E-A6-STATUS-400`/`E-WOLF-STATUS-400`、`P4`/`P5`）均已双向闭环；但 `src/server/orchestrator.ts:624-635` 仍以 `settledAt >= commitDeadline` 判定拖延，导致同批席位立即返回 HTTP 408（`LlmError('TIMEOUT')`，未拖延 `Promise.all`）且 `settledAt` 停顿至截止时，快席仍绕过 `commitDeadline` 落盘（`E-A6-STATUS-408`、`E-WOLF-STATUS-408`，均命中 `orchestrator.ts:625:60`）。按 `RUL-22`、`AI-3`、`006 AC-5` 与 `TEST-STRATEGY` v1.118 改为记录每席自身完成时刻后复核 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.405 | RFC-006 取消并行批次 `settledAt` 启发式、改用逐席实测 `budgetExpiredAt`（关闭 C-465 早期 HTTP 408 绕过），置 `Implemented` 待独立复核。见 RFC-006 §8.25。 |
+| 2026-12-23 | v2.404 | RFC-006 第十五轮独立复核确认 C-465 触发条件 A、HTTP 400 分支及 `M11` 已修复，但早期真实 `TIMEOUT`（HTTP 408）在 `settledAt` 停顿跨线时仍绕过截止，C-465 保留未关闭，置 `Changes requested`。见 §8.213。 |
 | 2026-12-23 | v2.403 | RFC-006 修正并行批次按时快席保留与非超时降级截止判定（C-465），补齐 `M11` 回归锁，置 `Implemented` 待独立复核。见 RFC-006 §8.24。 |
 | 2026-12-23 | v2.402 | RFC-006 第十四轮独立复核关闭 C-462 与 C-464（原狼聊缺陷），新增非狼聊并行快席/截止阻塞 C-465，置 `Changes requested`。见 §8.212。 |
 | 2026-12-23 | v2.401 | RFC-006 补齐非狼聊提交取时的阶段与模型截止核对（C-464 相邻收尾，保留同批快席），置 `Implemented` 待独立复核。见 RFC-006 §8.23。 |

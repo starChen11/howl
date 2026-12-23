@@ -166,64 +166,121 @@ describe('C-465 · 同批真实超时保留按时快席，快速故障与未拖�
     expect(added.filter((e) => e.type === 'DEGRADED')).toHaveLength(1);
   });
 
-  it('DAY_SHERIFF_SIGNUP 同批一席快速 HTTP 400 降级时，2 号在阶段截止瞬间不可绕过超时', async () => {
-    const { deps, state, start } = await table('DAY_SHERIFF_SIGNUP');
-    const deadline = start + 1_000;
-    let decidedCount = 0;
-    let postDecideNowReads = 0;
-    let crossed = false;
-    const llm = createLlmAgent({
-      gameId: deps.gameId,
-      mode: 'slaughter-side',
-      decideFn: (config, input) =>
-        decide(
-          {
-            ...config,
-            async fetchImpl() {
-              if (input.ctx.self.seat === 3) return chatResponse({}, 400);
-              const content = JSON.stringify({ action: 'signup', reason: '想上警' });
-              return chatResponse({ choices: [{ message: { role: 'assistant', content } }] });
+  it.each([400, 408] as const)(
+    'DAY_SHERIFF_SIGNUP 同批一席立即返回 HTTP %i 时，2 号在阶段截止瞬间不可绕过超时',
+    async (status) => {
+      const { deps, state, start } = await table('DAY_SHERIFF_SIGNUP');
+      const deadline = start + 1_000;
+      let decidedCount = 0;
+      let postDecideNowReads = 0;
+      let crossed = false;
+      const llm = createLlmAgent({
+        gameId: deps.gameId,
+        mode: 'slaughter-side',
+        decideFn: (config, input) =>
+          decide(
+            {
+              ...config,
+              async fetchImpl() {
+                if (input.ctx.self.seat === 3) return chatResponse({}, status);
+                const content = JSON.stringify({ action: 'signup', reason: '想上警' });
+                return chatResponse({ choices: [{ message: { role: 'assistant', content } }] });
+              },
             },
-          },
-          input,
+            input,
+          ),
+      });
+
+      const { record } = await runGame({
+        ...deps,
+        phaseTimers: { ...DEFAULT_PHASE_TIMERS, sheriffSignupMs: 1_000 },
+        now() {
+          // 第 1 次是末席 decideInWindow 结束时的截止检查；第 2 次即结算/提交时刻。
+          if (decidedCount === 8 && ++postDecideNowReads === 2 && !crossed) {
+            crossed = true;
+            vi.setSystemTime(deadline);
+          }
+          return Date.now();
+        },
+        async decide(input) {
+          const out = await llm(input);
+          if (input.phase === 'DAY_SHERIFF_SIGNUP') decidedCount += 1;
+          return out;
+        },
+      });
+
+      expect(crossed).toBe(true);
+      const added = record.events.slice(state.seq);
+      const seat2 = added.find(
+        (e) => e.type === 'SHERIFF_SIGNUP' && (e.payload as { seat: number }).seat === 2,
+      );
+      expect(seat2).toMatchObject({ ts: deadline, payload: { seat: 2, run: false } });
+      expect(
+        added.filter(
+          (e) => e.type === 'DEGRADED' && (e.payload as GameEventMap['DEGRADED']).seat === 2,
         ),
-    });
+      ).toMatchObject([{ payload: { seat: 2, phase: 'DAY_SHERIFF_SIGNUP', reason: 'timeout' } }]);
+      expect(
+        added.filter(
+          (e) => e.type === 'AI_THOUGHT' && (e.payload as GameEventMap['AI_THOUGHT']).seat === 2,
+        ),
+      ).toEqual([]);
+    },
+  );
 
-    const { record } = await runGame({
-      ...deps,
-      phaseTimers: { ...DEFAULT_PHASE_TIMERS, sheriffSignupMs: 1_000 },
-      now() {
-        // 第 1 次是末席 decideInWindow 结束时的截止检查；第 2 次即结算/提交时刻。
-        if (decidedCount === 8 && ++postDecideNowReads === 2 && !crossed) {
-          crossed = true;
-          vi.setSystemTime(deadline);
-        }
-        return Date.now();
-      },
-      async decide(input) {
-        const out = await llm(input);
-        if (input.phase === 'DAY_SHERIFF_SIGNUP') decidedCount += 1;
-        return out;
-      },
-    });
+  it.each([400, 408] as const)(
+    'NIGHT_WOLVES 同批一席立即返回 HTTP %i 时，其余两狼在阶段截止瞬间不可绕过超时',
+    async (status) => {
+      const { deps, state, start } = await table('NIGHT_WOLVES', 2);
+      const deadline = start + 1_000;
+      let decidedCount = 0;
+      let postDecideNowReads = 0;
+      let crossed = false;
+      const llm = createLlmAgent({
+        gameId: deps.gameId,
+        mode: 'slaughter-side',
+        decideFn: (config, input) =>
+          decide(
+            {
+              ...config,
+              async fetchImpl() {
+                if (input.ctx.self.seat === 4) return chatResponse({}, status);
+                const content = JSON.stringify({ action: 'kill', target: 5, reason: '狼票' });
+                return chatResponse({ choices: [{ message: { role: 'assistant', content } }] });
+              },
+            },
+            input,
+          ),
+      });
 
-    expect(crossed).toBe(true);
-    const added = record.events.slice(state.seq);
-    const seat2 = added.find(
-      (e) => e.type === 'SHERIFF_SIGNUP' && (e.payload as { seat: number }).seat === 2,
-    );
-    expect(seat2).toMatchObject({ ts: deadline, payload: { seat: 2, run: false } });
-    expect(
-      added.filter(
-        (e) => e.type === 'DEGRADED' && (e.payload as GameEventMap['DEGRADED']).seat === 2,
-      ),
-    ).toMatchObject([{ payload: { seat: 2, phase: 'DAY_SHERIFF_SIGNUP', reason: 'timeout' } }]);
-    expect(
-      added.filter(
-        (e) => e.type === 'AI_THOUGHT' && (e.payload as GameEventMap['AI_THOUGHT']).seat === 2,
-      ),
-    ).toEqual([]);
-  });
+      const { record } = await runGame({
+        ...deps,
+        maxSteps: 3,
+        phaseTimers: { ...DEFAULT_PHASE_TIMERS, wolfVoteMs: 1_000 },
+        now() {
+          if (decidedCount === 3 && ++postDecideNowReads === 2 && !crossed) {
+            crossed = true;
+            vi.setSystemTime(deadline);
+          }
+          return Date.now();
+        },
+        async decide(input) {
+          const out = await llm(input);
+          if (input.phase === 'NIGHT_WOLVES') decidedCount += 1;
+          return out;
+        },
+      });
+
+      expect(crossed).toBe(true);
+      const added = record.events.slice(state.seq);
+      expect(added.filter((e) => e.type === 'WOLF_VOTE_CAST')).toMatchObject([
+        { ts: deadline, payload: { seat: 4, target: 'abstain', confirmed: true } },
+        { ts: deadline, payload: { seat: 8, target: 'abstain', confirmed: true } },
+        { ts: deadline, payload: { seat: 1, target: 'abstain', confirmed: true } },
+      ]);
+      expect(added.filter((e) => e.type === 'AI_THOUGHT')).toEqual([]);
+    },
+  );
 
   it('NIGHT_WOLVES 同批一席早于截止返回 timedOut 但未拖到截止，其余席位提交跨线仍须超时', async () => {
     const { deps, state, start } = await table('NIGHT_WOLVES', 2);
