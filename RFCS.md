@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.363 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.21 · 最后更新 2026-12-23
+> 版本 v2.364 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.21 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -54,7 +54,7 @@
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Reviewed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
-| [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Implemented |
+| [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
 | [RFC-018](RFCs/RFC-018-wolf-night-chat-room.md) | 狼队夜间讨论改为限时聊天室 | F9, F10, F26 | Large | Reviewed |
 | [RFC-019](RFCs/RFC-019-free-wolf-vote.md) | 狼队自由投票与确认 | F9, F10 | Large | Reviewed |
@@ -2506,10 +2506,20 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 |---|---|---|
 | C-426 | 原命令表和 016、036 要求重复运行其他浏览器，与本轮只用 Google Chrome 验收的决定冲突 | [CR-031](changes/CHANGE-REQUEST-031.md) 已接受，按 PRD D67 保留 NFR-7、F41 的支持目标，更新 016 AC-1、2 和 036 AC-10。保留 C-205 的开局主路径和语音专项，其他浏览器不计实测 |
 
+### 8.195 RFC-016 · 第三轮独立评审（2026-12-23）
+
+待审 `3c73b491`，对照 `8fb8d4a` 与第二轮 `aa882d5`，八项验收通过，置 `Reviewed`。完整证据见[第三轮报告](reviews/REVIEW-RFC-016.md#round-3----2026-12-23)。
+
+| 编号 | 发现 | 依据与处理 |
+|---|---|---|
+| C-426 | 关闭。Chrome 改前、改后三份入口清单和实跑均为同序 88 项，首屏 3/3 | 按 D67 不推断其他浏览器通过。C-210、214 已处理，保留 C-213 的强制首页优先级测试建议与 C-215 的英文网络故障提示建议 |
+| C-427 | 非阻塞。016 §2.1 写不依赖自动重连，客户端实际用原生 EventSource，Chrome 断线后实收 Last-Event-ID，应用管理序号与补偿 | 按 016 AC-4、010 AC-5 和 API-2 核验协议与补偿。建议澄清 §2.1 的职责描述 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.364 | RFC-016 第三轮独立评审按 D67 核对 Chrome 全量、语音、重连与首屏，通过 8 项验收，置 `Reviewed`。 |
 | 2026-12-23 | v2.363 | CR-031 按 D67 调整 016、036 自动验收。016 由 `Reviewed` 转 `Spec changed`，按获批计划重新验证通过后置 `Implemented`。036 尚未开始。 |
 | 2026-12-23 | v2.362 | RFC-032 第十六轮独立复核关闭 C-422 和建议 C-408，十四项验收通过，置 `Reviewed`。 |
 | 2026-12-23 | v2.361 | RFC-032 处理 C-422 连续翻页时的短句滚动与首尾定位，交接版三端复跑后置 `Implemented` 待复核。 |

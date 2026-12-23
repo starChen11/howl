@@ -486,3 +486,115 @@ Round 1 的四条冲突在本轮的处理：
 |---|---|---|
 | 2026-11-20 | v1.0 | Round 1 评审：门禁 89 files / 770 tests、14/14 e2e、2/2 perf；四条阻塞（AC-1 Chromium 跳过、AC-5 warm-cache 测量、AC-8/A 方案的 `/api/session`、OPS-2 未登记 `test:perf`）与四条非阻塞（AC-7 扫描范围、文档漂移、默认 `/` / 无 seed 测试缺口、首页样式/英文错误）。探针从文件备份恢复，工作树 clean，无 commit。 |
 | 2026-11-20 | v1.1 | Round 2 复核（Status → `Reviewed`）：门禁 89 files / 771 tests、16/16 e2e、3/3 perf；冷启动中位 141ms。C-205 / C-206 / C-207 / C-208 / C-209 关闭，C-211 / C-212 的用户点名项关闭；C-210 部分关闭（文档残留 a–e）；新登记 C-213 / C-214 / C-215 为非阻塞。变异探针 M-R2-1 / M-R2-2 / M-R2-3 分别打红 AC-5、AC-8、AC-7；七个文件从备份恢复、MD5 一致、临时探针删除、工作树 clean、无 commit。 |
+
+## Round 3 -- 2026-12-23
+
+**结论为 Reviewed，阻塞项 0，风险 Low。** D67 限定的本机 Chrome 用例全部保留，两个入口与旧版的 Chrome 清单逐项相同。首屏、语音和实际开局至投票均通过。其他浏览器的支持目标未改，本轮未实测，不能据此推断通过。
+
+### 范围与输入
+
+全新上下文独立评审。原件为 `C:/Users/10713/AppData/Local/Temp/howl-016-chrome-8fb8d4a`，detached HEAD `3c73b4917007244b1db75adc2346a643bedce0e7`，进场 `git status --short --branch --untracked-files=all` 只有 `## HEAD (no branch)`。RFCS §2 为 Implemented，§3 与抬头同指已 Reviewed 的 012。032、036 直接依赖 016，036 AC-10 已按 D67 同步，状态仍为 Not started。C-426 依 PRD D67 和 CR-031 覆盖历史三引擎要求，NFR-7、F41 与 NFR-8、F42 的玩家目标不变。
+
+前轮待审 `aa882d5` 至本轮相隔 593 个文件，且前两轮未独立判定 AC-4，本轮按完整范围核验全部八项。单独对照 CR-031 的基线 `8fb8d4a63571b508399744ca5ee0574d13d3bf61`，14 个文件与 §8.9 清单一致。仅配置、检查和文档变化，`browsers.spec.ts` 只改说明。无生产逻辑、脚本服务、锁文件、测试期限或断言删减。当前版本没有额外的四条投票返工用例，未引用它们的结果。
+
+三个独占 detached 工作树位于 `C:/Users/10713/AppData/Local/Temp/`。原配置清单用 `howlr3-3c73b-1e6-base`，完整验证用 `howlr3-3c73b-1e6-full`，唯一探针副本用 `howlr3-3c73b-1e6-test`。原件、full、test 的 HEAD 相同，前后均无暂存、未暂存或未跟踪输入。按 `git ls-files -z` 顺序拼接路径、NUL 与文件 SHA-256 后按 LF 连接，767 个文件摘要均为 `2f026e1e3ce0c0679dce7121521b35720e27d3a6e9fad1a4b4b657f5006ba97e`。三处 `git ls-files -s -z` 摘要均为 `4d296cf6de8ad3ecb1d8de9843bb03edbf7cb1b8069b6382a4bf3c7cdc9c6508`。base 为旧版 766 个文件，锁文件同版。
+
+Windows、Node v22.24.0、pnpm 10.33.0、Playwright 1.65.1、Google Chrome 159.0.8154.113，Python 3.12.16 与本机 FFmpeg。Git 起初拒绝目录归属，改用进程内精确路径。沙箱拒绝工作树登记与 pnpm 链接，使用获准的临时工作树后，三处 `pnpm install --frozen-lockfile` 均退出 0，复用 281 包。每份独立依赖目录、缓存和产物，脚本 AI 和内存对局，服务串行。full 端口 4180、4179，test 另用 4287、4288，附加 HTTP 观测用随机回环端口。
+
+### 实跑证据
+
+以下为本轮命令与输出摘录，正常项均 exit 0。两组工具定向检查后按流程实际执行全部门禁。
+
+```text
+pnpm exec vitest run --project unit tests/helpers/source-scan.test.ts tests/engine/rng.test.ts
+  Test Files  2 passed (2)
+       Tests  22 passed (22)
+pnpm exec vitest run --project meta tests/meta/workflow.test.ts tests/meta/selfplay-entry.test.ts tests/meta/tsconfig.test.ts
+  Test Files  3 passed (3)
+       Tests  42 passed (42)
+node scripts/verify-skills.mjs
+  OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过
+node scripts/trace-check.mjs .
+  74 requirements, 71 features, 94 rules, 37 RFCs
+  0 failure(s), 16 warning(s)
+git diff --check 8fb8d4a HEAD
+git diff --check
+pnpm typecheck
+pnpm lint
+pnpm format:check
+  All matched files use Prettier code style!
+pnpm test
+  Test Files  174 passed (174)
+       Tests  1751 passed (1751)
+    Duration  134.88s
+  Test Files  9 passed (9)
+       Tests  69 passed (69)
+    Duration  165.47s
+pnpm build
+  dist/client/assets/ReplayPage-Sylh4Mqz.js   55.77 kB
+  dist/client/assets/index-CGcMMPNB.js       231.97 kB
+  dist/client/assets/App-B2q3Oat5.js         232.88 kB
+  ✓ built in 508ms
+  ✓ built in 244ms
+pnpm test:perf
+  3 passed (8.2s)
+pnpm test:e2e
+  Running 88 tests using 1 worker
+  88 passed (4.4m)
+```
+
+工程检查含再次执行 unit 与覆盖率，读取 `coverage/coverage-summary.json` 得引擎 1129/1165 行（96.90%）、890/996 分支（89.35%）。追踪与旧版同为 16 项警告，14 项跨 RFC 功能、F45 未分配、035 待评审，无新增。Node 的实验性代理和颜色选项提示没有导致子命令失败。
+
+### 逐项验收
+
+| AC | 结果与本轮会在退化时失败的检查 |
+|---|---|
+| 1 | PASS。Chrome `tests/e2e/browsers.spec.ts:58–106` 实跑 22.5 秒，首页主动选离线演示，保留原生朗读，检查「过」及「我来说一句。」、点选后确认、放逐公告及本席投票记录。第 49 项解码失败回退朗读时撤下开启声音提示。第 52、53 项查普通票及警长票交接和断线核票。第 80 至 88 项覆盖双视口语音输入、编辑与错误回退、音频以及语音队列。音频核对 `playing → ended` 的序号、座位和正文，末句结束才报完成与放行（`voice-tts.spec.ts:181–217`）。 |
+| 2 | PASS。`tests/meta/workflow.test.ts:47–91` 检查 e2e 和 perf 单项目、chrome 通道，e2e 项目名、主路径、三份语音文件、三组清单全等、未知项目失败、空目录明确 skipped。完整清单和六次错误选择详见下文。 |
+| 3 | PASS。`browsers.spec.ts:108–121` 在页面启动前删除 EventSource，验证可见 alert、中文「这个浏览器暂时不能玩」「实时消息」及非空 body，319ms。 |
+| 4 | PASS（协议与续传，见下方 C-427）。`tests/server/stream.test.ts:136–171,312–413,456–480` 核对 id 与公开事件序号、末条后重连为空、超窗要求快照、中途重放含增量并以 done 结束、顺序正确。`tests/client/use-stream.test.ts:44,130` 锁定重放不重复渲染。另从真实 HTTP 接收端核对 Chrome 的请求头。 |
+| 5 | PASS。`tests/perf/first-paint.spec.ts:45–91` 用五个独立 context 访问默认首页，验证按钮可见且启用、每次下载大于 50000 字节、中位数 ≤ 2000ms。另在专用副本按 D-6 计时并检查实际试点击命中，452、185、176、187、126ms，中位 185ms。五次入口 JS 各传 232279 字节。 |
+| 6 | PASS。`first-paint.spec.ts:15–33` 排除入口中的复盘时间线、流式接口和角色资源标识，另查 ReplayPage 独立 chunk 确含复盘标识。五次补测首页只取 index 入口 JS，代码分割见 `main.tsx` 与 `components/ReplayShell.tsx:7`。 |
+| 7 | PASS。`first-paint.spec.ts:35–43` 逐 JS 验证模型标识，`tests/meta/build.test.ts:45–108` 对重建后的客户端目录扫描模型地址、密钥变量名、语音服务、服务端模块和声线包标记，违规清单必须为空。 |
+| 8 | PASS。`browsers.spec.ts:58–74`、`game.spec.ts:132–152` 及性能用例覆盖固定种子首页与默认首页，按钮可用前 API 与角色资源请求都为空。点开始才读取模式，选择并确认后才建局。 |
+
+在 base 运行 `pnpm test:e2e --project=chromium --list`，在 full 运行同命令和 `pnpm test:e2e --list`、`pnpm test:e2e:all --list`。四次 exit 0，均为 `Total: 88 tests in 9 files`。去掉行列号，按项目、文件与完整标题逐项同序，88 个唯一项。实跑再去掉目录前缀、耗时和第 57 项由 `game.spec.ts:62` 单列的标签 `@对比度`，同序 88 项无跳过。browsers 53、game 21、postmortem 1、replay 2、result-batches 1、status 1、voice-input 1、voice-tts 2、voice 6。两个入口各加 `--project=<名称> --list`，分别指定 firefox、webkit、missing-engine，六次 exit 1，均明确返回 `Project(s) … not found. Available projects: "chromium"`。只列旧版清单，未运行其他浏览器。
+
+### 反向探针与恢复
+
+Round 2 无遗留阻塞项。本轮先在 full 完成整套检查，再在 test 逐项备份原字节、单处改写并读回核对。以下 SHA-256 取前 12 位。每项命中预期断言，均在 finally 按字节还原并校验。未在 full 或原件注入。
+
+- 配置组定向用 `pnpm exec vitest run --project meta tests/meta/workflow.test.ts -t Playwright --reporter=verbose`，组前、组后均 exit 0，`4 passed | 22 skipped (26)`。过滤外的 22 项已在完整门禁中执行。五次逐项恢复到 `820352CF0D55`。
+- 首页组定向用 `pnpm test:perf`，组前、组后均 exit 0，`3 passed`（9.6s、6.2s）。两次逐项恢复 `src/client/main.tsx` 到 `99640AC8E983`。
+
+| 单处改动 | 注入后摘要 | 实际 exit 1 |
+|---|---|---|
+| 用基线的旧配置 | E8BF8F15F6A1 | 2 failed，项目 3 个，多出 106 个非 Chrome 项 |
+| 加一个 extra 项目 | A31C61543F74 | 2 failed，项目 2 个，多出 88 项 |
+| testIgnore 排除 browsers.spec.ts | FAFD37533927 | 1 failed，workflow.test.ts:71 缺开局至投票标题 |
+| testIgnore 排除 voice-tts.spec.ts | 4C1569D68BFA | 1 failed，:73 缺音频文件 |
+| 通道改为 chromium | 35FBE5382BCC | 1 failed，:51 收到 chromium，预期 chrome |
+| 默认首页等待 2100ms | 8D12C4333580 | 1 failed，五次 2448 / 2490 / 2491 / 2498 / 2558ms，中位 2491 超出 2000 |
+| 默认首页提前读取 session | F520FC182527 | 1 failed，禁止请求列表出现 `http://127.0.0.1:4288/api/session` |
+
+### 补测、上轮遗留与建议
+
+- **C-210、C-214 已处理。** 测试策略 556–565 的现行文件可定位，README 更新入口，RFC §8.2 D-6 与 §4 统一为导航起算的墙钟口径。§8.3–8.8 仍记历史数字，按 §8.9 和本次实测判断。
+- **C-212、C-213、C-215 仍有非阻塞建议。** 默认首页已有 `game.spec.ts:133` 回归。附加用例实测 `/?home=1&game=deadbeef&seed=13` 仍停首页、零 API 请求。确认离线模式时中断 session，alert 显示 `Failed to fetch`。恢复网络并让 play 返回 503，显示「开局失败：503」，可再点确认。建议在 `Home.tsx:28,60–63` 映射普通网络故障为中文，并把强制首页优先级与两条错误路径纳入持续测试。保留第二轮非阻塞级别。
+- **C-427 新增非阻塞文档建议。** RFC §2.1 说不依赖自动重连。前轮 `aa882d5` 与本次 `api.ts:313–322` 都用原生 EventSource，应用在 `src/shared/stream.ts` 写出 id，`src/server/routes/stream.ts:87–135` 解析头并合并补偿，客户端按 id 去重。Chrome 会在重连时发送请求头。建议 §2.1 明确浏览器传输与应用续传的职责，保持 §5 AC-4 对协议的验证。
+- 上述附加诊断用 `pnpm test:e2e --project=chromium round3-assessment.spec.ts`。首次 2 passed / 1 failed，首屏和错误路径通过，第三项在 Playwright 拦截层读到 `[null,null]`。加计数仍读到 6 次空值，浏览器单实例已收到 5 次 id 42。改用本轮构建产物、原有客户端和本地 HTTP 服务实收请求，第一条返回一帧 id 42 后结束，第二条返回 204。无拦截时服务实收 `[null,"42"]`。加入 `route.continue()` 同时记录两处，拦截器为 `[null,null]`，同一连接的接收端仍为 `[null,"42"]`。两次 Node + Chrome 检查均 exit 0，均只创建一次 EventSource。由此定位到观测位置差异，首次诊断不能当作缺头证据。临时测试按创建摘要核对后移除。
+- 建议把两种已移除的项目名补入 `workflow.test.ts:79` 的负例表。当前用通用未知项目检查非零退出，实际两个旧名称在两个入口也都已独立验证失败。
+
+### 五维结论
+
+| 维度 | 判断与依据 |
+|---|---|
+| RFC 符合度 | PASS。8 项有本轮证据。按 D67、C-426 判定 Chrome 验收，C-427 建议澄清旧技术说明。 |
+| 工程规则 | PASS。OPS-2、OPS-4、TEST-1/2/5/6 的入口、产物、覆盖率及实跑均已核对，无新增依赖。 |
+| 安全 | PASS。无新增输入或权限路径。保留 SEC-1/2/8 产物检查与本人查验、对局真相入口限制的用例。无视野、日志或 AI-5 推理来源变化。 |
+| 性能 | PASS。冷启动预算和代码分割满足要求。4.4 分钟为本机单次浏览器总耗时，不据此推算固定提速。 |
+| 可维护性 | NEEDS WORK（非阻塞）。补强旧项目名和首页故障回归，澄清重连职责。 |
+
+按 PRD 的 game + web app 核验。其他浏览器、实体手机、macOS、系统读屏、付费模型和真实云语音未实测。语音输入和云端合成使用替身，音频播放与 Chrome 主路径实际执行。账号认证、商店、手柄、帧预算、存档迁移和 SEO 不适用。本次没有新引擎决策、§6 未裁决分支或无界面对局要求，未另跑批量 selfplay。
+
+按 SUBAGENT-REVIEW §3 的双副本条件，完整检查先通过，所有反例只在 test 进行，逐项恢复、组后定向复跑且三处输入复核一致，免做第二次全量。附加诊断的拦截层差异已在同一连接定位，不影响正式检查。核对忽略项时，另查本轮测试服务生成的日志来源、创建时段及带空格的依赖夹具，未读取私人日志。三处副本均经正常 `git worktree remove` 解除登记。Windows 各剩 354 个空目录或父目录、675 个依赖树内部联接，无文件。再次核对后整体送入回收站，三处原始位置、原路径消失和 Git 登记解除均已确认。原件仅追加本记录并维护 RFCS，无提交、推送或分支操作。
