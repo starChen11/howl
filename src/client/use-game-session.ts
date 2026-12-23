@@ -134,7 +134,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
         reportError('尚未核实是否收票，请稍后重新核对。', reads.ballot.key);
       } else if (wolves.turn?.stage === 'checking' || wolves.turn?.stage === 'sending') {
         // 狼队仍在计时。偶发的读取失败不能让复盘请求占住下一次核对。
-        reportError('尚未核实狼队进度，请重新核对。');
+        reportError('尚未核实狼队进度，请重新核对。', wolves.turn.key);
       } else reportError(cause instanceof Error ? cause.message : '读取对局失败');
     }
   }, [api, gameId, loadReplay, reads, release, reportError, wolves]);
@@ -320,6 +320,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
   function errorMessage() {
     // 只有“尚未确认”随本轮票据变化。明确的拒绝、冲突等错误仍按原时长显示。
     if (!error?.checking) return error?.message ?? null;
+    if (wolfTurn?.key === error.checking) return wolfTurn.stage === 'ready' ? null : error.message;
     if (
       ballot?.key !== error.checking ||
       ballot.stage === 'received' ||

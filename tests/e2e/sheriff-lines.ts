@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import type { GameEvent } from '../../src/shared/events';
 import { encodeSseFrame } from '../../src/shared/stream';
 import { dismissResultModal } from './helpers';
-import { readableLine, reachable } from './readable-history';
+import { openJournal, readableLine, reachable } from './readable-history';
 
 const text = '我先过。';
 
@@ -104,6 +104,7 @@ export async function findSheriffVote({ page }: { page: Page }) {
     else await page.goto('/?game=' + gameId);
     await expect(page.locator('.app')).toBeVisible();
     await dismissResultModal(page);
+    await openJournal(page);
     await expect(rows).toHaveCount(3);
     await expect(rows.locator('.feed__text')).toHaveText([text, text, text]);
     expect(

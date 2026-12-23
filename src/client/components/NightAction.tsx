@@ -209,7 +209,11 @@ export function NightAction({
     ];
 
     return (
-      <section className="night" aria-label={`${ROLE_LABELS.witch}用药`}>
+      <section className="night night--witch" aria-label={`${ROLE_LABELS.witch}用药`}>
+        <p className="night__supplies">
+          解药 {potions.heal === 'available' ? 1 : 0} 瓶 · 毒药{' '}
+          {potions.poison === 'available' ? 1 : 0} 瓶
+        </p>
         <p className="night__hint">
           今晚的刀口是 {killTarget === null ? '没人' : `${killTarget} 号`}。
         </p>
@@ -346,7 +350,7 @@ export function NightAction({
   const verb = pending === 'kill' ? TERMS.knife.label : TERMS.check.label;
   return (
     <section
-      className="night"
+      className={pending === 'check' ? 'night night--check' : 'night'}
       aria-label={pending === 'kill' ? `${ROLE_LABELS.wolf}刀人` : `${ROLE_LABELS.seer}查验`}
     >
       {pending === 'kill' ? (
@@ -354,7 +358,10 @@ export function NightAction({
           狼队今晚只有一刀：<strong>你选谁，今晚就刀谁</strong>。
         </p>
       ) : (
-        <p className="night__hint">选择今晚要{verb}的人。</p>
+        <>
+          <h2>今晚查验谁？</h2>
+          <p className="night__hint">每晚一次，结果仅你可见</p>
+        </>
       )}
       <TargetPicker
         targets={targets}

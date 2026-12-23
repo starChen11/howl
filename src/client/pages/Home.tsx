@@ -1,258 +1,296 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
-import type { AiMode, AiModesResponse } from '@shared/api';
+import type { AiMode, AiModesResponse, CreateGameResponse, SessionResponse } from '@shared/api';
 import type { WinMode } from '@shared/domain';
-import { TERMS } from '@shared/terms';
+import { ROLE_LABELS, TERMS } from '@shared/terms';
 
-/**
- * 首页（RFC-016 §2.2 / AC-8；RFC-032 萌系视觉与规则切换）。
- *
- * 首屏只渲染这一页，**不发起任何对局或 AI 请求**——点「开始一局」后才读取模式。
- */
+const ERRORS = {
+  modes: '读取对手模式失败，请检查网络后重试。',
+  session: '建立会话失败，还没有建局，请重试。',
+  create: '未能确认是否已建局。再次确认可能新建一局。',
+  play: '启动对局失败。已保留这局，重试会回到原局。',
+};
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { credentials: 'same-origin', ...init });
+  if (!response.ok) throw new Error('请求失败');
+  return (await response.json()) as T;
+}
+
+function Invitation() {
+  return (
+    <header className="home__hero">
+      <h1 className="home__title">
+        <img
+          src="/observatory/howl.svg"
+          alt=""
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+        Howl
+        <svg viewBox="0 0 30 44" aria-hidden="true" fill="currentColor">
+          <path d="M15 0Q16 13 30 15Q16 17 15 30Q14 17 0 15Q14 13 15 0M12 25Q2 39 -11 42Q3 42 12 25" />
+        </svg>
+      </h1>
+      <p className="home__subtitle">{`九人${ROLE_LABELS.wolf}杀`}</p>
+      <p className="home__question">天黑前，你会相信谁？</p>
+      <svg className="home__flourish" viewBox="0 0 220 22" aria-hidden="true">
+        <path d="M1 18Q43 -4 110 11Q177 26 219 4Q176 24 110 10Q44 -6 1 18" fill="currentColor" />
+        <path
+          d="M110 0Q111 10 120 11Q111 12 110 22Q109 12 100 11Q109 10 110 0"
+          fill="currentColor"
+        />
+      </svg>
+    </header>
+  );
+}
+
+function GiltFrame() {
+  return (
+    <svg viewBox="0 0 400 84" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="ruby" x2="0" y2="1">
+          <stop stopColor="#b42753" />
+          <stop offset="1" stopColor="#871442" />
+        </linearGradient>
+        <linearGradient id="gilt" x2="0" y2="1">
+          <stop stopColor="#fff1b8" />
+          <stop offset=".5" stopColor="#df9357" />
+          <stop offset="1" stopColor="#ffe8a7" />
+        </linearGradient>
+        <path
+          id="rim"
+          d="M2 42C17 32 13 20 29 14Q33 3 46 3H354Q367 3 371 14C387 20 383 32 398 42C383 52 387 64 371 70Q367 81 354 81H46Q33 81 29 70C13 64 17 52 2 42Z"
+        />
+      </defs>
+      <use href="#rim" fill="url(#ruby)" stroke="url(#gilt)" strokeWidth="2.5" />
+      <use
+        href="#rim"
+        fill="none"
+        stroke="#ffe9af"
+        strokeWidth="1"
+        transform="translate(6 4.2) scale(.97 .9)"
+      />
+      <path
+        fill="#fff5d7"
+        d="M85 26Q86 41 100 42Q86 43 85 58Q84 43 70 42Q84 41 85 26M318 29L332 42L318 55Z"
+      />
+    </svg>
+  );
+}
+
+/** 点击「开始一局」后才读取模式。后续确认依次取得会话、建局、启动。 */
 export function Home({ seed }: { seed: number | null }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [modes, setModes] = useState<AiModesResponse | null>(null);
-  const [loadingModes, setLoadingModes] = useState(false);
   const [selected, setSelected] = useState<AiMode | null>(null);
   const [winMode, setWinMode] = useState<WinMode>('slaughter-side');
+  const [gameId, setGameId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<keyof typeof ERRORS | null>(null);
+  const pending = useRef(false);
+  const start = useRef<HTMLButtonElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  const options = useRef<HTMLFieldSetElement>(null);
+  const returning = useRef(false);
 
-  const openModes = async (): Promise<void> => {
-    setLoadingModes(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/ai-modes', { credentials: 'same-origin' });
-      if (!response.ok) throw new Error(`读取模式失败：${response.status}`);
-      setModes((await response.json()) as AiModesResponse);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '读取模式失败');
-    } finally {
-      setLoadingModes(false);
+  useLayoutEffect(() => {
+    if (error || returning.current) {
+      (modes ? confirm : start).current?.focus();
+      returning.current = false;
+    } else if (modes) {
+      options.current?.querySelector<HTMLInputElement>('input:enabled')?.focus();
     }
-  };
+  }, [modes, error]);
 
-  const start = async (): Promise<void> => {
-    if (selected === null) return;
+  const begin = async (event: MouseEvent<HTMLButtonElement>) => {
+    if (pending.current || event.detail > 1 || (modes && !selected)) return;
+    pending.current = true;
     setBusy(true);
     setError(null);
+    let step: keyof typeof ERRORS = 'modes';
     try {
-      await fetch('/api/session', { credentials: 'same-origin' });
-
-      const created = await fetch('/api/games', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          mode: winMode,
-          aiMode: selected,
-          ...(seed === null ? {} : { seed }),
-        }),
-      });
-      if (!created.ok) throw new Error(`开局失败：${created.status}`);
-
-      const game = (await created.json()) as { gameId?: string };
-      if (game.gameId === undefined) throw new Error('开局失败：没有对局 id');
-
-      const played = await fetch(`/api/games/${game.gameId}/play`, {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
-      if (!played.ok) throw new Error(`开局失败：${played.status}`);
-      window.location.search = `?game=${game.gameId}`;
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '开局失败');
-      setBusy(false);
+      if (!modes) {
+        const info = await request<AiModesResponse>('/api/ai-modes');
+        if (
+          typeof info.model !== 'string' ||
+          typeof info.modelAvailable !== 'boolean' ||
+          (info.unavailableReason !== undefined && typeof info.unavailableReason !== 'string')
+        )
+          throw new Error('对手详情缺失');
+        setModes(info);
+      } else {
+        // 已拿到局号时只重试原局的幂等启动，不重发建局请求。
+        let id = gameId;
+        if (!id) {
+          step = 'session';
+          const session = await request<SessionResponse>('/api/session');
+          if (typeof session.sessionId !== 'string' || !session.sessionId.trim())
+            throw new Error('缺少会话');
+          step = 'create';
+          const game = await request<CreateGameResponse>('/api/games', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              mode: winMode,
+              aiMode: selected,
+              ...(seed === null ? {} : { seed }),
+            }),
+          });
+          if (typeof game.gameId !== 'string' || !game.gameId.trim()) throw new Error('缺少局号');
+          id = game.gameId;
+          setGameId(id);
+        }
+        step = 'play';
+        const key = encodeURIComponent(id);
+        const play = await request<{ started: boolean }>('/api/games/' + key + '/play', {
+          method: 'POST',
+        });
+        // 202 已启动，200 已在运行，均可进入原局。
+        if (typeof play.started !== 'boolean') throw new Error('启动结果缺失');
+        window.location.search = '?game=' + key;
+        return;
+      }
+    } catch {
+      setError(step);
     }
+    pending.current = false;
+    setBusy(false);
   };
 
+  const locked = busy || gameId !== null;
+  const notice = error && (
+    <p role="alert" className="home__error">
+      {ERRORS[error]}
+    </p>
+  );
+  const action = busy
+    ? '正在发牌…'
+    : gameId
+      ? '重试启动本局'
+      : !selected
+        ? '请先选择一种模式'
+        : `确认用「${selected === 'model' ? '真实大模型对战' : '离线演示'}」开局`;
+
   return (
-    <main className="home">
-      <div className="home__hero">
-        <svg
-          className="home__emblem"
-          viewBox="0 0 80 80"
-          fill="none"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <circle cx="40" cy="40" r="36" fill="currentColor" opacity="0.12" />
-          <path
-            d="M46 15a24 24 0 1 0 18 39 19 19 0 1 1-18-39Z"
-            fill="currentColor"
-            opacity="0.24"
-          />
-          <path
-            d="M23 36 27 19l11 11h4l11-11 4 17c4 4 6 9 6 14 0 11-10 18-23 18S17 61 17 50c0-5 2-10 6-14Z"
-            fill="currentColor"
-            opacity="0.16"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          <circle cx="32" cy="48" r="2.6" fill="currentColor" />
-          <circle cx="48" cy="48" r="2.6" fill="currentColor" />
-          <path
-            d="M37 54c1.5 1.8 4.5 1.8 6 0"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-          />
-          <path
-            d="M61 18l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6Z"
-            fill="currentColor"
-          />
-        </svg>
-        <span className="home__subtitle">9 人萌系推理剧场</span>
-        <h1 className="home__title">Howl</h1>
-      </div>
-      <p className="home__lead">在浏览器里和 AI 玩一局推理游戏。九个人，一整局，从发牌到天亮。</p>
-      <ul className="home__points">
-        <li className="home__point">
-          <svg className="home__point-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M4 6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4V6Z"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <strong>有声推理交锋</strong>
-          <span className="home__point-desc">每个 AI 都会独立发言、投票，并给自己找理由</span>
-        </li>
-        <li className="home__point">
-          <svg className="home__point-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6Z"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-            <circle cx="12" cy="12" r="2.8" fill="currentColor" />
-          </svg>
-          <strong>出局可开真相</strong>
-          <span className="home__point-desc">出局后继续观战，也能随时掀开底牌看全场动向</span>
-        </li>
-        <li className="home__point">
-          <svg className="home__point-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M12 3l2.6 5.4 6 .8-4.3 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.3-4.2 6-.8L12 3Z"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <strong>完整内心复盘</strong>
-          <span className="home__point-desc">打完看全席身份、当时在想什么，还能赛后拷问</span>
-        </li>
-      </ul>
-      {modes === null ? (
-        <button
-          type="button"
-          className="button button--primary home__start"
-          onClick={() => void openModes()}
-          disabled={busy || loadingModes}
-        >
-          {loadingModes ? '正在读取模式…' : '开始一局'}
-        </button>
+    <main
+      className={modes ? 'home home--setup' : 'home'}
+      onKeyDownCapture={(event) => {
+        if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+      }}
+    >
+      {!modes ? (
+        <>
+          <Invitation />
+          <div className="home__entry">
+            {notice}
+            <button
+              type="button"
+              className={busy || error ? 'home__start home__start--reading' : 'home__start'}
+              ref={start}
+              disabled={busy}
+              onClick={begin}
+            >
+              <GiltFrame />
+              <span>{busy ? '正在读取模式…' : error ? '重新读取模式' : '开始一局'}</span>
+            </button>
+            <p>与 8 位 AI 同桌 · 下一步选择对手与胜利规则</p>
+          </div>
+        </>
       ) : (
         <section className="mode-picker" aria-label="选择本局 AI 模式">
-          <h2>先确认这局的对手与规则</h2>
-          <fieldset className="mode-picker__options">
+          <h2>选择对手与胜利规则</h2>
+          <fieldset className="mode-picker__options" ref={options}>
             <legend className="sr-only">AI 模式</legend>
             <label
-              className={`mode-card${selected === 'model' ? ' mode-card--selected' : ''}${
-                modes.modelAvailable ? '' : ' mode-card--disabled'
-              }`}
+              className={modes.modelAvailable ? 'mode-card' : 'mode-card mode-card--disabled'}
+              data-selected={selected === 'model'}
             >
               <input
                 type="radio"
                 name="ai-mode"
                 value="model"
+                aria-labelledby="home-model-title"
+                aria-describedby="home-model-name home-model-availability"
                 checked={selected === 'model'}
-                disabled={!modes.modelAvailable}
+                disabled={locked || !modes.modelAvailable}
                 onChange={() => setSelected('model')}
               />
-              <strong>真实大模型对战</strong>
-              <span className="mode-card__detail">{modes.model}</span>
-              <span className="mode-card__status">
-                {modes.modelAvailable ? '可用 · 会调用真实模型' : modes.unavailableReason}
+              <strong id="home-model-title">真实大模型对战</strong>
+              <span id="home-model-name" className="mode-card__detail">
+                {modes.model}
+              </span>
+              <span id="home-model-availability">
+                {modes.modelAvailable
+                  ? '可用 · 会调用真实模型'
+                  : modes.unavailableReason?.trim() || '真实模型暂不可用'}
               </span>
             </label>
-            <label className={`mode-card${selected === 'scripted' ? ' mode-card--selected' : ''}`}>
+            <label className="mode-card" data-selected={selected === 'scripted'}>
               <input
                 type="radio"
                 name="ai-mode"
                 value="scripted"
+                aria-labelledby="home-scripted-title"
+                aria-describedby="home-scripted-type home-scripted-description"
                 checked={selected === 'scripted'}
+                disabled={locked}
                 onChange={() => setSelected('scripted')}
               />
-              <strong>离线演示</strong>
-              <span className="mode-card__detail">固定脚本</span>
-              <span className="mode-card__status">不调用模型，不代表真实 AI 水平</span>
+              <strong id="home-scripted-title">离线演示</strong>
+              <span id="home-scripted-type" className="mode-card__detail">
+                固定脚本
+              </span>
+              <span id="home-scripted-description">不调用模型，不代表真实 AI 水平</span>
             </label>
           </fieldset>
           <fieldset className="mode-picker__rules">
             <legend>胜利规则</legend>
             <div className="mode-picker__pills">
-              <label
-                className={`mode-pill${winMode === 'slaughter-side' ? ' mode-pill--selected' : ''}`}
-              >
-                <input
-                  type="radio"
-                  name="win-mode"
-                  value="slaughter-side"
-                  checked={winMode === 'slaughter-side'}
-                  onChange={() => setWinMode('slaughter-side')}
-                />
-                <span className="mode-pill__title">{TERMS.slaughterSide.label}（默认）</span>
-                <span className="mode-pill__desc">{TERMS.slaughterSide.definition}</span>
-              </label>
-              <label
-                className={`mode-pill${winMode === 'slaughter-all' ? ' mode-pill--selected' : ''}`}
-              >
-                <input
-                  type="radio"
-                  name="win-mode"
-                  value="slaughter-all"
-                  checked={winMode === 'slaughter-all'}
-                  onChange={() => setWinMode('slaughter-all')}
-                />
-                <span className="mode-pill__title">{TERMS.slaughterAll.label}</span>
-                <span className="mode-pill__desc">{TERMS.slaughterAll.definition}</span>
-              </label>
+              {(['slaughter-side', 'slaughter-all'] as const).map((mode) => {
+                const side = mode === 'slaughter-side';
+                const rule = side ? TERMS.slaughterSide : TERMS.slaughterAll;
+                return (
+                  <label key={mode} className="mode-pill" data-selected={winMode === mode}>
+                    <input
+                      type="radio"
+                      name="win-mode"
+                      value={mode}
+                      checked={winMode === mode}
+                      disabled={locked}
+                      onChange={() => setWinMode(mode)}
+                    />
+                    <strong>
+                      {rule.label}
+                      {side ? '（默认）' : ''}
+                    </strong>
+                    <span>{rule.definition}</span>
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
+          {notice}
           <div className="mode-picker__actions">
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => void start()}
-              disabled={busy || selected === null}
-            >
-              {busy
-                ? '正在发牌…'
-                : selected === null
-                  ? '请先选择一种模式'
-                  : `确认用「${selected === 'model' ? '真实大模型对战' : '离线演示'}」开局`}
+            <button type="button" ref={confirm} disabled={busy || !selected} onClick={begin}>
+              {action}
             </button>
-            <button
-              type="button"
-              className="button"
-              onClick={() => {
-                setModes(null);
-                setSelected(null);
-                setError(null);
-              }}
-              disabled={busy}
-            >
-              返回
-            </button>
+            {!gameId && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  returning.current = true;
+                  setModes(null);
+                  setSelected(null);
+                  setError(null);
+                }}
+              >
+                返回
+              </button>
+            )}
           </div>
         </section>
-      )}
-      {error === null ? null : (
-        <p className="home__error" role="alert">
-          {error}
-        </p>
       )}
     </main>
   );

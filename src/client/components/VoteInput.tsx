@@ -59,8 +59,9 @@ export function VoteInput({
 
   return (
     <section className="vote" data-ballot-actions aria-label={title}>
-      <h2>{title}</h2>
+      <h2>{title === '投票' ? '你要投给谁？' : title}</h2>
       {hint === undefined ? null : <p className="vote__hint">{hint}</p>}
+      <p className="vote__rule">{allowAbstain ? '确认后不可更改' : '平票重投 · 不能弃权'}</p>
       <TargetPicker
         targets={targets}
         {...(characters === undefined ? {} : { characters })}

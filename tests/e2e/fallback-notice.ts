@@ -122,6 +122,18 @@ async function openTable(page: Page, count: 2 | 3) {
   return { warning, actions, speech, vote, retries: () => retries };
 }
 
+async function readLastAndReturn(page: Page) {
+  const open = page.getByRole('button', { name: /展开记录/ });
+  await tabTo(page, open, 'Shift+Tab');
+  await page.keyboard.press('Enter');
+  await tabTo(page, page.locator('.feed__list'));
+  await page.keyboard.press('End');
+  await expect.poll(() => readableLine(page, 'last')).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(open).toHaveAttribute('aria-expanded', 'false');
+  await paint(page);
+}
+
 async function readAction(page: Page, vote: boolean) {
   const submit = page.getByRole('button', {
     name: vote ? '确认投给 3 号' : '发言',
@@ -157,7 +169,7 @@ async function readAction(page: Page, vote: boolean) {
   await reachable(page.getByRole('timer'));
   await reachable(page.locator('.status__id-btn'));
   await reachable(page.locator('.app__menu-btn'));
-  await expect.poll(() => readableLine(page, 'last')).toBe(true);
+  await reachable(page.getByRole('button', { name: /展开记录/ }));
   expect(
     await page.evaluate(() => [
       scrollX,
@@ -177,8 +189,7 @@ export async function playWithFallback({ page }: { page: Page }) {
   await page.setViewportSize({ width: 360, height: 320 });
   const control = await openTable(page, 2);
   await page.locator('#speech').fill(draft);
-  await tabTo(page, page.locator('.feed__list'), 'Shift+Tab');
-  await page.keyboard.press('End');
+  await readLastAndReturn(page);
   await tabTo(page, page.getByRole('button', { name: '发言', exact: true }));
   await readAction(page, false);
   await expect(control.warning).toHaveCount(0);
@@ -192,7 +203,6 @@ export async function playWithFallback({ page }: { page: Page }) {
     });
     if (ballot) await first.click();
     else await first.fill(draft);
-    const list = page.locator('.feed__list');
     for (const [width, height] of [
       [360, 320],
       [360, 361],
@@ -202,8 +212,7 @@ export async function playWithFallback({ page }: { page: Page }) {
     ] as const) {
       await page.setViewportSize({ width, height });
       await first.focus();
-      await tabTo(page, list, 'Shift+Tab');
-      await page.keyboard.press('End');
+      await readLastAndReturn(page);
       await tabTo(page, first);
       await paint(page);
       await checkKeyboardFocus(first);
@@ -267,7 +276,10 @@ export async function waitWithFallback({ page }: { page: Page }) {
   await reachable(page.locator('.app__menu-btn'));
   await checkKeyboardFocus(retry);
   await reachable(retry);
-  expect(await readableLine(page, 'any')).toBe(true);
+  await readLastAndReturn(page);
+  await checkKeyboardFocus(retry);
+  await reachable(warning);
+  await reachable(retry);
   expect(
     await page.evaluate(() => [scrollY, document.documentElement.scrollHeight <= innerHeight]),
   ).toEqual([0, true]);

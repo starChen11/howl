@@ -1,78 +1,133 @@
-import { useEffect, useRef } from 'react';
-
+import type { EventEnvelope } from '@shared/events';
+import { TERMS } from '@shared/terms';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import { seatStatus, type PresentedSeat } from '../board-presentation';
+import { useSeatFollow } from '../use-seat-follow';
 import { CharacterAvatar } from './CharacterAvatar';
 
-/**
- * 主屏常驻 9 人萌系席位阵（RFC-033 §2.2 / AC-4 / 演进 RFC-012 AC-9）。
- *
- * - 桌面端（≥ 1024px）：顶部单排 9 卡片，一屏展示全部角色头像、座位号与昵称、存活/出局文字、
- *   警长皇冠（1.5 票）、警上/警下/退水、本人标记、发言光环与思考气泡；
- * - 移动端（< 1024px）：紧凑单行横向可滑 9 头像条（高 ≤ 72px，整页无横滚），
- *   当前发言席位自动平滑滚动至视口中央。
- */
+/** 席位条两端的星盘。与头像分层，缩窄时只让出装饰。 */
+function SkyArc({ moon = false }: { moon?: boolean }) {
+  return (
+    <svg
+      className={moon ? 'roster-sky' : 'roster-sky roster-sky--east'}
+      viewBox="0 0 116 128"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <g fill="none" stroke="currentColor" strokeWidth=".8">
+        <circle cx="75" cy="54" r="71" />
+        <circle cx="75" cy="54" r="63" />
+        <circle cx="75" cy="54" r="59" strokeDasharray="1 6.72" strokeWidth="3" />
+        <path d="M2 50Q6 103 117 114M24 129Q8 50 53-2M1 92L73 57" />
+        <path d="M17 65l-5 9 8 4 4-8zM22 26l8 6 8-9-6-6z" />
+      </g>
+      {moon ? (
+        <path d="M64 37a19 19 0 1 0 20 28 17 17 0 0 1-20-28Z" />
+      ) : (
+        <path d="M68 32l4 19 16 3-16 3-4 19-4-19-16-3 16-3Z" />
+      )}
+      <path d="M35 70l2 8 6 1-6 1-2 8-2-8-6-1 6-1zM85 23l2 6 4 1-4 1-2 6-2-6-4-1 4-1zM74 47l1 4 4 1-4 1-1 4-1-4-4-1 4-1z" />
+      <circle cx="7" cy="30" r="2" />
+      <circle cx="53" cy="93" r="2" />
+      <circle cx="38" cy="41" r="1.5" />
+    </svg>
+  );
+}
+
+function SheriffStar() {
+  return (
+    <svg className="seat-card__crown" aria-hidden="true" viewBox="0 0 36 36">
+      <path
+        fill="#e3a955"
+        stroke="#773619"
+        strokeLinejoin="round"
+        strokeWidth="1.6"
+        d="M18 1 24 8 34 9 30 18 34 28 24 28 18 35 12 28 2 28 6 18 2 9 12 8Z"
+      />
+      <circle cx="18" cy="18" r="12.3" fill="#fff0ae" stroke="#bb7432" />
+      <circle cx="18" cy="18" r="10.4" fill="#ffdf8c" stroke="#d38e43" />
+      <path d="M18 10l2.5 5 5.5.8-4 4 1 5.5-5-2.6-5 2.6 1-5.5-4-4 5.5-.8Z" fill="#873f22" />
+    </svg>
+  );
+}
+
+function exposedSeats(events: readonly EventEnvelope[]) {
+  const result = new Set<number>();
+  for (const { type, payload, visibleTo } of events) {
+    if (
+      type === 'SELF_EXPOSE' &&
+      visibleTo === 'public' &&
+      payload &&
+      typeof payload === 'object' &&
+      'seat' in payload &&
+      typeof payload.seat === 'number'
+    )
+      result.add(payload.seat);
+  }
+  return result;
+}
+
+/** 延用公开席位投影。播报者优先，无公开发言人时不跟随思考气泡。 */
 export function SeatRoster({
   seats,
   characters,
+  publicEvents = [],
   thinkingSeat = null,
 }: {
   seats: PresentedSeat[];
   characters: CharacterAssignment;
+  publicEvents?: readonly EventEnvelope[];
   thinkingSeat?: number | null;
 }) {
-  const itemRefs = useRef<Map<number, HTMLLIElement>>(new Map());
   const speakingSeat = seats.find((seat) => seat.speaking)?.seat ?? null;
-
-  useEffect(() => {
-    if (speakingSeat === null) return;
-    const node = itemRefs.current.get(speakingSeat);
-    if (node === undefined) return;
-    const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    node.scrollIntoView?.({
-      inline: 'center',
-      block: 'nearest',
-      behavior: reduced ? 'auto' : 'smooth',
-    });
-  }, [speakingSeat]);
+  const { strip, handlers, paused, resume } = useSeatFollow(speakingSeat);
+  const exposed = exposedSeats(publicEvents);
 
   return (
     <section className="seat-roster" aria-label="9人席位阵">
-      <ul className="seat-roster__list">
+      <SkyArc moon />
+      <SkyArc />
+      <ul
+        className="seat-roster__list"
+        ref={strip}
+        {...handlers}
+        data-paused={paused || undefined}
+        aria-label={handlers.tabIndex === 0 ? '九人席位，可用左右方向键翻看' : undefined}
+      >
         {seats.map((seat) => {
           const character = characterForSeat(characters, seat.seat);
           const thinking = thinkingSeat === seat.seat && seat.alive && !seat.cue;
           const status = seatStatus(seat);
-
-          const tags = [
-            seat.sheriff === true ? '警长 · 1.5 票' : null,
-            seat.withdrawn === true ? '已退水' : seat.candidate === true ? '警上' : null,
-            seat.voter === true ? '警下' : null,
-          ].filter((tag): tag is string => tag !== null);
-
-          const stateClass = seat.speaking
-            ? 'seat-card--speaking'
-            : !seat.alive
-              ? 'seat-card--dead'
-              : seat.hasSpoken
+          const election = seat.withdrawn
+            ? '已退水'
+            : seat.candidate
+              ? '警上'
+              : seat.voter
+                ? '警下'
+                : null;
+          const exposure = exposed.has(seat.seat) ? TERMS.selfExpose.label : null;
+          const tags = [seat.sheriff ? '警长 · 1.5 票' : null, election, exposure].filter(Boolean);
+          const classes = [
+            'seat-card',
+            seat.alive
+              ? seat.hasSpoken
                 ? 'seat-card--spoken'
-                : 'seat-card--alive';
+                : 'seat-card--alive'
+              : 'seat-card--dead',
+            seat.speaking && 'seat-card--speaking',
+            seat.isSelf && 'seat-card--self',
+            thinking && 'seat-card--thinking',
+          ]
+            .filter(Boolean)
+            .join(' ');
 
           return (
             <li
               key={seat.seat}
-              ref={(node) => {
-                if (node === null) itemRefs.current.delete(seat.seat);
-                else itemRefs.current.set(seat.seat, node);
-              }}
-              className={`seat-card ${stateClass}${seat.isSelf ? ' seat-card--self' : ''}${
-                thinking ? ' seat-card--thinking' : ''
-              }`}
+              className={classes}
               data-seat={seat.seat}
               data-char={character.id}
+              data-cue={seat.cue}
               aria-label={`${seat.seat} 号 ${character.name}：${status}${
                 tags.length === 0 ? '' : `（${tags.join('，')}）`
               }${seat.isSelf ? '（你）' : ''}${thinking ? '，思考中' : ''}`}
@@ -85,50 +140,42 @@ export function SeatRoster({
                   speaking={seat.speaking}
                   dead={!seat.alive}
                 />
-                {seat.sheriff === true ? (
-                  <span className="seat-card__crown" title="警长 · 1.5 票" aria-hidden="true">
-                    ♛
+                {seat.sheriff ? <SheriffStar /> : null}
+                {seat.isSelf ? <span className="seat-card__you">你</span> : null}
+                {seat.speaking ? (
+                  <span className="seat-card__wave" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
                   </span>
                 ) : null}
-                {seat.isSelf ? <span className="seat-card__you">你</span> : null}
+                {thinking ? <span className="seat-card__thinking">思考中</span> : null}
               </div>
               <div className="seat-card__meta">
                 <span className="seat-card__name">
                   <strong className="seat-card__num">{seat.seat}号</strong>
-                  <span className="seat-card__sep" aria-hidden="true">
-                    ·
-                  </span>
                   <span className="seat-card__nick">{character.name}</span>
                 </span>
-                <span className="seat-card__status">
-                  {seat.speaking ? (
-                    <span className="seat-card__wave" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
+                <div className="seat-card__line">
+                  <span className="seat-card__status">{status}</span>
+                  {seat.sheriff ? (
+                    <span className="seat-card__badge--sheriff">
+                      警长<span> · 1.5 票</span>
                     </span>
                   ) : null}
-                  {status}
-                </span>
-                <span className="seat-card__badges">
-                  {seat.sheriff === true ? (
-                    <span className="seat-card__badge seat-card__badge--sheriff">
-                      警长 · 1.5 票
-                    </span>
-                  ) : null}
-                  {seat.withdrawn === true ? (
-                    <span className="seat-card__tag">已退水</span>
-                  ) : seat.candidate === true ? (
-                    <span className="seat-card__tag">警上</span>
-                  ) : null}
-                  {seat.voter === true ? <span className="seat-card__tag">警下</span> : null}
-                  {thinking ? <span className="seat-card__thinking">💭 思考中…</span> : null}
-                </span>
+                  {election && <span className="seat-card__tag">{election}</span>}
+                  {exposure && <span className="seat-card__tag">{exposure}</span>}
+                </div>
               </div>
             </li>
           );
         })}
       </ul>
+      {paused && (
+        <button type="button" className="seat-roster__resume" onClick={resume}>
+          回到当前
+        </button>
+      )}
     </section>
   );
 }

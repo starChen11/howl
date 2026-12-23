@@ -1,0 +1,389 @@
+/* 观星室共用边界。牌局才挂载场景，首页无需预载角色。 */
+.app.observatory {
+  --paper: #fff6e9;
+  --ink: #351934;
+  --wine: #952052;
+  --trim: #bb8863;
+  --serif: 'Songti SC', 'STSong', 'SimSun', serif;
+  --desk: #392039;
+  --vellum: radial-gradient(ellipse at 51% 40%, #fffcf4 0%, #fff5e8 60%, #f5e3d5 100%);
+  --enamel: linear-gradient(160deg, #b83064, #891947 85%);
+  --text: var(--ink);
+  --muted: #6a4751;
+  --accent: var(--wine);
+  --selected-fg: #84204a;
+  --gold: #835018;
+  --border: #cda88f;
+  --surface: var(--paper);
+  --surface-2: #f7e7db;
+  --accent-grad: var(--enamel);
+  --btn-primary-fg: white;
+  --room: url('/observatory/day.webp');
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  width: 100%;
+  min-height: 0;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  background: var(--desk);
+  gap: 0;
+  padding: 0;
+  overflow: clip;
+}
+.observatory[data-theme='night'] {
+  --ink: #fff7ef;
+  --paper: #302642;
+  --wine: #ffdb99;
+  --trim: #c4a278;
+  --muted: #e2cfe3;
+  --border: #8f7591;
+  --surface-2: #453550;
+  --selected-fg: #ffdfaa;
+  --gold: #ffcf7e;
+  --btn-primary-fg: #301936;
+  --enamel: linear-gradient(155deg, #ffebb1, #ebb870);
+  --vellum: linear-gradient(139deg, #392d52, #281f3c);
+  --room: url('/observatory/night.webp');
+}
+.observatory .app__top {
+  gap: 0;
+  position: relative;
+  z-index: 3;
+}
+.observatory .status {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  padding: 0 1.5vw;
+  column-gap: 1.6vw;
+  row-gap: 0;
+  align-items: center;
+  min-height: 50px;
+  background: var(--vellum);
+  color: var(--ink);
+  border: 0;
+  border-bottom: 1px solid var(--trim);
+  border-radius: 0;
+  box-shadow: 0 3px 8px #3e1c3726;
+}
+.observatory .status__title {
+  display: flex;
+  margin: 0;
+  font:
+    italic 700 clamp(24px, 2.55vw, 43px)/1 Georgia,
+    serif;
+  color: var(--ink);
+  align-items: center;
+  letter-spacing: -1px;
+}
+.status__title img {
+  margin-right: 5px;
+}
+.status__title sup {
+  font-size: 0.45em;
+  align-self: flex-start;
+  margin-top: 6px;
+}
+[data-theme='night'] .status__title img {
+  filter: brightness(0) invert(1);
+}
+.observatory .status__facts {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  margin: 0;
+  gap: 5px;
+  justify-content: space-evenly;
+  font-size: clamp(0.86rem, 1.18vw, 1.24rem);
+  line-height: 1.35;
+}
+.observatory .status__facts div {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.observatory .status__facts dt {
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.observatory .status__facts dd {
+  font-weight: 650;
+  margin: 0;
+  color: var(--ink);
+}
+.observatory .status__facts .status__day,
+.observatory .status__facts .status__phase {
+  font: 700 1.3em/1.2 var(--serif);
+}
+.observatory .status__day::before {
+  content: '☀';
+  font:
+    1.1em/1 'Segoe UI Symbol',
+    sans-serif;
+  color: #a45d1d;
+  align-self: center;
+}
+[data-theme='night'] .status__day::before {
+  content: '☾';
+  color: var(--gold);
+}
+.observatory .status__phase::before {
+  content: '·';
+  padding-right: 0.2em;
+}
+.observatory .status__facts :is(.status__day, .status__phase, .status__mode, .status__turn) dt {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.observatory .status__turn dd {
+  color: var(--wine);
+}
+.observatory .status__facts .status__mode {
+  min-width: 0;
+  max-width: 14vw;
+  background: var(--surface-2);
+  border-radius: 24px;
+  padding: 3px 8px;
+}
+.observatory .status__mode dd {
+  display: block;
+  font-size: 0.9em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+.observatory .status__right {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.observatory .status .button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+.observatory .button.status__id-btn {
+  display: flex;
+  font-weight: 700;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: clamp(0.87rem, 1.26vw, 1.17rem);
+}
+.observatory .status__role {
+  font-family: var(--serif);
+  border: 1px solid currentColor;
+  border-radius: 22px;
+  padding: 1px 10px;
+  color: var(--wine);
+}
+.observatory .status__timer {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--wine);
+}
+.observatory .button.app__menu-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border-radius: 9px;
+  margin: 0;
+}
+.observatory .status .button:hover {
+  background: var(--accent-soft-hover);
+}
+.observatory .status__warning {
+  width: 100%;
+  padding: 3px;
+  text-align: center;
+  order: 5;
+}
+.observatory .app__main {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: 0;
+  overflow: clip;
+}
+.observatory .app__side {
+  display: none;
+  position: absolute;
+  z-index: 22;
+  width: min(375px, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  top: 6px;
+  right: 6px;
+  padding: 0;
+  box-shadow: 0 6px 36px #200b2c60;
+  border-radius: 20px;
+}
+.observatory .app__main--identity .app__side {
+  display: flex;
+}
+.observatory .idcard.idcard--mobile-open {
+  display: block;
+  max-height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.observatory .idcard__mobile-close {
+  display: block;
+  min-height: 44px;
+  min-width: 44px;
+}
+.observatory .app__stage-col {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(305px, 3fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+  gap: 0;
+}
+.observatory .playfield {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.observatory .stage-space {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--room) center / cover no-repeat;
+}
+.observatory .app__error {
+  pointer-events: none;
+  bottom: auto;
+  top: 20%;
+  border-radius: 14px;
+}
+@media (min-width: 1024px) and (max-width: 1200px) {
+  .observatory .status {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .observatory .status__right {
+    gap: 5px;
+  }
+  .observatory .status__facts {
+    font-size: 0.81rem;
+  }
+}
+@media (max-width: 1023px) {
+  .observatory .app__stage-col {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 56px;
+  }
+  .observatory .status {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(26px, auto) auto auto auto;
+    gap: 0 5px;
+    padding: 0 7px;
+  }
+  .observatory .status__title {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 1.42rem;
+  }
+  .observatory .status__title img {
+    width: 26px;
+    height: 26px;
+    margin-right: 2px;
+  }
+  .observatory .status__facts,
+  .observatory .status__right {
+    display: contents;
+  }
+  .observatory .status__facts div {
+    font-size: 0.78rem;
+    line-height: 1.24;
+    gap: 2px;
+    white-space: nowrap;
+  }
+  .observatory .status__facts .status__day {
+    font-size: 0.95rem;
+    grid-area: 1/2;
+    justify-self: start;
+  }
+  .observatory .status__day::before {
+    content: none;
+  }
+  .observatory .status__facts .status__phase {
+    font-size: 0.95rem;
+    grid-area: 1/2;
+    justify-self: start;
+    margin-left: 3.45em;
+  }
+  .observatory .status__facts .status__mode {
+    grid-area: 4/2/5/4;
+    justify-self: center;
+    max-width: 100%;
+    padding: 1px 6px;
+  }
+  .observatory .status__mode dd {
+    font-size: 0.745rem;
+  }
+  .observatory .status__facts .status__turn {
+    grid-area: 3/2;
+    justify-self: center;
+    white-space: normal;
+  }
+  .observatory .status__facts .status__badge {
+    grid-area: 2/2;
+    margin-left: 3.1em;
+    font-size: 0.735rem;
+    justify-self: start;
+  }
+  .observatory .status__facts .status__alive {
+    grid-area: 2/2;
+    justify-self: start;
+    margin-left: 4px;
+  }
+  .observatory .status__timer {
+    grid-area: 3/3;
+    justify-self: end;
+    font-size: 0.78rem;
+  }
+  .observatory .button.status__id-btn {
+    grid-area: 2/1/5/2;
+    gap: 3px;
+    font-size: 0.78rem;
+    max-width: 110px;
+    flex-wrap: wrap;
+  }
+  .observatory .status__role {
+    padding: 0 5px;
+  }
+  .observatory .button.app__menu-btn {
+    grid-area: 1/3/3/4;
+    justify-self: end;
+  }
+  .observatory .status__warning {
+    grid-row: 5;
+    grid-column: 1/-1;
+  }
+  .observatory .status {
+    padding-bottom: 1px;
+  }
+}
+
+@media (max-width: 539px) and (min-height: 600px) {
+  .observatory .menu {
+    max-height: 70dvh;
+  }
+}

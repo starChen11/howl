@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.101 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 / `RFCS.md` v2.369 · 最后更新 2026-12-23
+> 版本 v1.103 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 / `RFCS.md` v2.373 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -622,6 +622,8 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.103 | RFC-036 首轮复验覆盖短屏读原话、待行动提示、身份卡下的键盘操作和直接确认按钮。 |
+| 2026-12-23 | v1.102 | RFC-036 回填发言交接样板、九席、手账、入座、夜间与整局测试位置。 |
 | 2026-12-23 | v1.101 | RFC-035 AC-5、6 增加提交以前的读取中断、跨请求重试及真实释放的请求次数检查。 |
 | 2026-12-23 | v1.100 | RFC-035 AC-6 增加服务端收到迟到动作时的截止判断和结算对照。 |
 | 2026-12-23 | v1.99 | RFC-035 补充弃权冲突后的连续操作、狼队暂选与归零前后的客户端验证。 |
@@ -1133,20 +1135,22 @@ AC-6 服务端补验（C-425，Must）。先在 `tests/server/wolf-action-deadli
 
 ## RFC-036: 樱花观星室、角色舞台与手账
 
-F70 · CR-030。保留 `tests/e2e/browsers.spec.ts`、`tests/perf/first-paint.spec.ts` 的现有回归。先完成第 1 行的过渡样板和 M-7 对照，保留自然布局的浏览器原图，再扩展到其他阶段。
+F70 · CR-030。新截图与受控场景独立放在 observatory 系列文件，避免占用真实朗读的专用执行时段。保留 `tests/e2e/browsers.spec.ts`、`tests/perf/first-paint.spec.ts` 的现有回归。先完成第 1 行的过渡样板和 M-7 对照，保留自然布局的浏览器原图，再扩展到其他阶段。
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1 | `tests/e2e/voice.spec.ts` 固定三种轮廓、三种宽高和短句、300 字各一组，保存同局播放、结束、选中截图。检查可见行、可滚至句尾、逐字层唯一、选中后零写入，按 M-7 复核脸部、视线和选中对象 | e2e + M-7 | proposed | Should |
-| 2 | `tests/client/ux-fixes-home.test.tsx`、`tests/e2e/game.spec.ts` 用五组视口检查自然落点、首焦点及手指命中。拦截模式读取失败、模型不可用、长名称、屠城切换、会话失败、重复确认和启动失败，核对请求顺序、载荷、次数及已知局号复用 | component + e2e | proposed | Should |
-| 3 | `tests/client/event-panel.test.tsx`、`tests/e2e/game.spec.ts` 在 1024、1366px 轮换三页，分别定位已入历史和仍在舞台的发言、无锚点票型。检查菜单另保留竞选、遗言与警徽。原位置返回、刷新笔记、同浏览器换局，复查请求不带私人笔记 | component + e2e | proposed | Should |
-| 4 | `tests/e2e/game.spec.ts` 验 360、390、1023px 无整页横滚，量 72px 上限和完整可见席数。手滑后连续换两名播报者，主动恢复跟随。静音无公开发言者时不得乱跳。打开手账后交接，操作提示和余时仍可见，焦点、草稿和时钟连续 | e2e | proposed | Should |
-| 5 | `tests/client/voice-input.test.tsx`、`tests/e2e/voice-input.spec.ts` 在四种发言阶段插入同轮、跨日、跳过及私密记录，核对上一句。假转写、299 至 300 字、长模型名、放大、横竖切换及可用高度缩小后均能编辑提交。真实软键盘另见 M-6 | component + e2e | proposed | Should |
-| 6 | `tests/client/target-picker.test.tsx`、`tests/e2e/game.spec.ts` 输入 3 号预言家与八目标，实测两行，选 8 再移除。比对药量、独狼和多狼讨论、改票与非行动者等候，不能残留失效目标或表露他人身份 | component + e2e | proposed | Should |
-| 7 | `tests/client/characters.test.tsx`、`tests/client/expression.test.tsx` 固定种子换身份与玩家席位，比对素材分配、可见状态及文字。检查危险操作与普通确认可区分，昼夜图层对照见 M-7 | component + M-7 | proposed | Should |
-| 8 | `tests/client/a11y.test.tsx`、`tests/e2e/game.spec.ts` 采样昼夜文字实际合成底色，检查 4.5∶1、关键控件 44×44 CSS 像素和中心命中。只用键盘走通，含正反 Tab、Escape、减少动态效果及关闭后焦点。听感见 M-3 | component + e2e | proposed | Should |
-| 9 | `tests/perf/first-paint.spec.ts`、`tests/e2e/game.spec.ts`、`tests/security/voice-pack-isolation.test.ts` 检查五次冷启动中位数、首屏网络与角色体积，分别拒绝头像、立绘和场景图，验证替代操作可用。模型和语音失败给出对应提示，审查字体与依赖清单 | performance + e2e | proposed | Should |
-| 10 | `tests/e2e/game.spec.ts` 同一固定种子跑双端整局并切换前后台，存档阶段、思考、结算与动作次数。复跑 `browsers.spec.ts`、`voice.spec.ts`、`voice-tts.spec.ts`、`voice-input.spec.ts`、`replay.spec.ts`、`postmortem.spec.ts`，在 Chrome 上逐项报告 | e2e | proposed | Should |
+| 1 | `tests/e2e/observatory.spec.ts` 固定三种轮廓、三种宽高和短句、300 字各一组，保存同局播放、结束、选中截图。检查可见行、可滚至句尾、逐字层唯一、选中后零写入，按 M-7 复核脸部、视线和选中对象 | e2e + M-7 | existing: tests/e2e/observatory.spec.ts | Should |
+| 2 | `tests/client/ux-fixes-home.test.tsx`、`tests/e2e/home.spec.ts` 用五组视口检查自然落点、首焦点及手指命中。拦截模式读取失败、模型不可用、长名称、屠城切换、会话失败、重复确认和启动失败，核对请求顺序、载荷、次数及已知局号复用 | component + e2e | existing: tests/e2e/home.spec.ts | Should |
+| 3 | `tests/client/event-panel.test.tsx`、`tests/e2e/observatory-journal.spec.ts` 在 1024、1366px 轮换三页，分别定位已入历史和仍在舞台的发言、无锚点票型。检查菜单另保留竞选、遗言与警徽。原位置返回、刷新笔记、同浏览器换局，复查请求不带私人笔记 | component + e2e | existing: tests/e2e/observatory-journal.spec.ts | Should |
+| 4 | `tests/e2e/observatory-seats.spec.ts` 验证 360、390、1023px 无整页横滚，量 72px 上限和完整可见席数。手滑后连续换两名播报者，主动恢复跟随。静音无公开发言者时不得乱跳。打开手账后交接，操作提示和余时仍可见，焦点、草稿和时钟连续。含遗言转开枪、同时表态与警长专属行动，查 320px 高度下带频道与返回按钮时能读到原话 | e2e | existing: tests/e2e/observatory-seats.spec.ts、tests/e2e/observatory-journal.spec.ts、tests/e2e/observatory-turn.spec.ts、tests/client/observatory-turn.test.ts | Should |
+| 5 | `tests/client/previous-speech.test.tsx`、`tests/client/voice-input.test.tsx`、`tests/e2e/voice-input.spec.ts` 在四种发言阶段插入同轮、跨日、跳过及私密记录，核对上一句。假转写、299 至 300 字、长模型名、放大、横竖切换及可用高度缩小后均能编辑提交。真实软键盘另见 M-6 | component + e2e | existing: tests/e2e/observatory-speech.spec.ts | Should |
+| 6 | `tests/client/target-picker.test.tsx`、`tests/e2e/observatory-night.spec.ts` 输入 3 号预言家与八目标，实测两行，选 8 再移除。比对药量、独狼和多狼讨论、改票与非行动者等候，不能残留失效目标或表露他人身份 | component + e2e | existing: tests/e2e/observatory-night.spec.ts | Should |
+| 7 | `tests/client/characters.test.tsx`、`tests/client/expression.test.tsx` 固定种子换身份与玩家席位，比对素材分配、可见状态及文字。检查危险操作与普通确认可区分，昼夜图层对照见 M-7 | component + M-7 | existing: tests/e2e/observatory.spec.ts | Should |
+| 8 | `tests/client/a11y.test.tsx`、`tests/e2e/game-layout.ts` 采样昼夜文字实际合成底色，检查 4.5∶1、关键控件 44×44 CSS 像素和中心命中，含狼聊、狼票、上警、退水与定序。查身份卡后不能盲按提交，收起后主动操作一次仍只提交一次。只用键盘走通，含正反 Tab、Escape、减少动态效果及关闭后焦点。听感见 M-3 | component + e2e | existing: tests/e2e/game-layout.ts、tests/e2e/text-contrast.ts、tests/e2e/observatory-night.spec.ts、tests/e2e/observatory-turn.spec.ts、tests/e2e/observatory-targets.spec.ts | Should |
+| 9 | `tests/perf/first-paint.spec.ts`、`tests/e2e/observatory.spec.ts` 、`tests/security/voice-pack-isolation.test.ts` 检查五次冷启动中位数、首屏网络与角色体积，分别拒绝头像、立绘和场景图，验证替代操作可用。模型和语音失败给出对应提示，审查字体与依赖清单 | performance + e2e | existing: tests/e2e/home.spec.ts、tests/e2e/observatory.spec.ts | Should |
+| 10 | `tests/e2e/observatory-match.spec.ts` 用同一固定种子跑双端整局并切换前后台，存档阶段、思考、结算与动作次数。复跑 `browsers.spec.ts`、`voice.spec.ts`、`voice-tts.spec.ts`、`voice-input.spec.ts`、`replay.spec.ts`、`postmortem.spec.ts`，在 Chrome 上逐项报告 | e2e | existing: tests/e2e/observatory-match.spec.ts | Should |
+
+组件验证补充 `tests/client/observatory.test.tsx`、`tests/client/home-entry.test.tsx`、`tests/client/journal.test.tsx`、`tests/client/seat-follow.test.tsx`，原有 Chrome 主路径和语音专项仍独立运行。
 
 直接前置为 012、013、016、028、032、033、034、035。语音识别与播放使用替身，模型模式验证用本地协议响应。截图必须来自可操作页面，留下视口、浏览器、种子、语音与动作状态。先测自然视口，不能靠定位器自动滚动后截图掩盖初始遮挡。
 

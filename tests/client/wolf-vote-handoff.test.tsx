@@ -95,6 +95,7 @@ it('改选 3 号遇到队友抢先投票，按重新读取的 2 号确认，只�
   click('选 2 号');
   await poll(0);
   selected(2);
+  expect(screen.getByRole('banner').textContent).toContain('狼票待确认');
   table.vote(7, 3);
   const current = table.snapshot();
   client.game.mockResolvedValue(current);
@@ -246,9 +247,12 @@ it('改选断线后仅接受提交结束后发起的读取，未能核实前禁�
   locked();
   table.vote(1, 3, false);
   client.game.mockResolvedValue(table.snapshot());
+  const warning = '尚未核实狼队进度，请重新核对。';
+  expect(screen.getByText(warning)).toBeTruthy();
   click('重新核对');
   await poll(0);
   selected(3);
+  expect(screen.queryByText(warning)).toBeNull();
   expect(client.replay).not.toHaveBeenCalled();
   expect(client.submit).toHaveBeenCalledTimes(1);
 });

@@ -4,7 +4,7 @@ import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
 import type { ApiClient } from './api';
-import { presentTurn } from './board-presentation';
+import { presentTurn, turnCaption } from './board-presentation';
 import {
   buildEventTimes,
   buildSpeechLines,
@@ -190,10 +190,8 @@ function GameTable({ gameId, client }: GameProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [blockingOpen, truthModalOpen, menuOpen, mobileIdCardOpen, close]);
 
-  const stage =
-    board && safeView
-      ? presentTurn(board, safeView, voice, { ballot, deciding, blockingOpen })
-      : null;
+  const progress = { ballot, deciding, blockingOpen, remaining };
+  const stage = board && safeView ? presentTurn(board, safeView, voice, progress) : null;
   const notice = safeView && !blockingOpen ? boardAnnouncement(safeView, stage?.notice) : '';
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => setAnnouncement(notice), [notice]);
@@ -257,7 +255,7 @@ function GameTable({ gameId, client }: GameProps) {
       : null;
 
   return (
-    <div className="app" data-theme={theme} inert={blockingOpen}>
+    <div className="app observatory" data-theme={theme} inert={blockingOpen}>
       <div className="app__top">
         <StatusBar
           day={board.day}
@@ -265,7 +263,7 @@ function GameTable({ gameId, client }: GameProps) {
           aliveCount={board.aliveCount}
           remaining={remaining}
           speakingSeat={board.speakingSeat}
-          playback={stage.caption}
+          playback={turnCaption(stage.caption, wolfTurn, remaining)}
           sheriffSeat={sheriffSeat}
           electionFailed={display.publicEvents.some((e) => e.type === 'SHERIFF_ELECTION_FAILED')}
           badge={badge}
@@ -274,10 +272,26 @@ function GameTable({ gameId, client }: GameProps) {
           aiModel={view.ai?.model}
           roleLabel={ROLE_LABELS[display.self.role] ?? display.self.role}
           hasChecks={display.self.role === 'seer' && display.knowledge.checks.length > 0}
+          selfSeat={display.self.seat}
+          skill={
+            display.self.role === 'witch'
+              ? `解药 ${Number(display.knowledge.potions.heal === 'available')} · 毒药 ${Number(display.knowledge.potions.poison === 'available')}`
+              : display.self.role === 'hunter'
+                ? display.knowledge.canShoot
+                  ? '可开枪'
+                  : '暂不可开枪'
+                : undefined
+          }
+          onMenu={() => setMenuOpen(true)}
           idCardOpen={mobileIdCardOpen}
           onToggleIdCard={toggle}
         />
-        <SeatRoster seats={stage.seats} characters={characters} thinkingSeat={thinkingSeat} />
+        <SeatRoster
+          publicEvents={display.publicEvents}
+          seats={stage.seats}
+          characters={characters}
+          thinkingSeat={thinkingSeat}
+        />
       </div>
       <main
         className={`app__main${voiceActive ? ' app__main--voice' : ''}${mobileIdCardOpen ? ' app__main--identity' : ''}`}
@@ -290,18 +304,10 @@ function GameTable({ gameId, client }: GameProps) {
             panelRef={panel}
             onCloseMobile={close}
           />
-          <button
-            type="button"
-            className="button app__menu-btn"
-            onClick={(event) => {
-              event.currentTarget.focus({ preventScroll: true });
-              setMenuOpen(true);
-            }}
-          >
-            菜单（ESC）
-          </button>
         </div>
         <GameStageColumn
+          identityOpen={mobileIdCardOpen}
+          panelEntries={panelEntries}
           gameId={gameId}
           api={api}
           view={view}
@@ -312,6 +318,7 @@ function GameTable({ gameId, client }: GameProps) {
           wolfLines={wolfLines}
           wolfActive={ctx.phase === 'NIGHT' && ctx.pending === 'chat'}
           jump={jump}
+          onJump={jumpTo}
           onReadHistory={hide}
           thinkingSeat={thinkingSeat}
           liveStream={liveStream}
@@ -319,34 +326,35 @@ function GameTable({ gameId, client }: GameProps) {
           voice={voice}
           autoAdvance={autoAdvance}
           onAutoAdvanceChange={setAutoAdvance}
-        />
+        >
+          <GameFooter
+            ballot={ballot}
+            onRecheck={refresh}
+            settlement={
+              remaining === 0 && ctx.phase !== 'FINISHED'
+                ? { slow: settlementSlow, note: retryNote, retry: retrySettlement }
+                : null
+            }
+            view={view}
+            display={display}
+            board={board}
+            characters={characters}
+            sheriffSeat={sheriffSeat ?? null}
+            remaining={remaining}
+            voiceActive={voiceActive}
+            turnBlocked={turnBlocked}
+            truthEnabled={truth.enabled}
+            onToggleTruth={() => void onToggleTruth()}
+            wolfTurn={wolfTurn}
+            onDraft={syncDraft}
+            onSubmitAction={submitWithSfx}
+            onExpose={expose}
+          />
+        </GameStageColumn>
       </main>
       <p className="sr-only" role="status" aria-live="polite">
         {announcement}
       </p>
-      <GameFooter
-        ballot={ballot}
-        onRecheck={refresh}
-        settlement={
-          remaining === 0 && ctx.phase !== 'FINISHED'
-            ? { slow: settlementSlow, note: retryNote, retry: retrySettlement }
-            : null
-        }
-        view={view}
-        display={display}
-        board={board}
-        characters={characters}
-        sheriffSeat={sheriffSeat ?? null}
-        remaining={remaining}
-        voiceActive={voiceActive}
-        turnBlocked={turnBlocked}
-        truthEnabled={truth.enabled}
-        onToggleTruth={() => void onToggleTruth()}
-        wolfTurn={wolfTurn}
-        onDraft={syncDraft}
-        onSubmitAction={submitWithSfx}
-        onExpose={expose}
-      />
       <GameMenu
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
@@ -363,7 +371,9 @@ function GameTable({ gameId, client }: GameProps) {
         sfxOn={sfxOn}
         onSfxChange={setSfxOn}
         seatsPanel={<SeatGrid seats={stage.seats} characters={characters} />}
-        eventsPanel={<EventPanel entries={panelEntries} onJump={jumpTo} />}
+        eventsPanel={
+          <EventPanel stageSeq={voice.historyBefore} entries={panelEntries} onJump={jumpTo} />
+        }
         notesPanel={<Notepad gameId={gameId} />}
       />
       <TruthModal

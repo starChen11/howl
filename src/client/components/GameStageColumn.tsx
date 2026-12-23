@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 
 import type { ProjectedContext } from '@shared/project';
 
@@ -9,15 +9,21 @@ import type { buildBoard } from '../game-state';
 import type { useVoiceHandoff } from '../use-voice-handoff';
 import type { LiveStreamLine } from './GalgameStage';
 import { SpeechFeed, type SpeechLine } from './SpeechFeed';
+import type { PanelEntry } from './EventPanel';
+import { Journal } from './Journal';
 import { VoiceStage } from './VoiceStage';
 
 /**
  * 中央剧场舞台列（RFC-033 §2.4）：
  *
- * - 上方为真 Galgame 半身立绘舞台（`VoiceStage` 驱动）；语音关闭时提供一键开声条；
- * - 下方为「讨论内容（Log）」历史记录流；正在舞台聚焦播报的那一条 `seq` 严禁在记录区重复展示（AC-7）。
+ * - 主区域为半身立绘舞台（`VoiceStage` 驱动）；语音关闭时提供一键开声条；
+ * - 右侧手账保留历史记录；正在舞台聚焦播报的那一条 `seq` 严禁在记录区重复展示（AC-7）。
  */
 export function GameStageColumn({
+  identityOpen,
+  panelEntries,
+  onJump,
+  children,
   gameId,
   api,
   view,
@@ -36,6 +42,10 @@ export function GameStageColumn({
   autoAdvance,
   onAutoAdvanceChange,
 }: {
+  identityOpen: boolean;
+  panelEntries: PanelEntry[];
+  onJump: (seq: number) => void;
+  children: ReactNode;
   gameId: string;
   api: ApiClient;
   view: GameViewResponse;
@@ -92,45 +102,70 @@ export function GameStageColumn({
   }, [jump]);
 
   return (
-    <div className="app__stage-col" ref={column}>
-      {voiceOn ? (
-        <VoiceStage
-          gameId={gameId}
-          api={api}
-          announcements={voice.announcements}
-          highlightSeq={jump?.seq ?? null}
-          phase={display.phase}
-          phaseHint={phaseHintOf(display, board)}
-          autoAdvance={autoAdvance}
-          ttsEnabled={view.voiceTts === true}
-          characters={characters}
-          thinkingSeat={thinkingSeat}
-          liveStream={liveStream}
-          selfExposedSeat={selfExposedSeat}
-          onMuteToggle={() => voice.setEnabled(false)}
-          onAutoAdvanceToggle={() => onAutoAdvanceChange(!autoAdvance)}
-          onActiveChange={voice.onActiveChange}
-          onCurrentChange={voice.setCurrent}
-        />
-      ) : (
-        <div className="voice-muted-bar" role="region" aria-label="语音已静音">
-          <span className="voice-muted-bar__text">语音已静音 · 纯文字讨论流模式</span>
-          <button type="button" className="button" onClick={() => voice.setEnabled(true)}>
-            开启语音
-          </button>
+    <div
+      className="app__stage-col"
+      ref={column}
+      onFocusCapture={(event) => {
+        // 桌面回到牌桌或手账、手机回到已展开的手账，都要先让开焦点位置。
+        if (identityOpen && !event.target.closest('.journal__open')) onReadHistory();
+      }}
+    >
+      <div className={voiceOn ? 'playfield' : 'playfield playfield--muted'}>
+        <div className="stage-space">
+          {voiceOn ? (
+            <VoiceStage
+              gameId={gameId}
+              api={api}
+              announcements={voice.announcements}
+              highlightSeq={jump?.seq ?? null}
+              phase={display.phase}
+              phaseHint={phaseHintOf(display, board)}
+              autoAdvance={autoAdvance}
+              ttsEnabled={view.voiceTts === true}
+              characters={characters}
+              thinkingSeat={thinkingSeat}
+              liveStream={liveStream}
+              selfExposedSeat={selfExposedSeat}
+              onMuteToggle={() => voice.setEnabled(false)}
+              onAutoAdvanceToggle={() => onAutoAdvanceChange(!autoAdvance)}
+              onActiveChange={voice.onActiveChange}
+              onCurrentChange={voice.setCurrent}
+            />
+          ) : (
+            <div className="voice-muted-bar" role="region" aria-label="语音已静音">
+              <span className="voice-muted-bar__text">语音已静音 · 纯文字讨论流模式</span>
+              <button type="button" className="button" onClick={() => voice.setEnabled(true)}>
+                开启语音
+              </button>
+            </div>
+          )}
         </div>
-      )}
-      <SpeechFeed
-        lines={visibleLines}
-        wolfLines={visibleWolfLines}
-        wolfActive={wolfActive}
-        spectator={!view.view.self.alive}
-        jump={jump}
+        {children}
+      </div>
+      <Journal
+        identityOpen={identityOpen}
         onRead={onReadHistory}
+        panelEntries={panelEntries}
         thinkingSeat={thinkingSeat}
         streamError={streamError}
-        characters={characters}
-      />
+        stageSeq={voice.historyBefore}
+        gameId={gameId}
+        display={display}
+        jump={jump}
+        onJump={onJump}
+      >
+        <SpeechFeed
+          lines={visibleLines}
+          wolfLines={visibleWolfLines}
+          wolfActive={wolfActive}
+          spectator={!view.view.self.alive}
+          jump={jump}
+          onRead={onReadHistory}
+          thinkingSeat={thinkingSeat}
+          streamError={streamError}
+          characters={characters}
+        />
+      </Journal>
     </div>
   );
 }

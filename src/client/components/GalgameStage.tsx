@@ -188,7 +188,7 @@ export function GalgameStage({
                 </span>
               </span>
               <span
-                className="galgame-stage__text voice-stage__text"
+                className={lineStyle(liveStream.text)}
                 aria-live="polite"
                 tabIndex={0}
                 onKeyDown={readSpeech}
@@ -342,7 +342,7 @@ export function GalgameStage({
               <i />
             </span>
           </span>
-          <span ref={words} className="galgame-stage__text voice-stage__text" aria-live="polite">
+          <span ref={words} className={lineStyle(current.text)} aria-live="polite">
             {current.text}
             <span className="galgame-stage__cursor" aria-hidden="true">
               ▾
@@ -389,5 +389,11 @@ export function GalgameStage({
         )}
       </div>
     </section>
+  );
+}
+
+function lineStyle(text: string) {
+  return (
+    'galgame-stage__text voice-stage__text' + (text.length > 22 ? ' galgame-stage__text--long' : '')
   );
 }

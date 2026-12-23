@@ -1,0 +1,146 @@
+/* 矮横屏把频道也放在页签一排，提醒留在右侧，正文独立滚动。 */
+@media (max-height: 425px) and (max-width: 1023px) {
+  .journal__sheet {
+    padding: 5px 7px;
+    border-radius: 12px;
+  }
+  .journal__close {
+    top: 5px;
+    right: 7px;
+  }
+  .journal__tabs {
+    padding-left: 0;
+  }
+}
+@media (max-height: 425px) and (480px <= width < 1024px) {
+  .journal__tabs {
+    padding-right: 246px;
+  }
+  .journal .feed__tabs {
+    position: absolute;
+    top: 5px;
+    right: 64px;
+    margin: 0;
+    width: 184px;
+  }
+  .journal .feed__tabs button {
+    padding: 0 4px;
+    line-height: 1.2;
+  }
+  .journal .feed__tabs .feed__tag--wolf {
+    display: block;
+  }
+  .observatory .journal [role='tabpanel'] .feed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .observatory .journal .feed__list {
+    grid-area: 1/1/4/2;
+  }
+  .observatory .journal .feed:not(.feed--collapsed) .feed__head,
+  .observatory .journal .feed:not(.feed--collapsed) .feed__thinking {
+    grid-area: auto/2;
+    margin: 0;
+    max-width: 135px;
+  }
+  .journal .feed__new {
+    margin: 0;
+  }
+}
+@media (max-height: 425px) and (width < 480px) {
+  /* 频道已占一行，返回票型与页签、收起共用首行，给原话留出阅读空间。 */
+  .journal__sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 4px;
+  }
+  .journal__tabs {
+    padding-right: 0;
+  }
+  .journal__close {
+    position: static;
+    grid-area: 1/3;
+  }
+  .journal__back {
+    grid-area: 1/2;
+  }
+  .journal__pages {
+    grid-area: 2/1/3/-1;
+  }
+  .observatory .journal [role='tabpanel'] .feed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .journal .feed__tabs {
+    margin: 0;
+    grid-area: 1/1;
+  }
+  .journal .feed__tabs button {
+    padding: 0 3px;
+  }
+  .journal .feed__tabs .feed__tag--wolf {
+    display: block;
+  }
+  .observatory .journal .feed__list {
+    grid-area: 2/1/3/3;
+  }
+  .observatory .journal .feed:not(.feed--collapsed) .feed__head,
+  .observatory .journal .feed:not(.feed--collapsed) .feed__thinking {
+    grid-area: 1/2;
+    align-self: center;
+    max-width: 148px;
+    margin: 0;
+    padding: 0;
+  }
+  .observatory .journal .feed[data-unread='true'] .feed__thinking {
+    grid-area: 3/1/4/3;
+    justify-self: center;
+    max-width: none;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .journal .feed__new {
+    margin: 0;
+  }
+}
+@container journal-lines (height < 125px) {
+  .observatory .journal .feed__line {
+    grid-template-columns: auto auto auto auto minmax(0, 1fr);
+    gap: 0 4px;
+    padding: 2px 4px;
+    min-height: max(48px, 50cqh);
+  }
+  .journal .feed__line .char-avatar {
+    grid-area: 1/1;
+    width: 18px;
+    height: 18px;
+  }
+  .journal .feed .feed__seat,
+  .journal .feed__line > .feed__nick {
+    font-size: 14px;
+  }
+  .journal .feed__line .feed__tag {
+    grid-area: 1/3;
+    padding: 0 3px;
+  }
+  .journal .feed__line .feed__degraded {
+    grid-area: 1/4;
+    font-size: 12px;
+  }
+  .journal .feed__line .feed__when {
+    grid-area: 1/5;
+    justify-self: end;
+  }
+  .journal .feed .feed__text {
+    grid-area: 2/1/3/-1;
+    line-height: 1.25;
+  }
+}
+@container journal-lines (height < 75px) {
+  .observatory .journal .feed__line {
+    min-height: 100cqh;
+  }
+}

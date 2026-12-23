@@ -48,7 +48,7 @@ test.describe('整局界面', () => {
     await expect(page.locator('.app')).toBeVisible();
 
     await expect(page.getByRole('heading', { name: 'Howl' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '讨论内容' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '发言记录', selected: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /菜单/ })).toBeVisible();
     await expect(page.getByRole('timer')).toBeVisible();
   });
@@ -56,7 +56,7 @@ test.describe('整局界面', () => {
   test('360px 视口没有横向滚动', checkPhoneWidth);
 
   test(
-    '1100×800 桌面布局：常驻 9 席位阵 + 身份卡侧栏与讨论主栏两栏，菜单席位仍可用',
+    '1100×800 桌面布局：常驻 9 席位阵 + 身份入口和舞台与手账两栏，菜单席位仍可用',
     checkDesktopColumns,
   );
 
@@ -233,11 +233,11 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     const speechMetrics = await measureClippedFeed(page);
     expect(speechMetrics).not.toBeNull();
     expect(speechMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
-    expect(['auto', 'scroll']).toContain(speechMetrics?.mainOverflowY);
+    expect(speechMetrics?.mainOverflowY).toBe('clip');
     expect(['auto', 'scroll']).toContain(speechMetrics?.listOverflowY);
     expect(speechMetrics?.clippedHeight ?? 0).toBeGreaterThan(60);
     expect(speechMetrics?.lineCount ?? 0).toBeGreaterThan(0);
-    expect(speechMetrics?.scrolledOffset ?? 0).toBeGreaterThan(0);
+    expect(speechMetrics?.fits || (speechMetrics?.scrolledOffset ?? 0) > 0).toBe(true);
 
     const hint = page.locator('#speech-hint');
     await expect(hint).toBeVisible({ timeout: 10_000 });
@@ -283,14 +283,14 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
     const voteMetrics = await measureClippedFeed(page);
     expect(voteMetrics).not.toBeNull();
     expect(voteMetrics?.overflowX ?? 99).toBeLessThanOrEqual(0);
-    expect(['auto', 'scroll']).toContain(voteMetrics?.mainOverflowY);
+    expect(voteMetrics?.mainOverflowY).toBe('clip');
     expect(['auto', 'scroll']).toContain(voteMetrics?.listOverflowY);
     expect(voteMetrics?.clippedHeight ?? 0).toBeGreaterThan(60);
     expect(voteMetrics?.lineCount ?? 0).toBeGreaterThan(0);
-    expect(voteMetrics?.scrolledOffset ?? 0).toBeGreaterThan(0);
+    expect(voteMetrics?.fits || (voteMetrics?.scrolledOffset ?? 0) > 0).toBe(true);
   });
 
-  test('AC-3 · 1280×800 与 1100×800 桌面端左侧菜单按钮完整留在视口与侧栏内不被裁切', async ({
+  test('AC-3 · 1280×800 与 1100×800 桌面端菜单按钮完整留在视口与顶栏内不被裁切', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -309,7 +309,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
       await openVisibleMenu(page);
       const check = await menuButton.evaluate((element) => {
         const rect = element.getBoundingClientRect();
-        const mainRect = document.querySelector('.app__main')?.getBoundingClientRect();
+        const mainRect = document.querySelector('.status')?.getBoundingClientRect();
         const hit = document.elementFromPoint(
           rect.left + rect.width / 2,
           rect.top + rect.height / 2,
@@ -325,7 +325,7 @@ test.describe('RFC-032 响应式布局与新手引导回归（AC-2 / AC-3 / AC-4
       );
       expect(
         check.bottom,
-        `${viewport.width}×${viewport.height} 按钮被 .app__main 裁切`,
+        `${viewport.width}×${viewport.height} 按钮被顶栏裁切`,
       ).toBeLessThanOrEqual(check.mainBottom + 1);
       expect(check.hit, `${viewport.width}×${viewport.height} 菜单按钮未直接命中`).toBe(true);
     }

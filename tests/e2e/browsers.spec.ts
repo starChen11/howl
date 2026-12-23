@@ -104,7 +104,12 @@ test('主路径：开始一局 → 发言 → 投票', realTime, async ({ page }
   // 从公开事件面板核对本人的票。
   await page.getByRole('button', { name: /菜单/ }).click();
   await page.getByRole('tab', { name: '公开事件' }).click();
-  await expect(page.getByText(/1 号投 \d+ 号|1 号弃权/).first()).toBeVisible({
+  await expect(
+    page
+      .getByRole('dialog', { name: '游戏菜单' })
+      .getByText(/1 号投 \d+ 号|1 号弃权/)
+      .first(),
+  ).toBeVisible({
     timeout: 30_000,
   });
 });

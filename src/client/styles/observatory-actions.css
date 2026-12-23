@@ -1,0 +1,277 @@
+/* 当前操作复用同一舞台。自曝保留独立的二次确认。 */
+.observatory .playfield .app__footer {
+  min-height: 0;
+  max-height: 90%;
+  position: relative;
+  flex: none;
+  color: var(--ink);
+  background: var(--vellum);
+  border: 0;
+  border-radius: 26px;
+  padding: 16px 26px;
+  margin: 0 5px 8px;
+  gap: 6px;
+  overflow: auto;
+  box-shadow:
+    inset 0 0 0 2px var(--paper),
+    inset 0 0 0 3px var(--trim),
+    0 0 15px #17091b42;
+}
+.observatory .playfield .app__footer--waiting {
+  position: absolute;
+  top: 10px;
+  left: 6px;
+  margin: 0;
+  max-width: 57%;
+  padding: 6px 14px;
+  background: var(--paper);
+  border-radius: 18px;
+}
+.observatory .playfield .input__hint {
+  margin: 0;
+  color: var(--ink);
+  font-weight: bold;
+}
+.observatory .playfield .app__footer:empty {
+  display: none;
+}
+.observatory .self-expose {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  right: calc(30% + 12px);
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+.observatory .self-expose .button {
+  min-height: 44px;
+  color: #8f2043;
+  background: #ffefe8;
+  border: 1px solid #9e4053;
+  box-shadow: 0 1px 4px #391d3635;
+}
+.observatory .self-expose--confirming {
+  max-width: calc(100% - 18px);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 5px 21px #2b152c66;
+}
+.observatory .self-expose--confirming .button--danger {
+  background: #971e45;
+  color: white;
+}
+.observatory .app__footer :is(.vote, .night--check) {
+  display: grid;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 1px 0;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+}
+.observatory .app__footer :is(.vote, .night--check) h2 {
+  font: 700 clamp(1.55rem, 2vw, 2.25rem)/1.2 var(--serif);
+  color: var(--ink);
+  margin: 0;
+}
+.observatory :is(.vote, .night--check) h2:before,
+.observatory :is(.vote, .night--check) h2:after {
+  content: '✧';
+  font-size: 0.7em;
+  display: inline-block;
+  margin-inline: 0.8em;
+  color: var(--trim);
+  vertical-align: 0.18em;
+}
+.observatory .vote__hint,
+.observatory .vote__rule {
+  font-size: 0.9rem;
+  line-height: 1.3;
+  color: var(--muted);
+  margin: 0;
+}
+.observatory .vote__rule {
+  grid-row: 4;
+}
+.observatory :is(.vote, .night--check) .target-picker {
+  display: contents;
+}
+.observatory :is(.vote, .night--check) .target-picker__grid {
+  width: 100%;
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 auto;
+  padding: 4px 0;
+}
+.observatory :is(.vote, .night--check) .target-picker__item {
+  min-width: 0;
+  flex: 0 1 clamp(68px, 7.5vw, 126px);
+  justify-content: center;
+}
+.observatory .app__footer :is(.vote, .night--check) .target-card {
+  --size: clamp(58px, 5.6vw, 92px);
+  min-height: 44px;
+  position: relative;
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  box-shadow: none;
+  background: none;
+  border: 0;
+  gap: 4px;
+  padding: 4px 0 0;
+  color: var(--ink);
+}
+.observatory :is(.vote, .night--check) .target-card .char-avatar {
+  width: var(--size);
+  height: var(--size);
+  border: 2px solid var(--paper);
+  box-shadow:
+    0 0 0 1px var(--trim),
+    0 2px 6px #54203828;
+}
+.observatory :is(.vote, .night--check) .target-card__info {
+  align-items: center;
+  gap: 1px;
+}
+.observatory :is(.vote, .night--check) .target-card__seat {
+  font: 700 1.1rem/1.25 var(--serif);
+  padding: 0 6px;
+  border-radius: 18px;
+}
+.observatory :is(.vote, .night--check) .target-card__nick {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.observatory .app__footer :is(.vote, .night--check) .target-card--selected .char-avatar {
+  box-shadow:
+    0 0 0 4px var(--wine),
+    0 3px 9px #9216394a;
+}
+.observatory :is(.vote, .night--check) .target-card--selected:after {
+  content: '✓';
+  position: absolute;
+  left: calc(50% + var(--size) * 0.2);
+  top: calc(var(--size) * 0.65);
+  border-radius: 50%;
+  background: var(--wine);
+  color: var(--paper);
+  font:
+    700 18px/26px 'Segoe UI Symbol',
+    sans-serif;
+  width: 26px;
+  height: 26px;
+  text-align: center;
+  border: 2px solid var(--paper);
+}
+.observatory :is(.vote, .night--check) .target-card--selected .target-card__seat,
+.observatory :is(.vote, .night--check) .target-card:hover .target-card__seat {
+  background: var(--accent-soft-hover);
+  color: var(--wine);
+}
+.observatory :is(.vote, .night--check) .target-picker__bar {
+  grid-row: 5;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+}
+.observatory :is(.vote, .night--check) .target-picker__bar button {
+  min-height: 48px;
+  font-size: 1.12rem;
+  border-radius: 28px;
+}
+.observatory :is(.vote, .night--check) .target-picker__confirm {
+  width: min(55%, 350px);
+  flex: none;
+  color: var(--btn-primary-fg);
+  background: var(--enamel);
+  padding: 6px 14px;
+  box-shadow:
+    inset 0 0 0 2px var(--paper),
+    0 2px 6px #43172144;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+}
+.observatory :is(.vote, .night--check) .target-picker__confirm:disabled {
+  opacity: 1;
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--muted);
+  box-shadow: none;
+}
+.observatory :is(.vote, .night--check) .target-picker__secondary {
+  margin: 0;
+}
+.observatory :is(.vote, .night--check) .target-picker__secondary .button {
+  padding: 0 28px;
+  min-width: 74px;
+  border: 1px solid var(--wine);
+  color: var(--wine);
+  background: var(--paper);
+}
+@media (max-width: 1023px) {
+  .observatory .playfield .app__footer {
+    padding: 12px 12px;
+    max-height: 88%;
+    margin-bottom: 2px;
+  }
+  .observatory .playfield .app__footer--waiting {
+    padding: 5px 10px;
+    max-width: 80%;
+  }
+  .observatory .playfield .input__hint {
+    font-size: 0.78rem;
+  }
+  .observatory .self-expose {
+    top: auto;
+    bottom: 4px;
+    right: 5%;
+    z-index: 3;
+  }
+  .observatory .self-expose__pill.button {
+    background: var(--desk);
+    color: #fff3ee;
+    border-color: #ffd3b2;
+  }
+  .observatory .app__footer :is(.vote, .night--check) {
+    gap: 4px;
+  }
+  .observatory :is(.vote, .night--check) .target-picker__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .observatory .app__footer :is(.vote, .night--check) .target-card {
+    --size: clamp(40px, min(15vw, 7.8dvh), 72px);
+    gap: 3px;
+  }
+  .observatory :is(.vote, .night--check) .target-card__nick {
+    display: none;
+  }
+  .observatory :is(.vote, .night--check) .target-card__seat {
+    font-size: 1rem;
+  }
+  .observatory :is(.vote, .night--check) .target-picker__bar .button {
+    font-size: 1.04rem;
+    padding: 4px 12px;
+    min-height: 44px;
+  }
+  .observatory :is(.vote, .night--check) .target-picker__confirm {
+    width: auto;
+    flex: 1;
+  }
+  .observatory :is(.vote, .night--check) .target-picker__secondary {
+    max-width: 30%;
+  }
+}

@@ -14,11 +14,6 @@ export function useMobileIdentity() {
 
   useLayoutEffect(() => {
     if (!open) return;
-    const desktop = window.matchMedia?.('(min-width: 1024px)');
-    if (desktop?.matches) {
-      hide();
-      return;
-    }
     const card = panel.current;
     if (card && !card.closest('[inert]')) {
       // 查验结果在卡片末尾，只在本人打开时定位。轮询不能重置读到的位置。
@@ -26,9 +21,7 @@ export function useMobileIdentity() {
       card.focus({ preventScroll: true });
       card.scrollIntoView?.({ behavior: 'instant', block: 'nearest' });
     }
-    desktop?.addEventListener?.('change', hide);
-    return () => desktop?.removeEventListener?.('change', hide);
-  }, [open, hide]);
+  }, [open]);
 
   function toggle(button: HTMLButtonElement) {
     trigger.current = button;

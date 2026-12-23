@@ -1,7 +1,14 @@
+import type { WolfTurn } from './wolf-turn';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 import type { Ballot } from './ballot';
 import type { BoardView, SeatView } from './game-state';
 import type { Announcement } from './voice';
+import {
+  hasPendingSheriffChoice,
+  ownWithdrawalDecision,
+  sheriffElectionOf,
+  sheriffOrderOptions,
+} from './sheriff-state';
 
 export type PresentedSeat = SeatView & { cue?: 'playing' | 'waiting' };
 
@@ -26,6 +33,7 @@ const actions: Partial<Record<NonNullable<PendingDecision>, string>> = {
   'sheriff-order': '选择发言顺序',
   'badge-transfer': '处理警徽',
   shoot: '决定是否开枪',
+  kill: '选择目标',
   check: '查验',
   witch: '决定是否用药',
 };
@@ -44,10 +52,16 @@ export function presentTurn(
     ballot,
     deciding,
     blockingOpen,
-  }: { ballot: Ballot | null; deciding: boolean; blockingOpen: boolean },
+    remaining,
+  }: { ballot: Ballot | null; deciding: boolean; blockingOpen: boolean; remaining: number | null },
 ) {
   const ballotAction = ballot ? (deciding ? (ballot.runoff ? '重投' : '投票') : null) : undefined;
   if (!voice.active) {
+    if (!ballot && !blockingOpen) {
+      const choice = personalChoice(ctx);
+      const caption = choice ? (remaining === 0 ? '正在结算' : '请' + actions[choice]) : undefined;
+      return { seats: board.seats, caption, notice: caption };
+    }
     const caption = ballot && !blockingOpen ? ballotCaption(ballot, deciding) : undefined;
     // 回执和核对区已有各自的状态播报，避免重复朗读。
     return {
@@ -103,4 +117,46 @@ function ballotCaption(ballot: Ballot, deciding: boolean) {
     case 'inactive':
       return undefined;
   }
+}
+
+/** 与行动区使用同一份本人投影。上警与退水可同时表态，不能只看当前 pending。 */
+function personalChoice(ctx: ProjectedContext) {
+  const { self, phase, pending } = ctx;
+  if (phase === 'DAY_SHERIFF_SIGNUP') {
+    return self.alive && !sheriffElectionOf(ctx).signups.some((s) => s.seat === self.seat)
+      ? 'sheriff-signup'
+      : null;
+  }
+  if (phase === 'DAY_SHERIFF_WITHDRAW') {
+    return sheriffElectionOf(ctx).candidates.includes(self.seat) &&
+      ownWithdrawalDecision(ctx) === undefined
+      ? 'sheriff-withdraw'
+      : null;
+  }
+  if (phase === 'DAY_SHERIFF_ORDER')
+    return hasPendingSheriffChoice(ctx) && sheriffOrderOptions(ctx).length ? 'sheriff-order' : null;
+  if (phase === 'DAY_BADGE_TRANSFER') return hasPendingSheriffChoice(ctx) ? 'badge-transfer' : null;
+  return pending === 'shoot' || pending === 'check' || pending === 'witch' || pending === 'kill'
+    ? pending
+    : null;
+}
+
+/** 并行的狼票不覆盖当前播报者。 */
+export function turnCaption(
+  playback: string | undefined,
+  wolf: WolfTurn | null,
+  remaining: number | null,
+) {
+  if (!wolf) return playback;
+  const status = wolfCaption(wolf, remaining);
+  return playback ? playback + ' · ' + status : status;
+}
+function wolfCaption(wolf: WolfTurn, remaining: number | null) {
+  if (remaining === 0 || wolf.expired) return '狼队结算中';
+  if (wolf.stage === 'checking') return '核对中';
+  if (wolf.stage === 'sending') return '提交中';
+  if (wolf.pending === 'chat') return wolf.selfReady ? '已准备' : '可讨论';
+  if (wolf.own?.confirmed) return '狼票已确认';
+  if (wolf.own) return '狼票待确认';
+  return wolf.pending === 'wolf-runoff' ? '请重投狼票' : '请投狼票';
 }

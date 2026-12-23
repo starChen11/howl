@@ -3,6 +3,7 @@ import type { ProjectedContext } from '@shared/project';
 import type { GameViewResponse } from '../api';
 import type { Ballot } from '../ballot';
 import { canSelfExpose, speechCopyFor } from '../app-helpers';
+import { previousSpeech } from '../previous-speech';
 import type { WolfTurn } from '../wolf-turn';
 import type { CharacterAssignment } from '../characters/roster';
 import {
@@ -116,165 +117,175 @@ export function GameFooter({
   const waiting =
     (showSpeech && voiceActive) || (showVote && ballot.stage === 'ready' && turnBlocked);
   return (
-    <footer
-      ref={watchActionArea}
-      className={waiting ? 'app__footer app__footer--waiting' : 'app__footer'}
-    >
-      {settlement ? (
-        <p className="settlement" role="status" tabIndex={-1} ref={showSettlement}>
-          时间到，正在
-          {ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF' ? '计票' : '结算'}…{' '}
-          {settlement.slow ? (
-            <button type="button" className="button" onClick={() => void settlement.retry()}>
-              刷新状态
-            </button>
-          ) : null}
-          {settlement.note === null ? null : <span role="status">{settlement.note}</span>}
-        </p>
-      ) : null}
-      {showSpectator ? (
-        <SpectatorBar truthEnabled={truthEnabled} onToggleTruth={onToggleTruth} />
-      ) : null}
-      {showSheriffSignup ? (
-        <SheriffSignup
-          election={election}
-          selfSeat={selfSeat}
-          onSignup={(run) => void onSubmitAction({ type: 'SHERIFF_SIGNUP', run })}
-        />
-      ) : null}
-      {showSheriffWithdraw ? (
-        <SheriffWithdraw
-          candidates={election.candidates}
-          withdrawn={election.withdrawn}
-          selfSeat={selfSeat}
-          decided={withdrawalDecision}
-          onWithdraw={(withdraw) => void onSubmitAction({ type: 'SHERIFF_WITHDRAW', withdraw })}
-        />
-      ) : null}
-      {orderMine ? (
-        <SheriffOrderPicker
-          options={orderOptions}
-          aliveSeats={display.aliveSeats}
-          characters={characters}
-          onChoose={(startSeat, direction) =>
-            void onSubmitAction({ type: 'SHERIFF_ORDER', startSeat, direction })
-          }
-        />
-      ) : null}
-      {badgeTransferMine ? (
-        <BadgeTransferPanel
-          targets={ctx.aliveSeats.filter((seat) => seat !== selfSeat)}
-          characters={characters}
-          onTransfer={(target) => void onSubmitAction({ type: 'BADGE_TRANSFER', target })}
-        />
-      ) : null}
-      {showSpeech ? (
-        voiceActive ? (
-          <p className="input__hint" role="status">
-            语音播报结束后自动显示输入区…
+    <>
+      <footer
+        ref={watchActionArea}
+        className={
+          waiting
+            ? 'app__footer app__footer--waiting'
+            : showSpeech
+              ? 'app__footer app__footer--speech'
+              : 'app__footer'
+        }
+      >
+        {settlement ? (
+          <p className="settlement" role="status" tabIndex={-1} ref={showSettlement}>
+            时间到，正在
+            {ctx.phase === 'DAY_VOTE' || ctx.phase === 'DAY_VOTE_RUNOFF' ? '计票' : '结算'}…{' '}
+            {settlement.slow ? (
+              <button type="button" className="button" onClick={() => void settlement.retry()}>
+                刷新状态
+              </button>
+            ) : null}
+            {settlement.note === null ? null : <span role="status">{settlement.note}</span>}
           </p>
-        ) : (
-          <SpeechInput
-            remaining={remaining ?? 0}
-            onSubmit={(text) => void onSubmitAction({ type: 'SPEECH', text })}
-            onSkip={() => void onSubmitAction({ type: 'SPEECH_SKIP' })}
-            onDraft={onDraft}
-            heading={speechCopy.heading}
-            hint={speechCopy.hint}
-            submitLabel={speechCopy.submitLabel}
-            skipLabel={speechCopy.skipLabel}
+        ) : null}
+        {showSpectator ? (
+          <SpectatorBar truthEnabled={truthEnabled} onToggleTruth={onToggleTruth} />
+        ) : null}
+        {showSheriffSignup ? (
+          <SheriffSignup
+            election={election}
+            selfSeat={selfSeat}
+            onSignup={(run) => void onSubmitAction({ type: 'SHERIFF_SIGNUP', run })}
           />
-        )
-      ) : null}
-      {showNight ? (
-        <NightAction
-          key={wolfTurn?.key}
-          pending={wolfTurn?.pending ?? (ctx.pending as 'kill' | 'check' | 'witch')}
-          characters={characters}
-          wolfStage={wolfTurn?.stage ?? 'ready'}
-          onRecheck={onRecheck}
-          chatSeconds={view.timer?.totalSeconds ?? 100}
-          voteSeconds={view.timer?.totalSeconds ?? 20}
-          currentRemaining={remaining}
-          timerStartedAt={view.timer?.startedAt ?? null}
-          readyAfterSeconds={view.ai?.mode === 'scripted' ? 5 : 30}
-          readySeats={wolfTurn?.readySeats ?? []}
-          wolfCount={
-            ctx.knowledge.teammates.filter((teammate) => ctx.aliveSeats.includes(teammate)).length +
-            1
-          }
-          selfReady={wolfTurn?.selfReady ?? false}
-          onReady={() => void onSubmitAction({ type: 'WOLF_READY' })}
-          targets={
-            wolfTurn?.targets ??
-            ctx.legalTargets
-              .filter(
-                (target) =>
-                  typeof target === 'number' &&
-                  target !== selfSeat &&
-                  !(ctx.pending === 'kill' && ctx.knowledge.teammates.includes(target)),
-              )
-              .map((target) => Number(target))
-          }
-          wolfVotes={wolfTurn?.votes ?? []}
-          selfSeat={selfSeat}
-          selfConfirmed={wolfTurn?.own?.confirmed ?? false}
-          onConfirmVote={(target) =>
-            void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: true })
-          }
-          potions={ctx.knowledge.potions}
-          killTarget={ctx.knowledge.knownKillTarget}
-          onChat={(text) => void onSubmitAction({ type: 'WOLF_CHAT', text })}
-          onTarget={(target) => {
-            if (wolfTurn !== null) {
-              void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: false });
-              return;
+        ) : null}
+        {showSheriffWithdraw ? (
+          <SheriffWithdraw
+            candidates={election.candidates}
+            withdrawn={election.withdrawn}
+            selfSeat={selfSeat}
+            decided={withdrawalDecision}
+            onWithdraw={(withdraw) => void onSubmitAction({ type: 'SHERIFF_WITHDRAW', withdraw })}
+          />
+        ) : null}
+        {orderMine ? (
+          <SheriffOrderPicker
+            options={orderOptions}
+            aliveSeats={display.aliveSeats}
+            characters={characters}
+            onChoose={(startSeat, direction) =>
+              void onSubmitAction({ type: 'SHERIFF_ORDER', startSeat, direction })
             }
-            void onSubmitAction({
-              type: ctx.pending === 'kill' ? 'WOLF_KILL' : 'SEER_CHECK',
-              target,
-            });
-          }}
-          onWitch={(choice) => {
-            if (choice === 'none') {
-              void onSubmitAction({ type: 'WITCH_ACT', potion: 'none' });
-              return;
+          />
+        ) : null}
+        {badgeTransferMine ? (
+          <BadgeTransferPanel
+            targets={ctx.aliveSeats.filter((seat) => seat !== selfSeat)}
+            characters={characters}
+            onTransfer={(target) => void onSubmitAction({ type: 'BADGE_TRANSFER', target })}
+          />
+        ) : null}
+        {showSpeech ? (
+          voiceActive ? (
+            <p className="input__hint" role="status">
+              语音播报结束后自动显示输入区…
+            </p>
+          ) : (
+            <SpeechInput
+              key={display.day + ':' + display.phase}
+              previous={previousSpeech(display)}
+              remaining={remaining ?? 0}
+              onSubmit={(text) => void onSubmitAction({ type: 'SPEECH', text })}
+              onSkip={() => void onSubmitAction({ type: 'SPEECH_SKIP' })}
+              onDraft={onDraft}
+              heading={speechCopy.heading}
+              hint={speechCopy.hint}
+              submitLabel={speechCopy.submitLabel}
+              skipLabel={speechCopy.skipLabel}
+            />
+          )
+        ) : null}
+        {showNight ? (
+          <NightAction
+            key={wolfTurn?.key}
+            pending={wolfTurn?.pending ?? (ctx.pending as 'kill' | 'check' | 'witch')}
+            characters={characters}
+            wolfStage={wolfTurn?.stage ?? 'ready'}
+            onRecheck={onRecheck}
+            chatSeconds={view.timer?.totalSeconds ?? 100}
+            voteSeconds={view.timer?.totalSeconds ?? 20}
+            currentRemaining={remaining}
+            timerStartedAt={view.timer?.startedAt ?? null}
+            readyAfterSeconds={view.ai?.mode === 'scripted' ? 5 : 30}
+            readySeats={wolfTurn?.readySeats ?? []}
+            wolfCount={
+              ctx.knowledge.teammates.filter((teammate) => ctx.aliveSeats.includes(teammate))
+                .length + 1
             }
-            const [potion, raw] = choice.split(':');
-            void onSubmitAction({
-              type: 'WITCH_ACT',
-              potion: potion as 'heal' | 'poison',
-              target: Number(raw),
-            });
-          }}
-        />
-      ) : null}
-      {showShoot ? (
-        <ShootInput
-          targets={ctx.legalTargets
-            .filter((target) => typeof target === 'number' && target !== selfSeat)
-            .map((target) => Number(target))}
-          characters={characters}
-          onShoot={(target) =>
-            void onSubmitAction({
-              type: 'HUNTER_SHOOT',
-              ...(target === null ? {} : { target }),
-            })
-          }
-        />
-      ) : null}
-      {showVote ? (
-        <BallotPanel
-          ballot={ballot}
-          characters={characters}
-          voiceActive={voiceActive}
-          blocked={turnBlocked}
-          onSubmit={onSubmitAction}
-          recheck={onRecheck}
-        />
-      ) : null}
+            selfReady={wolfTurn?.selfReady ?? false}
+            onReady={() => void onSubmitAction({ type: 'WOLF_READY' })}
+            targets={
+              wolfTurn?.targets ??
+              ctx.legalTargets
+                .filter(
+                  (target) =>
+                    typeof target === 'number' &&
+                    target !== selfSeat &&
+                    !(ctx.pending === 'kill' && ctx.knowledge.teammates.includes(target)),
+                )
+                .map((target) => Number(target))
+            }
+            wolfVotes={wolfTurn?.votes ?? []}
+            selfSeat={selfSeat}
+            selfConfirmed={wolfTurn?.own?.confirmed ?? false}
+            onConfirmVote={(target) =>
+              void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: true })
+            }
+            potions={ctx.knowledge.potions}
+            killTarget={ctx.knowledge.knownKillTarget}
+            onChat={(text) => void onSubmitAction({ type: 'WOLF_CHAT', text })}
+            onTarget={(target) => {
+              if (wolfTurn !== null) {
+                void onSubmitAction({ type: 'WOLF_VOTE', target, confirmed: false });
+                return;
+              }
+              void onSubmitAction({
+                type: ctx.pending === 'kill' ? 'WOLF_KILL' : 'SEER_CHECK',
+                target,
+              });
+            }}
+            onWitch={(choice) => {
+              if (choice === 'none') {
+                void onSubmitAction({ type: 'WITCH_ACT', potion: 'none' });
+                return;
+              }
+              const [potion, raw] = choice.split(':');
+              void onSubmitAction({
+                type: 'WITCH_ACT',
+                potion: potion as 'heal' | 'poison',
+                target: Number(raw),
+              });
+            }}
+          />
+        ) : null}
+        {showShoot ? (
+          <ShootInput
+            targets={ctx.legalTargets
+              .filter((target) => typeof target === 'number' && target !== selfSeat)
+              .map((target) => Number(target))}
+            characters={characters}
+            onShoot={(target) =>
+              void onSubmitAction({
+                type: 'HUNTER_SHOOT',
+                ...(target === null ? {} : { target }),
+              })
+            }
+          />
+        ) : null}
+        {showVote ? (
+          <BallotPanel
+            ballot={ballot}
+            characters={characters}
+            voiceActive={voiceActive}
+            blocked={turnBlocked}
+            onSubmit={onSubmitAction}
+            recheck={onRecheck}
+          />
+        ) : null}
+      </footer>
       {showExpose ? <SelfExposeButton onExpose={() => void onExpose()} /> : null}
-    </footer>
+    </>
   );
 }
 
@@ -287,7 +298,7 @@ function watchActionArea(area: HTMLElement | null) {
     if (
       !(target instanceof HTMLElement) ||
       !area.contains(target) ||
-      !target.matches('button, textarea, input, .voice-input__preview')
+      !target.matches('button, textarea, input, .input__previous, .voice-input__preview')
     )
       return;
     const rect = target.getBoundingClientRect();
