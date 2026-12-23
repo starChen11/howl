@@ -46,6 +46,8 @@ export async function checkHandoff(page: Page, sheriff: boolean) {
     ballotRounds(sheriff);
   let frame: GameViewResponse = startSpeech;
   let disconnected = false;
+  let outage = false;
+  let replayReads = 0;
   const requests: unknown[] = [];
   const url = '**/api/games/' + gameId;
   const type = sheriff ? 'SHERIFF_VOTE' : 'VOTE';
@@ -55,8 +57,10 @@ export async function checkHandoff(page: Page, sheriff: boolean) {
     const request = route.request();
     if (request.url().endsWith('/' + gameId)) {
       if (disconnected) return route.abort('internetdisconnected');
+      if (outage) return route.fulfill({ status: 503 });
       return route.fulfill({ json: frame });
     }
+    if (request.url().endsWith('/replay')) replayReads++;
     if (request.url().endsWith('/actions')) {
       requests.push(request.postDataJSON());
       if (requests.length === 1) {
@@ -96,6 +100,11 @@ export async function checkHandoff(page: Page, sheriff: boolean) {
   await expect(option(2)).toHaveAttribute('aria-pressed', 'false');
   await expect(option(5)).toHaveAttribute('aria-pressed', 'true');
   expect(requests).toEqual([]);
+  // 先在票面可操作时遇到 503，接着提交丢响应。两次中断都不能用复盘占住查票。
+  outage = true;
+  await expect(page.locator('.app__error')).toContainText('503');
+  outage = false;
+  await expect(option(5)).toHaveAttribute('aria-pressed', 'true');
   await submit(5).click();
   const recheck = page.getByRole('button', { name: '重新核对' });
   await expect(recheck).toBeVisible();
@@ -112,6 +121,7 @@ export async function checkHandoff(page: Page, sheriff: boolean) {
   frame = receipt;
   disconnected = false;
   await expect(stored).toContainText('投给 5 号');
+  expect(replayReads).toBe(0);
   await expect(page.locator('.status__facts')).toContainText('已锁票');
   // 回执已经出现，不能等旧警告三秒后自行消失再算通过。
   expect(await page.locator('.app__error').allTextContents()).toEqual([]);

@@ -121,18 +121,21 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       if (next.view.phase === 'FINISHED' && !(await loadReplay())) reportError('读取复盘失败');
     } catch (cause) {
       if (!mounted.current || reads.stale(id) || finished.current === gameId) return;
-      if (cause instanceof Error && 'status' in cause && cause.status === 410) {
+      // 旧版客户端只给出完整的 410 文案。其他读取错误不能推断牌桌已释放。
+      const gone =
+        cause instanceof Error &&
+        ('status' in cause
+          ? cause.status === 410
+          : cause.message === '410' || cause.message === '读取对局失败：410');
+      if (gone) {
         release();
+        if (!(await loadReplay())) reportError('本局已结束，读取复盘失败，请重新核对。');
       } else if (reads.ballot?.stage === 'checking' || reads.ballot?.stage === 'sending') {
         reportError('尚未核实是否收票，请稍后重新核对。', reads.ballot.key);
-        return;
       } else if (wolves.turn?.stage === 'checking' || wolves.turn?.stage === 'sending') {
         // 狼队仍在计时。偶发的读取失败不能让复盘请求占住下一次核对。
         reportError('尚未核实狼队进度，请重新核对。');
-        return;
-      }
-      if (!(await loadReplay()) && !reads.stale(id))
-        reportError(cause instanceof Error ? cause.message : '读取对局失败');
+      } else reportError(cause instanceof Error ? cause.message : '读取对局失败');
     }
   }, [api, gameId, loadReplay, reads, release, reportError, wolves]);
 

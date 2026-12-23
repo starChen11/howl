@@ -139,3 +139,13 @@ pnpm test:e2e
 本轮分支 `codex/rfc-035-turn-handoff`，返工提交基于 `272d7b0`。除上节列出的客户端和测试文件，涉及 `src/server/routes/games.ts`、`src/server/routes/turn-timer.ts`、`src/server/project/timer.ts`、`tests/server/wolf-action-deadline.test.ts`、`tests/fixtures/day-vote.ts`、`tests/fixtures/ballot-rounds.ts`、本 RFC、`TEST-STRATEGY.md`、`RFCS.md`，一并收录评审者的首轮报告 `reviews/REVIEW-RFC-035.md`。
 
 按 D67 和当前测试入口执行 `pnpm verify`，总用时 173.0 秒。类型、静态、格式、生产构建通过，客户端 572/572、常规 1,219/1,219、meta 90/90、首屏 3/3、Chrome 92/92（100.1 秒），按文件和名称逐项对照当前 Chrome 清单一致。覆盖前述 AC-1 至 AC-9 的既有检查与本次补验。引擎行覆盖 1,129/1,165（96.90%），分支 890/996（89.35%）。未验证实体触屏、系统读屏或真实云端合成。
+
+### 第二轮返工 · 提交前断线（2026-12-23）
+
+沿用已批准的「断网只核对、不重投」和同一原因相邻入口一起查的范围，补核 AC-5、6。第二轮提出的 C-428 影响普通读取失败早于动作提交的顺序。只在服务端明确返回 410 或牌桌已进入终局时读取复盘。保留带状态的错误与旧客户端的两种 410 文案，普通 503 和网络中断继续读取本局。真实释放、读到同局复盘后停轮询及快照去重均保留。没有增加接口、请求种类、倒计时或玩法。
+
+在 `e81500ff4f54cf7fffe61c1debc6daa2bcce98bd` 的独立临时检出中，先让对局刷新失败、复盘请求持续挂起，再让放逐、警下与狼队三类投票各遇到一次版本冲突。点击「重新核对」后原先的对局读取次数均停在 2，普通刷新也停在 2，合计 4 项失败。修复后补测首次读取失败，5 项通过。每类票检查手动读取立即加一次、轮询继续、复盘请求 0、提交 1。Chrome 在补听后暂选 5 号时插入实际 HTTP 503，断网提交后核对本人私票。放逐与警下的断网、重投及鼠标和触摸弃权专项合计 6 项通过（9.6 秒）。保留原有真实语音与完整测试清单。
+
+分支 `codex/rfc-035-turn-handoff`。变更 `src/client/use-game-session.ts`、`tests/client/ballot-offline.test.tsx`、`tests/e2e/ballot-handoff.ts`、`TEST-STRATEGY.md`、本 RFC 和 `RFCS.md`。一并收录评审者的第二轮报告 `reviews/REVIEW-RFC-035.md`。
+
+同版 `pnpm verify` 用时 170.7 秒。类型、静态、格式、构建全部通过，客户端 577/577、常规 1,219/1,219、meta 90/90、首屏 3/3、Chrome 92/92（99.5 秒），核对原清单无缺项。行覆盖 1,129/1,165（96.90%），分支 890/996（89.35%）。AC-1 至 AC-9 的既有检查与补验全部执行。浏览器使用脚本和受控故障，未测实体手机、模型服务和付费配音。

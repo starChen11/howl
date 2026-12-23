@@ -135,3 +135,107 @@ C-408 按正式三引擎真实无效音频解码与受控朗读验证。2 号回
 采用 [SUBAGENT-REVIEW §3](../docs/process/SUBAGENT-REVIEW.md#何时可以省去恢复后的第二次全量) 的双副本规则。F 先完成全量且未改动，P 前后定向检查均通过，额外发现的行为问题由未变异版本复现。恢复后原件、F、P 均为同一 HEAD，索引、766 个受控文件及字节汇总与起初逐项一致，三处状态为空。无补丁需要撤下。只省去恢复后的第二次全量。
 
 核对端口无监听及两处 detached 登记。按 `git status --porcelain --untracked-files=all --ignored` 清点 F 52,252、P 52,355 项，只有本轮依赖、Vitest/Vite 缓存、P 专属临时项、构建产物、测试对局日志、覆盖率和运行结果。清单 SHA-256 前缀分别为 `6139fbfe4519ac5a`、`23ef195c59f73f71`，两处 dist 均为 98 项且摘要一致。初次路径过滤对带空格的 Git 引号停下，确认均为包内测试资源后重新核对。两次普通 `git worktree remove` 均退出 0，无残余登记。分别核对根目录只余真实 node_modules，不跟随链接清点，各 354 个实目录、675 个仅指向内部依赖树的目录联接、零文件。整体移入回收站并核实两条原位置均在 `C:/Users/10713/AppData/Local/Temp`，原路径和登记已消失。落笔前复核原件 HEAD 与状态、暂存区无变化。
+
+## Round 2 -- 2026-12-23
+
+**Changes requested · High**。C-423 至 C-425 的原复现均已通过，撤去保护后相应断言失败，关闭三项。新增阻塞 C-428。提交之前的一次背景读取失败会引发复盘请求，如果复盘迟迟没有返回，牌桌即使已经可以联网，也无法核对刚才的投票。玩家可能一直等到服务端自动结算。
+
+### C-428 · 重新核对按钮可点，却没有发出对局读取
+
+**依据和影响**　FR-54、F69、UI-6、035 §2 第 4、5 项和 AC-5、6。现有回归模拟写入中或写完后断线。把断线提前到玩家按键之前，结果不同。即使当前局仍在、动作接口已恢复，重新核对和自动刷新都被同一份复盘请求卡住。此时既没有新回执，也不能按核实后的资格主动重选。狼队时限照常流逝。
+
+**最小复现**　以下均在未变异的 P 副本执行。只控制读写次序，未修改产品代码。
+
+1. 用 `ballotRounds(false).initial` 和同局号渲染 `tableAt`，首轮弃权可用。让 `client.replay` 返回未完成的 Promise。仅下一次 `client.game` 拒绝，推进 150 ms。此时游戏读取共两次，复盘读取一次。
+2. 下一次提交返回 `VERSION_MISMATCH`，版本 50。恢复游戏读取为 `ballotRounds(false,true).initial`，当前仍能投、没有本人票。点击弃权，刷新任务后点「重新核对」，推进 3,100 ms。预期至少一次新的 GET、没有第二次写入。实际 GET 仍为 2，提示「正在核对」。警下和狼票改选相同。
+3. Chrome 中从 `votingGame(1,'NIGHT_WOLF_CHAT')` 以种子 13 建局。分别推进到放逐、警下和狼队首投，打开页面、关结果、等操作可用。下一次对局 GET 给 503，挂起随后发出的 `/replay`，其他对局 GET 用实际 `api.game`。玩家点弃权或选 2 号时先经 `registry.submit` 让 7 号表决，使玩家原请求经 Fastify `app.inject` 得 409。点击可用的「重新核对」后再观察 1,100 ms，三例都没有新 GET。仅放开复盘请求返回 404，三例均立即有第 3 次对局读取并恢复操作。
+4. 同样的读失败和复盘延迟配合提交时断线，扩查两种重投、狼聊发言、准备、狼票确认、重投确认。均只交一次，点「重新核对」并推进 1,000 ms 仍无新读，放开复盘再推进 300 ms 读数由 2 增至 4。以上是人为控制的响应顺序，未测真实出现频率。
+
+| P 临时专项与脚本 SHA-256 前缀 | 退出码及关键输出 |
+|---|---|
+| `node node_modules/vitest/vitest.mjs run --project client tests/client/h35-network.test.tsx --reporter=verbose`，`632598ccbcb8` | 1，`3 failed (3)`。day、sheriff、wolves 都是 `replay 1 GET total before/after 2 2 recheck accessible true` |
+| `node scripts/test-e2e.mjs h35-stall.spec.ts --workers=1 --timeout=15000`，`226841ff903c` | 1，`3 failed`。三组 `[ 409 ] 2 2 true`，放开后 `restored day 3`、`restored sheriff 3`、`restored wolves 3`。第 59 行 `Expected: > 2`、`Received: 2` |
+| 同一 Vitest 命令换为 `tests/client/h35-adjacent.test.tsx`，`f5f000d894d4` | 1，`6 failed (6)`。六组均为 `2 4`，恢复对照通过，挂起期间 `expected 2 to be greater than 2` |
+
+**原因与建议**　`src/client/use-game-session.ts:122–135` 对正在提交或查票的场景绕开复盘，操作前的普通读取失败仍会调用 `loadReplay`。第 58–74 行持有的 `readingReplay.current` 直到请求完成才清除。第 86–94 行的提前返回连提交后的主动重查也挡住，游戏 GET 根本没有机会执行。建议让仍在进行的对局继续读取，按 410 或已确认终局处理复盘接管，避免未决复盘占用局内刷新。保留局号、版本、写入完成后的读取顺序和禁止重发。对照测试应保留 410、实际结束和丢失回执的分支，新增按键之前已发生短暂读失败、复盘悬挂、游戏 GET 已恢复的交错顺序。
+
+### 版本、范围和隔离
+
+独立上下文，未参与实现，也未接收实现过程。原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/rfc-035-turn-handoff`，进场 `git status --short --branch --untracked-files=all` 仅分支行。035 原为 Implemented，§3 和 RFC 抬头的 012、013、019、022、024、025、026、032、033 全为 Reviewed。核对首轮报告和 Implementation Notes 的文件清单。上轮 `1c4ec2fbe33ad7e026c27602df536f6c3af02304` 到本轮 `e81500ff4f54cf7fffe61c1debc6daa2bcce98bd` 共 60 文件。至 `272d7b0` 的 40 文件为 032、016 记录、D67 及验证脚本、并发与缓存调整，无 src 差异。随后返工 23 文件含记录、投票、狼队、计时、动作路由、夹具和测试。两段有重叠。上轮为完整评审，本轮窄复核并按共享的刷新逻辑扩查九种入口。批准的服务端补验使用原 400 与既有错误类型，未改引擎、协议或时限。
+
+两份 `git worktree add --detach` 均来自本轮待审提交。临时根目录 `C:/Users/10713/AppData/Local/Temp/`，F 为 `h35r2-b0d7-f`，P 为 `h35r2-b0d7-p`，独占日志及 TEMP/TMP 在 `h35r2-b0d7-e` 下，分别用 f、p 子目录。Node v22.24.0、pnpm 10.33.0、Playwright 1.65.1，CPython 3.12.16、FFmpeg 目录、诊断关闭。单独安装、缓存、构建和测试数据。F 使用 4179、4180，P 最终使用 45271，错开运行。使用受控语音和脚本模型。
+
+进出均复核 Git 登记、HEAD、状态、索引和 782 个受控文件，三处一致。无补丁或额外复制文件。以下均为 SHA-256。
+
+- `git ls-files -sz` 为 `88c412fca6ce57b1876a3de0183106c219dd5a73ea3a8405f8a8b52207e5b9f2`。
+- 按 `git ls-files -z` 顺序逐文件以路径、空格、原始字节散列十六进制组成一行，LF 连接无尾换行，汇总 `0f662a94250b13e4ee0469b8a74a31a850bc24909171e5e62d89d70cde743e31`，含构建和测试设置。
+- `pnpm-lock.yaml` 为 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。
+
+### 独立实跑
+
+| 位置与命令 | 退出码及输出节选 |
+|---|---|
+| F、P 各 `pnpm install --frozen-lockfile` | 各 0，`Packages: +281`，`reused 281, downloaded 0, added 281, done` |
+| F `pnpm exec vitest run --project client tests/client/ballot-gestures.test.tsx tests/client/wolf-vote-handoff.test.tsx` 及 `pnpm exec vitest run --project unit tests/server/wolf-action-deadline.test.ts` | 各 0，`21 passed (21)`、`19 passed (19)` |
+| F `pnpm verify` 无过滤，第一段 `pnpm test` | 0，`[verify] pnpm test · 71.0s · 0`。客户端 55 文件 `572 passed (572)`，常规 122 文件 `1219 passed (1219)`，meta 12 文件 `90 passed (90)` |
+| 该段内的 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm build`、扫描和健康检查 | 各通过。三个 tsconfig 和 ESLint 无诊断，`All matched files use Prettier code style!`，`built in 180ms`、`built in 66ms`，`dist/server/index.js 369.63 kB`。读 `coverage/coverage-summary.json`，引擎行 1129/1165（96.90%），分支 890/996（89.35%） |
+| 第二段 `pnpm exec playwright test -c playwright.perf.config.ts` | 0，`3 passed (3.7s)`。同轮构建核对通过。入口、全客户端产物与五次冷启动中位数 ≤ 2 秒均通过，未输出中位数值 |
+| 第三段 `pnpm test:e2e` | 0，`Running 92 tests using 2 workers, shuffle seed 42`，`92 passed (1.7m)`，`[verify] pnpm test:e2e · 100.3s · 0`。包含语音专题和两种弃权各两种输入，无跳过 |
+| F `node scripts/verify-skills.mjs`、`node scripts/trace-check.mjs .` | 各 0，`OK：21 个固化技能与 lock 一致`，`74 requirements, 71 features, 94 rules, 37 RFCs`，`0 failure(s), 15 warning(s)`。14 项跨 RFC 和 F45 延后 |
+| F `git diff --check 1c4ec2f HEAD`、`git diff --exit-code 1c4ec2f HEAD -- src/engine src/shared pnpm-lock.yaml` | 首次临时目录的 Git 未识别工作树，退出 1、129。按已授权副本路径 `git -C` 重跑，各 0，无差异或空白诊断 |
+
+Node 有 UNDICI-EHPA 和颜色变量提示。PRD Product Type 为 game + web app。D67 只要求自动验收本机 Google Chrome，未测其他浏览器、真机、系统读屏、真人听感、付费合成及外部模型。Windows 的模拟视口与触摸不能代表实体设备。无新增引擎、自对局规则或单列 selfplay 验收，已含工程自动对局。手柄、原生平台、账号、支付、联网多人和 SEO 不适用。
+
+### 上轮三项复现和反向验证
+
+- **C-423 关闭。** P `node scripts/test-e2e.mjs h35-e2e.spec.ts --workers=1 --timeout=15000`，临时脚本 `510eeba5fd6a`。初用端口 49668 时两种启动方式均停在检查服务，确认该端口已有其他监听，仅终止本轮两次挂起的 CLI，退出 -1，均未计入断言。改用空闲的 45271 后退出 0，`4 passed (10.5s)`。沿用上轮种子 13、1 号、7 号在首个请求前先弃权，实际 API 与引擎。普通组无人上警，警下组 5 和 8 上警不退。1366×768 鼠标双击间隔 120 ms，390×844 同点两次触摸间隔 145 ms。370 ms 后四组均只见 `[409]`，本人私票为空。再等 260 ms 主动弃权才出现 `[409,200]` 和唯一 `['abstain']`，版本分别 49→50、41→42。正式 Chrome 网络替身另验证主动改投 8 号。
+- **C-424 关闭。** P `node node_modules/vitest/vitest.mjs run --project client tests/client/h35-wolf.test.tsx --reporter=verbose`，脚本 `162739924d44`，退出 0，`11 passed (11)`，含下项六例。真实 App、可控播报、真实会话的投影与提交。先听 7 号的狼聊，1、7、8 号准备，1 号暂选 2。7 号先确认 3，玩家改 3 得版本冲突，刷新后文字、高亮、确认状态和实票均为 2。无冲突改 3 确认则实票为 3。队友投 3、4，本人手动或自动确认 2 后都继承未确认的 2，可再次确认。队友改为都投 5，自动确认本人 2、查 1、不用药、跳过竞选和发言、全员弃权。次夜 2 号仍存活，无旧选择，确认不可用。
+- **C-425 关闭。** 同一命令在讨论、首投、重投以实际 TurnGate 起表，推进整段时长再加 1 秒，保留原阶段。GET 为 0 且出现结算提示。发言、准备、首投改选和确认、重投改选和确认六条都无额外写入。正式 HTTP 组另验截止前 1 ms 正常提交，归零及之后 8 种动作均返回 400，伪造时间无效，记录和通知不变。暂停、非整秒、重投新时钟、403 和两种 409 均通过。自动结算走原编排入口。
+
+按 [双副本规则](../docs/process/SUBAGENT-REVIEW.md#何时可以省去恢复后的第二次全量)，F 先完整通过，未在 F 注入任何修改。P 整组前后均用 `node node_modules/vitest/vitest.mjs run --project client tests/client/ballot-gestures.test.tsx tests/client/wolf-vote-handoff.test.tsx` 和 `node node_modules/vitest/vitest.mjs run --project unit tests/server/wolf-action-deadline.test.ts`，两次各退出 0，分别 `21 passed (21)` 和 `19 passed (19)`。下表 G、W、D 依次对应这三份文件。变异时保持项目参数只跑对应单文件。各次从当前字节独立备份，核实单处命中、`git diff --name-only` 仅目标文件，测试后按备份恢复、逐字节比较并复核状态为空。原值即恢复后的 SHA-256 前 12 位。每行退出 1，均为预期断言失败。
+
+| 保护与临时退化 | 原值 → 注入值 | 失败信号 |
+|---|---|---|
+| use-dialog-input 不记录选票按钮 | 16d41ea1430e → 2bce4ef0e6ef | G 6/6，鼠标 3 次、触摸 2 次，预期各 1。复核输出重做一次结果相同 |
+| use-game-session 确认时优先使用此前点击的本地选择 | 1bf487ebd4ec → 0f413c86d3a2 | W 1/15，改 3 冲突后提交数组与画面 2 不同。另将确认 2 强制改为 3，8752228f8e5b，3/15 |
+| app-helpers 唱票后不继承并列目标 | 6332c9c3e87c → 5b5aac164e79 | W 6/15，手动及自动确认后都找不到未确认意向 |
+| wolf-turn 新夜沿用上轮选择 | a38d328a9170 → 7d76dccc3768 | W 1/15，2 号仍被选中，`expected 'true' to be 'false'` |
+| use-game-session 绕开狼票写后读取顺序与版本限制 | 1bf487ebd4ec → 739ef8f2e5fe | W 3/15，过时结果放开 7 个按钮，预期 0 |
+| NightAction 归零仍开放控件 | ba1c9ffd2e5e → 6248c49c358a | W 4/15，讨论和两轮票仍可操作 |
+| use-game-session 切轮不更新本地时钟 | 1bf487ebd4ec → 4bde0e438a2f | W 1/15，新轮最后一秒提前禁用 |
+| routes/games 不拦迟到动作 | 51b9a0df680e → 02bc2e6c3a53 | D 9/19，8 种到期请求与非整秒控制均失败。复核输出重做一次结果相同 |
+| project/timer 狼队用时四舍五入至秒 | c24935575190 → e3476e355d0e | D 1/19，末毫秒 `expected +0 to be 1` |
+
+新发现 C-428 由未变异版本直接复现，不影响上述还原比对。各临时脚本先确认路径不存在，执行后核对字节再单独撤下。仅省去第二次全量，补充失败仍按阻塞报告。
+
+### 九项验收与计划核对
+
+以下为本轮全量实际运行的断言。客户端和浏览器脚本分别相对 `tests/client`、`tests/e2e`。
+
+| AC | 判断 | 回归时会失败的检查 |
+|---|---|---|
+| 1 | PASS | voice-handoff:19–77、122–134、316–339 和 turn-status:155 起，1 号待接手、5 号唯一播报标识、余 4、读屏、流式终稿与空稿不重算。 |
+| 2 | PASS | browsers.spec:239–240 进入 ballot-handoff:14–156。三视口四轮票查姓名、正文、余数、三键裁切和命中。积压时无决定，结束后可选。ballot-session:35、241 区分首帧、死亡和退水。 |
+| 3 | PASS | app:295–381、voice-handoff:198–259、playback-keys、voice-tts.spec 检查结果关闭与播完两种顺序、连续换句无临时 ready、手动推进、真实 WAV 结束、解码回退不重播、快进不自动投。 |
+| 4 | PASS | ballot-session:35–90、ballot-refresh:53 起、action-keys、ballot-handoff:85–156 和 G 核对改选与请求体、长按、禁弃权、过时目标、首票回执和点击穿透。C-423 正反验证见上。 |
+| 5 | FAIL | api:188–269、ballot-session:91–278、ballot-release:25–140 约束丢响应、过时轮询、明确未收、切轮换局、失效与 410。写后读失败有覆盖，写前启动的复盘阻断重查，见 C-428。 |
+| 6 | FAIL | voice.spec:185、211、自曝与非狼入口、turn-status:253、server/turn-gate:18–105、wolf-chat-room:265、328、403 及 W、D 验证 5 秒心跳、15 秒断联、平票改选、截止和自动结算。狼队在 C-428 期间无法重新核对，实际可操作时间受损。 |
+| 7 | PASS | handoff-history:13–86 在 360×720、1280×800 核实展开、未读 1→2、回到最新、选择区、外层偏移和草稿不动。 |
+| 8 | PASS | handoff-history:90–168、voice-handoff:143–195、342–391 检查本人查验、两次更新、内部滚动与公开区无结果。出局即停私聊、保留公开语音和主动查阅。 |
+| 9 | PASS | hunter-handoff:7–136 断言死讯、遗言、开枪和观战焦点及仅 SPEECH、HUNTER_SHOOT。ticket-at-replay:8–52 要求同局、发言在唯一票据之前、复盘票型与节点吻合。 |
+
+### 五维结论
+
+| 维度 | 判断 | 发现与建议 |
+|---|---|---|
+| RFC 符合度 | FAIL | C-428 使 §2 和 AC-5、6 中的核对操作无效。优先恢复对局读取。 |
+| 规则遵循 | NEEDS WORK | UI-6 依赖服务端最新进度。use-game-session:87 拦下刷新可能令当前轮一直不可操作。RUL-15、17、22 的截止及结算复验通过。无新增未裁决引擎分支。 |
+| 安全 | PASS | games:510–530 和 turn-timer:56–70 保留席位与版本检查，沿用投影和既有错误。私票、查验、观战和构建扫描通过。继续保留权限负例。 |
+| 性能 | PASS | 首屏、产物及心跳通过，未新增依赖或常驻网络通道。修正 C-428 时保留复盘请求去重。 |
+| 可维护性 | NEEDS WORK | use-game-session:58–95、122–135 把复盘请求在途与牌桌停止刷新绑在一起。用独立状态表达终局接管和请求进行中，覆盖两种断线时序。 |
+
+唯一阻塞为 C-428。无新增规格取舍。036 仍依赖 035，按阶段 7 返工后另起独立复核。非阻塞建议为网络专题同时打印 GET、POST 和复盘读取次数，便于定位请求被哪一层挡住。
+
+### 还原与收尾
+
+按 `git status --porcelain --untracked-files=all --ignored -z` 核对完整清单。F 共 52,216 项，摘要前缀 `af5eafbdd8885f1e`，P 共 51,953 项，`d72e0a03c22d93e8`。只有本轮依赖、缓存、构建、覆盖率和测试结果。两处 dist 各 98 项，内容汇总一致。确认本轮端口已无监听、登记和路径正确、普通状态为空，复查清单摘要后两次 `git worktree remove` 都退出 0。Windows 各剩真实 node_modules，未跟随链接清点，均为 354 个实目录、675 个指向内部的目录联接、零文件。另核对独占临时目录内 1,550 个本轮文件且零链接。三个目录分别移至回收站，核实原位置和原路径消失。两份临时工作树登记已撤，未动其余工作树。落笔前原件 HEAD 和暂存区未变，仅追加本报告并更新 RFCS.md。
