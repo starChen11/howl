@@ -112,3 +112,46 @@ PRD 核对 FR-35/46/48、OQ-10、NFR-1/9/10/13/16 与裁决，FEATURES 对齐 F1
 1. C1、C2 沿用现有发言、投影、调用统计与复盘功能。已同步 PRD、FEATURES、RULES、RFCS、上表九份 RFC 和 TEST-STRATEGY。九份验收均有变化，状态为 Spec changed，旧评审保留。未新增独立产品功能或另起重复 RFC。后续先解前置再做下游。
 2. 实施前另交计划。服务端先用可控故障和逐席投影证明来源及隔离，前端复用同样样本验证播报与复盘。用现有回归覆盖真实同文、重连、跨日、私聊及旧局，不强迫真实服务故障。按 TEST-1 至 TEST-6、D67、CR-031 保留完整 Chrome 与语音专项、现有覆盖率及独立评审。
 3. 向玩家说明哪些信息来自系统、哪些是自主发言。给开发与独立评审保留同一版本的反例、实跑结果和未验证项。下一轮从这些证据接续，避免用静态截图推断模型原因，或用一次胜负替代验收。
+
+## 当前进度与接手说明
+
+> 更新时间：2026-12-23 · 分支：`codex/five-role-playtest-plan`（基线 `main` 为 `99d3c6b`） · 仅收尾至 `RFC-006` 独立评审通过；按产品负责人要求暂停在本分支继续开发其余 RFC，**暂不合入 `main`**。
+
+### 已完成并独立评审通过（本分支）
+
+| RFC | 状态 | 最新轮次与核心证据 | 说明 |
+|---|---|---|---|
+| [RFC-007](../RFCs/RFC-007-context-projection-and-injection-guard.md) | `Reviewed` | Round 8（`439304a` / `4faeb53`），详见 [REVIEW-RFC-007.md](../reviews/REVIEW-RFC-007.md#round-8----2026-12-23) 与 [RFCS §8.204](../RFCS.md#8204-rfc-007-round-8-与-rfc-013-round-5-独立评审2026-12-23) | 关闭 C-438 至 C-445；完成系统代发来源隔离、私密故障过滤、夜间视野与主视图/独立计时收口、双遗言及移徽前真相守卫 |
+| [RFC-006](../RFCs/RFC-006-llm-client-and-structured-decisions.md) | `Reviewed` | Round 16（代码 `067c034` / 评审 `b727052`），详见 [REVIEW-RFC-006.md](../reviews/REVIEW-RFC-006.md#round-16----2026-12-23) 与 [RFCS §8.214](../RFCS.md#8214-rfc-006-round-16-独立复核2026-12-23) | 关闭 C-462、C-463、C-464、C-465；完成狼聊与非狼聊提交截止统一，取消并行批次 `settledAt` 启发式、改用逐席实测 `budgetExpiredAt` 与 `DecisionDelivery.expiredDeadline`；`pnpm verify`（基础 2,370 + 首屏 3 + Chrome E2E 145）及 10 局自对弈全过 |
+
+全仓库当前 37 份 RFC：**29 份 `Reviewed`**、**1 份 `Changes requested`**（`RFC-013`）、**7 份 `Spec changed`**（`010 / 014 / 023 / 026 / 035 / 036 / 037`）。
+
+### 接手后的剩余工作与推荐顺序
+
+每项实施或返工前均须按 `implement-rfc` 核对 [RFCS.md](../RFCS.md) §2/§3 与 [TEST-STRATEGY.md](../TEST-STRATEGY.md)，提交实现计划并取得产品负责人明确批准后再改代码。
+
+| 优先级 | RFC | 当前状态 | 前置满足情况 | 接手要点 |
+|---|---|---|---|---|
+| 1（首推） | [RFC-013](../RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | `Changes requested` | **已满足**（`011` Reviewed） | Round 5 查出两项既有阻塞，直接卡住 `014 / 035 / 036 / 037`：**C-446**（`EventPanel.tsx` 遗漏首夜遗言后开枪目标、开枪直接终局目标及自曝出局，须按公开事件和席位补齐且不泄隐藏死因、不重复记放逐开枪/天亮合报）；**C-447**（`truth.ts` 将任意 `NIGHT_` 前缀当作换夜，导致首日开枪/同日自曝晚一天、第 2 夜起狼票早一夜，须按 `src/engine/apply.ts` 真实换日规则统一统计，补位日次一并核对）。详见 [REVIEW-RFC-013.md](../reviews/REVIEW-RFC-013.md#round-5----2026-12-23) 与 [RFCS §8.204](../RFCS.md#8204-rfc-007-round-8-与-rfc-013-round-5-独立评审2026-12-23) |
+| 2 | [RFC-010](../RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | `Spec changed` | **已满足**（`006` 已 Reviewed） | 落地 CR-032 C1/C2 的实时写入、总线广播、断线续传、系统代发署名与连续降级告警计数 |
+| 3 | [RFC-014](../RFCs/RFC-014-replay-and-restart.md) | `Spec changed` | 待 `013` 恢复 Reviewed（`007/008/009` 已 Reviewed） | 复盘页隔离系统代发与自主原话、降级原因统计与旧记录存疑说明 |
+| 4 | [RFC-023](../RFCs/RFC-023-postmortem-interrogation.md) | `Spec changed` | 待 `014` 恢复 Reviewed（`022` 已 Reviewed） | 赛后拷问不把系统代发纳入玩家本人表态或归责证据 |
+| 5 | [RFC-026](../RFCs/RFC-026-round2-experience-fixes.md) | `Spec changed` | 索引无直接前置（建议复用 `010/014` 样本） | 同步历史体验修复项中的代发、降级与私密行动边界 |
+| 6 | [RFC-035](../RFCs/RFC-035-turn-handoff-and-readable-history.md) | `Spec changed` | 待 `013 / 026` 恢复 Reviewed | 播报交接、上一句与历史找回遵循系统代发不以角色声线念出且不冒充原话 |
+| 7 | [RFC-036](../RFCs/RFC-036-observatory-stage-and-actions.md) | `Spec changed` | 待 `013 / 035` 恢复 Reviewed | 樱花观星室舞台与手账一致区分系统代发、保护夜间私密失败不暴露行动者 |
+| 8 | [RFC-037](../RFCs/RFC-037-replay-evidence-and-navigation.md) | `Spec changed` | 待 `013 / 014 / 023` 恢复 Reviewed | 复盘关键时刻与投前原话回查跳过系统代发、仅引用可核实原话（遵循 C-434） |
+
+### 已记录的非阻塞遗留与边界提醒
+
+- **RFC-006 Round 16 非阻塞建议**（不阻塞当前交接，可按需在后续清理或 `RFC-010` 中评估）：补充 `P2`（重入混用旧 `expiredDeadline` 与新 `commitDeadline` 回归锁）与 `P4`（直调 `createLlmAgent` HTTP 408 的 `deadlineAt` 单测）；`src/server/orchestrator.ts`（2,063 行超 `STYLE-6` 既有债）择机拆分；统一 `orchestrator.ts:1820` 与 `decision-delivery.ts:45,62` 时钟源；核对 `orchestrator.ts:1966` 内联收尾提示与 `AI-6`。
+- **尚未裁决的后续轮次**：上文顺序 3–9（第二至四轮）与第 10 项玩法讨论仍处于未裁决规划态，待首轮全部收尾并按 `manage-changes` 逐轮裁决后再动。
+- **合入主分支条件**：待 CR-032 首轮全部受影响 RFC 完成独立评审并置 `Reviewed`（或负责人明确指示拆分合入）后，再按 [WORKFLOW.md §7](../docs/process/WORKFLOW.md#7-分支与提交) 合入 `main`。
+
+### 本地验证与跨端备忘
+
+- **确定性离线验证前**：在当前命令会话清空 `DEEPSEEK_API_KEY`、设置 `HOWL_DIAGNOSTICS=0`，避免误触发真实付费模型或写入诊断日志。
+- **完整验证命令**（Windows PowerShell 5.1 分条执行并查 `$LASTEXITCODE`）：
+  1. `pnpm verify`（含 `client`、`lint`、`format:check`、`typecheck`、`unit` 与引擎覆盖率、`build`、`meta`、`perf`、`test:e2e` 145 条 Chrome 用例，约 4–5 分钟）。其中 `tests/meta/voice-pack-import.test.ts` 需要可用的 Python 3（环境变量 `HOWL_PYTHON`）与 `ffmpeg`/`ffprobe`（位于进程 `PATH`），接手时先确认本机路径。
+  2. `HOWL_FAKE_AI=1`、`HOWL_DIAGNOSTICS=0` 下执行 `pnpm selfplay --games=10 --seed=42`（脚本替身 0 外部调用）。
+  3. 文档与技能门禁：`node scripts/trace-check.mjs .` 与 `node scripts/verify-skills.mjs`。
+- **工作树核实**：本轮 `RFC-006` Round 14–16 评审创建的临时工作树已全部按流程回收，当前 `git worktree list --porcelain` 仅保留主仓库。
