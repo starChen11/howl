@@ -1,5 +1,5 @@
 import type { GameState, Phase, SeatId } from '@shared/domain';
-import { isVisibleTo } from '@shared/visibility';
+import { effectiveVisibility, isVisibleTo } from '@shared/visibility';
 import type { ProjectedContext, ProjectedPhase, ProjectInput } from '@shared/project';
 import type { EventEnvelope } from '@shared/events';
 
@@ -15,6 +15,7 @@ import { seatAt } from '@engine/queries';
 import { speechOrder } from '@engine/phases/day';
 import { knowledgeOf } from './knowledge';
 import { legalTargetsOf } from './targets';
+import { resolveSpeechSources } from './speech-source';
 
 function speechContextOf(state: GameState, observer: SeatId): ProjectedContext['speech'] {
   const phases = new Set([
@@ -85,31 +86,19 @@ function lastWordsContextOf(state: GameState, observer: SeatId): ProjectedContex
   };
 }
 
-/**
- * 上下文投影（RFC-007 §2.1 / §2.3）。
- *
- * **这是「AI 不作弊」的执行者**：它决定一个座位能看到什么。它的输出就是喂给 AI 的全部
- * 输入，所以任何多给一条，都等于让 AI 看见了它不该看的东西。
- *
- * 两条实现上的关键点：
- *
- * 1. **必须按序折叠**：`isVisibleTo` 的第三个参数是「事件发生后的状态快照」，因为它要比较
- *    观察者的 `diedSeq` 与该事件的 `seq`。拿当前状态去判全部历史事件，会把「死前可见」判成
- *    「死后不可见」（或反之）。
- * 2. **纯函数**（ARCH-8）：不调 LLM、不读时钟、不读环境、不缓存。
- */
-export function project(input: ProjectInput): ProjectedContext {
-  const { state, events, observer, pending, excludeSeq } = input;
-
-  const publicEvents: EventEnvelope[] = [];
-  const privateEvents: EventEnvelope[] = [];
-
+/** 视图与操作回执共用按发生时点判定的历史，保留原始顺序。 */
+export function visibleHistory(
+  events: readonly EventEnvelope[],
+  observer: SeatId,
+  excludeSeq?: number,
+) {
+  const visible: EventEnvelope[] = [];
   let cursor: GameState = createEmptyState();
   // 白天（死讯已公布后）的 hunter 开枪是公开动作：中枪者的死亡应当立刻可见。
   // 夜里开枪发生在公布前，仍等 `DAY_STARTED` 再公开（C-28）。
   const declaredShotVictims = new Set<SeatId>();
 
-  for (const event of events) {
+  for (const event of resolveSpeechSources(events)) {
     // 折叠到「这条事件之后」的状态，再拿它判断可见性。
     cursor = applyEvent(cursor, event as never);
     if (event.type === 'HUNTER_SHOOT') {
@@ -122,15 +111,19 @@ export function project(input: ProjectInput): ProjectedContext {
     if (excludeSeq !== undefined && event.seq === excludeSeq) continue;
     if (!isVisibleTo(event, observer, cursor)) continue;
 
-    if (event.visibleTo === 'public') {
-      publicEvents.push(event);
-    } else {
-      privateEvents.push(event);
-    }
+    const visibleTo = effectiveVisibility(event, cursor);
+    visible.push(visibleTo === event.visibleTo ? event : { ...event, visibleTo });
   }
+  return { visible, declaredShotVictims };
+}
 
+/** RFC-007 §2.1 / §2.3。只读取本席有权看到的历史，不缓存跨轮视图。 */
+export function project(input: ProjectInput): ProjectedContext {
+  const { state, events, observer, pending, excludeSeq } = input;
+  const { visible, declaredShotVictims } = visibleHistory(events, observer, excludeSeq);
+  const publicEvents = visible.filter((event) => event.visibleTo === 'public');
+  const privateEvents = visible.filter((event) => event.visibleTo !== 'public');
   const self = seatAt(state, observer);
-  const visible = [...publicEvents, ...privateEvents];
 
   // 观察者「知道死了谁」的来源只有两种：公开的 `PLAYER_DIED`（放逐 / 开枪），
   // 以及天亮时公布的 `DAY_STARTED.diedLastNight`。夜间的 `PLAYER_DIED` 是 server 可见的，

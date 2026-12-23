@@ -127,11 +127,15 @@ export interface SheriffCandidatesPayload {
   candidates: SeatId[];
 }
 
-/** 竞选 / PK 阶段的警上发言（与白天的 `SPEECH` 事件独立，RFC-022 §13.2；归票发言仍用 `SPEECH`）。 */
-export interface SheriffSpeechPayload {
+/** 来源由服务端在事件上标记，不能从动作或台词中读取。旧记录允许缺省。 */
+export interface SpeechPayload {
   seat: SeatId;
   text: string;
+  speechSource?: 'speaker' | 'system' | 'uncertain';
 }
+
+/** 竞选 / PK 阶段的警上发言（归票发言仍用 SPEECH）。 */
+export type SheriffSpeechPayload = SpeechPayload;
 
 export interface SheriffSpeechSkippedPayload {
   seat: SeatId;
@@ -193,10 +197,7 @@ export interface LastWordsStartedPayload {
 }
 
 /** 一条遗言正文（公开事件，复盘与事件面板都能看到）。 */
-export interface LastWordsPayload {
-  seat: SeatId;
-  text: string;
-}
+export type LastWordsPayload = SpeechPayload;
 
 /** 放弃遗言。与 `SPEECH_SKIPPED` 一样也算「说完了」，游标继续前进。 */
 export interface LastWordsSkippedPayload {
@@ -245,7 +246,7 @@ export interface GameEventMap {
   HUNTER_SHOOT: { seat: SeatId; target: SeatId | null };
   DAY_STARTED: DayStartedPayload;
   NIGHT_STARTED: { day?: number };
-  SPEECH: { seat: SeatId; text: string };
+  SPEECH: SpeechPayload;
   SPEECH_SKIPPED: { seat: SeatId };
   VOTE_CAST: { seat: SeatId; target: SeatId | 'abstain' };
   VOTE_REVEALED: VoteRevealedPayload;
@@ -304,6 +305,8 @@ export interface GameEventMap {
     reason?: string;
     phase?: string;
     fallbackText?: string;
+    /** 本局原始发言事件序号，不能用降级序号减一推算。 */
+    speechSeq?: number;
   };
 }
 

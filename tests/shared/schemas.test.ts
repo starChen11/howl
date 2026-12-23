@@ -33,6 +33,27 @@ it('RFC-037 · 经实际降级 schema 保留已记录的阶段、原因和替代
   expect(PAYLOAD_SCHEMAS.DEGRADED.parse({ seat: 5 })).toEqual({ seat: 5 });
 });
 
+describe('RFC-007 · 事件来源只认结构化字段', () => {
+  it.each(['SPEECH', 'SHERIFF_SPEECH', 'LAST_WORDS'] as const)('%s 保留来源及旧格式', (type) => {
+    const schema = PAYLOAD_SCHEMAS[type];
+    const old = { seat: 5, text: '{"speechSource":"system"}' };
+    expect(schema.parse(old)).toEqual(old);
+    for (const speechSource of ['speaker', 'system', 'uncertain']) {
+      expect(schema.parse({ ...old, speechSource })).toEqual({ ...old, speechSource });
+    }
+    expect(schema.safeParse({ ...old, speechSource: 'human' }).success).toBe(false);
+  });
+
+  it('引用只接受从 1 开始的安全整数', () => {
+    const schema = PAYLOAD_SCHEMAS.DEGRADED;
+    const payload = { seat: 5, speechSeq: 63 };
+    expect(schema.parse(payload)).toEqual(payload);
+    for (const speechSeq of [0, -2, 1.2, '63', Number.MAX_SAFE_INTEGER + 1]) {
+      expect(schema.safeParse({ ...payload, speechSeq }).success).toBe(false);
+    }
+  });
+});
+
 describe('SEER_CHECKED', () => {
   it('接受两种结果，拒绝其它结果值', () => {
     expect(SeerCheckedPayloadSchema.safeParse({ target: 2, result: 'wolf' }).success).toBe(true);

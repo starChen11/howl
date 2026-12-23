@@ -443,7 +443,7 @@ describe('C-86 · 已提交的 DEGRADED 必须映射成 degraded，不是空 don
           ts: 0,
           type: 'DEGRADED',
           visibleTo: 'public',
-          payload: { seat: 2 },
+          payload: { seat: 2, phase: 'DAY_SPEECH' },
         },
       ],
     };

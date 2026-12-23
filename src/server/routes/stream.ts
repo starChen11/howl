@@ -7,6 +7,7 @@ import { encodeSseFrame, type StreamMessage } from '@shared/stream';
 import { isVisibleTo } from '@shared/visibility';
 
 import { resolveSession } from '../session';
+import { resolveSpeechSources } from '../project/speech-source';
 import type { GameRegistry, GameRecord } from '../store/game-registry';
 import type { StreamBus } from '../stream/bus';
 
@@ -40,7 +41,7 @@ export function committedMessages(
 ): StreamMessage[] {
   const messages: StreamMessage[] = [];
 
-  for (const event of record.events) {
+  for (const event of resolveSpeechSources(record.events)) {
     if (!isVisibleTo(event, record.playerSeat, state)) continue;
     const payload = event.payload as {
       seat?: number;

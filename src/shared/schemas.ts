@@ -72,6 +72,7 @@ export const PhaseChangedPayloadSchema = z.object({
 export const SpeechPayloadSchema = z.object({
   seat: seatIdSchema,
   text: z.string(),
+  speechSource: z.enum(['speaker', 'system', 'uncertain']).optional(),
 });
 
 export const SpeechSkippedPayloadSchema = z.object({ seat: seatIdSchema });
@@ -118,10 +119,7 @@ export const SheriffCandidatesPayloadSchema = z.object({
   candidates: z.array(seatIdSchema),
 });
 
-export const SheriffSpeechPayloadSchema = z.object({
-  seat: seatIdSchema,
-  text: z.string(),
-});
+export const SheriffSpeechPayloadSchema = SpeechPayloadSchema;
 
 export const SheriffSpeechSkippedPayloadSchema = z.object({ seat: seatIdSchema });
 
@@ -173,10 +171,7 @@ export const LastWordsStartedPayloadSchema = z.object({
   mode: lastWordsModeSchema,
 });
 
-export const LastWordsPayloadSchema = z.object({
-  seat: seatIdSchema,
-  text: z.string(),
-});
+export const LastWordsPayloadSchema = SpeechPayloadSchema;
 
 export const LastWordsSkippedPayloadSchema = z.object({ seat: seatIdSchema });
 
@@ -205,6 +200,7 @@ export const DegradedPayloadSchema = z.object({
   reason: z.string().optional(),
   phase: z.string().optional(),
   fallbackText: z.string().optional(),
+  speechSeq: z.number().int().positive().optional(),
 });
 
 /** 狼队投票（RUL-13）。 */

@@ -6,11 +6,10 @@ import type { EventEnvelope } from '@shared/events';
 import type { CreateGameBody, GameSummary } from '@shared/api';
 import type { AiMode } from '@shared/api';
 
-import { applyEvent } from '@engine/apply';
-import { createEmptyState, createInitialState } from '@engine/init';
+import { createInitialState } from '@engine/init';
 import { replay } from '@engine/replay';
 import { createEngine } from '@engine/step';
-import { isVisibleTo } from '@shared/visibility';
+import { visibleHistory } from '../project';
 import { logGame } from '../diagnostics';
 import { aiModesResponse } from '../ai-mode';
 import { buildReplaySnapshot } from '../replay/snapshot';
@@ -165,15 +164,7 @@ export class GameRegistry {
    * 与夜间相位一起送出去——那正是 RFC-007 的 C-28 修掉的泄漏，不能在 HTTP 层重新开个口子。
    */
   visibleEventsOf(record: GameRecord, seat: SeatId): EventEnvelope[] {
-    const visible: EventEnvelope[] = [];
-    let cursor = createEmptyState();
-
-    for (const event of record.events) {
-      cursor = applyEvent(cursor, event as never);
-      if (isVisibleTo(event, seat, cursor)) visible.push(event);
-    }
-
-    return visible;
+    return visibleHistory(record.events, seat).visible;
   }
 
   /**

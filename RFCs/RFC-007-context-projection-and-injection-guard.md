@@ -297,7 +297,7 @@ function wrapPublicUtterance(input: { seat: SeatId; text: string }):
 
 ### CR-032 C1 · 2026-12-23
 
-状态为 `Spec changed`。D68 收窄 AC-8/9 的可见集合，明确 AC-11/12/16 的原话边界，新增 AC-24 至 26。旧评审仅覆盖当时契约。以下保留历史证据，新验收未实施。
+变更登记时状态为 `Spec changed`。D68 收窄 AC-8/9 的可见集合，明确 AC-11/12/16 的原话边界，新增 AC-24 至 26。旧评审仅覆盖当时契约。本轮实现与验收见 §8.11，§8.1 至 §8.10 保留历史证据。
 
 > 实现记录（`RULES DOC-1`）。分支 `main`。
 
@@ -439,3 +439,53 @@ $ pnpm test → 50 files / 412 tests
 **非阻塞清理（N-R4-1 / N-R4-2）**：清掉 `src/shared/project.ts` 的「服务端尚未接入 / 正在接入」过期注释；`src/server/project/targets.ts` 的 `§2.9` 悬空引用改为 `§2.2 / §2.8`。
 
 **验证（2026-12-17，实跑）**：`pnpm typecheck` exit 0；`pnpm format:check` / `pnpm lint` exit 0；受影响 unit **11 files / 69 tests passed**；全量 `pnpm test` → unit+client **122 files / 1183 tests** + meta **7 files / 35 tests** 全绿（exit 0）。详见 §8.5。
+
+### 8.11 CR-032 C1 · 局内读取与证据（2026-12-23）
+
+负责人在计划后回复“批准”。分支 `codex/five-role-playtest-plan`，起点 `4760f08`。直接前置 005 已评审。沿用 Q-007-1 至 3，仅向每席提供其获准的完整历史，结构化内心理由仍是个人信息。用本地替身截取发往模型的请求，不让真实服务故意失败。
+
+**交付范围与选择**
+
+- `src/shared/events.ts`、`src/shared/schemas.ts` 在三类公开发言的 payload 中接受 `speechSource`。主动发言统一为 `speaker`，系统代发为 `system`，证据不足的候选为 `uncertain`。旧格式可缺省。`DEGRADED.payload.speechSeq` 是本局原事件序号，须为正安全整数。玩家动作不提供来源。
+- `src/server/project/speech-source.ts`、`src/server/project/index.ts` 先在同局完整前缀内核对方向、真实阶段、事件类型、席位及可用的正文，再分区和排除当前序号。原事件上的来源优先。旧格式只在公开发言的写入窗口内核对，包括自动入夜及早期先写标记的成对事件。有歧义时保留原记录，标为存疑。私密诊断不参与公开归属。只在单次读取中建立序号索引，不改日志或引擎。
+- `src/shared/visibility.ts` 取原动作权限与标记权限交集。狼队频道保留出局狼权限，个人频道按死亡序号截断，暗投归本人，不能证明范围的故障仅留服务端。`src/server/store/game-registry.ts` 的操作回执共用按序读取，`src/server/routes/stream.ts` 的历史读取复用旧记录核对，以免收窄权限后漏掉 C-98 的可证实公开提示。两处是检查读取入口时补到的相邻路径，见 C-437。没有改实时生产或消息协议。
+- `src/server/llm/prompts/base.ts`、`src/server/llm/prompts/history.ts` 按 STYLE-6 分离历史渲染。只将自主原话封装为数据。代发与存疑记录只报轮次进度，不输出诊断、空分区或失去发言依据的判断。真实同文、主动过麦、其他有据判断和票型保留。
+- 同步 `RFCS.md`、本文件及 `TEST-STRATEGY.md`。测试计划早期有占位路径，现按实际覆盖回填。原 prompts.test.ts 已超 400 行，新增实际请求样本单列。C-86 修正公开样本并保留原断言，另测仅座号不公开。未改工程门禁。
+
+**本轮改动的测试文件**包括 `tests/shared/schemas.test.ts`、`tests/server/inject/injection.test.ts`、`tests/server/llm/prompt-source.test.ts`、`tests/server/project/property.test.ts`、`tests/server/project/speech-source.test.ts`、`tests/server/project/partition.test.ts`、`tests/server/project/night-visibility.test.ts` 和 `tests/server/stream.test.ts`。
+
+| 验收 | 本次验证及可核实的结果 |
+|---|---|
+| 1、2、10 | project.test.ts 的纯度与 JSON 往返。property.test.ts 覆盖 1,000 个固定种子及夜间、竞选、白天三个阶段，九席 9,000 次核对本人角色且无发牌表 |
+| 3、4、5、6、7 | knowledge、project、night-visibility 核实队友、查验、药水、开枪窗口、刀口与其他席位的空值，含第二夜跳过已出局角色 |
+| 8、9、26 | partition、night-visibility 比较逐条折叠与视图并集、互斥和时点权限。覆盖误标公开、冲突范围、死亡前后、普通观战、暗投、截断及隐藏故障不改变署名 |
+| 11、12、13、14、15、16 | project、thought、injection、prompt-source 验证逐字声明、同文同封装、301 字拒绝、20 份对抗输入不改状态及事件、八名旁人不见理由、排除指定序号不恢复代发 |
+| 17、18、19 | sheriff-projection、sheriff-integration 覆盖警徽、竞选公开状态、暗票隔离、候选和重投目标 |
+| 20、21 | wolf-vote-visibility、last-words 核实存活狼票与重投候选、遗言顺序和公开字段，无开枪资格泄露 |
+| 22、23 | speech-projection、pending-decision 核对五个发言阶段顺序及下一步、19 个待决值和 null，类型检查通过 |
+| 24 | schemas、speech-source、stream 覆盖六阶段和三类事件、首帧、跨日同文、真遗言入夜、早期反序、错误与重复引用、混局拒绝、玩家伪标签、操作回执与历史刷新 |
+| 25 | prompt-source、prompts、injection 从真实投影核对模型请求中的当事人、听众、遗言、投票和狼聊。真实同文仅引用一次，代发及存疑不归责，保留票型与主动过麦 |
+
+**实跑记录**。改动前逐席故障样本 8 项失败，模型请求样本 4 项失败。分区收窄而来源未接入时，三个文件 22 项失败，含原 C-86、C-98。另重现放逐遗言紧接入夜及损坏的重复引用。首次全套的术语扫描和 Map 存储扫描失败，已修正注释和局部序号索引，未放宽扫描。
+
+```text
+pnpm exec vitest run --project unit tests/server/project tests/server/inject tests/shared/schemas.test.ts tests/server/llm/prompts.test.ts tests/server/llm/prompt-source.test.ts tests/server/sheriff-projection.test.ts tests/server/sheriff-integration.test.ts tests/server/wolf-vote-visibility.test.ts tests/server/last-words.test.ts tests/server/stream.test.ts tests/security/no-hardcoded-terms.test.ts tests/server/store.test.ts --reporter=verbose
+Test Files  20 passed (20)
+Tests  200 passed (200)
+pnpm test (exit 0)
+Test Files  62 passed (62)   Tests  619 passed (619)
+[meta] lint 退出码 0，用时 4482ms
+[meta] format:check 退出码 0，用时 5772ms
+[meta] typecheck 退出码 0，用时 11365ms
+[meta] unit 退出码 0，用时 11383ms
+Test Files  125 passed (125)   Tests  1266 passed (1266)
+All files        |   95.92 |    89.55 |   98.63 |    96.9 |
+[meta] build 退出码 0，用时 922ms
+[meta] dist sha256 5c61c5cbdd2e71e8fd2bf00bbfe4c41ab458d07916a9011a77b6276a34f80c38
+Test Files  12 passed (12)   Tests  90 passed (90)
+dist/server/index.js OK: health, 9 scripted seats, 9 cross-session 404, 3 private wolf chats matched POST and refreshed GET, 0 public echoes
+```
+
+产物验证直接启动 `node dist/server/index.js`，用本地临时端口、生产模式和离线脚本，固定种子 90210，九次分别创建一席。用原会话读取、无会话复读，再由三个狼席分别提交狼聊，核对回执与刷新私密记录相等，公开列表无正文。进程已关闭。
+
+本轮没有界面、兼容性或首屏改动，未跑浏览器与性能专项。未调用付费服务，不能由请求内容推断真实模型表现。原始事件首次写入标记、实时流、断线重连与连续降级诊断由 006、010 验收。未经标记且没有任何辅助证据的历史发言仍按旧格式读取。赛后、听觉及舞台消费按各自 RFC 继续。

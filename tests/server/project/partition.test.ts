@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 
 import type { GameState, SeatId } from '@shared/domain';
 import { SEAT_IDS } from '@shared/domain';
-import type { EventEnvelope } from '@shared/events';
+import type { EventEnvelope, GameEvent, Visibility } from '@shared/events';
 import { isVisibleTo } from '@shared/visibility';
 
 import { applyEvent } from '@engine/apply';
 import { createEmptyState } from '@engine/init';
+import { currentSpeaker } from '@engine/phases/day';
+import { replay } from '@engine/replay';
 import { step } from '@engine/step';
 import { project } from '@server/project';
 
 import { lobbyState, startActionOf } from '../../fixtures/states';
+import { sheriffSignupTrace, skipSheriffElection } from '../../fixtures/sheriff';
+import { seatOfAliveRole, seatOfRole } from '../../helpers/roles';
 
 /**
  * AC-8 / AC-9：分区的**独立**验证。
@@ -186,6 +190,131 @@ describe('AC-8 / AC-9 · 分区与独立折叠结果一致', () => {
       const overlap = ctx.privateEvents.filter((event) => pub.has(event.seq));
 
       expect(overlap, `observer=${observer}`).toEqual([]);
+    }
+  });
+});
+
+describe('AC-8 / AC-9 / AC-26 · 降级分区取原动作与记录权限的交集', () => {
+  const lobby = lobbyState({ seed: 777 });
+  const start = step(lobby, startActionOf(lobby, 1));
+  const wolf = seatOfRole(start.state, 'wolf');
+  const seer = seatOfRole(start.state, 'seer');
+  const voter = seatOfRole(start.state, 'villager');
+
+  it('限定原频道、个人及服务端权限，未知或冲突记录仅保留审计', () => {
+    const events = [...start.events];
+    function add(seat: SeatId, phase: string | undefined, visibleTo: Visibility = 'public') {
+      const seq = events.length + 1;
+      events.push({
+        gameId: start.state.gameId,
+        seq,
+        ts: seq,
+        type: 'DEGRADED',
+        visibleTo,
+        payload: { seat, ...(phase === undefined ? {} : { phase }) },
+      });
+      return seq;
+    }
+    const team = add(wolf, 'NIGHT_WOLF_RUNOFF');
+    const onlySelf = add(wolf, 'NIGHT_WOLF_CHAT', `self:${wolf}`);
+    const ownCheck = add(seer, 'NIGHT_SEER', `self:${seer}`);
+    const ballots = ['DAY_VOTE', 'DAY_VOTE_RUNOFF', 'DAY_SHERIFF_VOTE', 'DAY_SHERIFF_RUNOFF'].map(
+      (phase) => add(voter, phase),
+    );
+    const publicSignup = add(voter, 'DAY_SHERIFF_SIGNUP');
+    const limited = add(wolf, 'DAY_SHERIFF_SIGNUP', 'wolves');
+    const ownBallot = add(wolf, 'DAY_VOTE', 'wolves');
+    add(voter, 'DAY_VOTE', `self:${seer}`);
+    add(wolf, 'NIGHT_WOLF_CHAT', 'server');
+    add(wolf, 'NIGHT_WOLF_CHAT', `self:${seer}`);
+    add(seer, 'NIGHT_SEER', 'wolves');
+    add(voter, 'NIGHT_SEER');
+    add(voter, 'NIGHT_WOLF_CHAT');
+    add(seatOfRole(start.state, 'hunter'), 'NIGHT_HUNTER_SHOOT');
+    add(wolf, undefined);
+    add(seer, 'DAY_UNKNOWN');
+    add(seer, 'NIGHT_UNKNOWN');
+    const state = replay(events);
+    const audit = structuredClone(events);
+    for (const { seat: observer, role } of state.seats) {
+      const view = project({ state, events, observer, pending: null });
+      const pub = view.publicEvents.filter((event) => event.type === 'DEGRADED');
+      const priv = view.privateEvents.filter((event) => event.type === 'DEGRADED');
+      const expected = [
+        ...(role === 'wolf' ? [team] : []),
+        ...(observer === wolf ? [onlySelf] : []),
+        ...(observer === seer ? [ownCheck] : []),
+        ...(observer === voter ? ballots : []),
+        ...(role === 'wolf' ? [limited] : []),
+        ...(observer === wolf ? [ownBallot] : []),
+      ];
+      expect(pub.map((event) => event.seq)).toEqual([publicSignup]);
+      expect(priv.map((event) => event.seq)).toEqual(expected);
+      expect(priv.every((event) => event.visibleTo !== 'public')).toBe(true);
+      const allowed = [...expected, publicSignup].sort((a, b) => a - b);
+      expect(
+        events
+          .filter((event) => event.type === 'DEGRADED' && isVisibleTo(event, observer, state))
+          .map((event) => event.seq),
+      ).toEqual(allowed);
+    }
+    expect(events).toEqual(audit);
+    expect(replay(events)).toEqual(state);
+  });
+
+  it('狼出局后仍能看队伍频道，不能看到其他狼的个人频道', () => {
+    const death: GameEvent = {
+      gameId: start.state.gameId,
+      ts: 3,
+      seq: start.events.length + 1,
+      type: 'PLAYER_DIED',
+      visibleTo: 'public',
+      payload: { seat: wolf, cause: 'lynch' },
+    };
+    const teammate = seatOfAliveRole(replay([...start.events, death]), 'wolf');
+    const fault: GameEvent = {
+      gameId: start.state.gameId,
+      ts: 4,
+      seq: death.seq + 1,
+      type: 'DEGRADED',
+      visibleTo: 'public',
+      payload: { seat: teammate, phase: 'NIGHT_WOLF_CHAT' },
+    };
+    const personal: GameEvent = { ...fault, seq: fault.seq + 1, visibleTo: `self:${teammate}` };
+    const events = [...start.events, death, fault, personal];
+    const view = project({ state: replay(events), events, observer: wolf, pending: null });
+    expect(view.self.alive).toBe(false);
+    expect(view.privateEvents.filter((event) => event.type === 'DEGRADED')).toEqual([
+      { ...fault, visibleTo: 'wolves' },
+    ]);
+    expect(view.publicEvents.some((event) => event.type === 'DEGRADED')).toBe(false);
+  });
+
+  it('无权读取的故障即使带有效原话序号，也不能在公共记录上留下来源暗示', () => {
+    const trace = sheriffSignupTrace();
+    const day = skipSheriffElection(trace.state);
+    const seat = currentSpeaker(day.state);
+    if (seat === undefined) throw new Error('缺少白天发言席');
+    const text = '我先过。';
+    const turn = step(day.state, { type: 'SPEECH', seat, ts: 200, text });
+    const speech = turn.events.find((event) => event.type === 'SPEECH');
+    if (!speech) throw new Error('缺少白天发言记录');
+    const before = [...trace.events, ...day.events, ...turn.events];
+    const fault: GameEvent = {
+      gameId: turn.state.gameId,
+      ts: 201,
+      seq: turn.state.seq + 1,
+      type: 'DEGRADED',
+      visibleTo: 'server',
+      payload: { seat, phase: 'DAY_SPEECH', speechSeq: speech.seq, fallbackText: text },
+    };
+    const events = [...before, fault];
+    const state = replay(events);
+    for (const observer of SEAT_IDS) {
+      const params = { observer, pending: null };
+      expect(project({ ...params, state, events })).toEqual(
+        project({ ...params, state: turn.state, events: before }),
+      );
     }
   });
 });
