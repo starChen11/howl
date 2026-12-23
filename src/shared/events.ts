@@ -289,6 +289,8 @@ export interface GameEventMap {
     claim?: Claim;
     decisionSeq: number;
     seat: SeatId;
+    /** 投影按本人的可见历史重算，不能直接信任存储值。 */
+    speechSource?: NonNullable<SpeechPayload['speechSource']>;
     phase?: Phase;
     decisionAction?: string;
     target?: SeatId | 'abstain';

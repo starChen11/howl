@@ -74,8 +74,9 @@ function knownKillTargetOf(
   observer: SeatId,
   pending: PendingDecision,
 ): SeatId | null {
-  if (roleOf(state, observer) !== 'witch') return null;
-  if (pending !== 'witch') return null;
+  if (state.phase !== 'NIGHT_WITCH' || pending !== 'witch') return null;
+  const self = seatAt(state, observer);
+  if (self.role !== 'witch' || !self.alive) return null;
   return state.night?.killTarget ?? null;
 }
 

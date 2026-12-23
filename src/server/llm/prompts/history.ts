@@ -1,5 +1,4 @@
 import type { EventEnvelope, GameEventMap, SpeechPayload } from '@shared/events';
-import { isSpeechEvent } from '@shared/events';
 import { escapeAngleBrackets, wrapPublicUtterance } from '@shared/injection';
 import type { ProjectedContext } from '@shared/project';
 import { SPEECH_EXITS } from '@shared/replay';
@@ -11,47 +10,28 @@ function isStatement({ speechSource }: SpeechPayload): boolean {
   return speechSource === undefined || speechSource === 'speaker';
 }
 
-/**
- * 本席原有的私密判断可以回顾，但不能把代发或无法核实的发言配上动机。
- * decisionSeq 指向提交后的版本，末位发言可能自带转场。只跟随可见且连续的结算事件，
- * 不能越过隐藏事件反推行动。已知为发言的判断必须有同席原话依据。
- */
-function ownStatements(ctx: ProjectedContext): Partial<Record<number, boolean>> {
-  const statements: Partial<Record<number, boolean>> = {};
-  for (const event of ctx.publicEvents) {
-    if (isSpeechEvent(event)) {
-      const speech = event.payload as SpeechPayload;
-      if (speech.seat === ctx.self.seat) statements[event.seq] = isStatement(speech);
-    } else if (event.type === 'PHASE_CHANGED' || event.type === 'NIGHT_STARTED') {
-      const preceding = statements[event.seq - 1];
-      if (preceding !== undefined) statements[event.seq] = preceding;
-    }
-  }
-  return statements;
-}
-
 export function historyLines(ctx: ProjectedContext): string[] {
-  const statements = ownStatements(ctx);
   const lines: string[] = [];
   function append(events: EventEnvelope[], title: string) {
     let started = false;
     for (const event of events) {
       if (event.type === 'DEGRADED') continue;
       if (event.type === 'AI_THOUGHT') {
-        const { decisionSeq, decisionAction, phase, seat } =
+        const { speechSource, decisionAction, phase, seat } =
           event.payload as GameEventMap['AI_THOUGHT'];
         if (
           event.visibleTo !== `self:${ctx.self.seat}` ||
           (seat !== undefined && seat !== ctx.self.seat)
         )
           continue;
-        const statement = statements[decisionSeq];
+        // 投影在排除当轮原话之前已核实本席判断所依赖的发言。
         const needsStatement =
+          speechSource !== undefined ||
           decisionAction === 'SPEECH' ||
           (decisionAction === undefined &&
             phase !== undefined &&
             SPEECH_EXITS[phase] !== undefined);
-        if (statement === false || (needsStatement && statement !== true)) continue;
+        if (needsStatement && speechSource !== 'speaker') continue;
       }
       if (!started) {
         lines.push(title);

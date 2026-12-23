@@ -203,6 +203,16 @@ describe('AC-24 · 按原发言身份和序号读取，保留可重放的原记�
     expect(at(fault)).toBeUndefined();
   });
 
+  it('普通发言的旧凭据在本人归票后才到，只收窄前一轮的原话', () => {
+    const { append, change, at } = history();
+    const first = append('SPEECH', line);
+    change('DAY_SHERIFF_FINAL_SPEECH');
+    const final = append('SPEECH', line);
+    append('DEGRADED', { seat: 5, phase: 'DAY_SPEECH', fallbackText: line.text });
+    expect(at(first)).toEqual({ ...line, speechSource: 'uncertain' });
+    expect(at(final)).toEqual(line);
+  });
+
   it('损坏的重复引用无权覆盖已核实的代发', () => {
     const { append, at } = history();
     const seq = append('SPEECH', line);

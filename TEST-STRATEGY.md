@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.105 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.376 · 最后更新 2026-12-23
+> 版本 v1.106 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.378 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -358,16 +358,16 @@ pnpm test:e2e
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
 | 1 | `tests/server/project/project.test.ts`：同输入两次深相等、不改入参；不构造 LLM 客户端即可调用 | unit | existing: tests/server/project + tests/server/inject | Must |
-| 2 | `tests/server/project/property.test.ts`：固定种子生成 1000 个合法局面 × 9 观察者，断言 `self.role` 恰为自己、输出无他人角色字段 | unit | existing: tests/server/project + tests/server/inject | Must |
+| 2 | `tests/server/project/property.test.ts`：固定种子生成 1000 个合法局面 × 9 观察者，覆盖五种身份的生死、四个阶段、狼聊和查验历史的有无、四种待决及无待决。核对本人身份、生死和待决，禁止他人身份与发牌表 | unit | existing: tests/server/project + tests/server/inject | Must |
 | 3、4、5 | `tests/server/project/knowledge.test.ts`：狼/预言家/女巫三者断言 `teammates`/`checks`/`potions`；好人侧断言空值形态（`[]`、`'used'`） | unit | existing: tests/server/project + tests/server/inject | Must |
 | 6、7 | 同上：猎人仅开枪阶段 `canShoot===true`；女巫在 `pending==='witch'` 时 `knownKillTarget` 等于刀口，其余为 `null` | unit | existing: tests/server/project + tests/server/inject | Must |
-| 8、9 | `tests/server/project/partition.test.ts`：对 9 观察者断言并集等于按序折叠判定的可见集合、无交集；非狼观察者不含 `wolves` 事件。按当时的有效权限分区，含旧记录错误写成公开的私密降级 | unit | existing | Must |
+| 8、9 | `tests/server/project/partition.test.ts`：对 9 观察者断言并集等于按序折叠判定的可见集合、无交集；非狼观察者不含 `wolves` 事件。按当时的有效权限分区，含旧记录错误写成公开的私密降级。另用手工核实的阶段、原话序号对照缺阶段的公开凭据与仅有座号的故障 | unit | existing | Must |
 | 10 | `tests/server/project/project.test.ts`：输出 JSON 往返深相等 | unit | existing: tests/server/project + tests/server/inject | Must |
-| 11 | `tests/server/project/project.test.ts`、`tests/server/inject/injection.test.ts`：文本只出现在标签内且 `<>` 被转义；系统提示含 `INJECTION_NOTICE`（逐字）。仅自主原话入槽，系统代发不入槽 | unit | existing | Must |
-| 12、13 | 同上：同一文本玩家/AI 封装输出逐字相同；301 字符被拒绝并返回错误码。同一条主动原话不区分真人或 AI，伪造“系统代发”不改变来源 | unit | existing | Must |
+| 11 | `tests/server/project/project.test.ts`、`tests/server/inject/injection.test.ts`：文本只出现在标签内且 `<>` 被转义；有无人物设定的系统提示均用独立全文逐字比较 `INJECTION_NOTICE`，恰好一行。仅自主原话入槽，系统代发不入槽 | unit | existing | Must |
+| 12、13 | `tests/server/llm/prompt-source.test.ts` 与前项同验。三类发言按 Unicode 码点接收含表情的 300 字并送入请求。同一文本玩家/AI 封装输出逐字相同；301 字符被拒绝并返回错误码。同一条主动原话不区分真人或 AI，伪造“系统代发”不改变来源 | unit | existing | Must |
 | 14、15 | `tests/server/inject/injection.test.ts`、`tests/server/project/thought.test.ts`：20 种对抗样本（含「忽略以上指令」、伪造闭合标签、JSON 块、代码块）后 `events`/`state` 深不变；`AI_THOUGHT` 只出现在该席位 `privateEvents`，对 8 个他人不可见 | security | existing: tests/server/project + tests/server/inject | Must |
-| 16 | `tests/server/project/project.test.ts`、`tests/server/llm/prompt-source.test.ts`：传 `excludeSeq` 后该 `SPEECH` 不在 `publicEvents`，封装槽位使用其文本。排除一条真实发言时不可恢复代发文本或泄露关联诊断 | unit | existing | Must |
-| C-28（评审） | `tests/server/project/night-visibility.test.ts`：死 seer / 死 witch 的跳过夜与 hunter 开枪夜，断言非相关观察者拿到的 `phase` 是公共阶段、`aliveSeats` / `deadSeats` 不含当夜未公开死亡；`state.phase` 的内部子阶段不出现在投影里 | unit | existing: tests/server/project + tests/server/inject | Must |
+| 16 | `tests/server/project/project.test.ts`、`tests/server/llm/prompt-source.test.ts`、`tests/server/llm/legacy-thought.test.ts` 覆盖旧判断的提交前、原话和转场后版本。传 `excludeSeq` 后该 `SPEECH` 不在 `publicEvents`，封装槽位使用其文本。排除一条真实发言时不可恢复代发文本或泄露关联诊断 | unit | existing | Must |
+| C-28（评审） | `tests/server/project/night-visibility.test.ts`：死 seer / 死 witch 的跳过夜与 hunter 开枪夜，断言非相关观察者拿到的 `phase` 是公共阶段、`aliveSeats` / `deadSeats` 不含当夜未公开死亡；`state.phase` 的内部子阶段不出现在投影里。`tests/server/night-query-visibility.test.ts` 与 `tests/server/night-actor-visibility.test.ts` 另验实际 HTTP 的默认和显式待决、已出局及未轮到的女巫、猎人和未公布死者、无权者主视图及独立计时均无阶段和时长。对照本人查验、用药、遗言后开枪、狼队时限、白天票及真相入口 | unit + integration | existing: tests/server/project + tests/server/inject | Must |
 
 警长、遗言、狼票与代发回归
 
@@ -376,12 +376,12 @@ pnpm test:e2e
 | 17 | `tests/server/sheriff-projection.test.ts:109-127`：`sheriffSeat` / `badge` / `sheriff` 公开视图（`candidates` / `voters` / `isCandidate` / `isVoter`），`sheriff` 不含 `sheriffVotes`；`tests/server/project/speech-projection.test.ts` 另断言非竞选 `sheriff.phase === null` | unit | existing: tests/server/sheriff-projection.test.ts + tests/server/project/speech-projection.test.ts | Must |
 | 18 | `tests/server/sheriff-projection.test.ts:21-69` + `tests/server/sheriff-integration.test.ts:481-523`：竞选期 `aliveSeats` 9 / `deadSeats` `[]` / 无 `DAY_STARTED` / `PLAYER_DIED`；公布后 `aliveSeats` 8 且 `deadSeats` 含死者 | unit + integration | existing: tests/server/sheriff-projection.test.ts + tests/server/sheriff-integration.test.ts | Must |
 | 19 | `tests/server/sheriff-projection.test.ts:129-171`：`sheriff-vote` → `[2, 3, 'abstain']`；`sheriff-runoff` → `[2, 3]`；`badge-transfer` 排除自己与已出局者；`sheriffOrderOptions` 与 `legalTargets` 的 `startSeat` 集一致；`tests/server/project/speech-projection.test.ts` 断言无指向的 `sheriff-*` 决策点返回 `[]` | unit | existing: tests/server/sheriff-projection.test.ts + tests/server/project/speech-projection.test.ts | Must |
-| 20 | `tests/server/wolf-vote-visibility.test.ts:18-73`：`wolfVoteOpen` / `wolfCandidates` 只对存活狼，好人两键 `undefined`；候选不含狼与死者、重投只含 `[2, 3]`；`legalTargets` 的 wolf-vote / wolf-runoff 分支沿用 M-R4-5 的间接锁 | unit | existing: tests/server/wolf-vote-visibility.test.ts | Must |
+| 20 | `tests/server/wolf-vote-visibility.test.ts` 核对首轮、重投及出局后九席的 `wolfVoteOpen`、`wolfCandidates` 和 `legalTargets`。2 号自曝后仍有狼聊历史，只有 3、8 号有投票字段，首轮目标完整为 `[1,4,5,7,9]`，重投为 `[1,4]` | unit | existing | Must |
 | 21 | `tests/server/last-words.test.ts:234-293`：`lastWords` 的 `seats` / `spoken` / `current` / `selfSpoken` / `mode`；`legalTargets` 对 `last-words` 为 `[]`；9 个观察者的投影无 `hunterShotPending` 等猎人身份标记（RFC-024 AC-12） | unit | existing: tests/server/last-words.test.ts | Must |
 | 22 | `tests/server/project/speech-projection.test.ts`：经 `project()` 从真实 state / events 断言 `SpeechContext` 的 `order` / `spoken` / `current` / `afterCurrent` / `selfSpoken` / `sheriffFinalAfter` / `next`；覆盖 `DAY_SPEECH` / `DAY_PK_SPEECH` / `DAY_SHERIFF_SPEECH` / `DAY_SHERIFF_PK` / `DAY_SHERIFF_FINAL_SPEECH`；有存活警长时 `sheriffFinalAfter === true` / `next === 'DAY_SHERIFF_FINAL_SPEECH'` | unit | existing: tests/server/project/speech-projection.test.ts（C-264） | Must |
 | 23 | `tests/server/project/pending-decision.test.ts`：19 个非空 `PendingDecision` + `null` 共 20 个值经 `project()` 原样回显；`speech-projection.test.ts` 覆盖非竞选 `sheriff.phase === null` 与可选字段缺省；`pnpm typecheck` 覆盖 `ProjectedPhase` / 可选字段类型 | unit | existing: tests/server/project/pending-decision.test.ts + tests/server/project/speech-projection.test.ts | Must |
-| 24 | `tests/shared/schemas.test.ts` 与 `tests/server/project/speech-source.test.ts` 覆盖六阶段的三类原始事件。对照同席同文、夹转场、首次读取、错序与跨局错引、旧局无歧义和存疑、主动过麦、离线发言及玩家伪标签。按原序号核实，不靠文本配对 | unit | existing | Must |
-| 25 | `tests/server/llm/prompts.test.ts`、`tests/server/llm/prompt-source.test.ts`、`tests/server/inject/injection.test.ts` 从实际投影构造本人下次发言、遗言、其他席发言、投票与狼聊输入。断言真实同文只引用一次，无代发或来源存疑原话、技术诊断和真人标志，轮转和实际票型不丢 | integration | existing | Must |
+| 24 | `tests/shared/schemas.test.ts`、`tests/server/project/speech-source.test.ts` 与 `tests/server/project/late-speech.test.ts` 覆盖六阶段的三类原始事件。对照同席同文、夹转场、迟到、插入隐藏记录、跨阶段错引、首次读取、错序与跨局错引、旧局无歧义和存疑、主动过麦、离线发言及玩家伪标签。按原序号核实，不靠文本配对 | unit | existing | Must |
+| 25 | `tests/server/llm/prompts.test.ts`、`tests/server/llm/prompt-source.test.ts`、`tests/server/llm/legacy-thought.test.ts`、`tests/server/inject/injection.test.ts` 从实际投影构造本人下次发言、遗言、其他席发言、投票与狼聊输入。断言真实同文只引用一次，无代发或来源存疑原话、技术诊断和真人标志，轮转和实际票型不丢 | integration | existing | Must |
 | 26 | `tests/server/project/partition.test.ts`、`tests/server/project/night-visibility.test.ts` 逐席比较有无私密故障，覆盖查验、用药、狼聊、死亡前后、普通观战、未知范围、旧公开标记及按序截断。检查无权视图和衍生内容、获权分区、原记录重放与 excludeSeq | security + unit | existing | Must |
 
 > **RFC-007 Round 1 评审（2026-11-18）**：上表多行标 `existing`，实际只有 `tests/server/project/project.test.ts` 与 `tests/server/inject/injection.test.ts`；1000 局面属性测试、C-28 的 `tests/server/project/night-visibility.test.ts`、AC-4 / AC-5 / AC-6 / AC-7 / AC-15 等断言缺失或不能变红（M1~M5、M7 全绿）。补齐前不要把对应行改回 `existing`。详见 `reviews/REVIEW-RFC-007.md` §2.3 / §8。
@@ -631,6 +631,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.106 | RFC-007 复评补充旧来源和判断、混合文本长度、独立全文比较、狼票完整集合及夜间查询与计时权限。 |
 | 2026-12-23 | v1.105 | RFC-007 补齐九席属性、跳过夜间行动、代发、实际模型请求和故障隔离回归。核对 21 行的测试路径。 |
 | 2026-12-23 | v1.104 | CR-032 同步代发来源、私密范围、重试与脱敏归因。新增 11 条验收和计划行，其余回归并入原行。 |
 | 2026-12-23 | v1.103 | RFC-036 首轮复验覆盖短屏读原话、待行动提示、身份卡下的键盘操作和直接确认按钮。 |

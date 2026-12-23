@@ -44,6 +44,17 @@ describe('RFC-007 · 事件来源只认结构化字段', () => {
     expect(schema.safeParse({ ...old, speechSource: 'human' }).success).toBe(false);
   });
 
+  it('投影可以标注个人判断的原话来源，旧判断仍可读取', () => {
+    const payload = { seat: 7, decisionSeq: 35, reason: '当时的想法' };
+    const schema = PAYLOAD_SCHEMAS.AI_THOUGHT;
+    expect(schema.parse(payload)).toEqual(payload);
+    expect(schema.parse({ ...payload, speechSource: 'uncertain' })).toEqual({
+      ...payload,
+      speechSource: 'uncertain',
+    });
+    expect(schema.safeParse({ ...payload, speechSource: 'human' }).success).toBe(false);
+  });
+
   it('引用只接受从 1 开始的安全整数', () => {
     const schema = PAYLOAD_SCHEMAS.DEGRADED;
     const payload = { seat: 5, speechSeq: 63 };

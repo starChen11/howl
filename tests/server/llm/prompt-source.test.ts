@@ -5,15 +5,19 @@ import type { GameEvent } from '@shared/events';
 import { wrapPublicUtterance } from '@shared/injection';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 import { applyEvent } from '@engine/apply';
-import { speechOrder } from '@engine/phases/day';
+import { currentSpeaker, speechOrder } from '@engine/phases/day';
 import { pendingVoters } from '@engine/phases/vote';
 import { step } from '@engine/step';
+import { buildApp } from '@server/app';
 import { decide } from '@server/llm/client';
 import { DEFAULT_LLM_CONFIG } from '@server/llm/config';
 import { buildUserMessage } from '@server/llm/prompts/base';
 import { project } from '@server/project';
+import { GameRegistry } from '@server/store/game-registry';
+import { InMemoryMetaStore } from '@server/store/meta-store';
 import { roleSeat } from '../../fixtures/night';
 import { sheriffSignupTrace, signupSeats } from '../../fixtures/sheriff';
+import { advanceToDaySpeech } from '../../helpers/day';
 
 /** 实际走到 SDK 的请求边界，用本地响应截获整份消息，含系统提示和个人历史。 */
 async function sentPrompt(ctx: ProjectedContext): Promise<string> {
@@ -31,6 +35,71 @@ async function sentPrompt(ctx: ProjectedContext): Promise<string> {
   expect(messages).toHaveLength(2);
   return messages.join('\n');
 }
+
+describe('C-442 · 从玩家提交到下一席模型请求沿用同一 Unicode 上限', () => {
+  it.each([
+    [300, '', 200],
+    [298, '😀', 200],
+    [299, '😀', 200],
+    [300, '😀', 400],
+  ] as const)('%i 个汉字加 %s 返回 %i', async (count, emoji, expected) => {
+    const text = '字'.repeat(count) + emoji;
+    const store = new InMemoryMetaStore();
+    const app = buildApp({ store });
+    try {
+      const registry = new GameRegistry(store);
+      const session = await registry.createSession();
+      const created = await registry.createGame(session, {
+        seed: 15,
+        mode: 'slaughter-side',
+        playerSeat: 2,
+      });
+      let record = await advanceToDaySpeech(registry, session, created);
+      for (const seat of speechOrder(registry.stateOf(record))) {
+        if (seat === 2) break;
+        const skipped = await registry.submit(
+          session,
+          record,
+          { type: 'SPEECH_SKIP', ts: Date.now(), seat },
+          record.events.length,
+        );
+        if (!skipped.ok) throw new Error('未能推进到 2 号');
+        record = skipped.record;
+      }
+      expect(currentSpeaker(registry.stateOf(record))).toBe(2);
+      const result = await app.inject({
+        method: 'POST',
+        url: `/api/games/${record.gameId}/actions`,
+        headers: { cookie: `session=${session.id}` },
+        payload: {
+          expectedVersion: record.events.length,
+          action: { type: 'SPEECH', seat: 2, ts: Date.now(), text },
+        },
+      });
+      expect(result.statusCode).toBe(expected);
+      const saved = await registry.getGame(record.gameId);
+      if (!saved) throw new Error('对局丢失');
+      const ctx = project({
+        state: registry.stateOf(saved),
+        events: saved.events,
+        observer: 3,
+        pending: 'speak',
+      });
+      const message = await sentPrompt(ctx);
+      const quoted = `<public_utterance seat="2">${text}</public_utterance>`;
+      if (expected === 200) {
+        expect(saved.events.at(-1)).toMatchObject({ type: 'SPEECH', payload: { seat: 2, text } });
+        expect(message).toContain(quoted);
+        expect(message).not.toContain('过长，已省略');
+      } else {
+        expect(saved.events).toEqual(record.events);
+        expect(message).not.toContain('<public_utterance seat="2">');
+      }
+    } finally {
+      await app.close();
+    }
+  });
+});
 
 /** 真实推进竞选、遗言、白天、放逐、第二夜。来源和诊断按服务端事件契约注入。 */
 function history() {

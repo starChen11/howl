@@ -1,4 +1,4 @@
-import type { Phase } from '@shared/domain';
+import type { Phase, SeatId } from '@shared/domain';
 import type {
   EventEnvelope,
   GameEventMap,
@@ -11,6 +11,7 @@ type SpeechType = (typeof SPEECH_EVENT_TYPES)[number];
 type Fault = GameEventMap['DEGRADED'];
 type Speech = EventEnvelope<SpeechType, SpeechPayload>;
 type Candidate = { event: Speech; phase: Phase; index: number };
+type Round = Partial<Record<SeatId, Candidate>>;
 
 function expectedSpeech(phase: string | undefined): SpeechType | undefined {
   switch (phase) {
@@ -82,6 +83,21 @@ function legacyCandidates(
   return matches;
 }
 
+/** 迟到或互相矛盾的公开凭据只能阻止误引，不能据此认定代发。 */
+function suspectCandidate(
+  fault: Fault,
+  target: Candidate | undefined,
+  round: Round,
+  prior: Round,
+): Candidate | undefined {
+  if (fault.phase === undefined) return;
+  const candidates = [round[fault.seat], prior[fault.seat]];
+  return (
+    candidates.find((entry) => entry?.phase === fault.phase) ??
+    candidates.find((entry) => entry === target)
+  );
+}
+
 /**
  * 只使用公开发言及其公开凭据。新记录上的来源优先，原始日志保持只读。
  * 旧版缺少阶段时，只有可核验的带短句的老式发言故障才能恢复阶段。
@@ -91,6 +107,10 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
   if (!events.some((event) => event.type === 'DEGRADED')) return events;
   const result = events.slice();
   const speeches: Partial<Record<number, Candidate>> = {};
+  // 每席在同一发言阶段只有一个轮次。保存到该轮的直接转场结束，
+  // 让另一席先开口不会清空候选。明确的跨轮引用仍由 speeches 核实。
+  let round: Round = {};
+  let prior: Round = {};
   let phase: Phase = 'LOBBY';
   let previous: Candidate | undefined;
 
@@ -98,6 +118,8 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
     if (event.type === 'PHASE_CHANGED') {
       // 一次行动只能直接推进一次。跨过下一轮后不再用旧写入窗口配对。
       if (previous?.phase !== phase) previous = undefined;
+      prior = round;
+      round = {};
       phase = (event.payload as GameEventMap['PHASE_CHANGED']).to;
       continue;
     }
@@ -106,16 +128,24 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
     if (event.type === 'GAME_STARTED') phase = 'NIGHT_WOLF_CHAT';
     if (isSpeechEvent(event)) {
       previous = publicSpeech(event, phase, index);
-      if (previous) speeches[event.seq] = previous;
+      if (previous) {
+        speeches[event.seq] = previous;
+        round[previous.event.payload.seat] = previous;
+      }
       continue;
     }
-    const recent = previous;
-    previous = undefined;
-    if (event.type !== 'DEGRADED') continue;
+    if (event.type === 'DAY_STARTED' || event.type === 'NIGHT_STARTED') {
+      prior = {};
+      round = {};
+    }
+    if (event.type !== 'DEGRADED') {
+      if (event.visibleTo === 'public') previous = undefined;
+      continue;
+    }
 
     const fault = event.payload as Fault;
     const { speechSeq, ...details } = fault;
-    // 不把未经证实的引用交给下游，也不让私密事件改变公开发言。
+    // 不把未经证实的引用交给下游。私密故障不能改变下一个公开标记的配对窗口。
     if (speechSeq !== undefined) result[index] = { ...event, payload: details };
     if (event.visibleTo !== 'public') continue;
     const legacy =
@@ -124,6 +154,9 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
       fault.reason === 'model-error' &&
       Boolean(fault.fallbackText);
     if (!legacy && !expectedSpeech(fault.phase)) continue;
+
+    const recent = previous;
+    previous = undefined;
 
     const target =
       speechSeq !== undefined && Number.isSafeInteger(speechSeq) ? speeches[speechSeq] : undefined;
@@ -138,11 +171,15 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
     const candidates = validTarget
       ? [validTarget]
       : legacyCandidates(events, index, phase, fault, recent);
+    const suspect =
+      candidates.length === 0 ? suspectCandidate(fault, target, round, prior) : undefined;
+    if (suspect) candidates.push(suspect);
     for (const candidate of candidates) {
       const { event: original, phase: originalPhase } = candidate;
       const { speechSource, text } = original.payload;
       if (speechSource === 'speaker' || speechSource === 'uncertain') continue;
       const verified =
+        !suspect &&
         candidates.length === 1 &&
         (validTarget !== undefined
           ? fault.fallbackText === undefined || fault.fallbackText === text

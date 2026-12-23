@@ -16,6 +16,7 @@ import { speechOrder } from '@engine/phases/day';
 import { knowledgeOf } from './knowledge';
 import { legalTargetsOf } from './targets';
 import { resolveSpeechSources } from './speech-source';
+import { annotateSpeechThoughts } from './speech-thought';
 
 function speechContextOf(state: GameState, observer: SeatId): ProjectedContext['speech'] {
   const phases = new Set([
@@ -108,13 +109,18 @@ export function visibleHistory(
       }
     }
 
-    if (excludeSeq !== undefined && event.seq === excludeSeq) continue;
     if (!isVisibleTo(event, observer, cursor)) continue;
 
     const visibleTo = effectiveVisibility(event, cursor);
     visible.push(visibleTo === event.visibleTo ? event : { ...event, visibleTo });
   }
-  return { visible, declaredShotVictims };
+  // 先用本席有权看到的历史核实判断，再排除当轮。排除不能让一条失据的判断重新出现。
+  const annotated = annotateSpeechThoughts(visible, observer);
+  return {
+    visible:
+      excludeSeq === undefined ? annotated : annotated.filter((event) => event.seq !== excludeSeq),
+    declaredShotVictims,
+  };
 }
 
 /** RFC-007 §2.1 / §2.3。只读取本席有权看到的历史，不缓存跨轮视图。 */
@@ -201,7 +207,7 @@ export function project(input: ProjectInput): ProjectedContext {
  *
  * 所以夜里一律告诉观察者「天黑了」。白天的不需要折叠：那些阶段全场都醒着。
  */
-function projectedPhaseOf(phase: Phase): ProjectedPhase {
+export function projectedPhaseOf(phase: Phase): ProjectedPhase {
   return phase.startsWith('NIGHT_') ? 'NIGHT' : phase;
 }
 

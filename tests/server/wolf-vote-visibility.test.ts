@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Action } from '@shared/actions';
+import { SEAT_IDS, type SeatId } from '@shared/domain';
 import { isVisibleTo } from '@shared/visibility';
 
+import { replay } from '@engine/replay';
 import { step } from '@engine/step';
 
 import { project } from '@server/project';
 
 import { nightStart, nightTrace, roleSeat } from '../fixtures/night';
+import { sheriffSignupTrace, skipSheriffElection } from '../fixtures/sheriff';
 
 /**
  * RUL-13 / RFC-017 AC-6：狼队投票只对狼可见。
@@ -50,6 +54,10 @@ describe('RUL-13 · 狼队投票的可见性', () => {
     const wolf = roleSeat(state, 'wolf');
 
     const open = project({ state, events: [], observer: wolf, pending: 'wolf-vote' });
+    const targets = state.seats.filter((seat) => seat.alive && seat.role !== 'wolf');
+    expect(targets.length).toBeGreaterThan(0);
+    expect(open.wolfCandidates).toEqual(targets.map((seat) => seat.seat));
+    expect(open.legalTargets).toEqual(open.wolfCandidates);
     for (const candidate of open.wolfCandidates ?? []) {
       const seat = state.seats.find((entry) => entry.seat === candidate);
       expect(seat?.alive).toBe(true);
@@ -70,6 +78,80 @@ describe('RUL-13 · 狼队投票的可见性', () => {
       pending: 'wolf-runoff',
     });
     expect(runoff.wolfCandidates).toEqual([2, 3]);
+  });
+
+  it('AC-20 · 2 号自曝后仍能查狼队历史，只有 3、8 号能在次夜首轮与重投选人', () => {
+    // 固定发牌：2、3、8 是狼，6 首夜出局。期望名单独立于投影与待测候选计算。
+    const signup = sheriffSignupTrace({ seed: 20_261_117, killTarget: 6 });
+    const day = skipSheriffElection(signup.state);
+    const events = [...signup.events, ...day.events];
+    let state = day.state;
+    expect(state.phase).toBe('DAY_SPEECH');
+    expect(state.seats.filter((seat) => seat.role === 'wolf').map((seat) => seat.seat)).toEqual([
+      2, 3, 8,
+    ]);
+
+    function act(action: Action) {
+      const result = step(state, action);
+      expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
+      state = result.state;
+      events.push(...result.events);
+    }
+
+    function check(
+      phase: 'NIGHT_WOLF_CHAT' | 'NIGHT_WOLVES' | 'NIGHT_WOLF_RUNOFF',
+      candidates: SeatId[],
+    ) {
+      expect(state.phase).toBe(phase);
+      expect(replay(events)).toEqual(state);
+      expect(state.seats.filter((seat) => !seat.alive).map((seat) => seat.seat)).toEqual([2, 6]);
+      const team = events.filter((event) => event.type.startsWith('WOLF_'));
+      expect(team.every((event) => event.visibleTo === 'wolves')).toBe(true);
+      expect(team.some((event) => event.type === 'WOLF_CHAT_POSTED' && event.payload.text)).toBe(
+        true,
+      );
+      if (phase === 'NIGHT_WOLF_RUNOFF') {
+        expect(team.some((event) => event.type === 'WOLF_VOTE_REVEALED')).toBe(true);
+      }
+      const ballot =
+        phase === 'NIGHT_WOLVES'
+          ? 'wolf-vote'
+          : phase === 'NIGHT_WOLF_RUNOFF'
+            ? 'wolf-runoff'
+            : null;
+      for (const observer of SEAT_IDS) {
+        const eligible = observer === 3 || observer === 8;
+        const pending = eligible ? ballot : null;
+        const view = project({ state, events, observer, pending });
+        const label = `${phase} / ${observer} 号`;
+        expect(
+          view.publicEvents.some((event) => event.type.startsWith('WOLF_')),
+          label,
+        ).toBe(false);
+        expect(
+          view.privateEvents.filter((event) => event.type.startsWith('WOLF_')),
+          label,
+        ).toEqual(eligible || observer === 2 ? team : []);
+        expect(view.legalTargets, label).toEqual(pending === null ? [] : candidates);
+        if (eligible) {
+          expect(view.wolfVoteOpen, label).toBe(ballot !== null);
+          expect(view.wolfCandidates, label).toEqual(candidates);
+        } else {
+          expect(view, label).not.toHaveProperty('wolfVoteOpen');
+          expect(view, label).not.toHaveProperty('wolfCandidates');
+        }
+      }
+    }
+
+    act({ type: 'SELF_EXPOSE', ts: 300, seat: 2 });
+    act({ type: 'WOLF_CHAT', ts: 301, seat: 3, text: '先看 1 号。' });
+    check('NIGHT_WOLF_CHAT', [1, 4, 5, 7, 9]);
+    act({ type: 'WOLF_READY', ts: 302, seat: 3 });
+    act({ type: 'WOLF_READY', ts: 303, seat: 8 });
+    check('NIGHT_WOLVES', [1, 4, 5, 7, 9]);
+    act({ type: 'WOLF_VOTE', ts: 304, seat: 3, target: 1 });
+    act({ type: 'WOLF_VOTE', ts: 305, seat: 8, target: 4 });
+    check('NIGHT_WOLF_RUNOFF', [1, 4]);
   });
 
   it('WOLF_VOTE_CONFIRMED 的投影矩阵：狼可见，好人 / 死者不可见', () => {

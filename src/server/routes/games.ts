@@ -16,7 +16,7 @@ import type { PendingDecision } from '@shared/project';
 import type { GameState } from '@shared/domain';
 
 import { project } from '../project';
-import { isLateWolfAction, viewTimer, viewerActionActor } from './turn-timer';
+import { isLateWolfAction, viewerTurn } from './turn-timer';
 import { replay } from '@engine/replay';
 import { buildTruth, canSeeTruth } from '../view/truth';
 import { TruthViewSchema } from '@shared/truth';
@@ -149,24 +149,15 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         return reply.code(400).send(validationError('查询参数不合法'));
       }
       const state = registry.stateOf(record);
-      // 没显式指定时按阶段给默认值：投影要靠它算 `legalTargets`，
-      // 否则前端的投票/查验按钮会没有目标（RFC-012 C-127）。
-      // 默认 `pending` **只给当前行动者**：夜间给所有人投影一个具体动作，
-      // 等于告诉旁观者「某个神职还活着并且正在行动」（C-133，RFC-007 C-28）。
-      // 发言阶段的行动者由发言顺序决定（`nextActor` 只覆盖按角色/投票的相位）。
-      const actor = viewerActionActor(state, record.playerSeat);
-      // 白天投票权属于所有存活玩家，不按座位先后排队：不能在 nextActor 轮到自己
-      // 之前只给「弃权」。拿到回执的人仍由客户端显示已投票，不再可改票。
-      const defaultPending = defaultPendingForViewer(state, record.playerSeat, actor);
-      const pending = (pendingParsed.data.pending ?? defaultPending) as PendingDecision | null;
+      // 旧客户端仍可带 pending，校验通过也不能凭它改变目标或获得私密知识。
+      const { actor, timer } = viewerTurn(record, state, channels);
+      const pending = defaultPendingForViewer(state, record.playerSeat, actor);
       const view: ProjectedContext = project({
         state,
         events: record.events,
         observer: record.playerSeat,
         pending,
       });
-
-      const timer = viewTimer(record, state, channels);
 
       return reply.send({
         version: state.seq,
@@ -288,9 +279,9 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     }
 
     const state = registry.stateOf(record);
-    const timer = viewTimer(record, state, channels);
+    const { phase, timer } = viewerTurn(record, state, channels);
     return reply.send({
-      phase: state.phase,
+      phase,
       startedAt: timer?.startedAt ?? null,
       remainingSeconds: timer?.remainingSeconds ?? 0,
       totalSeconds: timer?.totalSeconds ?? null,

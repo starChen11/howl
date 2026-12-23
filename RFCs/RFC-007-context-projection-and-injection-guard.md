@@ -146,14 +146,14 @@ interface RoleKnowledge {
 
 ```
 let cursor = emptyState
-for (const e of events) {
+for (const e of resolveSpeechSources(events)) {
   cursor = applyEvent(cursor, e)          // 得到事件之后的状态
   // 降级记录先校验原动作权限，旧记录不能只信 visibleTo（§2.9）
   if (isVisibleTo(e, observer, cursor)) bucketByEffectiveVisibility(e)
 }
 ```
 
-于是：
+先用同局完整前缀核实可见来源（§2.8 和 §2.9），再按有效权限逐条判定。旧凭据缺少阶段时，独立读取该条不足以证明它能公开。只有公开原话和旧写入窗口共同证实，才能在读取副本恢复阶段与引用。只有座号的故障留在服务端。分区后用本席可见记录核对个人判断的发言依据，再处理 `excludeSeq`。
 
 - `publicEvents` 按事件发生时的有效权限收录公开记录，不把夜间私密失败当作公开事件。
 - `privateEvents` 仅含获授权的非公开记录。有效权限不会宽于原记录和原动作中较窄的一方。
@@ -161,9 +161,9 @@ for (const e of events) {
 
 ### 2.4 女巫可见刀口
 
-RFC-003 §2.5 规定女巫在 `NIGHT_WITCH` 阶段能看到本夜刀口。投影在 `pending === 'witch'` 且观察者是女巫时，把该值放进 `knowledge.knownKillTarget`。
+按 RFC-003 §2.5，仅当实际阶段为 `NIGHT_WITCH`、观察者是存活女巫且 `pending === 'witch'` 时，`knowledge.knownKillTarget` 才能包含本夜刀口。
 
-这不是可见性例外——真实规则本就告知女巫刀口；它只是把「她该知道什么」显式化。
+内部投影按 AC-23 回显传入的 `pending`。对外查询只按服务端核实的本席行动权提供待决、知识和目标。主视图及独立计时在夜间只向当前行动者提供分段计时。其他观察者统一看到 `NIGHT`，无计时起点或时长。出局猎人仍能在自己的开枪回合行动。白天公开计时、出局后的真相入口和服务端截止规则不变。
 
 ### 2.5 AI 的内心理由
 
@@ -489,3 +489,47 @@ dist/server/index.js OK: health, 9 scripted seats, 9 cross-session 404, 3 privat
 产物验证直接启动 `node dist/server/index.js`，用本地临时端口、生产模式和离线脚本，固定种子 90210，九次分别创建一席。用原会话读取、无会话复读，再由三个狼席分别提交狼聊，核对回执与刷新私密记录相等，公开列表无正文。进程已关闭。
 
 本轮没有界面、兼容性或首屏改动，未跑浏览器与性能专项。未调用付费服务，不能由请求内容推断真实模型表现。原始事件首次写入标记、实时流、断线重连与连续降级诊断由 006、010 验收。未经标记且没有任何辅助证据的历史发言仍按旧格式读取。赛后、听觉及舞台消费按各自 RFC 继续。
+
+### 8.12 Round 6 返工记录（2026-12-23）
+
+对照 [Round 6](../reviews/REVIEW-RFC-007.md#round-6----2026-12-23) 和索引 §8.202，在 `0c82be8` 隔离副本复现，再按 §8.11 原计划处理同一条发言从日志进入模型的路径。直接前置 005 仍为 Reviewed。以下是实现者的验证记录。
+
+| 问题 | 本地处理和证据 |
+|---|---|
+| C-438 | `speech-source.ts` 在旧写入窗口以外保留同轮各席候选及直接转场前的记录。7 号的凭据在 8 号开口后才到，缺有效引用时标存疑，有效引用才恢复确定来源。插入私密故障不改变公开归属。明确自主原话和 8 号同文仍可引用。见 `late-speech.test.ts` 和 `speech-source.test.ts`。按 §2.3 给 `partition.test.ts` 增加九席独立对照，只有座号的故障没有进入任何席位视图。 |
+| C-439 | `project/index.ts` 与新增 `speech-thought.ts` 在排除原话前，按本人获权的历史核实旧判断。通过共享事件及校验结构传递可选来源，`prompts/history.ts` 仅引用有依据的发言判断。判断自身写入的来源不能作证。见 `legacy-thought.test.ts`、`prompt-source.test.ts` 和共享校验测试。覆盖提交前序号、原话序号、转场后序号、排除前后与同席紧接退水。原始事件不变。 |
+| C-442 | `shared/injection.ts` 复用提交入口按 Unicode 码点计数的规则。299 个汉字加一个表情在修复前提交成功但未进模型请求，修复后原文完整。301 字仍被拒绝。另核对竞选、普通发言和遗言同时含尖括号与表情的 300 字输入。见 `prompt-source.test.ts`、`injection.test.ts`。 |
+| C-443 | `wolf-vote-visibility.test.ts` 通过真实出局和重投核对九席。2 号出局后仍有狼聊历史，3、8 号首轮合法目标为 `[1,4,5,7,9]`，重投为 `[1,4]`。`injection.test.ts` 独立逐字核对有无人物设定时的声明，均须恰好一行。`property.test.ts` 用 1,000 个种子检查九席共 9,000 次，覆盖狼聊、狼票、上警、白天发言，五种身份各有存活与出局样本。 |
+
+**反向验证**在独占副本 `0c82be8` 导入本轮两份测试和共享封装，逐字核对导入文件。两文件 12 项先通过。逐次移除出局检查（M15，1 项失败）、清空首轮候选（M16，2 项失败）、改写声明中的“在白天公开发言的原话”（M28，1 项失败）。每次均核对恢复字节，最终 12 项再通过。撤掉临时补丁后 824 个已跟踪文件与提交逐字一致，副本已撤下。
+
+**实现者实跑**使用本机 FFmpeg，`pnpm test` 退出 0。客户端 619 项、单元 1,299 项、工程检查 90 项，共 2,008 项通过。静态检查、格式、类型、覆盖率和生产构建通过。语句、分支、函数和行覆盖率依次为 95.92%、89.75%、98.63%、96.90%。构建摘要 `a2f35b3cb12c21ed1cfe6409d4eb8b9f5f1bc90f90c3fc3cbef606c873ad48ac`。按 §8.11 再跑构建产物，九次跨会话读取均返回 404，三次狼聊回执与本人刷新一致，公开回显为零。未调用付费模型，未改客户端或实跑浏览器。
+
+本次发言返工之后再按单独批准的计划处理 C-440 和 C-441，见下节。
+
+### 8.13 Round 6 夜间查询与计时返工（2026-12-23）
+
+负责人在扩项计划后回复“批准”。复核 005 已评审。保留原时限、真实语音路径、原投票资格和出局后的真相权限，仅收窄普通查询能读取的夜间信息。RFC-008 §4 对 `?pending` 的早期说明与现行授权不一致。按 FR-9/11/29、SEC-5 和 C-28 执行，理由记入 RFCS 的 C-440 和 C-441。
+
+- `src/server/routes/games.ts` 继续校验旧查询参数，非法值返回 400。合法参数不再覆盖服务端按本席资格算出的待决。`src/server/project/knowledge.ts` 核对实际用药阶段、身份和存活状态。
+- `src/server/routes/turn-timer.ts` 的 `viewerTurn` 供两个 HTTP 入口共用，复用 `src/server/project/index.ts` 的夜间折叠。非行动者主视图 `timer` 为 `null`，独立计时为 `{phase:'NIGHT', startedAt:null, remainingSeconds:0, totalSeconds:null}`。服务端收件截止仍用原始计时。已确认的存活狼保留票型，轮到本人重投时重新展示本轮时限。
+- `tests/fixtures/night-query.ts` 按种子 20261117 实际建局和推进事件。`tests/server/night-query-visibility.test.ts` 修前 10 项均失败。4 号指定用药可在查验时提前拿到首夜的 4 和出局次夜的 6，9、6、2 号能推知尚未公布的 5、7 已出局。观察者在两处计时中读到真实阶段。修复后逐项断言主视图不变、两处均无分段计时。
+- `tests/server/night-actor-visibility.test.ts` 补本人查验、用药、遗言后开枪、狼聊、首投、确认及重投、白天投票与真相权限。最初 5 项复现错误提示覆盖和提前刀口。修复后另发现原测试把开枪前的猎人误当成可查真相，按既有规则校正预期并增加已交出全部决定的出局者可查真相的对照。两文件共 18 项通过。
+
+**最终交付验证**覆盖 §8.11 的 26 条验收及 §8.12、§8.13 的增量场景。实际使用脚本模式和本地语音测试路径，没有发起付费模型调用。没有改变首屏资源或启动流程，未跑单独性能专项。仅在 Google Chrome 实跑浏览器。
+
+```text
+pnpm test (0)
+Test Files  62 passed (62)    Tests  619 passed (619)
+[meta] format:check / lint / typecheck / unit / build 均退出 0
+Test Files  129 passed (129)  Tests  1317 passed (1317)
+All files        |   95.92 |    89.75 |   98.63 |    96.9 |
+[meta] dist sha256 9b1278c48e6cf832641260770d71faff126ab750f27ececa47b1b06e363b9f61
+Test Files  12 passed (12)    Tests  90 passed (90)
+dist/server/index.js OK: health, 9 scripted seats, 9 cross-session 404, 3 private wolf chats matched POST and refreshed GET, 0 public echoes, 9 pending hints ignored, 6 hidden and 3 active timers on both routes
+pnpm test:e2e (0)
+Running 145 tests using 2 workers, shuffle seed 42
+145 passed (2.4m)
+```
+
+沿用 §8.11 的本地构建产物检查，增加九席首夜对比。指定 `?pending=shoot` 的视图与正常读取相同，主视图和独立计时均只向三个正在狼聊的席位提供时钟。Chrome 验证包含 360 与 1366 宽整局、身份与菜单、首夜遗言、狼队在播报中到期、白天语音交接、复盘与重开。

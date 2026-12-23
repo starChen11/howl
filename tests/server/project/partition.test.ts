@@ -290,6 +290,45 @@ describe('AC-8 / AC-9 / AC-26 · 降级分区取原动作与记录权限的交�
     expect(view.publicEvents.some((event) => event.type === 'DEGRADED')).toBe(false);
   });
 
+  it('缺阶段的旧凭据先按公开原话恢复，只有座号的同席故障仍不公开', () => {
+    const trace = sheriffSignupTrace();
+    const day = skipSheriffElection(trace.state);
+    const seat = currentSpeaker(day.state);
+    if (seat === undefined) throw new Error('缺少白天发言席');
+    const text = '我先过。';
+    const turn = step(day.state, { type: 'SPEECH', seat, ts: 200, text });
+    const speech = turn.events.find((event) => event.type === 'SPEECH');
+    if (!speech) throw new Error('缺少白天发言记录');
+    const old: GameEvent = {
+      gameId: turn.state.gameId,
+      ts: 201,
+      seq: turn.state.seq + 1,
+      type: 'DEGRADED',
+      visibleTo: 'public',
+      payload: { seat, reason: 'model-error', fallbackText: text },
+    };
+    const unknown: GameEvent = { ...old, seq: old.seq + 1, payload: { seat } };
+    const prefix = [...trace.events, ...day.events, ...turn.events];
+    const events = [...prefix, old, unknown];
+    const state = replay(events);
+    // 由本例已知的发言阶段和序号构造对照，不调用生产代码的旧记录恢复函数。
+    const recovered = {
+      ...old,
+      payload: { ...old.payload, phase: 'DAY_SPEECH', speechSeq: speech.seq },
+    };
+    for (const observer of SEAT_IDS) {
+      expect(isVisibleTo(old, observer, state)).toBe(false);
+      const expected = expectedVisibleSeqs([...prefix, recovered, unknown], observer);
+      expect(expected.publicSeqs).toContain(old.seq);
+      expect(expected.publicSeqs).not.toContain(unknown.seq);
+      const view = project({ state, events, observer, pending: null });
+      expect(view.publicEvents.map((event) => event.seq)).toEqual(expected.publicSeqs);
+      expect(view.privateEvents.map((event) => event.seq)).toEqual(expected.privateSeqs);
+      expect(view.publicEvents.find((event) => event.seq === old.seq)).toEqual(recovered);
+    }
+    expect(old.payload).toEqual({ seat, reason: 'model-error', fallbackText: text });
+  });
+
   it('无权读取的故障即使带有效原话序号，也不能在公共记录上留下来源暗示', () => {
     const trace = sheriffSignupTrace();
     const day = skipSheriffElection(trace.state);
