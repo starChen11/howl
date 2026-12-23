@@ -4,7 +4,7 @@ import { pendingForPhase, runGame } from '../orchestrator';
 import type { InputChannel } from '@shared/channels';
 import type { EventEnvelope } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
-import type { Decider } from '../ai/agent';
+import { scriptedAgent, type Decider } from '../ai/agent';
 import { resetUsage, usageDetailsOf } from '../llm/usage';
 import { legalActionFor, mulberry32, scriptedPlayerAction, type Rng } from './scripted-player';
 import type { GameOutcome } from './report';
@@ -145,9 +145,12 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
         gameId: record.gameId,
         input,
         output: { emit() {}, async flush() {} },
+        // 仅内置脚本自动准备。模型和注入的决策器都沿用网页的开场、改选和收尾。
+        wolfAiReady: custom === scriptedAgent ? 'auto' : 'model',
         decide: async (turn) => {
           const { ctx } = turn;
           const decision = await custom(turn);
+          if (turn.phase === 'NIGHT_WOLF_CHAT') return decision;
           const action = decision.action;
           // 假 AI 可能挑到引擎会拒的目标（例如刀队友）；selfplay 要跑完整批，
           // 所以这里把不合法的选择换成合法回退，而不是让它中断整批。

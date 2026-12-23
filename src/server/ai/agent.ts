@@ -269,6 +269,7 @@ export function createLlmAgent(input: {
     if (signal?.aborted) return { action: undefined };
     const seq = decisionWindow?.seq ?? input.seq?.();
     if (seq === undefined) throw new Error('模型决策缺少本轮序号');
+    if (wolfChat) wolfChat.sent = false;
     const window = decisionWindow ?? { seq, startedAt: Date.now(), deadlineAt: Infinity };
     const config = loadLlmConfig(process.env);
     const turn = selections.begin(seat, window, config.timeoutMs, engineRetry === true);
@@ -281,7 +282,10 @@ export function createLlmAgent(input: {
     let lastFeedback = feedback;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (active.aborted) return { action: undefined };
-      if (Date.now() >= turn.deadlineAt) return { action: undefined, degraded: true };
+      if (Date.now() >= turn.deadlineAt)
+        return wolfChat?.sent === false
+          ? { action: undefined }
+          : { action: undefined, degraded: true };
       try {
         const outcome = await runDecide(
           { config, metaLog: usageMetaLog },
@@ -347,6 +351,8 @@ export function createLlmAgent(input: {
         lastFeedback = translated.reject;
       } catch (error) {
         if (active.aborted) return { action: undefined };
+        if (wolfChat?.sent === false && error instanceof LlmError && error.failure === 'TIMEOUT')
+          return { action: undefined };
         console.warn('[llm] 模型调用失败，标记降级', {
           seat,
           phase,

@@ -529,3 +529,51 @@ All files        |   96.07 |    89.95 |   98.63 |   97.08 |
 - `src/server/llm/{client,prompts/base,request,to-action}.ts`、`src/shared/{events,schemas}.ts`
 - `tests/server/{orchestrator-decision-window,orchestrator-wolf-ready}.test.ts`、`tests/server/llm/{game-mode,prompts,wolf-chat-decisions,wolf-first-opinion,wolf-time}.test.ts`
 - `TEST-STRATEGY.md`、`RFCS.md`、本文件和 `reviews/REVIEW-RFC-006.md`
+
+### 8.18 第十轮复核后修正（2026-12-23，C-456、C-457、C-459）
+
+基线 `299b2c8`，分支 `codex/five-role-playtest-plan`。§8.13 已包含批量对局传递同局完整模型输入，§8.16、§8.17 已批准逐席补读、计时和首条有效意见。本轮沿用这些入口和原计划，未改脚本命令、模型配置、权限、游戏规则或时限。C-458 已由独立评审关闭。验收对应关系沿用前述记录，新增核验如下。
+
+| 场景与验收 | 原行为、处理和结果 |
+|---|---|
+| C-456，AC-6、12 至 14，018 AC-8 | 主会话隔离副本复现两次漏读及一次同版本重复调用。改为在重入时按本局、本夜、席位取服务端实际请求的投影版本。聊天是否落盘只决定是否已有意见。相同回复不另写入发言或动机。无调用证据时优先保留待读消息。逐次数据随对局释放，未添加持久存档。测试从 3 败 10 过到 13 过。1 号在 4、8 各自构思时改口，读到的席序分别为 8、4 和 4、8，和不中断对照一致 |
+| C-456，同文后用原 HTTP 路由恢复 | `node --import tsx --input-type=module -`，`buildApp.inject` 接真实 GameLoop 和内存通道。种子 3、玩家 1、模型模式、本地 fetch 固定回复刀五。版本 5 提交改刀六，4 号跟聊同文，8 号跟聊开始前故意抛错中断。再 POST play，以新决策器续接。实得 `{"before":6,"after":6,"attempts":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,6,1,1]],"codes":[200,202,200,202],"cycles":2,"sends":4}`，正常进入狼票 |
+| C-457，AC-4、5、6 | 原先 10 秒讨论剩 1 毫秒，在开窗之后、构建请求时到期均可 0 实发却出现 1 条私密故障。开窗、取投影和 SDK 预处理分别核对，只有实际发出后到期才记超时，保留在途取消、零等待及按时转场。测试从 2 败 10 过到 12 过 |
+| C-459，AC-6、9、10、12 至 14、16、21，015 §2.2 | 原自动对局入口统一按脚本准备。现仅内置脚本自动准备，模型和注入决策器使用与网页相同的开场、改选、收尾。狼聊失败交给编排，脚本不替模型编造原话。种子 20261117、3 分别为 3、2 席模型狼。改选后成功、坚持准备共 4 个失败用例修复后通过，加同种子脚本对照共 6 项通过。原脚本速度和自动准备顺序保留 |
+
+实际 CLI 用内联本地 fetch 同时返回 JSON 或 SSE，`HOWL_FAKE_AI=0`、本地假凭据、禁用诊断，导入 `scripts/selfplay.ts`，传 `--games=1 --seed=20261117` 和各自独占的输出目录。三局均恰好一个终局，首夜均三准备三狼票、零引擎拒绝，实收请求总数与汇总相同。仅改变模型狼聊答案，其余按第十轮复现脚本的选择。
+
+| 答案 | 首夜原话 / 故障 | 三份投票请求各含原话数 | 总请求 / 事件 / 故障 |
+|---|---|---|---|
+| 始终准备 | 0 / 3 | 0、0、0 | 58 / 160 / 6 |
+| 收到改选反馈后给意见 | 1 / 0 | 1、1、1 | 61 / 166 / 0 |
+| 开场直接给意见 | 3 / 0 | 3、3、3 | 58 / 166 / 0 |
+
+相对第十轮同种子的直接准备和直接发言各 52 次请求，模型批量对局可能增加收尾或改选成本。纯脚本沿用 §8.14 命令，十局 1,625 条事件、各一个终局、无失败、无模型请求，汇总 SHA-256 `D063B7853CE1B9D56EC30B550A818BE82BC43CDAB0623BFB6CE397F90B4E7907`。四个目录共 17 份文件已核验并回收。
+
+§8.17 的正式构建入口重验屠边、屠城与两种回答，均在版本 23 或 20 交给 4 号，刀口仍是 9 号。主会话在独立副本检验第十轮待审基线，临时移除首条意见保护，14 过、开场要求和三狼仅准备等预期失败、还原后 14 过。恢复摘要 `026BADAE72A7E3BB180DC853F5C1D7C0218F8936F3F99413552FC3FF60943239`，855 文件核对一致后已回收。
+
+定向 `pnpm exec vitest run --project unit` 输出 `Test Files 41 passed (41)`、`Tests 474 passed (474)`。完整 `pnpm verify` 退出 0。基础 2,232 项、首屏 3 项、Chrome 145 项。依 CR-031 未实测其他浏览器。未请求付费模型，实际耗时分位数、费用和外部可用性仍未验证。
+
+```text
+      Tests  629 passed (629)
+[meta] lint 退出码 0，用时 4576ms
+[meta] format:check 退出码 0，用时 5996ms
+[meta] typecheck 退出码 0，用时 11518ms
+      Tests  1513 passed (1513)
+All files        |   96.07 |    89.95 |   98.63 |   97.08 |
+[meta] build 退出码 0，用时 952ms
+[meta] dist sha256 1a6373451bbaa9789b8abf0e60097a0010793c0b4d34cbdec29d64623685290b
+      Tests  90 passed (90)
+[verify] pnpm test · 74.6s · 0
+  3 passed (3.7s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.3s · 0
+  145 passed (2.4m)
+[verify] pnpm test:e2e · 146.1s · 0
+```
+
+本轮文件如下。第十轮评审报告由独立评审者追加。
+
+- `src/server/ai/{agent,orchestrator-deadline,wolf-chat-progress}.ts`、`src/server/llm/client.ts`、`src/server/orchestrator.ts`、`src/server/selfplay/runner.ts`
+- `tests/server/llm/{wolf-chat-decisions,wolf-selfplay,wolf-time}.test.ts`
+- `TEST-STRATEGY.md`、`RFCS.md`、本文件和 `reviews/REVIEW-RFC-006.md`

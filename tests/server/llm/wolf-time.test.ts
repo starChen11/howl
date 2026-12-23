@@ -8,7 +8,7 @@ import { decide } from '@server/llm/client';
 import { API_KEY_ENV } from '@server/llm/config';
 import { callsOf, resetUsage } from '@server/llm/usage';
 import { runGame } from '@server/orchestrator';
-import { table } from '../orchestrator-decision-table';
+import { modelAgent, table } from '../orchestrator-decision-table';
 import { chatResponse, CONFIG, CTX } from './client-fixture';
 
 beforeEach(() => {
@@ -39,6 +39,50 @@ function captureTimes(reply?: (request: number) => Response) {
   });
   return times;
 }
+
+it.each([
+  ['确定决策起点', 3, 0],
+  ['准备调用决策器', 4, 0],
+  ['组装模型请求', 5, 1],
+] as const)(
+  'C-457 · 狼聊剩 1 毫秒，%s时到期，未实发的请求不记故障',
+  async (_stage, tick, attempts) => {
+    const { deps, start } = await table('NIGHT_WOLF_CHAT', 1);
+    const wolfChatMs = 10_000;
+    const end = start + wolfChatMs;
+    vi.setSystemTime(end - 1);
+    const read = vi.spyOn(deps.input, 'read');
+    const answer = vi.fn(
+      () => ({ action: 'chat', speech: '建议刀五', reason: '统一刀口' }) as const,
+    );
+    const decide = vi.fn(modelAgent(deps.gameId, answer));
+    let reads = 0;
+    const { record } = await runGame({
+      ...deps,
+      wolfAiReady: 'model',
+      wolfChatMs,
+      decide,
+      now() {
+        // 编排器和 SDK 读同一时钟，精确控制截止点落在决策调用前或实发前。
+        if (++reads === tick) vi.setSystemTime(end);
+        return Date.now();
+      },
+    });
+    expect(decide).toHaveBeenCalledTimes(attempts);
+    expect(answer).not.toHaveBeenCalled();
+    expect(callsOf(deps.gameId)).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    expect(deps.registry.stateOf(record).phase).toBe('NIGHT_WOLVES');
+    expect(record.events.at(-1)).toMatchObject({
+      type: 'PHASE_CHANGED',
+      ts: end,
+      payload: { to: 'NIGHT_WOLVES' },
+    });
+    expect(
+      record.events.filter((e) => e.type === 'WOLF_CHAT_POSTED' || e.type === 'DEGRADED'),
+    ).toEqual([]);
+  },
+);
 
 it('C-458 · 真人狼操作暂停后恢复，429 重试扣除可操作的时间，后续发言沿用同一倒计时', async () => {
   const { deps } = await table('NIGHT_WOLF_CHAT', 1);

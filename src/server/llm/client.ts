@@ -54,6 +54,8 @@ export interface DecideInput {
 export interface WolfChatContext {
   requireOpinion: boolean;
   remainingMs: () => number;
+  /** 由模型入口标记。只有实际调用 fetch 才算发出，重试不重置。 */
+  sent?: boolean;
 }
 
 export interface DecideResult {
@@ -137,7 +139,10 @@ async function decideOnce(
         message === gamePrompt ? { ...message, content: `${message.content}\n${clock}` } : message,
       );
     },
-    onSend,
+    onSend() {
+      if (input.wolfChat) input.wolfChat.sent = true;
+      onSend?.();
+    },
     onDelta: input.onDelta,
     maxTokens: (attempt) => maxTokensFor(config, input.personaId ?? null) * (attempt === 1 ? 1 : 2),
     parse(content) {

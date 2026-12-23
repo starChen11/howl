@@ -1,7 +1,7 @@
 import type { Action } from '@shared/actions';
 import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { GameState, SpeechDirection } from '@shared/domain';
-import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope } from '@shared/events';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 import { effectiveVisibility, isVisibleTo } from '@shared/visibility';
 
@@ -15,6 +15,7 @@ import {
   phaseDeadlineAt,
   phaseStartedAt,
 } from './ai/orchestrator-deadline';
+import { restoreWolfChat } from './ai/wolf-chat-progress';
 
 import { loadPhaseTimers, timeoutForPhase, type PhaseTimers } from './config/phase-timers';
 import {
@@ -1565,11 +1566,9 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     (state.wolfChat ?? []).filter((entry) => entry.seat === seat);
   const ready = (state: GameState, seat: number) =>
     state.wolfReady?.some((id) => id === seat) ?? false;
-  const seenThrough: Record<number, number> = {};
-  const nightStart = initial.events.reduce(
-    (seq, e) => (e.type === 'PHASE_CHANGED' ? e.seq : seq),
-    0,
-  );
+  const progress = restoreWolfChat(initial, initialState.day, aiWolves, aiReady === 'model');
+  const { nightStart, seenThrough, failedOpening } = progress;
+  let needsOpinion = progress.needsOpinion;
   const playerChats = (game: GameRecord) =>
     game.events.filter(
       (event) =>
@@ -1579,28 +1578,6 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     );
   // 重入时按席恢复本夜的进度，末尾尚未回应的玩家发言仍要交给队友。
   let lastChatSeq = nightStart;
-  let needsOpinion = aiReady === 'model';
-  const failedOpening = new Set<number>();
-  for (const event of initial.events) {
-    if (event.seq <= nightStart) continue;
-    if (needsOpinion && event.type === 'DEGRADED') {
-      const { seat, phase, chatSeenThrough } = event.payload as GameEventMap['DEGRADED'];
-      if (phase === 'NIGHT_WOLF_CHAT') {
-        failedOpening.add(seat);
-        // 故障记录落盘之前，队友可能已经改口。旧存档缺少快照版本时优先补读。
-        if (chatSeenThrough !== undefined && chatSeenThrough < event.seq)
-          seenThrough[seat] = chatSeenThrough;
-      }
-    }
-    if (event.type !== 'WOLF_CHAT_POSTED') continue;
-    const { seat, text } = event.payload as GameEventMap['WOLF_CHAT_POSTED'];
-    if (!aiWolves.includes(seat)) continue;
-    seenThrough[seat] = event.seq;
-    if (text.trim()) {
-      needsOpinion = false;
-      failedOpening.delete(seat);
-    }
-  }
   const pendingPlayerChat = () =>
     playerIsWolf && aiReady === 'model' && (playerChats(record).at(-1)?.seq ?? 0) > lastChatSeq;
 
@@ -1625,11 +1602,13 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     record = (await registry.getGame(record.gameId)) ?? record;
     const current = registry.stateOf(record);
     if (!sameNight(current)) return { action: undefined };
+    if (seenThrough[seat] === current.seq) return { action: undefined };
     const now = (deps.now ?? Date.now)();
     const window = openDecisionWindow(deps, current.seq, chatStart(now) + chatMs);
     // 未开始的决策没有超时故障。阶段到点由外层统一补准备。
     if (window.startedAt >= window.deadlineAt) return { action: undefined };
     seenThrough[seat] = current.seq;
+    const wolfChat: WolfChatContext = { requireOpinion: needsOpinion, remainingMs };
     const decision = await decideInWindow(deps, window, {
       seat,
       ctx: project({
@@ -1639,9 +1618,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         pending: 'chat',
       }),
       phase: 'NIGHT_WOLF_CHAT',
-      wolfChat: { requireOpinion: needsOpinion, remainingMs },
+      wolfChat,
       ...(instruction === undefined ? {} : { instruction }),
     });
+    if (decision.timedOut && wolfChat.sent === false) return { action: undefined };
     return decision.timedOut ? undefined : decision;
   };
   const markDegraded = async (seat: number): Promise<void> => {
@@ -1704,6 +1684,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   };
 
   const chatFromAi = async (seat: number, trigger?: number): Promise<void> => {
+    if (trigger === undefined && seenThrough[seat] !== undefined) return;
     if (trigger !== undefined && (seenThrough[seat] ?? 0) >= trigger) return;
     // 已用完开场的改选机会。只有新玩家消息才值得再问这名队友。
     if (failedOpening.has(seat)) {

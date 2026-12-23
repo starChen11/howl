@@ -53,7 +53,8 @@ export async function decideInWindow(
   const now = deps.now ?? Date.now;
   const remaining = decisionWindow.deadlineAt - now();
   const timedOut = { action: undefined, timedOut: true };
-  if (remaining <= 0) return timedOut;
+  // 构建投影也可能用完最后的余量。狼聊未开始的决定无需向队友报告故障。
+  if (remaining <= 0) return input.wolfChat ? { action: undefined } : timedOut;
 
   const controller = new AbortController();
   const { signal } = controller;
