@@ -1237,3 +1237,134 @@ PRD Product Type 为 **game（主）+ web app（交付形态）**。本轮 `4254
 - **Blocking Issues**：无。
 - **Improvement Suggestions**：N-R6-1 / N-R6-2 / N-R6-3（均非阻塞）。
 - **本次评审对仓库的改动**：仅追加本 Round 6 到本文件、更新 `RFCS.md`（RFC-006 Status → `Reviewed`；C-265 / C-266 / C-267 标 Round 6 Closed；新增 §8.115 与变更历史 v2.233）。未改 `src/` / `tests/` / `RULES.md` / `TEST-STRATEGY.md` / RFC-006 正文 / `FEATURES.md`；探针已恢复、工作树除本轮评审文档外干净；没有 `git commit`。
+
+## Round 7 -- 2026-12-23
+
+**Changes requested · High**。完整检查通过，但并行表态的旧时间戳能让下一位刚接手就超时。连续两次引擎拒绝会让整局停下，另有合法判断丢失、屠城局提示错误和两处缺少有效断言的问题。阻塞项为 [C-448 至 C-452](../RFCS.md#8205-rfc-006-round-7-独立评审2026-12-23)。
+
+### R7.1 范围与独立性
+
+全新上下文，未参与实现。待审分支 `codex/five-role-playtest-plan`，HEAD `c110b6fbc40ccf8d4a301f7b2168d5b8f9e222f1`，原件无已暂存、未暂存、删除或未跟踪变更。索引 §2 为 Implemented，§3 的 004 与 007 均 Reviewed，对应 RFC 抬头的 Depends on 和 Forward contract（C-40）。
+
+第六轮 `42544bc` 没有待关闭阻塞项，故无上轮阻塞项需双向撤回。其后 561 个文件变化，涉及共用状态、视图和发言来源，按完整评审覆盖现行 23 条 AC、测试策略 17 行与五维核查。按 §8.3、§8.12、§8.13 对照 `git diff --stat 4faeb53..HEAD` 的 29 文件（+2663/-1036），沿 SDK 请求、动作映射、重选、编排、记录、释放、自对局、赛后与复盘检查。直接后继 010 的最终归因、代发标识和推送，015 的批量调用，022 的警长动作分开核对。D68、D69、C-434 至 C-437 及当前 PRD、FEATURES、RULES 优先。下游尚未实现的新增展示不计成本轮通过，也不借此放过已有的决策、时限与动机要求。
+
+### R7.2 五组阻塞项
+
+1. **C-448 · 并行表态的旧时间戳使下一阶段少计或直接超时。** `src/server/orchestrator.ts:577-607,796-800,943-950,1028-1033` 缓存带有完成时间的 action，等所有决定返回后原样提交。`src/engine/step.ts:235,245` 用这枚时间戳写入阶段转换，`src/server/ai/orchestrator-deadline.ts:15-29,49-51` 据此发现新阶段已经到期。违反 FR-48、D53、AI-3、RUL-17/22、006 §4 与 AC-5。
+   - 临时扩展 `tests/server/orchestrator-decision-window.test.ts` 的真实 `table('NIGHT_WOLVES', 2)`，seed 3，4 步，狼票 20 秒，查验 10 秒。4 号于 16 秒返回，8 和 1 号立即返回，均投 2 号。三个 WOLF_VOTE_CAST 相对时间依次为 `16000,0,0`，进入 NIGHT_SEER 的时间为 0。7 号没有收到请求便在第 16 秒发生 SEER_CHECKED 和 DEGRADED。三狼同时返回的对照组会调用 7 号，截止为 10000。
+   - 同种子，`table('DAY_SHERIFF_SIGNUP')`，1 号先不上警，2、3 号上警，2 号慢 16 秒，警上发言 10 秒。进入竞选发言的时间仍为 0，2 号直接在 16000 得到 SHERIFF_SPEECH 和 DEGRADED。全员即时返回时 2 号可正常发言。
+   - 建议保留请求原始起点与截止，按实际提交时刻给事件及转场计时。补两类快慢顺序的回归，确保上一轮不得延时，下一轮也不预扣。
+2. **C-449 · 同一 AI 两次被引擎拒绝后，整局中断。** `src/server/orchestrator.ts:645-651,805-818,1051-1064` 在第二次拒绝时抛错，`src/server/game-loop.ts:86-95` 记录错误后关闭通道。§8.13 的沿用报错及 `tests/server/orchestrator-decision-window.test.ts:122-140` 的抛错预期与 NFR-10 冲突。按更高位要求保留一次引擎重选上限，随后以本阶段合法默认动作和一次授权故障记录继续。无须增加模型尝试。
+   - seed 3 的非狼 2 号，真实 createLlmAgent → decide → 注入 fetch。上警时两次回合法结构 `expose`，初始版本 15，记录 REJECTED 16、17，均 NOT_A_WOLF，仍在 DAY_SHERIFF_SIGNUP。让前两名非狼上警，2 号竞选发言时同样触发，版本 26 后 REJECTED 27、28，仍在 DAY_SHERIFF_SPEECH。两次 runGame 均抛出，未补位。两次调用分别是选择 1、2，均通过结构校验。只拒一次再返回 no-signup 或 speak 可继续。覆盖退水和其他复用该函数的入口时也要检查无第三次请求、无重复动作。
+3. **C-450 · 已生效的合法决策丢失结构化理由。** FR-12/33、F16 AC-3/4、AI-4/5 和 C-48 要求保留采纳的判断。下游 010 负责尝试与最终结果的关联，006 仍须保证合法判断能进事件流。
+   - 上述竞选发言第一次被拒、改选 speak 成功，两条调用同为版本 26，选择 1、2，各尝试 1。实际只有 REJECTED 27、SHERIFF_SPEECH 28。直接 speak 的对照有 SHERIFF_SPEECH 27、AI_THOUGHT 28。上警被拒后改选 no-signup 的对照也有 REJECTED 16、SHERIFF_SIGNUP 17、AI_THOUGHT 18。普通重选路径 `orchestrator.ts:1064-1107` 在追加判断前 continue，上警批量路径 `:819-826` 则调用了审计函数。
+   - `table('NIGHT_WOLF_CHAT', 2)`，模型模式，开场各 chat 一次，最终指令各 ready 一次。6 次请求均成功，WOLF_CHAT_POSTED 2–4、WOLF_READY_MARKED 5–7、PHASE_CHANGED 8，AI_THOUGHT 为 0。`orchestrator.ts:1616-1640,1671-1682,1700-1715,1775-1786` 只提交动作，未传递已采纳判断。
+   - 建议共用成功审计，以实际生效事件核对本席判断，保留嵌套 claim 和本人可见范围。拒绝、自动准备及补位不写成主动判断。
+4. **C-451 · 玩家选了屠城，生产请求仍写屠边。** FR-7、006 §2.4、AC-21 与 C-50 要求按本局规则生成提示。建局保留 mode，`src/server/game-loop.ts:24-25,60-65` 只向构造器传 gameId、aiMode，`src/server/index.ts:46-50` 固定传 `slaughter-side`。提示函数的双模式单测能拦住函数内部改错，未覆盖真正入口。
+   - P 的 `pnpm build` 退出 0。用 `node --input-type=module -` 在 127.0.0.1 端口 47924 加载 `dist/server/index.js`，关闭诊断，仅用假凭据和进程内假 fetch。两局分别选屠边、屠城，模型模式、seed 20261117、玩家 4。创建和启动分别返回 201、202。首发返回 429，重试给 chat，捕获下一席请求后退出。仅统计系统胜利条件命中，两局输出均为 `{"n":3,"side":3,"all":0}`。建议从持久化对局向决策器传入实际 mode，增加两模式真实入口断言。
+5. **C-452 · AC-4、AC-8 的指定行为退化后仍通过，违反 TEST-1。** `tests/server/llm/client.test.ts:170` 比较同源常量，改默认上限仍绿。`:151-153` 在整个请求体找提示前缀和 reason，系统模板已有 reason，删除错误详情仍绿。分别直接断言 20480，以及解析第二次请求最后新增的 user 消息，核对缺失字段与实际错误详情。当前源码提供了这两项行为，缺口是自动回归证据。见 M09、M11。
+
+### R7.3 独立实跑与收尾
+
+Windows，Node v22.24.0，pnpm 10.33.0，Playwright 1.65.1。以 `git worktree add --detach` 从同一提交建立 `C:\Users\10713\AppData\Local\Temp\h6r7-c5dbcaf6\full`（F）和同级 `probe`（P）。分别运行 `pnpm install --frozen-lockfile`，退出 0，281 包。两树独立安装、生成物、缓存、数据和 TEMP/TMP（同级 full-tmp、probe-tmp）。原件无补丁。三处开始及收尾的 HEAD、状态、847 项受控清单与字节全部一致。下列均为 SHA-256。
+
+- `git ls-files -s -z` 为 `2218e05ef9bd131248d3cbe0d5cc7b16e604181d1b8f84152b96713016de11d5`。
+- 按 `git ls-files -z` 顺序用 LF 连接相对路径、等号和文件字节摘要，合计 `2f78a8c8a83394d16938cba9c4664fa253c37c50c8e037d2060436fa52a6bf34`，含构建测试配置。锁文件 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。
+
+**F 先完整验证，未注入任何探针。** 初次 `pnpm verify` 退出 1，客户端 629、单元 1439 通过，meta 为 `7 failed | 83 passed (90)`，全部在声线导入。报 `spawnSync py ENOENT` 和 `ffmpeg failed: undefined`。按 README 在进程内用 HOWL_PYTHON 指向本机 Python 3.12.16、PATH 前置 FFmpeg 与 ffprobe 9.0.2，两树同设。E2E_PORT/PERF_PORT 分别为 47920/47921、47922/47923。重新执行完整 `pnpm verify`，退出 0，无用例过滤。关键输出如下。
+
+```text
+Test Files  63 passed (63)
+Tests  629 passed (629)
+[meta] lint 退出码 0，用时 4530ms
+[meta] format:check 退出码 0，用时 5832ms
+All matched files use Prettier code style!
+[meta] typecheck 退出码 0，用时 11194ms
+[meta] unit 退出码 0，用时 12629ms
+Test Files  137 passed (137)
+Tests  1439 passed (1439)
+Statements   : 96.07% ( 1249/1300 )
+Branches     : 89.95% ( 896/996 )
+Functions    : 98.63% ( 288/292 )
+Lines        : 97.08% ( 1131/1165 )
+[meta] build 退出码 0，用时 923ms
+[meta] dist sha256 cf9428678648efc1c033cef0a637f7c95f2ae34175fbcabe57add2f3193acafb
+Test Files  12 passed (12)
+Tests  90 passed (90)
+[verify] pnpm test · 70.6s · 0
+3 passed (3.7s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.3s · 0
+145 passed (2.5m)
+[verify] pnpm test:e2e · 152.0s · 0
+```
+
+上述包含生产重建、产物扫描、服务健康、首屏预算、Chrome 桌面与手机整局、语音、降级与赛后。Node 的 UNDICI-EHPA 及 Playwright 的 NO_COLOR 提示未造成失败。F 随后设置 `HOWL_FAKE_AI=1`，执行 `pnpm selfplay --games=10 --seed=42 --out=<本轮根目录>\games`，退出 0。输出“跑完 10 局：成 10 / 败 0”，独立解析 10 份 JSONL，每局 seq 连续且各有唯一终局，`{ count: 1625, ends: 10, calls: 0 }`。汇总 SHA-256 为 `f150569c9e20adf9dd9919fc917846c12cd3b41740de565ae96e8111b411a33f`，包含本轮用时。
+
+**P 在 F 结束后单独执行。** 以下命令先后各一遍，均退出 0，`18 passed (18)`、`257 passed (257)`。中间用同一 Vitest 入口限定表中单文件，M09 用整组。测试名省略 `tests/server/llm/` 和 `.test.ts`，window 指 `tests/server/orchestrator-decision-window.test.ts`。每次只改一个匹配一次的片段，重读核对已命中，finally 逐字节恢复。表中为改动前后摘要前缀，每次恢复均重新匹配左值。红项为退出 1，绿项为退出 0，无注入失败。
+
+```text
+node node_modules/vitest/vitest.mjs run --project unit tests/server/llm tests/security/llm-isolation.test.ts tests/server/orchestrator-decision-window.test.ts tests/server/last-words.test.ts tests/server/orchestrator-streaming.test.ts tests/server/selfplay
+```
+
+| 探针 | 单处变化和命中证据 | 实跑结果与断言 |
+|---|---|---|
+| M01 | request-response 缺 DONE 放行，f37a7c1243e8 → 18b1da496111 | request 1 败 55 过，可解析正文后断流应 NETWORK |
+| M02 | meta 不承认 0，101594363190 → 3f2a94c20b6c | usage 6 败 2 过，实测零不应计未知 |
+| M03 | decision-window 放行相同 seq，38863a549a72 → 9782e8e05a22 | agent-decision 1 败 8 过，并发首个 VOTE 丢失 |
+| M04 | decision-window 用当前时间重算，38863a549a72 → 00d6665f70af | agent-decision 4 败 5 过，原截止及改选余量不符 |
+| M05 | client 固定 selection=1，50bd7d0da52f → 8ec55400b619 | agent-decision 1 败 8 过，第三次应为第二次选择的首次尝试 |
+| M06 | complete-text 强加 30 秒，95fe33bfc3de → f061d8fe75b8 | complete-text 1 败 7 过，赛后可用预算内应完成 |
+| M07 | usage 漏记未知，85c2149abb3a → e12f5eac3624 | usage 3 败 5 过，缺失数不符 |
+| M08 | prompts/base 强制屠边，3b34cb419108 → 69710598cef6 | prompts 1 败 26 过，屠城规则缺失。生产入口仍见 C-451 |
+| M09 | config 默认改 20481，f8501fb556e2 → 312f2041ec5d | 18 文件 257 项仍绿，C-452 |
+| M10 | request-error 允许重试 TIMEOUT，3d4fa8680713 → 3845eb47ee4e | request 3 败 53 过，普通、流式、赛后都收到两次调用 |
+| M11 | client 删掉校验反馈中的 detail 插值，50bd7d0da52f → c9f78aaa4d23 | client 19 项仍绿，C-452 |
+| M12 | orchestrator-deadline 从当前时间重计阶段，e57aeb20dbef → df368c176b3f | window 5 败 9 过，剩余 137 毫秒、到期恢复等失败 |
+
+R7.2 的补充场景只临时追加到 P 的 window 测试，按上述 Vitest 入口用该文件与 `-t R7 --reporter=verbose`。首组哈希 33ce2894bc3a → 151abe020282，退出 1，`2 failed | 2 passed | 14 skipped`。相邻组 33ce2894bc3a → 1f9cc67b2433，退出 1，`5 failed | 2 passed | 14 skipped`。14 项均因名称过滤未选中，原测试在加测前及恢复后执行。相邻组前后限定 window、client、request、agent-decision，均退出 0，`4 passed (4)`、`98 passed (98)`。两次均恢复至 33ce2894bc3a。生产请求检查另见 C-451。
+
+**收尾**。首次用普通沙箱身份读取临时 Git 树报 dubious ownership，恢复为建树身份重查成功，未改全局配置。按双副本规则，完整运行的环境缺项已在注入前修复，F 和 P 输入始终一致，P 的仍绿断言与额外失败均已定位并登记阻塞，未用复跑结果关闭。省去恢复后的第二次全量。逐项核对 `git status --porcelain --untracked-files=all --ignored`，仅依赖、构建、覆盖率、脚本对局日志和测试输出。两次 `git worktree remove` 均退出 0。Git 登记已撤下，各剩 node_modules 的 353 个目录和 675 个内部 junction，无文件和外部链接。分别移入回收站后再收回本轮临时目录，三项原位置均验明。原件 HEAD、工作树及索引在写报告前仍未改变。
+
+### R7.4 逐条验收与测试策略
+
+本轮 F 无过滤全量及 P 定向覆盖，文件简称同上。未将初次导入器的环境失败当作产品失败。
+
+| AC | 判定 | 实跑的回归断言与缺口 |
+|---|---|---|
+| 1 | 通过 | tests/security/llm-isolation:21 端点命中非空且路径仅 client.ts |
+| 2 | 通过 | 同文件 32、38 密钥名命中文件仅 config，客户端逐文件排除，config 读取集中在 API_KEY_ENV |
+| 3 | 通过 | client:52 的 500，request:109-161、334-366 检查错误对象含隐藏属性与调用记录，usage:36-76 排除敏感字段和跨局写入 |
+| 4 | 缺有效断言 | client:162-190 核对 30000、1、环境覆盖 1234/3/2048，20480 默认值见 M09 |
+| 5 | 失败 | request:75-161、240-300 分类、次数、零重试和剩余预算，agent-decision:157 与 window:76-120 核对截止。M04、M10、M12 变红，跨阶段起点 C-448 失败 |
+| 6 | 通过，限幂等 | client:194-237、request:182-237、agent-decision:98-110,168-199 并发重复、后续轮及取消，window:190-262 拒绝改选共享窗口，M03 变红。两拒后中断另见 C-449 |
+| 7 | 通过 | schema:41-54 缺 reason 被拒，client:17-48 合法 check、target 1 与元数据 |
+| 8 | 缺有效断言 | request:240-300 校验错误共享总预算，到期不重试。client:127-159 未锁住具体反馈，M11 |
+| 9 | 通过 | to-action:27-65 合法与非法目标、正常弃权的 VOTE |
+| 10 | 通过 | to-action:68-105 空发言和非猎人阶段 shoot 被拒 |
+| 11 | 通过 | prompts:37-69 有无人格五个禁词，另验用户消息 |
+| 12 | 通过，限逐次请求 | client:17-48,127-159、request:182-281、agent-decision:112-137 分别核对模型、模式、耗时、尝试及用量。429 后改选的三组选择与尝试为 (1,1)、(1,2)、(2,1)，M05 |
+| 13 | 通过 | llm-isolation:49 仅配置可有默认模型，client:17,162 与 complete-text:101 核对配置、用量和请求字段 |
+| 14 | 通过，限调用 | client:17-48 固定响应得到 Decision 与同一份 CallMeta，thought:24-48 检查私有事件、嵌套 claim 及投影。生产链缺失见 C-450 |
+| 15 | 通过 | schema:34-66 逐个接受 19 动作、两方向，拒 dance 和 left，长 reason 截至 200，speech 保留 400 |
+| 16 | 通过 | to-action:118,159,168 狼票首轮、重投及准备，分别为 WOLF_VOTE 与 WOLF_READY |
+| 17 | 通过 | to-action:216-336 上警、退水布尔值，方向及起点、撕徽、错相位拒绝 |
+| 18 | 通过 | to-action:236-309,381-418 五个相位分派，首轮弃权，两种重投及移徽拒绝弃权 |
+| 19 | 通过 | to-action:46,68,349-376 与 client-output:7 检查六相位及其反例、空文本和 301→300 |
+| 20 | 通过 | to-action:96,106,200,434 不开枪省略目标，非法目标拒绝，九相位自曝及错相位拒绝 |
+| 21 | 失败 | prompts:72-86,156,204,390-447 和 last-words:254-266 检查人格、规则、动作全集、警徽、顺序和遗言。函数 M08 变红，生产 C-451 失败 |
+| 22 | 通过，限可达值 | prompts:528-578 逐个比对 18 个可达提示，含狼票、归票与遗言。§2.4 明示遗留 kill 不产生，保留第六轮措辞建议 |
+| 23 | 通过 | request:75-206,302-388 覆盖三种入口，成功头后断开、用量包、缺结束标记、空白、解析与结构错误、取消。usage:78-228、usage-lifecycle:32-82、complete-text:53-214 核实零、部分缺失、失败、快照、逐局释放与赛后。M01、M02、M06、M07 变红 |
+
+### R7.5 五维与未验证项
+
+| 维度 | Verdict | 依据与建议 |
+|---|---|---|
+| RFC 一致性 | FAIL | C-448、C-451 违反阶段起算与本局提示要求，C-452 的两处退化缺有效回归。先补生产入口和跨阶段对照 |
+| RULES | FAIL | C-449 对局会停止，C-450 丢失合法理由。按 NFR-10、FR-12/33、F16 处理，保留请求限制与私有权限。无引擎规则分支变更 |
+| 安全 | PASS（006 新增记录） | request 与 usage 的识别串、白名单、读取副本及产物扫描通过。沿用 C-435/437，实时降级权限仍归 010。现有本地诊断可能记录原话，勿将其与新增元数据一起导出 |
+| 性能 | NEEDS WORK | 首屏与配置预算探针通过，C-448 导致合法操作时间减少。用不同时序回归验证并发和提交，无关系数据库查询检查 |
+| 可维护性 | NEEDS WORK | C-452 两处断言误判。编排文件仍超 STYLE-6，建议借修复共用提交和审计拆分。SDK 的 _iterSSEMessages 升级前继续验证中断与用量测试 |
+
+PRD 类型为游戏和 Web 应用。适用的功能、桌面与手机、键盘、语音回退、首屏和批量检查已实跑。原生移动包、数据库迁移及实时渲染帧预算 N/A。仅本机 Google Chrome，按 CR-031 未实测其他浏览器。所有模型请求均用本地替身，未测付费模型、真实成本、真实 NFR-1 发言 p95 或完全忽略取消的底层非流式传输资源释放。未检查私人日志和真实凭据。
+
+保留上轮非阻塞建议，精确列举 schema 枚举、澄清 AC-22 可达集合、区分历史中间计数。C-53 中旧字段措辞及 C-57、C-58 的历史标记本次未改。仅追加本轮和更新 RFCS 的 006 状态、冲突与版本历史。未提交、推送或合并。

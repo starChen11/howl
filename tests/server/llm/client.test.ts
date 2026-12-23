@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { decide, LlmError } from '@server/llm/client';
-import { DEFAULT_LLM_CONFIG, loadLlmConfig } from '@server/llm/config';
+import { loadLlmConfig } from '@server/llm/config';
 import { DecisionLog } from '@server/llm/decision-log';
 import { CallMetaLog } from '@server/llm/meta';
 import { CONFIG, CTX, GOOD_BODY, chatResponse } from './client-fixture';
@@ -126,20 +126,19 @@ describe('AC-5 · 可重试与不可重试', () => {
 describe('AC-8 · 格式校验失败要回喂错误', () => {
   it('第二次请求里带上第一次的校验错误文本，且第二次成功', async () => {
     const metaLog = new CallMetaLog();
-    const bodies: string[] = [];
-    let calls = 0;
-    const fetchImpl = (async (_url: string, init: RequestInit) => {
-      const body = String(init.body);
-      bodies.push(body);
-      calls += 1;
-      return calls === 1
+    type Message = { role: string; content: string };
+    const requests: Message[][] = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      const { messages } = JSON.parse(String(init?.body)) as { messages: Message[] };
+      requests.push(messages);
+      return requests.length === 1
         ? chatResponse({
             id: 'x',
             choices: [{ index: 0, message: { role: 'assistant', content: '{"action":"check"}' } }],
             usage: {},
           })
         : chatResponse(GOOD_BODY);
-    }) as unknown as typeof fetch;
+    };
 
     const outcome = await decide(
       { config: CONFIG, fetchImpl, metaLog },
@@ -148,9 +147,14 @@ describe('AC-8 · 格式校验失败要回喂错误', () => {
     if ('duplicate' in outcome) throw new Error('不应被判为重复');
 
     expect(outcome.decision.reason).toBe('他像狼');
-    expect(bodies).toHaveLength(2);
-    expect(bodies[1]).toContain('不符合格式要求');
-    expect(bodies[1]).toContain('reason');
+    expect(requests).toHaveLength(2);
+    const [first, retry] = requests;
+    const feedback = retry?.slice(first?.length).at(-1);
+    expect(feedback?.role).toBe('user');
+    expect(feedback?.content).toContain('不符合格式要求');
+    expect(feedback?.content).toContain(
+      'reason: Invalid input: expected string, received undefined',
+    );
     expect(metaLog.all()).toMatchObject([
       { selection: 2, attempt: 1, ok: false, errorCode: 'INVALID_OUTPUT', failure: 'SCHEMA_ERROR' },
       { selection: 2, attempt: 2, ok: true },
@@ -162,27 +166,27 @@ describe('AC-4 · 配置与环境变量', () => {
   it('未设置时取默认值', () => {
     const config = loadLlmConfig({ DEEPSEEK_API_KEY: 'k' } as NodeJS.ProcessEnv);
 
-    expect(config.timeoutMs).toBe(DEFAULT_LLM_CONFIG.timeoutMs);
-    expect(config.maxRetries).toBe(DEFAULT_LLM_CONFIG.maxRetries);
-    // NFR-1：默认硬超时 30 秒，且重试不再把它变成 60 秒（TIMEOUT 不可重试）。
-    expect(config.timeoutMs).toBe(30_000);
-    expect(config.maxRetries).toBe(1);
-    expect(config.maxOutputTokens).toBe(DEFAULT_LLM_CONFIG.maxOutputTokens);
-    expect(
-      loadLlmConfig({ DEEPSEEK_API_KEY: 'k', LLM_MAX_OUTPUT_TOKENS: '2048' }).maxOutputTokens,
-    ).toBe(2048);
-    expect(config.model).toBe('deepseek-flash');
+    expect(config).toMatchObject({
+      model: 'deepseek-flash',
+      thinking: true,
+      temperature: 0.8,
+      timeoutMs: 30_000,
+      maxRetries: 1,
+      maxOutputTokens: 20_480,
+    });
   });
 
-  it('环境变量可以覆盖 timeout 与 maxRetries', () => {
+  it('环境变量可以覆盖超时、重试次数与输出上限', () => {
     const config = loadLlmConfig({
       DEEPSEEK_API_KEY: 'k',
       LLM_TIMEOUT_MS: '1234',
       LLM_MAX_RETRIES: '3',
+      LLM_MAX_OUTPUT_TOKENS: '2048',
     } as NodeJS.ProcessEnv);
 
     expect(config.timeoutMs).toBe(1234);
     expect(config.maxRetries).toBe(3);
+    expect(config.maxOutputTokens).toBe(2048);
   });
 
   it('缺 key 时抛错，而不是给空串', () => {

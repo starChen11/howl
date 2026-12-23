@@ -43,11 +43,8 @@ if (!modes.modelAvailable) {
 const loop = new GameLoop({
   registry,
   channels,
-  makeDecider: (gameId, aiMode) =>
-    agentFor(aiMode === 'model' ? 'llm' : 'scripted', {
-      gameId,
-      mode: 'slaughter-side',
-    }),
+  makeDecider: (gameId, aiMode, mode) =>
+    agentFor(aiMode === 'model' ? 'llm' : 'scripted', { gameId, mode }),
 });
 
 const app = buildApp({

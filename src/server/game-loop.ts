@@ -1,5 +1,6 @@
 import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { AiMode } from '@shared/api';
+import type { WinMode } from '@shared/domain';
 
 import type { Decider } from './ai/agent';
 import { loadPhaseTimers } from './config/phase-timers';
@@ -21,8 +22,8 @@ import type { ChannelRegistry } from './channels/session';
 export interface GameLoopOptions {
   registry: GameRegistry;
   channels: ChannelRegistry;
-  /** 按对局与它选择的 AI 来源构造 decider（模型需要 gameId 与 seq）。 */
-  makeDecider: (gameId: string, aiMode: AiMode) => Decider;
+  /** 按建局时保存的 AI 来源和胜利条件构造本局决策器。 */
+  makeDecider: (gameId: string, aiMode: AiMode, mode: WinMode) => Decider;
   /** 测试可注入更短的步数上限。 */
   maxSteps?: number;
 }
@@ -57,14 +58,15 @@ export class GameLoop {
 
   private async run(session: SessionRecord, gameId: string): Promise<void> {
     const { registry, channels } = this.options;
-    const record = await registry.getGame(gameId);
-    const aiMode: AiMode = record?.aiMode ?? 'scripted';
-    const decide = this.options.makeDecider(gameId, aiMode);
     const channel = channels.forGame(gameId);
     const output: OutputChannel = channel.output;
     const input: InputChannel = channel.input;
 
     try {
+      const record = await registry.getGame(gameId);
+      if (record === undefined) throw new Error('没有可推进的对局');
+      const aiMode = record.aiMode ?? 'scripted';
+      const decide = this.options.makeDecider(gameId, aiMode, record.mode);
       const phaseTimers = loadPhaseTimers();
       await runGame({
         registry,

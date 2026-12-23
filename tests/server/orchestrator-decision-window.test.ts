@@ -1,77 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Action } from '@shared/actions';
 import { scriptedAgent } from '@server/ai/agent';
 import { TurnGate, turnKey } from '@server/channels/turn';
 import { DEFAULT_PHASE_TIMERS } from '@server/config/phase-timers';
-import { nextActor, runGame, type OrchestratorDeps } from '@server/orchestrator';
-import { GameRegistry } from '@server/store/game-registry';
-import { InMemoryMetaStore } from '@server/store/meta-store';
-
-type Input = Parameters<OrchestratorDeps['decide']>[0];
-type Phase =
-  | 'NIGHT_WOLF_CHAT'
-  | 'NIGHT_WOLVES'
-  | 'NIGHT_SEER'
-  | 'DAY_SHERIFF_SIGNUP'
-  | 'DAY_SHERIFF_SPEECH'
-  | 'DAY_SHERIFF_WITHDRAW';
+import { nextActor, runGame } from '@server/orchestrator';
+import { table, type Input } from './orchestrator-decision-table';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
-
-/** 真实提交到目标相位。种子 3 的 1 号是狼，2 号不是狼。 */
-async function table(phase: Phase, playerSeat: 1 | 2 = 1) {
-  const registry = new GameRegistry(new InMemoryMetaStore());
-  const session = await registry.createSession();
-  let game = await registry.createGame(session, { seed: 3, mode: 'slaughter-side', playerSeat });
-  const state = () => registry.stateOf(game);
-  async function play(action: Action) {
-    const result = await registry.submit(session, game, action, state().seq);
-    if (!result.ok) throw new Error(result.code);
-    expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
-    game = result.record;
-  }
-  const wolves = state().seats.filter((seat) => seat.role === 'wolf');
-  if (phase !== 'NIGHT_WOLF_CHAT') {
-    for (const { seat } of wolves) await play({ type: 'WOLF_READY', ts: Date.now(), seat });
-  }
-  if (state().phase !== phase) {
-    for (const { seat } of wolves)
-      await play({ type: 'WOLF_VOTE', ts: Date.now(), seat, target: 'abstain' });
-  }
-  if (state().phase !== phase) {
-    const seer = state().seats.find(({ role }) => role === 'seer');
-    const witch = state().seats.find(({ role }) => role === 'witch');
-    if (!seer || !witch) throw new Error('缺少神职');
-    await play({ type: 'SEER_CHECK', ts: Date.now(), seat: seer.seat, target: 1 });
-    await play({ type: 'WITCH_ACT', ts: Date.now(), seat: witch.seat, potion: 'none' });
-  }
-  if (phase === 'DAY_SHERIFF_SPEECH' || phase === 'DAY_SHERIFF_WITHDRAW') {
-    for (const { seat } of state().seats) {
-      await play({ type: 'SHERIFF_SIGNUP', ts: Date.now(), seat, run: seat === 2 || seat === 3 });
-    }
-    await vi.advanceTimersByTimeAsync(22_000);
-    await play({ type: 'SPEECH_SKIP', ts: Date.now(), seat: 2 });
-    if (phase === 'DAY_SHERIFF_WITHDRAW')
-      await play({ type: 'SPEECH_SKIP', ts: Date.now(), seat: 3 });
-  }
-  expect(state().phase).toBe(phase);
-  const deps = {
-    registry,
-    session,
-    gameId: game.gameId,
-    maxSteps: 1,
-    input: {
-      async read() {
-        return { kind: 'skip' as const };
-      },
-      close() {},
-    },
-    output: { emit: vi.fn(), async flush() {} },
-  };
-  return { deps, state: state(), start: Date.now(), play };
-}
 
 describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限', () => {
   it('查验只剩 137 毫秒，原截止点以 TimeoutError 中止在途决策并结算', async () => {
@@ -118,27 +54,40 @@ describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限',
     },
   );
 
-  it.each(['DAY_SHERIFF_SIGNUP', 'DAY_SHERIFF_WITHDRAW'] as const)(
-    '%s 连续两次引擎拒绝沿用常规报错，不能重新启动第三次选择',
-    async (phase) => {
-      const { deps } = await table(phase);
-      const calls: Input[] = [];
-      await expect(
-        runGame({
-          ...deps,
-          maxSteps: 3,
-          async decide(input) {
-            if (input.seat !== 2) return scriptedAgent(input);
-            calls.push(input);
-            return { action: { type: 'SPEECH_SKIP', seat: 2, ts: Date.now() } };
-          },
-        }),
-      ).rejects.toThrow('PHASE_MISMATCH');
-      expect(calls).toHaveLength(2);
-      expect(calls[1]?.decisionWindow).toBe(calls[0]?.decisionWindow);
-      expect(calls[1]?.engineRetry).toBe(true);
-    },
-  );
+  it.each([
+    ['DAY_SHERIFF_SIGNUP', 'SHERIFF_SIGNUP', { seat: 2, run: false }],
+    ['DAY_SHERIFF_WITHDRAW', 'SHERIFF_WITHDRAWN', { seat: 2, withdraw: false }],
+  ] as const)('%s 连续被拒只重选一次，合法默认表态后继续推进', async (phase, type, payload) => {
+    const { deps } = await table(phase);
+    const calls: Input[] = [];
+    const { record } = await runGame({
+      ...deps,
+      maxSteps: 2,
+      async decide(input) {
+        if (input.phase !== phase || input.seat !== 2) return scriptedAgent(input);
+        calls.push(input);
+        return {
+          action: { type: 'SPEECH_SKIP', seat: 2, ts: Date.now() },
+          thought: { reason: '非法动机不能进入复盘' },
+        };
+      },
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.decisionWindow).toBe(calls[0]?.decisionWindow);
+    expect(calls[1]?.engineRetry).toBe(true);
+    expect(calls[1]?.feedback).toContain('PHASE_MISMATCH');
+    expect(record.events.filter((event) => event.type === 'REJECTED')).toHaveLength(2);
+    const actions = record.events.filter(
+      (event) => event.type === type && (event.payload as { seat: number }).seat === 2,
+    );
+    expect(actions.map((event) => event.payload)).toEqual([payload]);
+    const faults = record.events.filter((event) => event.type === 'DEGRADED');
+    expect(faults).toHaveLength(1);
+    expect(faults[0]?.payload).toMatchObject({ seat: 2, phase });
+    expect(faults[0]?.payload).not.toHaveProperty('fallbackText');
+    expect(record.events.some((event) => event.type === 'AI_THOUGHT')).toBe(false);
+    expect(deps.registry.stateOf(record).phase).not.toBe(phase);
+  });
 
   it('中途恢复上警，已经表态的席位不重复预取或重选', async () => {
     const { deps, play } = await table('DAY_SHERIFF_SIGNUP');
