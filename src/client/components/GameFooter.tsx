@@ -22,7 +22,7 @@ import {
   SheriffWithdraw,
 } from './SheriffPanel';
 import { ShootInput } from './ShootInput';
-import { SpectatorBar } from './SpectatorBar';
+import { SpectatorBar, type SpectatorBarProps } from './SpectatorBar';
 import { SpeechInput } from './SpeechInput';
 import { BallotPanel } from './VoteInput';
 
@@ -38,8 +38,7 @@ export interface GameFooterProps {
   remaining: number | null;
   voiceActive: boolean;
   turnBlocked: boolean;
-  truthEnabled: boolean;
-  onToggleTruth: () => void;
+  truthControls: SpectatorBarProps | null;
   wolfTurn: WolfTurn | null;
   onDraft: (text: string) => void;
   onSubmitAction: (action: Record<string, unknown>) => Promise<void>;
@@ -64,8 +63,7 @@ export function GameFooter({
   remaining,
   voiceActive,
   turnBlocked,
-  truthEnabled,
-  onToggleTruth,
+  truthControls,
   wolfTurn,
   onDraft,
   onSubmitAction,
@@ -84,7 +82,6 @@ export function GameFooter({
   const lastWordsMine = lastWords !== null && lastWords.current === selfSeat;
   const speechCopy = speechCopyFor(ctx.phase);
 
-  const showSpectator = !(display.self.alive || ctx.pending !== null || badgeTransferMine);
   const showSpeech = (display.self.alive && myTurn) || lastWordsMine;
   const showNight =
     wolfTurn !== null ||
@@ -101,7 +98,7 @@ export function GameFooter({
   const showExpose = display.self.alive && ctx.self.role === 'wolf' && canSelfExpose(ctx.phase);
 
   const hasContent =
-    showSpectator ||
+    truthControls !== null ||
     showSpeech ||
     showNight ||
     showVote ||
@@ -140,9 +137,7 @@ export function GameFooter({
             {settlement.note === null ? null : <span role="status">{settlement.note}</span>}
           </p>
         ) : null}
-        {showSpectator ? (
-          <SpectatorBar truthEnabled={truthEnabled} onToggleTruth={onToggleTruth} />
-        ) : null}
+        {truthControls ? <SpectatorBar {...truthControls} /> : null}
         {showSheriffSignup ? (
           <SheriffSignup
             election={election}

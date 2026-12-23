@@ -1,7 +1,7 @@
 import type { GameState, Phase, SeatId } from '@shared/domain';
 import { effectiveVisibility, isVisibleTo } from '@shared/visibility';
 import type { ProjectedContext, ProjectedPhase, ProjectInput } from '@shared/project';
-import type { EventEnvelope } from '@shared/events';
+import type { EventEnvelope, GameEventMap } from '@shared/events';
 
 import { applyEvent } from '@engine/apply';
 import {
@@ -112,6 +112,20 @@ export function visibleHistory(
     if (!isVisibleTo(event, observer, cursor)) continue;
 
     const visibleTo = effectiveVisibility(event, cursor);
+    if (event.type === 'REJECTED' && projectedPhaseOf(cursor.phase) === 'NIGHT') {
+      // C-444：只隐藏消息仍可逐个试交动作，用「不是你的回合」与「阶段不符」探出谁在行动。
+      // 按拒绝发生时的阶段统一对外反馈。原始审计和本人可见的用药等具体错误保持原样。
+      const { actionType, code } = event.payload as GameEventMap['REJECTED'];
+      if (code === 'PHASE_MISMATCH' || code === 'NOT_YOUR_TURN') {
+        const payload: GameEventMap['REJECTED'] = {
+          actionType,
+          code: 'PHASE_MISMATCH',
+          message: '当前无法执行此操作，请查看本轮提示。',
+        };
+        visible.push({ ...event, visibleTo, payload });
+        continue;
+      }
+    }
     visible.push(visibleTo === event.visibleTo ? event : { ...event, visibleTo });
   }
   // 先用本席有权看到的历史核实判断，再排除当轮。排除不能让一条失据的判断重新出现。

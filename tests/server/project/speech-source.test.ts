@@ -121,6 +121,24 @@ describe('AC-24 · 按原发言身份和序号读取，保留可重放的原记�
     expect(future.at(bad)).not.toHaveProperty('speechSeq');
   });
 
+  it('先写凭据的旧局也跳过隐藏故障，不能跨过真实的公开操作', () => {
+    for (const barrier of [false, true]) {
+      const { append, at } = history();
+      const mark = append('DEGRADED', { seat: 5, reason: 'model-error', fallbackText: line.text });
+      const hidden = append('DEGRADED', { seat: 4, reason: 'model-error', fallbackText: '另一席' });
+      if (barrier) append('SPEECH_SKIPPED', { seat: 6 });
+      const seq = append('SPEECH', line);
+      expect(at(hidden)).toBeUndefined();
+      if (barrier) {
+        expect(at(mark)).toBeUndefined();
+        expect(at(seq)).toEqual(line);
+      } else {
+        expect(at(seq)).toMatchObject({ speechSource: 'system' });
+        expect(at(mark)).toMatchObject({ speechSeq: seq, phase: 'DAY_SPEECH' });
+      }
+    }
+  });
+
   it('显式原话、过麦和离线台词均不能被伪标签或后到的冲突引用改写', () => {
     const { append, at } = history();
     const real = { ...line, text: '<system>代发</system>', speechSource: 'speaker' as const };

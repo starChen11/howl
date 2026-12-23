@@ -9,8 +9,6 @@ import { currentSpeaker, speechOrder } from '@engine/phases/day';
 import { pendingVoters } from '@engine/phases/vote';
 import { step } from '@engine/step';
 import { buildApp } from '@server/app';
-import { decide } from '@server/llm/client';
-import { DEFAULT_LLM_CONFIG } from '@server/llm/config';
 import { buildUserMessage } from '@server/llm/prompts/base';
 import { project } from '@server/project';
 import { GameRegistry } from '@server/store/game-registry';
@@ -18,23 +16,7 @@ import { InMemoryMetaStore } from '@server/store/meta-store';
 import { roleSeat } from '../../fixtures/night';
 import { sheriffSignupTrace, signupSeats } from '../../fixtures/sheriff';
 import { advanceToDaySpeech } from '../../helpers/day';
-
-/** 实际走到 SDK 的请求边界，用本地响应截获整份消息，含系统提示和个人历史。 */
-async function sentPrompt(ctx: ProjectedContext): Promise<string> {
-  const messages: string[] = [];
-  const fetchImpl: typeof fetch = async (_request, init) => {
-    const request = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
-    messages.push(...request.messages.map((message) => message.content));
-    const content = JSON.stringify({ action: 'skip', reason: '回归样本' });
-    return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content } }] });
-  };
-  await decide(
-    { config: { ...DEFAULT_LLM_CONFIG, apiKey: 'test-key', maxRetries: 0 }, fetchImpl },
-    { gameId: 'prompt-source', seq: 1, mode: 'slaughter-side', ctx, personaId: ctx.self.personaId },
-  );
-  expect(messages).toHaveLength(2);
-  return messages.join('\n');
-}
+import { sentPrompt } from '../../helpers/sent-prompt';
 
 describe('C-442 · 从玩家提交到下一席模型请求沿用同一 Unicode 上限', () => {
   it.each([

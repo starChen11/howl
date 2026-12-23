@@ -163,6 +163,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         version: state.seq,
         seed: record.seed,
         view,
+        truthAvailable: canSeeTruth(state, record.playerSeat),
         ai: { mode: record.aiMode, model: record.modelName ?? null },
         timer,
         voiceTts: voicePack !== null && isVoiceTtsConfigured(),

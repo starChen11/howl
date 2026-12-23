@@ -1,3 +1,4 @@
+import { hunterShotPendingOf } from '@engine/phases/last-words';
 import type { GameState } from '@shared/domain';
 import type { EventEnvelope } from '@shared/events';
 import { ROLE_LABELS } from '@shared/terms';
@@ -15,21 +16,20 @@ export function canSeeTruth(state: GameState, playerSeat: number): boolean {
   const player = state.seats.find((seat) => seat.seat === playerSeat);
   if (player === undefined || player.alive) return false;
 
-  // 出局不等于「没事可做」：如果是他还要决定开枪，此时让他看真相就能直接按身份
-  // 挑人——那等于允许作弊。等这个决定交出去之后才开放（用户实测发现的漏洞）。
-  if (state.phase === 'NIGHT_HUNTER_SHOOT' || state.phase === 'DAY_HUNTER_SHOOT') {
-    const hunter = state.seats.find((seat) => seat.role === 'hunter')?.seat;
-    if (hunter === playerSeat) return false;
-  }
+  if (state.phase === 'FINISHED') return true;
 
-  // RFC-024：遗言尚未发言的死者也不能提前看真相——否则可以按身份决定说什么。
-  if (state.phase === 'DAY_LAST_WORDS' && state.lastWords !== undefined) {
-    if (
-      state.lastWords.seats.some((seat) => seat === playerSeat) &&
-      !state.lastWords.spoken.some((seat) => seat === playerSeat)
-    ) {
-      return false;
-    }
+  // 警徽处置可能排在其他人的遗言、开枪之后。等真正移交或撕毁才开放。
+  if (state.sheriffSeat === playerSeat) return false;
+  if (
+    player.role === 'hunter' &&
+    (state.phase === 'NIGHT_HUNTER_SHOOT' || state.phase === 'DAY_HUNTER_SHOOT')
+  )
+    return false;
+
+  // 多人遗言时，先说完的人仍可能要开枪。中毒时没有这项决定。
+  if (state.phase === 'DAY_LAST_WORDS' && state.lastWords?.seats.includes(player.seat)) {
+    if (!state.lastWords.spoken.includes(player.seat)) return false;
+    if (player.role === 'hunter' && hunterShotPendingOf(state)) return false;
   }
 
   return true;

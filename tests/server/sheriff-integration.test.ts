@@ -520,11 +520,9 @@ describe('RFC-022 · 首夜死者参与竞选与警徽移交', () => {
     expect(revealed.sheriffSeat).toBe(deadCandidate);
     expect(revealed.legalTargets).toContain(heir);
     expect(revealed.legalTargets).not.toContain(deadCandidate);
-    // 死亡玩家的真相视图解锁；活着的观察者仍被锁。
+    // 警长尚需决定警徽归属，和活着的观察者一样不能看真相。
     expect(canSeeTruth(state, observer)).toBe(false);
-    if (observer !== deadCandidate) {
-      expect(canSeeTruth(state, deadCandidate)).toBe(true);
-    }
+    expect(canSeeTruth(state, deadCandidate)).toBe(false);
     const truth = buildTruth(state, current.events);
     expect(truth.deaths).toEqual([expect.objectContaining({ seat: deadCandidate, day: 1 })]);
     expect(truth.sheriff?.elected).toBe(deadCandidate);
@@ -542,6 +540,7 @@ describe('RFC-022 · 首夜死者参与竞选与警徽移交', () => {
     expect(state.badge).toBe('held');
     expect(current.events.some((event) => event.type === 'BADGE_TRANSFERRED')).toBe(true);
 
+    expect(canSeeTruth(state, deadCandidate)).toBe(true);
     const truthAfter = buildTruth(state, current.events);
     expect(truthAfter.sheriff?.transfers).toEqual([{ from: deadCandidate, to: heir }]);
     expect(truthAfter.sheriff?.elected).toBe(heir);

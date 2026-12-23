@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 import { step } from '@engine/step';
 import { replay } from '@engine/replay';
+import { SEAT_IDS } from '@shared/domain';
 import type { GameEventMap } from '@shared/events';
 import { project } from '@server/project';
 import { buildUserMessage } from '@server/llm/prompts/base';
 import { sheriffSignupTrace, skipSheriffElection } from '../../fixtures/sheriff';
+import { sentPrompt } from '../../helpers/sent-prompt';
 
 function trace(source?: 'speaker' | 'system' | 'uncertain') {
   const start = sheriffSignupTrace();
@@ -68,6 +70,55 @@ it.each(['late', 'invalid', 'private', 'wrongPhase'] as const)(
       speechSource: mode === 'private' ? 'system' : 'uncertain',
     });
     if (mode === 'invalid' || mode === 'late') expect(message).toContain('下一席');
+  },
+);
+
+it.each(['legacy', 'phase', 'reference'] as const)(
+  '未核实的旧故障不能占用另一条公开凭据的配对窗口 %s',
+  async (format) => {
+    for (const hidden of [false, true]) {
+      const { events, first, marker } = trace();
+      if (hidden) {
+        events.push({
+          gameId: first.gameId,
+          seq: events.length + 1,
+          ts: 301,
+          type: 'DEGRADED',
+          visibleTo: 'public',
+          payload: { seat: 4, reason: 'model-error', fallbackText: '异席旧记录' },
+        });
+      }
+      marker(format === 'reference' ? { speechSeq: first.seq } : {});
+      const evidence = events.at(-1);
+      if (evidence?.type !== 'DEGRADED') throw new Error('缺少代发记录');
+      if (format === 'legacy') delete evidence.payload.phase;
+      const original = structuredClone(events);
+      const state = replay(events);
+      for (const observer of SEAT_IDS) {
+        const ctx = project({ state, events, observer, pending: null });
+        expect(ctx.publicEvents.find((event) => event.seq === first.seq)?.payload).toMatchObject({
+          speechSource: 'system',
+        });
+        const faults = [...ctx.publicEvents, ...ctx.privateEvents].filter(
+          (e) => e.type === 'DEGRADED',
+        );
+        expect(faults).toEqual([
+          expect.objectContaining({
+            seq: evidence.seq,
+            visibleTo: 'public',
+            payload: expect.objectContaining({
+              seat: 7,
+              phase: 'DAY_SPEECH',
+              speechSeq: first.seq,
+            }),
+          }),
+        ]);
+        const message = observer === 1 ? await sentPrompt(ctx) : buildUserMessage(ctx);
+        expect(message).toContain('7 号本轮结束');
+        expect(message).not.toMatch(/我先过。|异席旧记录/);
+      }
+      expect(events).toEqual(original);
+    }
   },
 );
 

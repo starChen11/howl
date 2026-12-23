@@ -35,6 +35,8 @@ export interface GameViewResponse {
   /** 本局确定性视觉洗牌种子（RFC-033；旧客户端/测试夹具缺省时按 gameId 确定性派生）。 */
   seed?: number;
   view: ProjectedContext;
+  /** 本人是否已可主动查看真相。旧响应缺省，不写入角色投影。 */
+  truthAvailable?: boolean;
   /** 本局的 AI 来源与模型名；旧响应没有这个字段时按未知显示。 */
   ai?: { mode: AiMode; model: string | null };
   /** 本阶段最长等待时间；自动结算相位没有。 */

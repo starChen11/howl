@@ -64,12 +64,12 @@ export function startLastWordsDraft(
 /**
  * 遗言结束时 hunter 的枪是否仍待执行。
  *
- * 只在引擎内部从当前服务端状态重推，不写进事件或任何投影：
+ * 引擎与服务端真相授权共用这条判定，不写进事件或任何投影：
  * - 放逐：被放逐的死者是 hunter；
  * - 首夜：本夜结算死因为 `wolf` 的死者是 hunter。被毒或同目标刀毒时死因是 `poison`（RUL-11），
  *   被救则不产生死亡，都会自然得到 `false`。
  */
-function hunterShotPendingOf(state: GameState): boolean {
+export function hunterShotPendingOf(state: GameState): boolean {
   const lastWords = state.lastWords;
   if (lastWords === undefined) return false;
   if (lastWords.mode === 'exile') {

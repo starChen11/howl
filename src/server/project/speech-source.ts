@@ -43,14 +43,12 @@ function publicSpeech(
  * SPEECH 的成对记录。只检查这两种写入窗口，不能跨过其他操作反查同文。
  */
 function legacyCandidates(
-  events: readonly EventEnvelope[],
+  marker: EventEnvelope,
   index: number,
-  phase: Phase,
   fault: Fault,
   previous?: Candidate,
+  next?: Candidate,
 ): Candidate[] {
-  const marker = events[index];
-  if (!marker) return [];
   const matches: Candidate[] = [];
   if (
     previous &&
@@ -63,22 +61,15 @@ function legacyCandidates(
     matches.push(previous);
   }
   if (
-    fault.speechSeq === undefined &&
-    fault.phase === undefined &&
-    fault.reason === 'model-error'
+    next &&
+    next.event.type === 'SPEECH' &&
+    next.event.seq - marker.seq === next.index - index &&
+    next.event.gameId === marker.gameId &&
+    next.event.ts === marker.ts &&
+    next.event.payload.seat === fault.seat &&
+    next.event.payload.text === fault.fallbackText
   ) {
-    const next = publicSpeech(events[index + 1], phase, index + 1);
-    if (
-      next &&
-      next.event.type === 'SPEECH' &&
-      next.event.seq === marker.seq + 1 &&
-      next.event.gameId === marker.gameId &&
-      next.event.ts === marker.ts &&
-      next.event.payload.seat === fault.seat &&
-      next.event.payload.text === fault.fallbackText
-    ) {
-      matches.push(next);
-    }
+    matches.push(next);
   }
   return matches;
 }
@@ -113,6 +104,7 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
   let prior: Round = {};
   let phase: Phase = 'LOBBY';
   let previous: Candidate | undefined;
+  let followingIndex = 0;
 
   for (const [index, event] of events.entries()) {
     if (event.type === 'PHASE_CHANGED') {
@@ -155,8 +147,18 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
       Boolean(fault.fallbackText);
     if (!legacy && !expectedSpeech(fault.phase)) continue;
 
-    const recent = previous;
-    previous = undefined;
+    // 先写凭据的旧版本也不能由夹入的隐藏故障决定署名。只跳过诊断，
+    // 真实操作仍是边界。游标单向移动，连续故障不会重复扫描同一段。
+    let next: Candidate | undefined;
+    if (legacy) {
+      followingIndex = Math.max(followingIndex, index + 1);
+      while (events[followingIndex]?.type === 'DEGRADED') {
+        const other = events[followingIndex];
+        if (other?.visibleTo === 'public' && expectedSpeech((other.payload as Fault).phase)) break;
+        followingIndex++;
+      }
+      next = publicSpeech(events[followingIndex], phase, followingIndex);
+    }
 
     const target =
       speechSeq !== undefined && Number.isSafeInteger(speechSeq) ? speeches[speechSeq] : undefined;
@@ -170,7 +172,9 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
         : undefined;
     const candidates = validTarget
       ? [validTarget]
-      : legacyCandidates(events, index, phase, fault, recent);
+      : legacyCandidates(event, index, fault, previous, next);
+    // 无阶段且无法关联的记录只有服务端能读，不能打断其他席位的公开配对。
+    if (!legacy) previous = undefined;
     const suspect =
       candidates.length === 0 ? suspectCandidate(fault, target, round, prior) : undefined;
     if (suspect) candidates.push(suspect);
@@ -191,6 +195,7 @@ export function resolveSpeechSources(events: readonly EventEnvelope[]): readonly
         };
       }
       if (verified) {
+        previous = undefined;
         result[index] = {
           ...event,
           payload: { ...details, phase: originalPhase, speechSeq: original.seq },

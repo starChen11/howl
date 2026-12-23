@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ROLE_LABELS } from '@shared/terms';
-import type { TruthView } from '@shared/truth';
 
 import type { ApiClient } from './api';
 import { presentTurn, turnCaption } from './board-presentation';
@@ -33,12 +32,11 @@ import {
   hasPendingSheriffChoice,
   isSheriffElectionPhase,
   maskDeathsDuringElection,
-  shouldHideDeaths,
 } from './game-state';
 import { useDialogInput } from './use-dialog-input';
 import { useMobileIdentity } from './use-mobile-identity';
 import { useKeyResult } from './use-key-result';
-import { initialTruthState, toggleTruth } from './state/truth-view';
+import { useTruthView } from './use-truth-view';
 import { useGameSession, useTurnStatus } from './use-game-session';
 import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
 import { useVoiceHandoff } from './use-voice-handoff';
@@ -83,8 +81,7 @@ function GameTable({ gameId, client }: GameProps) {
     retrySettlement,
   } = useGameSession(gameId, client);
 
-  const [truth, setTruth] = useState(initialTruthState);
-  const [truthData, setTruthData] = useState<TruthView | null>(null);
+  const truth = useTruthView(api, gameId, view);
   const [jump, setJump] = useState<{ seq: number } | null>(null);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -128,12 +125,6 @@ function GameTable({ gameId, client }: GameProps) {
     : view !== null &&
       ((view.view.pending !== null && view.view.pending !== undefined) ||
         hasPendingSheriffChoice(view.view));
-  useEffect(() => {
-    if (deciding && truth.enabled) {
-      setTruth({ enabled: false });
-      setTruthData(null);
-    }
-  }, [deciding, truth.enabled]);
 
   useTurnStatus({
     api,
@@ -160,23 +151,7 @@ function GameTable({ gameId, client }: GameProps) {
     [hide],
   );
 
-  const closeTruth = useCallback(() => {
-    setTruth({ enabled: false });
-    setTruthData(null);
-  }, []);
-
-  const onToggleTruth = useCallback(async () => {
-    const next = toggleTruth(truth);
-    setTruth(next);
-    if (!next.enabled) {
-      setTruthData(null);
-      return;
-    }
-    setTruthData(await api.truth(gameId));
-  }, [api, gameId, truth]);
-
-  const truthModalOpen =
-    view !== null && !shouldHideDeaths(view.view) && truth.enabled && truthData !== null;
+  const truthModalOpen = truth.data !== null;
 
   // Escape 分层优先级：ResultModal > TruthModal > GameMenu > GalgameStage > 展开的身份卡 > 打开菜单。
   useEffect(() => {
@@ -343,8 +318,7 @@ function GameTable({ gameId, client }: GameProps) {
             remaining={remaining}
             voiceActive={voiceActive}
             turnBlocked={turnBlocked}
-            truthEnabled={truth.enabled}
-            onToggleTruth={() => void onToggleTruth()}
+            truthControls={truth.controls}
             wolfTurn={wolfTurn}
             onDraft={syncDraft}
             onSubmitAction={submitWithSfx}
@@ -378,9 +352,9 @@ function GameTable({ gameId, client }: GameProps) {
       />
       <TruthModal
         open={truthModalOpen}
-        truthData={truthData}
+        truthData={truth.data}
         characters={characters}
-        onClose={closeTruth}
+        onClose={truth.close}
       />
       {error === null ? null : (
         <p className="app__error" role="alert">
