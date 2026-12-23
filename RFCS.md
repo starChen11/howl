@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.369 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-23
+> 版本 v2.370 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-23
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -73,7 +73,7 @@
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
-| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Implemented |
+| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Reviewed |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Not started |
 | [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Reviewed |
 
@@ -2536,10 +2536,20 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-425 | 关闭。归零控件不可提交，服务端按收件时刻拒收，保留截止前意向和自动结算 | RUL-14、15、17、22、035 AC-6 |
 | C-428 | 阻塞。投票前普通轮询暂时失败，复盘读取未返回，之后提交冲突或断线，点击「重新核对」也不再读取本局。放逐、警下、两种重投和狼队操作均受影响 | FR-54、F69、UI-6、035 §2 第 4、5 项及 AC-5、6。让进行中的对局能够继续刷新和查票，保留 410 和终局接管，禁止重复提交 |
 
+### 8.198 RFC-035 Round 3 独立复核（2026-12-23）
+
+待审 `668f11ae`，九项验收和完整验证通过。撤回修复后，九种操作和三组 Chrome 路由均复现断线后无法核对。恢复后能只读查票，无重复提交。无阻塞，置 `Reviewed`。详见[第三轮评审](reviews/REVIEW-RFC-035.md#round-3----2026-12-23)。
+
+| 编号 | 发现 | 依据与处理 |
+|---|---|---|
+| C-428 | 关闭。投票前临时读失败不再启动复盘。恢复网络后主动核对和轮询均可取回当前进度 | FR-54、F69、UI-6、035 AC-5、6。保留 410、同局终局和快照去重，未重发决定 |
+| C-429 | 非阻塞。狼票核对成功后，旧的「尚未核实」提示约 3 秒才消失，票面和操作已经正确更新 | 035 AC-6。建议新进度到达时同步清除待核对提示，保留明确拒绝反馈 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v2.370 | RFC-035 第三轮独立复核关闭 C-428，记录非阻塞提示建议 C-429，置 `Reviewed`。 |
 | 2026-12-23 | v2.369 | RFC-035 修复提交前的网络中断阻塞核对，置 `Implemented`。C-428 待复核。 |
 | 2026-12-23 | v2.368 | RFC-035 第二轮独立复核关闭 C-423 至 C-425。C-428 阻塞断网后的主动核对，置 `Changes requested`。 |
 | 2026-12-23 | v2.367 | RFC-035 首轮返工完成，置 `Implemented`。按批准范围补上服务端狼队收件截止检查，核验弃权连点、断网查票与自动结算。C-423 至 C-425 待独立复核。 |
