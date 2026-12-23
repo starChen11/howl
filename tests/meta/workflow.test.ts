@@ -54,7 +54,11 @@ describe('RFC-001 / RFC-016 · Playwright 跨平台命令', () => {
 
   // --list 使用真实配置和用例，不占用端口。浏览器实跑由独立门禁负责。
   async function listChrome(command: string, ...options: string[]) {
-    const result = await pnpm([command, '--list', ...options]);
+    // 首次转译会同时写源码映射。让每个命令使用独立的空缓存，保留逐行精确比较。
+    const cache = mkdtempSync(join(sandbox, 'playwright-'));
+    const result = await pnpm([command, '--list', ...options], {
+      env: { PLAYWRIGHT_TRANSFORM_CACHE_DIR: cache },
+    });
     expect(result.code, result.stderr).toBe(0);
     const cases = result.stdout
       .split(/\r?\n/)
