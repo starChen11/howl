@@ -1,0 +1,127 @@
+import type { Action } from '@shared/actions';
+import type { GameState } from '@shared/domain';
+import type { EventEnvelope, GameEventMap } from '@shared/events';
+import type { AgentDecision } from '../orchestrator';
+import { SeatDecisions, type DecisionWindow } from './decision-window';
+
+type Choose = (
+  window: DecisionWindow,
+  selections: SeatDecisions,
+  feedback?: string,
+) => Promise<AgentDecision>;
+
+/** 只在模型路径建立。一次决定跨越请求、可能的引擎拒绝和最终写入。 */
+export class DecisionDelivery {
+  private readonly selections = new SeatDecisions();
+  private result?: AgentDecision;
+  private pending: Promise<AgentDecision> | undefined;
+  private rejection?: string;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
+
+  constructor(
+    private readonly seat: number,
+    private readonly window: DecisionWindow,
+  ) {}
+
+  private expire() {
+    // 只留已经用过预算的标记，防止配置变长或重进 /play 后重新请求。
+    this.close();
+    this.result = { action: undefined, timedOut: true };
+    return this.result;
+  }
+
+  async resolve(choose: Choose): Promise<AgentDecision> {
+    if (this.closed || Date.now() >= this.deadlineAt()) return this.expire();
+    if (this.result) return this.result;
+    if (this.pending) return this.pending;
+    this.pending = this.select(choose);
+    try {
+      return await this.pending;
+    } finally {
+      this.pending = undefined;
+    }
+  }
+
+  private deadlineAt() {
+    return this.selections.deadlineFor(this.seat) ?? this.window.deadlineAt;
+  }
+
+  private async select(choose: Choose) {
+    const result = await choose(this.window, this.selections, this.rejection);
+    const remaining = this.deadlineAt() - Date.now();
+    if (this.closed || remaining <= 0) return this.expire();
+    this.result = result;
+    this.timer = setTimeout(() => this.expire(), remaining);
+    this.timer.unref?.();
+    return result;
+  }
+
+  reject(feedback: string) {
+    clearTimeout(this.timer);
+    if (this.rejection !== undefined) {
+      this.result = { action: undefined, degraded: true };
+      return;
+    }
+    this.rejection = feedback;
+    delete this.result;
+  }
+
+  close() {
+    clearTimeout(this.timer);
+    this.closed = true;
+    this.selections.cancel(this.seat);
+    delete this.rejection;
+    delete this.result;
+  }
+}
+
+/** 同一批暗投按席写入。进度版跟随已经落盘的动作，模型请求仍用原始投影版。 */
+export class DecisionBatch {
+  private readonly seats: Partial<Record<number, DecisionDelivery>> = {};
+
+  constructor(
+    private version: number,
+    private readonly phase: string,
+    private readonly day: number,
+  ) {}
+
+  matches(version: number, phase: string, day: number) {
+    return version === this.version && phase === this.phase && day === this.day;
+  }
+
+  forSeat(seat: number, window: DecisionWindow) {
+    return (this.seats[seat] ??= new DecisionDelivery(seat, window));
+  }
+
+  advance(
+    version: number,
+    next: number,
+    events: EventEnvelope[],
+    action?: Action,
+    state?: GameState,
+  ) {
+    if (version !== this.version) return false;
+    if (state && (state.phase !== this.phase || state.day !== this.day)) return false;
+    if (!action && events.some((e) => e.type !== 'AI_THOUGHT' && e.type !== 'DEGRADED'))
+      return false;
+    this.version = next;
+    if (action && 'seat' in action) {
+      const seat = action.seat;
+      const delivery = this.seats[seat];
+      const refusal = events.find((e) => e.type === 'REJECTED');
+      if (delivery && refusal) {
+        const { code, message } = refusal.payload as GameEventMap['REJECTED'];
+        delivery.reject(`${code}：${message}`);
+      } else {
+        delivery?.close();
+        delete this.seats[seat];
+      }
+    }
+    return Object.keys(this.seats).length > 0;
+  }
+
+  close() {
+    for (const entry of Object.values(this.seats)) entry?.close();
+  }
+}

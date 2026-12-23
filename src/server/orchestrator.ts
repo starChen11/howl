@@ -9,6 +9,7 @@ import { sheriffOrderOptions } from '@engine/phases/sheriff';
 import { WOLF_CHAT_LIMIT } from '@engine/phases/wolf-chat';
 
 import type { DecisionWindow } from './ai/decision-window';
+import type { DecisionDelivery } from './ai/decision-delivery';
 import {
   decideInWindow,
   openDecisionWindow,
@@ -71,6 +72,7 @@ export interface OrchestratorDeps {
     signal?: AbortSignal;
     /** 决策前的版本与绝对时限。引擎拒绝后换动作也沿用第一次的值。 */
     decisionWindow?: DecisionWindow;
+    delivery?: () => DecisionDelivery;
     wolfChat?: WolfChatContext;
     engineRetry?: boolean;
   }) => Promise<AgentDecision>;
@@ -593,16 +595,21 @@ async function prefetchVotes(
       const window = openDecisionWindow(deps, state.seq, phaseEnd);
       let decision: AgentDecision;
       try {
-        decision = await decideInWindow(deps, window, {
-          seat,
-          ctx: project({
-            state,
-            events: record.events,
-            observer: seat as never,
-            pending: pendingForPhase(state.phase),
-          }),
-          phase: state.phase,
-        });
+        decision = await decideInWindow(
+          deps,
+          window,
+          {
+            seat,
+            ctx: project({
+              state,
+              events: record.events,
+              observer: seat as never,
+              pending: pendingForPhase(state.phase),
+            }),
+            phase: state.phase,
+          },
+          record,
+        );
       } catch {
         decision = { action: undefined, degraded: true };
       }
@@ -629,18 +636,23 @@ async function retryRejectedDecision(
   const state = deps.registry.stateOf(record);
   let retry: AgentDecision;
   try {
-    retry = await decideInWindow(deps, window, {
-      seat,
-      ctx: project({
-        state,
-        events: record.events,
-        observer: seat as never,
-        pending: pendingForPhase(state.phase),
-      }),
-      phase: state.phase,
-      engineRetry: true,
-      feedback,
-    });
+    retry = await decideInWindow(
+      deps,
+      window,
+      {
+        seat,
+        ctx: project({
+          state,
+          events: record.events,
+          observer: seat as never,
+          pending: pendingForPhase(state.phase),
+        }),
+        phase: state.phase,
+        engineRetry: true,
+        feedback,
+      },
+      record,
+    );
   } catch {
     retry = { action: undefined, degraded: true };
   }
@@ -991,22 +1003,27 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           openDecisionWindow(deps, state.seq, phaseDeadlineAt(deps, record, state.phase));
         action =
           cached?.decision ??
-          (await decideInWindow(deps, decisionWindow, {
-            seat,
-            ctx: ctxFor(seat),
-            phase: state.phase,
-            ...(speechPhase
-              ? {
-                  onSpeechDelta: (text: string) =>
-                    deps.output.emit({
-                      seat: seat as never,
-                      id: (record.events?.length ?? 0) + 1,
-                      text,
-                      final: false,
-                    }),
-                }
-              : {}),
-          }));
+          (await decideInWindow(
+            deps,
+            decisionWindow,
+            {
+              seat,
+              ctx: ctxFor(seat),
+              phase: state.phase,
+              ...(speechPhase
+                ? {
+                    onSpeechDelta: (text: string) =>
+                      deps.output.emit({
+                        seat: seat as never,
+                        id: (record.events?.length ?? 0) + 1,
+                        text,
+                        final: false,
+                      }),
+                  }
+                : {}),
+            },
+            record,
+          ));
         timedOut = action.timedOut === true;
       } catch {
         if (speechPhase) {

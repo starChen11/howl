@@ -3,11 +3,92 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scriptedAgent } from '@server/ai/agent';
 import { TurnGate, turnKey } from '@server/channels/turn';
 import { DEFAULT_PHASE_TIMERS } from '@server/config/phase-timers';
+import { API_KEY_ENV } from '@server/llm/config';
+import { callsOf, resetUsage } from '@server/llm/usage';
 import { nextActor, runGame } from '@server/orchestrator';
-import { table, type Input } from './orchestrator-decision-table';
+import { modelAgent, table, type Input } from './orchestrator-decision-table';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
+
+describe('C-461 · 中断前后沿用这一席的原决定', () => {
+  beforeEach(() => {
+    vi.stubEnv(API_KEY_ENV, 'local-test');
+    vi.stubEnv('LLM_TIMEOUT_MS', '4000');
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    resetUsage();
+  });
+
+  it.each([
+    ['首次提交前', 1, false],
+    ['拒绝写入后', 1, true],
+    ['改选提交前', 2, false],
+    ['再次拒绝后', 2, true],
+  ] as const)('%s中断，只有一次改选且不借用被拒动机', async (_, index, after) => {
+    const { deps, state, start } = await table('DAY_SHERIFF_SPEECH', 1, { skipFirstSpeech: false });
+    const submit = deps.registry.submit.bind(deps.registry);
+    const stop = new Error('提交中断');
+    let attempts = 0;
+    vi.spyOn(deps.registry, 'submit').mockImplementation(async (...args) => {
+      const interrupt = ++attempts === index;
+      if (interrupt && !after) throw stop;
+      const result = await submit(...args);
+      if (interrupt) throw stop;
+      return result;
+    });
+    const requests: number[][] = [];
+    const twice = index === 2 && after;
+    const run = () =>
+      runGame({
+        ...deps,
+        decide: modelAgent(deps.gameId, ({ seq, deadlineAt, selection }) => {
+          requests.push([seq, selection ?? 0, deadlineAt ?? 0]);
+          return requests.length === 1 || twice
+            ? { action: 'expose', reason: '不应采用' }
+            : { action: 'speak', speech: '听三号', reason: '改选' };
+        }),
+      });
+    await expect(run()).rejects.toBe(stop);
+    await vi.advanceTimersByTimeAsync(300);
+    vi.stubEnv('LLM_TIMEOUT_MS', '30000');
+    const { record } = await run();
+    expect(requests).toEqual([1, 2].map((n) => [state.seq, n, start + 4000]));
+    const events = record.events.slice(state.seq);
+    expect(events.filter((e) => e.type === 'REJECTED')).toHaveLength(twice ? 2 : 1);
+    expect(events.filter((e) => e.type === 'DEGRADED')).toHaveLength(twice ? 1 : 0);
+    expect(events.filter((e) => e.type === 'AI_THOUGHT')).toMatchObject(
+      twice ? [] : [{ visibleTo: 'self:2', payload: { reason: '改选' } }],
+    );
+    expect(events.filter((e) => e.type === 'SHERIFF_SPEECH')).toHaveLength(1);
+    expect(JSON.stringify(events)).not.toContain('不应采用');
+  });
+
+  it('查验已写入再中断，恢复只请求下一位女巫', async () => {
+    const { deps, state } = await table('NIGHT_SEER');
+    const submit = deps.registry.submit.bind(deps.registry);
+    vi.spyOn(deps.registry, 'submit').mockImplementationOnce(async (...args) => {
+      await submit(...args);
+      throw new Error('已落盘');
+    });
+    const run = () =>
+      runGame({
+        ...deps,
+        decide: modelAgent(deps.gameId, ({ ctx }) =>
+          ctx.pending === 'check'
+            ? { action: 'check', target: 1, reason: '查一号' }
+            : { action: 'none', reason: '不用药' },
+        ),
+      });
+    await expect(run()).rejects.toThrow('已落盘');
+    const { record } = await run();
+    expect(record.events.filter((e) => e.type === 'SEER_CHECKED')).toHaveLength(1);
+    expect(callsOf(deps.gameId)).toMatchObject([{ seq: state.seq }, { seq: expect.any(Number) }]);
+    expect(callsOf(deps.gameId)[1]?.seq).toBeGreaterThan(state.seq);
+  });
+});
 
 describe('RFC-006 · 从决策前的版本和原阶段起点计算剩余时限', () => {
   it('查验只剩 137 毫秒，原截止点以 TimeoutError 中止在途决策并结算', async () => {

@@ -1,3 +1,5 @@
+import { DecisionBatch } from '../ai/decision-delivery';
+
 /**
  * 跨对局状态的**唯一出口**（RFC-008 §2.4 / ARCH-7）。
  *
@@ -11,6 +13,43 @@ export interface MetaStore {
   set<T>(key: string, value: T): Promise<void>;
   delete(key: string): Promise<void>;
   keys(prefix: string): Promise<string[]>;
+}
+
+// 同一存储的路由和游戏循环可持有不同的 GameRegistry。交付中的请求是进程内资源，
+// 和事件记录分开管理，不经 get/set、存档、日志或用量接口传递。
+const deliveries = new WeakMap<MetaStore, Map<string, DecisionBatch>>();
+
+export function pendingBatch(
+  store: MetaStore,
+  gameId: string,
+  version: number,
+  phase: string,
+  day: number,
+) {
+  let games = deliveries.get(store);
+  if (!games) {
+    games = new Map<string, DecisionBatch>();
+    deliveries.set(store, games);
+  }
+  let batch = games.get(gameId);
+  if (!batch?.matches(version, phase, day)) {
+    batch?.close();
+    batch = new DecisionBatch(version, phase, day);
+    games.set(gameId, batch);
+  }
+  return batch;
+}
+
+export function settleBatch(
+  store: MetaStore,
+  gameId: string,
+  update?: (batch: DecisionBatch) => boolean,
+) {
+  const games = deliveries.get(store);
+  const batch = games?.get(gameId);
+  if (!batch || update?.(batch)) return;
+  batch.close();
+  games?.delete(gameId);
 }
 
 /** v1 的内存实现。键空间前缀 `session:`。 */

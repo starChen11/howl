@@ -21,6 +21,15 @@ interface Selection {
 export class SeatDecisions {
   private readonly latest: Partial<Record<number, Selection>> = {};
 
+  deadlineFor(seat: number): number | undefined {
+    return this.latest[seat]?.deadlineAt;
+  }
+
+  cancel(seat: number) {
+    this.latest[seat]?.controller.abort();
+    delete this.latest[seat];
+  }
+
   begin(seat: number, window: DecisionWindow, timeoutMs: number, engineRetry: boolean) {
     const previous = this.latest[seat];
     if (engineRetry) {

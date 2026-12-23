@@ -3,12 +3,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Action } from '@shared/actions';
 import type { Phase } from '@shared/domain';
 import { createLlmAgent, scriptedAgent, type Decider } from '@server/ai/agent';
+import type { DecideInput } from '@server/llm/client';
 import { API_KEY_ENV } from '@server/llm/config';
-import { resetUsage } from '@server/llm/usage';
+import type { Decision } from '@server/llm/schema';
+import { callsOf, resetUsage } from '@server/llm/usage';
 import { runGame } from '@server/orchestrator';
 import { runSelfplay } from '@server/selfplay/runner';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
+import { modelAgent } from '../orchestrator-decision-table';
 
 beforeEach(() => {
   vi.stubEnv(API_KEY_ENV, 'local-test');
@@ -47,8 +50,7 @@ const phases = [
 ] as const satisfies readonly Phase[];
 
 /** 同一副牌走到指定的首日决策。警长和放逐平票分别造局，避免警徽票改变权重。 */
-function scenario(gameId: string, target: Phase): Decider {
-  const model = createLlmAgent({ gameId, mode: 'slaughter-side' });
+function scenario(target: Phase, model: Decider): Decider {
   const sheriffTie = target === 'DAY_SHERIFF_PK' || target === 'DAY_SHERIFF_RUNOFF';
   const voteTie = target === 'DAY_PK_SPEECH' || target === 'DAY_VOTE_RUNOFF';
   return async (input) => {
@@ -101,7 +103,8 @@ function scenario(gameId: string, target: Phase): Decider {
 
 it.each(phases)('C-460 · %s 模型失败，批量对局与普通对局采用相同补位', async (target) => {
   const seed = target === 'NIGHT_SEER' ? 42 : 20_261_117;
-  const make = ({ gameId }: { gameId: string }) => scenario(gameId, target);
+  const make = ({ gameId }: { gameId: string }) =>
+    scenario(target, createLlmAgent({ gameId, mode: 'slaughter-side' }));
   const skip = () => ({ kind: 'skip' as const });
   const requests = vi
     .spyOn(globalThis, 'fetch')
@@ -164,4 +167,120 @@ it.each(phases)('C-460 · %s 模型失败，批量对局与普通对局采用相
   });
   expect(requests).toHaveBeenCalledTimes(reference.length);
   expect(accepted).toEqual(reference);
+});
+
+function answer({ ctx }: DecideInput): Decision {
+  const reason = '保留原选择';
+  const others = ctx.legalTargets
+    .filter((t) => typeof t === 'number')
+    .filter((t) => t !== ctx.self.seat);
+  const target = others.find((t) => !ctx.knowledge.teammates.includes(t));
+  switch (ctx.pending) {
+    case 'wolf-vote':
+    case 'wolf-runoff':
+      return { action: 'kill', target, reason };
+    case 'check':
+      return { action: 'check', target, reason };
+    case 'witch':
+      return { action: 'none', reason };
+    case 'shoot':
+      return { action: 'shoot', target, reason };
+    case 'sheriff-signup':
+      return { action: 'no-signup', reason };
+    case 'sheriff-withdraw':
+      return { action: 'stay', reason };
+    case 'vote':
+    case 'sheriff-vote':
+    case 'sheriff-runoff':
+      return { action: 'vote', target: others[0], reason };
+    case 'badge-transfer':
+      return { action: 'tear', reason };
+    case 'sheriff-order':
+      return { action: 'order', target: ctx.sheriffOrderOptions?.[0]?.startSeat, reason };
+    default:
+      return { action: 'speak', speech: '同意', reason };
+  }
+}
+
+it.each(phases)('C-461 · %s 结果已返回，首笔提交中断后重开只交原选择', async (target) => {
+  const registry = new GameRegistry(new InMemoryMetaStore());
+  const session = await registry.createSession();
+  const { gameId } = await registry.createGame(session, {
+    mode: 'slaughter-side',
+    aiMode: 'model',
+    playerSeat: 1,
+    seed: target === 'NIGHT_SEER' ? 42 : 20_261_117,
+  });
+  const first: Action[] = [];
+  const delivered: Action[] = [];
+  const stop = new Error('首笔提交中断');
+  let interrupted = false;
+  let version = 0;
+  let playerFirst = false;
+  const submit = registry.submit.bind(registry);
+  vi.spyOn(registry, 'submit').mockImplementation(async (...args) => {
+    const [, record, action] = args;
+    if (!interrupted && first.length) {
+      version = registry.stateOf(record).seq;
+      playerFirst = 'seat' in action && action.seat === record.playerSeat;
+      interrupted = true;
+      throw stop;
+    }
+    const result = await submit(...args);
+    if (
+      interrupted &&
+      result.ok &&
+      'seat' in action &&
+      action.seat !== record.playerSeat &&
+      registry.stateOf(record).phase === target &&
+      !result.events.some((e) => e.type === 'REJECTED')
+    ) {
+      delivered.push({ ...action, ts: 0 });
+    }
+    return result;
+  });
+  let sent = 0;
+  const run = (maxSteps: number) => {
+    const decide = modelAgent(gameId, (input) => {
+      sent++;
+      return answer(input);
+    });
+    return runGame({
+      registry,
+      session,
+      gameId,
+      wolfAiReady: 'model',
+      maxSteps,
+      input: {
+        async read() {
+          return { kind: 'skip' };
+        },
+        close() {},
+      },
+      output: { emit() {}, async flush() {} },
+      decide: scenario(target, async (input) => {
+        const decision = await decide(input);
+        if (!interrupted && decision.action) first.push({ ...decision.action, ts: 0 });
+        return decision;
+      }),
+    });
+  };
+  await expect(run(60)).rejects.toBe(stop);
+  const original = callsOf(gameId);
+  expect(original.length).toBeGreaterThan(0);
+  expect(new Set(original.map((c) => c.seat)).size).toBe(original.length);
+  expect(
+    original.every((c) => c.seq === version && c.ok && c.selection === 1 && c.attempt === 1),
+  ).toBe(true);
+  expect(first).toHaveLength(original.length);
+  // 预取的第一笔可能是玩家操作。只推进这一批，避免把下一版本的正常调用算成重复。
+  const { record } = await run(first.length + Number(playerFirst));
+  expect(registry.stateOf(record).seq).toBeGreaterThan(version);
+  expect(
+    record.events.slice(version).some((e) => e.type === 'DEGRADED' || e.type === 'REJECTED'),
+  ).toBe(false);
+  expect(delivered).toHaveLength(first.length);
+  expect(delivered).toEqual(expect.arrayContaining(first));
+  expect(sent).toBe(original.length);
+  expect(callsOf(gameId)).toEqual(original);
 });

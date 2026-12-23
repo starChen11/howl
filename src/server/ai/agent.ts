@@ -1,9 +1,9 @@
-import type { Action } from '@shared/actions';
+import type { AgentDecision, OrchestratorDeps } from '../orchestrator';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 
-import { decide, LlmError, type WolfChatContext } from '../llm/client';
+import { decide, LlmError } from '../llm/client';
 import { loadLlmConfig } from '../llm/config';
-import { SeatDecisions, type DecisionWindow } from './decision-window';
+import { SeatDecisions } from './decision-window';
 import { toAction } from '../llm/to-action';
 import { logGame } from '../diagnostics';
 import { usageMetaLog } from '../llm/usage';
@@ -15,32 +15,8 @@ import { usageMetaLog } from '../llm/usage';
  * 好让端到端测试与本地演示不必联网。两者输出同一种 `AgentDecision`，编排层不关心来源。
  */
 
-export interface AgentDecision {
-  action: Action | undefined;
-  speech?: string;
-  /** 这一轮的推理（只来自结构化 `reason`，AI-5）。 */
-  thought?: { reason: string; claim?: unknown } | undefined;
-  /** 模型失败后用了脚本兜底，复盘要标成降级。 */
-  degraded?: boolean;
-}
-
-export type Decider = (input: {
-  seat: number;
-  ctx: ProjectedContext;
-  decisionWindow?: DecisionWindow;
-  wolfChat?: WolfChatContext;
-  engineRetry?: boolean;
-  /** 引擎的真实相位——投影把夜间折成 `'NIGHT'`，AI 不能靠它选动作。 */
-  phase: string;
-  /** 上一次动作被拒绝的原因。 */
-  feedback?: string;
-  /** 额外指令（例如明确要求回答 ready）。 */
-  instruction?: string;
-  /** token 级流式发言的增量回调。 */
-  onSpeechDelta?: (text: string) => void;
-  /** 本轮决策的取消信号：由编排层的 deadline（或同席位的新调用）触发。 */
-  signal?: AbortSignal;
-}) => Promise<AgentDecision>;
+export type { AgentDecision };
+export type Decider = OrchestratorDeps['decide'];
 
 export type AgentKind = 'llm' | 'scripted';
 
@@ -253,19 +229,37 @@ export function createLlmAgent(input: {
   /** 测试缝：生产不传，走真实 `decide`。 */
   decideFn?: typeof decide;
 }): Decider {
-  const selections = new SeatDecisions();
-  return async ({
-    seat,
-    ctx,
-    phase,
-    feedback,
-    instruction,
-    onSpeechDelta,
-    signal,
-    decisionWindow,
-    wolfChat,
-    engineRetry,
-  }) => {
+  const localSelections = new SeatDecisions();
+  return (args) => {
+    const delivery = args.delivery?.();
+    if (!delivery) return choose(args, localSelections);
+    return delivery.resolve((decisionWindow, selections, feedback) =>
+      choose(
+        {
+          ...args,
+          decisionWindow,
+          ...(feedback === undefined ? {} : { engineRetry: true, feedback }),
+        },
+        selections,
+      ),
+    );
+  };
+
+  async function choose(
+    {
+      seat,
+      ctx,
+      phase,
+      feedback,
+      instruction,
+      onSpeechDelta,
+      signal,
+      decisionWindow,
+      wolfChat,
+      engineRetry,
+    }: Parameters<Decider>[0],
+    selections: SeatDecisions,
+  ): Promise<AgentDecision> {
     if (signal?.aborted) return { action: undefined };
     const seq = decisionWindow?.seq ?? input.seq?.();
     if (seq === undefined) throw new Error('模型决策缺少本轮序号');
@@ -367,7 +361,7 @@ export function createLlmAgent(input: {
     // 两次都被拒：不替它选目标，交给编排层做可见降级；否则嘴上说刀 4、系统却悄悄投 8。
     console.warn('[llm] 动作连续被拒，标记降级', { seat, phase });
     return { action: undefined, degraded: true };
-  };
+  }
 }
 
 /** 按环境选择一个 decider。 */

@@ -49,6 +49,7 @@ export async function decideInWindow(
   deps: OrchestratorDeps,
   decisionWindow: DecisionWindow,
   input: Parameters<OrchestratorDeps['decide']>[0],
+  record?: GameRecord,
 ): Promise<AgentDecision> {
   const now = deps.now ?? Date.now;
   const remaining = decisionWindow.deadlineAt - now();
@@ -71,6 +72,19 @@ export async function decideInWindow(
       ...input,
       decisionWindow,
       signal,
+      ...(record === undefined
+        ? {}
+        : {
+            delivery: () =>
+              deps.registry
+                .pendingBatch(
+                  record.gameId,
+                  record.events.at(-1)?.seq ?? 0,
+                  input.phase,
+                  input.ctx.day,
+                )
+                .forSeat(input.seat, decisionWindow),
+          }),
       ...(input.onSpeechDelta === undefined
         ? {}
         : {

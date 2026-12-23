@@ -17,7 +17,7 @@ import { buildReplaySnapshot } from '../replay/snapshot';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
 
-import type { MetaStore } from './meta-store';
+import { pendingBatch, settleBatch, type MetaStore } from './meta-store';
 
 /**
  * 基于 `MetaStore` 的门面（RFC-008 §2.4）：**不自建存储**。
@@ -153,6 +153,10 @@ export class GameRegistry {
     return this.store.get<GameRecord>(gameKey(gameId));
   }
 
+  pendingBatch(gameId: string, version: number, phase: string, day: number) {
+    return pendingBatch(this.store, gameId, version, phase, day);
+  }
+
   /** 由事件流重建状态。**不缓存**可变状态（§4）。 */
   stateOf(record: GameRecord) {
     return replay(record.events as never);
@@ -246,6 +250,9 @@ export class GameRegistry {
       events: result.events,
     });
     await this.store.set(gameKey(record.gameId), updated);
+    settleBatch(this.store, record.gameId, (batch) =>
+      batch.advance(currentVersion, result.state.seq, result.events, action, result.state),
+    );
     if (updated.status === 'finished') await this.enforceRetention(session);
 
     return { ok: true, record: updated, events: result.events, version: result.state.seq };
@@ -273,6 +280,9 @@ export class GameRegistry {
     }
 
     await this.store.set(gameKey(record.gameId), updated);
+    settleBatch(this.store, record.gameId, (batch) =>
+      batch.advance(record.events.at(-1)?.seq ?? 0, updated.events.at(-1)?.seq ?? 0, events),
+    );
     return updated;
   }
 
@@ -281,6 +291,7 @@ export class GameRegistry {
     const record = await this.store.get<GameRecord>(gameKey(gameId));
     if (record === undefined) return;
     await this.store.set(gameKey(gameId), { ...record, events: [] });
+    settleBatch(this.store, gameId);
     resetUsage(gameId);
   }
 
