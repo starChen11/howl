@@ -2338,3 +2338,163 @@ pnpm selfplay --games=10 --seed=42 --out="$env:TEMP/sim"
 **一致性与回收**。实跑前及恢复后，原件、A、B 的 HEAD、索引、状态、清单与字节一致。对 `git ls-files -s -z` 原始输出追加每个文件按次序的二进制 SHA-256，再取 SHA-256。三处 864 个文件（含测试与构建配置）都为 `ad0b5ce41e2aab72ba3cf53be49c36629874aca99cc012e0f77fb7e5807cd7ba`，锁文件为 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。无补丁、额外输入或待提交改动。符合双副本规则，A 已独立全量通过，B 定向前后通过，省去第二次全量。新增行为对照的失败仍作阻塞保留。
 
 两次核对 `git status --porcelain --untracked-files=all --ignored -z`，A 清单摘要前 16 位 `59c0a1c3c88ee25a`，依赖缓存 52,183、覆盖率 1、构建 108（102 与 public 相同）、Playwright 81。B 为 `a4fbce3e7fe40270`，51,758 项均为依赖和缓存。两个 `git worktree remove` 均退出 0。解除登记后实查各根只余 node_modules，下有 354 个真实目录、675 个内部 junction、零文件，分别整体移入回收站。外围 1,346 个文件无链接，清单和内容摘要复核一致，整体移入回收站。三项均验证回收站原位置与原路径消失。Git 仅剩原工作树。仅追加本报告并维护 RFCS.md，未提交、推送或合并。
+
+## Round 14 -- 2026-12-23
+
+**Changes requested · High**。第 13 轮未关闭项 **C-462** 与 **C-464**（原狼聊缺陷）均已通过双向验证并**关闭**。但本轮新增提交 `13ac00e` 为非狼聊并行批次引入的 `preservedAt = settledAt` / `committed.ts <= preservedAt` 启发式存在**新阻塞 C-465**：同批有席位超时后，只要提交期间墙钟正常前进 1ms，其余按时答复的快席会全部被误判为 `DEGRADED { reason: 'timeout' }` 并覆盖为默认弃权或不上警；反之，同批有席位快速返回非超时 `degraded: true`（如 HTTP 400）时，另一席位在结算瞬间跨过阶段截止却可绕过 `commitDeadline` 落盘。详见[索引 §8.212](../RFCS.md#8212-rfc-006-round-14-独立复核2026-12-23)。
+
+### R14.1 评审范围与独立性
+
+全新上下文独立复核。分支 `codex/five-role-playtest-plan`，上轮待审 `97a5e43e64f1760f71923aed290913d4caeacf08`，本轮待审 `13ac00ea18f65c9bf598ed53313754ff88c2d450`（含 `37687fa` 与 `13ac00e`）。开始与写结论前 `git status --short --branch --untracked-files=all` 仅分支行，工作区干净。核对 `RFCS.md` §2 中 RFC-006 为 `Implemented`，§3 直接前置 RFC-004 与 RFC-007（含 `Forward contract` / C-40）均为 `Reviewed`。
+
+`git diff --stat 97a5e43e..13ac00ea` 与 `git diff --check` 退出 0：`11 files changed, 1001 insertions(+), 51 deletions(-)`。改动涉及 `src/server/orchestrator.ts`、`src/server/ai/{agent,decision-delivery,orchestrator-deadline}.ts`、`tests/server/llm/{commit-deadline,wolf-chat-restart,wolf-time}.test.ts`、`TEST-STRATEGY.md`、`RFCS.md`、`RFCs/RFC-006-llm-client-and-structured-decisions.md` 及上轮报告。依 `PRD.md`（`game + web app`）、FR-9/12/31/33/34/35/40/48、NFR-1/3/9/13/14/16/17、D36/50/68/69，按窄复核完整覆盖未关闭项 C-462/C-464、全部差异及受影响的相邻操作（并行暗投、同时表态、单席决策、拒绝改选、同批快席保留与同局重入恢复），并保留全套实跑与逐条 AC 核对。未新增依赖或玩法变更。
+
+### R14.2 阻塞项与最小复现
+
+**C-465 新增阻塞（归并同一根因：`prefetchVotes` 的 `preservedAt = settledAt` 与 `resolveAiCommit` 的 `committed.ts <= preservedAt`）。** 位置：`src/server/orchestrator.ts:623-637`、`src/server/orchestrator.ts:662-665`（同时影响 `DAY_SHERIFF_SIGNUP` / `DAY_SHERIFF_WITHDRAW` 的 `:948-955` 及 `NIGHT_WOLVES` / `NIGHT_WOLF_RUNOFF` / `DAY_VOTE` / `DAY_VOTE_RUNOFF` / `DAY_SHERIFF_VOTE` / `DAY_SHERIFF_RUNOFF` 的 `:1196-1203`）。违反 `FR-48`、`RUL-22`、`AI-3`、`F19`、`F64`、`RFC-006 AC-5/AC-6` 及 `C-448` / `§8.20` 的快席保留约定。
+
+1. **触发条件 A（`E-B1` / `E-B2` / `E-B3`：真实墙钟前进 1ms 误杀整批按时快席）**：
+   - `E-B1`：`table('NIGHT_WOLVES', 2)`，`wolfVoteMs = 20_000`，`LLM_TIMEOUT_MS = 4_000`。8 号与 1 号在 `t = 0` 即时返回有效狼票 `target: 5`，4 号挂起满 `4_000ms` 超时。在首笔 `registry.submit` 后将时钟正常推进 1ms（模拟真实 Node.js 异步提交墙钟前进）。实际输出：`votes: [{ts:4000, seat:4, target:'abstain'}, {ts:4001, seat:8, target:'abstain'}, {ts:4001, seat:1, target:'abstain'}]`、`faults: [4, 8, 1]`、`thoughts: []`。断言 `expect(faults).toHaveLength(1)` 失败（收到 3）。阶段尚余 15,999ms 且两席早已按时答复，三匹狼却全部弃权。
+   - `E-B2`：`table('DAY_SHERIFF_SIGNUP')`，`sheriffSignupMs = 20_000`，`LLM_TIMEOUT_MS = 4_000`。3–9 号在 `t = 0` 全部返回 `run: true`，2 号超时。首笔 `submit` 后推进 1ms。实际输出：2 号在 `4000ms`、3–9 号在 `4001ms` **全部**被改写为 `run: false`，`faults: [2,3,4,5,6,7,8,9]`。断言 `expect(faults).toEqual([2])` 失败，整场警长竞选被取消。
+   - `E-B3`：同 `E-B1`，1ms 发生在 `settledAt` 之后、首个快席 `resolveAiCommit` 之前，结果同样为 `faults: [4, 8, 1]`、三票全弃。
+   - `commit-deadline.test.ts:363` 未检出此缺陷，是因为假时钟把所有异步提交冻结在了同一毫秒 `start + 4_000`，使 `4000 <= 4000` 侥幸成立；真实时钟下连续提交 2–8 席几乎必然跨越至少 1ms。
+2. **触发条件 B（`E-A6` 对照 `E-A6-ctrl`：非超时 `degraded: true` 绕过阶段截止）**：
+   - `E-A6`：`table('DAY_SHERIFF_SIGNUP')`，`sheriffSignupMs = 1_000`，`LLM_TIMEOUT_MS = 4_000`。3 号立即返回 `{ action: undefined, degraded: true }`（模拟 HTTP 400 等快速模型故障，并无超时），2 号返回 `signup`；在 `src/server/orchestrator.ts:626` 读取 `settledAt` 瞬间将时钟推至 `start + 1_000`。因为 `:624` 判断了 `entry.decision.timedOut === true || entry.decision.degraded === true`，`preservedAt` 被设为 `start + 1_000`，导致 `:664` 的 `committed.ts <= preservedAt` 成立并绕过 `commitDeadline`。实际输出：`{"crossed":true,"s2":{"seat":2,"run":true},"s2Ts":1000,"faults":0,"thoughts":1}`。
+   - `E-A6-ctrl`：相同局面但不让 3 号返回 `degraded: true`，在 `resolveAiCommit` 处推进至 `start + 1_000`。实际输出：`{"crossed":true,"s2":{"seat":2,"run":false},"s2Ts":1000,"faults":1,"thoughts":0}`。
+
+**玩家影响**：真实模型对战中，只要并行批次（狼票、放逐票、警长上警/退水/投票）有任意一席超时，其余按时答复的 AI 极易在异步落盘跨毫秒后集体变成超时弃权或集体放弃上警；而当某席因模型错误快速降级时，另一席又可能在阶段到点时绕过截止写入过期动作。
+
+**修复建议**：不要用跨席的 `settledAt` 与 `committed.ts <= settledAt` 判断快席是否按时。应在**每席自身的 `decideInWindow` 返回时**记录该席是否于自身 `cutoff` 前完成（及完成时刻），仅当该席自身按时完成、且同批存在**真实超时**席位（排除非超时的快速 `degraded: true`）导致 `Promise.all` 拖延时，按「该席已于截止前答复」保留其原选择（允许随后的异步提交自然推进数毫秒，而不误判超时）。同时补充两类回归测试：(1) 同批一席超时 + 提交间墙钟前进 1ms（及 5ms），覆盖 `NIGHT_WOLVES` 与 `DAY_SHERIFF_SIGNUP`；(2) 同批一席快速返回 `degraded: true` 且时钟在 `settledAt` 跨过 `phaseDeadline`，要求其余席位仍按超时默认结算。
+
+### R14.3 上轮阻塞项双向验证
+
+**C-462 关闭。** 正向验证 `E-C` 完整复现 R13 `E2`/`E2b` 的 HTTP 路由路径（`buildApp.inject`、`GameLoop(maxSteps: 1)`、`ChannelRegistry`、种子 3、`wolfChatMs = 40_000`、`LLM_TIMEOUT_MS = 4_000`，分别以 4 号和 8 号在 `wolfReady = [4, 8]` 后回复「同意六」并在 `registry.submit` 写入前抛错中断，17,500ms 重新 `POST /play`）：
+- `actor=4`：`{"actor":4,"agrees":1,"readyCount":3,"lastTsOffset":40000,"calls":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,6,1,1],[8,7,1,1],[4,10,1,1],[8,12,1,1]]}`，`GET /api/games/:id` 含「同意六」且不含「跟聊同意」。
+- `actor=8`：`{"actor":8,"agrees":1,"readyCount":3,"lastTsOffset":40000,"calls":[[4,1,1,1],[8,3,1,1],[4,6,1,1],[8,6,1,1],[8,7,1,1],[4,10,1,1],[8,10,1,1],[4,12,1,1]]}`，同上。
+反向验证 `M1`（恢复 `orchestrator.ts:1803` 的 `ready(state, seat)` 拦截）与 `M2`（恢复 `:1886` 的 `!ready(initialState, saved.seat)`）均令 `wolf-chat-restart.test.ts` **2 failed**（`expected [ '刀五' ] to deeply equal [ '刀五', '同意六' ]`）。
+
+**C-464（原狼聊提交取时缺陷）关闭；非狼聊新增逻辑见 C-465。** 正向验证：`wolf-chat-restart.test.ts`（32 passed，含写入时模型/阶段到期与写入后模型/阶段到期对照）和 `wolf-time.test.ts`（15 passed，含连续推进开场原话交付到期与全 AI 收尾 `ready`/`chat` 到点）。另跑 `E-E2` 确认 4 号在 `start + 4_000` 模型到期时被丢弃（无 4 号原话与动机），8 号在 `start + 4_000` 新开窗口（截止 `8_000`）正常发言。反向验证 `M3`（禁用 `:1823` 的 `committed.ts` 截止检查）令两文件 **5 failed**（写入迟到原话与动机）；`M4`（恢复 `:1949-1950` 按 `decision.action.type !== 'WOLF_READY'` 判断而非实际落盘准备状态）令 `wolf-time.test.ts` **1 failed**（`WOLF_READY_MARKED` 少 1 条）。
+
+### R14.4 实跑证据与变异探针
+
+双隔离工作树：`C:\Users\10713\AppData\Local\Temp\howl-r14-006-13ac00e-5465\full`（A）与 `probe`（B），均从 `13ac00ea18f65c9bf598ed53313754ff88c2d450` 分离检出。Node v22.24.0、pnpm 10.33.0、Python 3.12.16（`HOWL_PYTHON`）、ffmpeg/ffprobe 9.0.2，清空 `DEEPSEEK_API_KEY`，`HOWL_DIAGNOSTICS=0`。`TEMP`/`TMP` 分离为 `t-full` 与 `t-probe`。两处 `pnpm install --frozen-lockfile` 均复用 281 个包并退出 0（A 9.3s，B 6.5s）。A 未做任何变异，先跑完以下全部适用检查。
+
+```text
+# A 定向组（36 文件，--reporter=verbose）
+pnpm exec vitest run --project unit tests/server/llm tests/security/llm-isolation.test.ts tests/server/orchestrator-wolf-ready.test.ts tests/server/orchestrator-decision-window.test.ts tests/server/orchestrator-decision-handoff.test.ts tests/server/wolf-chat-room.test.ts tests/server/replay-thoughts.test.ts tests/server/last-words.test.ts tests/engine/wolf-chat.test.ts tests/engine/wolf-vote.test.ts tests/server/selfplay --reporter=verbose
+ Test Files  36 passed (36)
+      Tests  491 passed (491)
+   Duration  10.26s
+TARGETED_EXIT=0
+
+# A 全量门禁（含 client / lint / format:check / typecheck / unit + coverage / build + scan / meta / perf / e2e）
+pnpm verify
+ Test Files  63 passed (63)
+      Tests  629 passed (629)
+[meta] lint 退出码 0，用时 8176ms
+[meta] format:check 退出码 0，用时 8840ms
+[meta] typecheck 退出码 0，用时 17795ms
+[meta] unit 退出码 0，用时 21893ms
+ Test Files  152 passed (152)
+      Tests  1640 passed (1640)
+All files        |   96.07 |    89.95 |   98.63 |   97.08 |
+[meta] build 退出码 0，用时 1292ms
+[meta] dist sha256 4be68465d87c7f0bef8343f25abfde2f29e665a783962963ee21af8d048d04d0
+ Test Files  12 passed (12)
+      Tests  90 passed (90)
+[verify] pnpm test · 101.5s · 0
+  3 passed (4.0s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 4.8s · 0
+  145 passed (2.7m)
+[verify] pnpm test:e2e · 164.2s · 0
+VERIFY_EXIT=0
+
+# A 无界面自动对局（HOWL_FAKE_AI=1 HOWL_DIAGNOSTICS=0）
+pnpm selfplay --games=10 --seed=42 --out="$env:TEMP\sim"
+跑完 10 局：成 10 / 败 0；狼人胜率 90.0%；平均 162.5 条事件、0.1 秒
+SELFPLAY_EXIT=0
+# 逐行解析 game-42.jsonl..game-51.jsonl 与 summary.json（首次误用 JSON.parse 解析 jsonl 报错后重解析）
+SUMMARY_SHA 8cb612488fbcb784 { games: 10, succeeded: 10, failed: 0, wolfWinRate: 0.9, avgEvents: 162.5, degradedCount: 0, usage: { calls: 0 } }
+{ games: 10, ev: 1625, ends: 10, seqBad: 0, deg: 0 }
+
+# A 流程与技能脚本
+node scripts/trace-check.mjs . -> 74 requirements, 71 features, 94 rules, 37 RFCs; 0 failure(s), 15 warning(s); TRACE_EXIT=0
+node scripts/verify-skills.mjs -> OK：21 个固化技能与 lock 一致，Codex / Antigravity 桥接检查通过; SKILLS_EXIT=0
+```
+
+**B 中基线与单点变异探针**（均确认唯一匹配、摘要变化、恢复后字节摘要一致；基线 7 文件 115 项在探针前 1.85s、全部恢复后 1.03s 均退出 0）。简称：`W` = `wolf-chat-restart.test.ts`，`T` = `wolf-time.test.ts`，`C` = `commit-deadline.test.ts`，`H` = `orchestrator-decision-handoff.test.ts`。
+
+| 探针 | 目标与变异 | 注入 → 恢复 SHA-256 前 16 位 | 退出码与结果 |
+|---|---|---|---|
+| M1 | `orchestrator.ts:1803` 恢复 `ready(state, seat)` 拦截（C-462） | `6db9acbadb4beed2` → `d412e61e15c5ee4a` | 1，W 2 failed（缺「同意六」） |
+| M2 | `orchestrator.ts:1886` 恢复 `!ready(initialState, saved.seat)`（C-462） | `3954865b4c4da1c9` → `d412e61e15c5ee4a` | 1，W 2 failed（缺「同意六」） |
+| M3 | `orchestrator.ts:1823` 禁用狼聊 `committed.ts` 截止检查（C-464） | `6982950d6cfdbbee` → `d412e61e15c5ee4a` | 1，W+T 5 failed（迟到原话/动机落盘） |
+| M4 | `orchestrator.ts:1949-1950` 恢复 `decision.action.type !== 'WOLF_READY'`（C-464） | `cc4c0b8403ece406` → `d412e61e15c5ee4a` | 1，T 1 failed（少 1 条准备） |
+| M5 | `agent.ts:352` 去掉 `deadlineAt: turn.deadlineAt` | `bb0795320f2676b0` → `97f2dea422a8dde3` | 0，C 全过（与 M6 互为双重防线） |
+| M6 | `decision-delivery.ts:54` 忽略 `selections.deadlineFor(this.seat)` | `705933d8b548cb62` → `a447102c6929e630` | 0，C 全过（与 M5 互为双重防线） |
+| M5+M6 | 同时注入 M5 与 M6 | 同上组合 | 1，C 8 failed（证明两者构成有效冗余） |
+| M7 | `orchestrator-deadline.ts:105` 仅保留 `decisionWindow.deadlineAt` | `9bf8a883bac1ca06` → `2a170c20d2a8c9b7` | 1，C 8 failed |
+| M8 | `orchestrator.ts:663` 跳过 `resolveAiCommit` 的 `commitDeadline` | `5ef01f6f039a3d39` → `d412e61e15c5ee4a` | 1，C 14 failed |
+| M9 | `orchestrator.ts:738` 跳过 `retryRejectedDecision` 的 `commitDeadline` | `3b9ebdd8285001f7` → `d412e61e15c5ee4a` | 1，C 1 failed |
+| M10 | `orchestrator.ts:664` 移除 `preservedAt` 分支 | `8f9cc304640ed630` → `d412e61e15c5ee4a` | 1，C+H 3 failed |
+| M11 | `orchestrator-deadline.ts:99` `onSpeechDelta` 改用 `decisionWindow.deadlineAt` | `3f8bb8ed5c1c8f95` → `2a170c20d2a8c9b7` | 0，C 全过（无定向回归锁，非阻塞） |
+| M12 | `orchestrator.ts:948` 绕过上警/退水批次 `resolveAiCommit` | `000dc20b0b782070` → `d412e61e15c5ee4a` | 1，C 4 failed |
+
+（注：首轮跑 M1–M11 脚本时 PowerShell `$ErrorActionPreference='Stop'` 在 vitest stderr 处提前终止，已改为 `Continue` 后重跑全部 M1–M12；行为探针草稿期间 `task-88`/`task-98`/`task-107`/`task-116` 因探针夹具错误——如 `/turn` 路线误用或 `deps.now` 与 `Date.now` 差值导致无限等输入——挂起后被取消并清理，最终以精简的 `r14-probe`、`r14-probe3`、`r14-probe5` 实跑取证并删除临时测试文件。）
+
+| 行为探针 | 结果 | 结论 |
+|---|---|---|
+| `E-A` / `E-A2` / `E-A3` / `E-A5` | 触发点早于 `settledAt`，均在 `decideInWindow` 被拦 | 仅说明 `decideInWindow` 有效，未触达 `settledAt` |
+| `E-A6`（精准触发 `orchestrator.ts:626`） | `{"crossed":true,"s2":{"seat":2,"run":true},"s2Ts":1000,"faults":0,"thoughts":1}` | **确认 C-465（触发条件 B）** |
+| `E-A6-ctrl`（无 `degraded: true` 兄弟） | `{"crossed":true,"s2":{"seat":2,"run":false},"s2Ts":1000,"faults":1,"thoughts":0}` | 对照组正常超时 |
+| `E-B1` / `E-B2` / `E-B3` | 1ms 推进导致 `faults: [4,8,1]` / `[2..9]` / `[4,8,1]`，退出 1 | **确认 C-465（触发条件 A）** |
+| `E-C`（seat 4、8 HTTP 路由重入） | 两次均退出 0，`agrees: 1`，`readyCount: 3`，无隐私泄露 | **确认 C-462 修复** |
+| `E-D2`（`deps.now` 落后 `Date.now()` 3s） | `{"before":true,"after":false,"deadlineOffset":4000}` | 非阻塞：`orchestrator.ts:1820` 应改用 `(deps.now ?? Date.now)()` |
+| `E-E2`（狼聊模型截止 4000 / 阶段 10000） | 4 号被丢弃且无 `DEGRADED`，8 号新窗于 4000 发言 | 与现有 `wolf-chat-restart` 语义一致，非阻塞记录 |
+| `E-G`（`onSpeechDelta` 重入） | `{"deltas":[],"phase":"DAY_SHERIFF_SPEECH"}` | 运行时保护生效，缺单元测试锁（同 M11） |
+
+### R14.5 逐条验收与测试策略
+
+`TEST-STRATEGY.md` 的 RFC-006 小节已将 `commit-deadline.test.ts` 补入第 4 行，其余 19 行断言在本轮 A 的 36 文件 491 项定向组与全量 `pnpm verify` 中实跑通过。
+
+| AC | 结论 | 本轮实跑断言依据 |
+|---|---|---|
+| 1 | 通过 | `tests/security/llm-isolation.test.ts:21-28`（`api.deepseek.com` 仅 `client.ts`） |
+| 2 | 通过 | 同文件 `:32-45`（`DEEPSEEK_API_KEY` 仅 `config.ts`，另手核 `:49` 读取一次） |
+| 3 | 通过 | `client.test.ts:52-69`、`request.test.ts`、`usage.test.ts` 脱敏断言 |
+| 4 | 通过 | `client.test.ts:166-190` 默认 30000/1/20480 与覆盖值 |
+| 5 | **失败（C-465）** | 重试与狼聊截止（`request`、`client`、`wolf-time`、`W`、M3/M4）通过；非狼聊 `E-A6` 证明非超时 `degraded` 兄弟可绕过阶段截止 |
+| 6 | **失败（C-465）** | C-462 狼聊（`W`、`E-C`、M1/M2）及同局重入（`decision-resume`、`selfplay-equivalence`、M7–M9/M12）通过；`E-B1`/`E-B2`/`E-B3` 证明 1ms 墙钟前进会让按时快席全部失效并重复降级 |
+| 7 | 通过 | `schema.test.ts` 拒缺 `reason`，`client.test.ts:17-30` 接受合法查验 |
+| 8 | 通过 | `client.test.ts:127-162` 回喂校验错误，`request.test.ts` 到期不再发 |
+| 9–10 | 通过 | `to-action.test.ts`（28 项全过）投票、弃权、非法目标、空发言与非开枪相位 `shoot` |
+| 11 | 通过 | `prompts.test.ts` 五项禁词检查 |
+| 12 | 通过 | `client`、`agent-decision`、`request`、`release-inflight` 核对逐次尝试、重选与释放 |
+| 13 | 通过 | `llm-isolation.test.ts:49-52` 与 `client` / `complete-text` |
+| 14 | 通过 | `client`、`thought`、`accepted-thought`、`W` 对照本人动机与未采用动作剔除 |
+| 15–20 | 通过 | `schema`、`to-action`、`client-output`、`last-words`、`wolf-first-opinion` 全过 |
+| 21–22 | 通过 | `prompts`、`game-mode`、`wolf-time`、`last-words` 核对人格、胜利条件、18 项提示与剩余秒数 |
+| 23 | 通过 | `request`、`usage`、`usage-lifecycle`、`complete-text` 核对普通/流式/赛后故障与用量缺失 |
+
+### R14.6 五维结论、非阻塞建议与收尾
+
+| 维度 | 结论 | 证据与建议 |
+|---|---|---|
+| RFC 一致性 | FAIL | C-462、C-464（狼聊）闭环，但 `13ac00e` 新增的 `preservedAt` 在 `E-A6`/`E-B1`/`E-B2`/`E-B3` 违背 AC-5/AC-6 与 `C-448` 快席保留契约 |
+| RULES | FAIL | 违反 `RUL-22` / `AI-3`（`E-A6`）与 `F19`/`F64`（`E-B1`–`E-B3` 误报超时）；未引入 `ARCH-11` 未决引擎分支 |
+| 安全 | PASS（本轮范围） | `E-C`、`decision-resume`、`llm-isolation` 均验证无隐私、密钥或未采用动机泄露 |
+| 性能 | PASS（本轮实测） | 首屏 3 项（4.0s）、覆盖率 96.07%/89.95%/98.63%/97.08%、10 局脚本 0 失败 0 模型调用 |
+| 可维护性 | NEEDS WORK | `src/server/orchestrator.ts` 增至 2,057 行（超 `STYLE-6` 400 行上限）；另见下列非阻塞项 |
+
+**非阻塞建议**：
+1. `src/server/orchestrator.ts:1820` `batch?.queueReply(modelReply, Date.now())` 改用 `(deps.now ?? Date.now)()`（`E-D2` 显示 3s 时钟偏差下定时器提前清空队列）；`src/server/ai/decision-delivery.ts:43,59` 同理统一时钟源。
+2. 为 `orchestrator-deadline.ts:99` 的 `onSpeechDelta` `deltaCutoff` 补定向回归测试（`M11` 仍绿，`E-G` 已确认运行时逻辑生效）。
+3. `M5` / `M6` 互为冗余防线，可按需补单独断言确认 `agent.ts` 返回 `deadlineAt`。
+4. `driveWolfChat` 模型到期丢弃原话时未写 `DEGRADED`（`E-E2`），虽与既有 `wolf-chat-restart` 语义一致，建议与 `UI-5`/`F19` 口径核对。
+5. 文档同步：`TEST-STRATEGY.md:3` 仍引用 `RFCS.md v2.400` 且变更历史停在 `v1.117`（未记 `13ac00e` 新增 `commit-deadline.test.ts`）。`llm-isolation.test.ts` 可增加 `config.ts` 内 `DEEPSEEK_API_KEY` 读取次数计数。`orchestrator.ts:1966` 内联收尾提示沿用既往 `AI-6` 建议。
+
+**未验证与 N/A**：按 CR-031 仅实测本机 Google Chrome（145 项），未测 Firefox / WebKit；未调用真实付费大模型，真实模型百局、费用与发言 p95 未验证。商店认证、专用硬件、实时帧预算、跨端存档、账号与关系库迁移均为 N/A。
+
+**三方一致性与临时目录回收**：实跑前及全部探针恢复后，原件、A、B 均为 HEAD `13ac00ea18f65c9bf598ed53313754ff88c2d450`、状态空、865 份受控文件、统一 SHA-256 `2d94a5e70e9a23fa946bbbc91e2ff8c80dfa183cd8ae150c125b794103038cbf`，`pnpm-lock.yaml` SHA-256 `69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34`。满足双副本规则：A 独立全量通过且未做任何探针，B 定向基线前后通过，故省去 B 恢复后的第二次全量。
+
+忽略项清单核对：A（`65f1676dd966c846`）含 `coverage: 1`、`dist: 108`、`node_modules: 52184`、`test-results: 81`；B（`79d95df34effad4b`）含 `node_modules: 51719`。两次 `git worktree remove`（无 `--force`）均退出 0，`git worktree list --porcelain` 仅余原仓库。解除登记后核实 A、B 各自唯一子项均为真实目录 `node_modules`（各 `files=0, realDirs=353, links=675, externalTargets=0`）；`t-full`（1,244 文件，0 链接）、`t-probe`（0 文件，0 链接）。已将 `full`、`probe`、`t-full`、`t-probe` 及清空后的根目录整体移入系统回收站，核实回收站 5 条记录原始路径一致且原目录 `ROOT_EXISTS=False`。仅写 `reviews/REVIEW-RFC-006.md` 与 `RFCS.md`，未提交、推送或合并。

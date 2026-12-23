@@ -790,3 +790,39 @@ node scripts/verify-skills.mjs：OK
 按 CR-031 未实测 Firefox / WebKit；未调用真实付费大模型，未测真实费用与发言延迟分位数。
 
 本轮文件为 `src/server/ai/{agent,decision-delivery,orchestrator-deadline}.ts`、`src/server/orchestrator.ts`、`tests/server/llm/commit-deadline.test.ts`、`TEST-STRATEGY.md`、本文件与 `RFCS.md`。状态恢复为 `Implemented`，移交全新上下文独立评审（Round 14）。
+
+### 8.24 第十四轮后修正并行快席保留与非超时降级截止（2026-12-23，C-465）
+
+分支 `codex/five-role-playtest-plan`，基线 `13ac00ea18f65c9bf598ed53313754ff88c2d450`。第十四轮独立复核已关闭 `C-462` 与 `C-464`（原狼聊缺陷），并检出 `13ac00e` 新增的并行快席启发式阻塞 `C-465`。本轮按原已批准的 RFC-006 提交截止收尾范围修正 `C-465` 并补齐 `M11` 与 `TEST-STRATEGY.md` 版本同步，不改引擎、玩法、时限配置、界面或对外协议：
+
+- **区分真实超时与非超时降级（`src/server/ai/agent.ts`）**：`createLlmAgent` 仅在确实到达 `turn.deadlineAt` 或捕获 `LlmError('TIMEOUT')`（且非未发出的狼聊）时返回 `timedOut: true`；HTTP 400、5xx、解析错误或连续被拒继续仅返回 `degraded: true`（不含 `timedOut`）。
+- **按席保留按时快席、消除跨毫秒误杀与绕过（`src/server/orchestrator.ts`）**：
+  - `prefetchVotes` 在 `seats.map` 前为整批共用同一次 `openDecisionWindow`，消除并发开窗间的 1ms 偏差。
+  - 仅当同批存在真实超时席位（`entry.decision.timedOut === true`，不再包含非超时 `degraded: true`），且 `Promise.all` 结算时刻 `settledAt >= commitDeadline(entry.window, entry.decision)` 时，才为本批已按时答复的快席标记 `preservedOnTime: true`；
+  - `resolveAiCommit` 对 `preservedOnTime === true` 的快席保留原选择与动机，不再要求 `committed.ts <= settledAt`，从而允许异步落盘自然推进数毫秒（关闭触发条件 A）；同时快速 HTTP 400 降级或未拖到截止的合成 `timedOut` 不触发 `preservedOnTime`，其余席位提交跨线仍严格按超时回退（关闭触发条件 B）。
+- **先红后绿回归锁**：新增 `tests/server/llm/commit-deadline-batch.test.ts`（8 项，300 行），覆盖 `NIGHT_WOLVES` 与 `DAY_SHERIFF_SIGNUP` 同批超时后提交间墙钟前进 1ms/5ms、首个快席提交前前进 1ms、同批一席快速 HTTP 400 降级在阶段截止瞬间不可绕过超时、早于截止返回 `timedOut` 的合成对照，以及 `M11` 同局重入流式增量 `deltaCutoff` 约束。修复前 6 项 `C-465` 用例按预期全部失败，修复后 8/8 全绿。同步更新 `TEST-STRATEGY.md`（v1.118，引用 `RFCS.md v2.403`）。
+
+完整门禁实跑（`HOWL_PYTHON` 指向本机 Python 3.12.16、`ffmpeg`/`ffprobe` 在 PATH、`DEEPSEEK_API_KEY` 清空，未调用付费模型）：
+
+```text
+定向 37 个文件（含 commit-deadline.test.ts 与 commit-deadline-batch.test.ts）：37 passed (37), 499 passed (499)
+pnpm verify：
+  client：Test Files 63 passed (63), Tests 629 passed (629)
+  [meta] format:check 退出码 0，用时 8215ms
+  [meta] lint 退出码 0，用时 10095ms
+  [meta] typecheck 退出码 0，用时 15924ms
+  [meta] unit 退出码 0，用时 18632ms（Test Files 153 passed (153), Tests 1648 passed (1648)）
+  引擎覆盖率：Stmts 96.07% / Branch 89.95% / Funcs 98.63% / Lines 97.08%
+  [meta] build 退出码 0，用时 1300ms，dist sha256 1ef79fa5aa6aeba23f71b2525fc45b9191e5ccc42eaae0131fc230d8c6116dcf
+  meta：Test Files 12 passed (12), Tests 90 passed (90)
+  [verify] pnpm test · 89.3s · 0（基础合计 2,367 passed）
+  [verify] pnpm exec playwright test -c playwright.perf.config.ts · 5.0s · 0（3 passed）
+  [verify] pnpm test:e2e · 172.3s · 0（Chrome 145 passed）
+HOWL_FAKE_AI=1 HOWL_DIAGNOSTICS=0 pnpm selfplay --games=10 --seed=42：10/10 成功，1,625 事件，10 个终局，0 次模型调用
+node scripts/trace-check.mjs .：0 failure(s), 15 warning(s)
+node scripts/verify-skills.mjs：OK
+```
+
+按 CR-031 未实测 Firefox / WebKit；未调用真实付费大模型，未测真实费用与发言延迟分位数。
+
+本轮文件为 `src/server/ai/agent.ts`、`src/server/orchestrator.ts`、`tests/server/llm/commit-deadline-batch.test.ts`、`TEST-STRATEGY.md`、本文件、`RFCS.md` 及独立评审者追加的 `reviews/REVIEW-RFC-006.md`（Round 14）。状态置为 `Implemented`，移交全新上下文独立评审（Round 15）。

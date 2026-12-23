@@ -581,8 +581,8 @@ function submittedInBatch(state: GameState, seat: number): boolean {
 interface PrefetchedDecision {
   decision: AgentDecision;
   window: DecisionWindow;
-  /** 同批其他席位超时拖住 Promise.all 时，保留已按时答复的快席（C-448 / §8.20）。 */
-  preservedAt?: number;
+  /** 同批另有席位真实超时拖住 Promise.all 时，保留已按时答复的快席（C-448 / C-465）。 */
+  preservedOnTime?: boolean;
 }
 
 async function prefetchVotes(
@@ -594,9 +594,10 @@ async function prefetchVotes(
   const seats = batchVotersOf(state, record.playerSeat).filter(
     (seat) => !submittedInBatch(state, seat),
   );
+  const batchWindow = openDecisionWindow(deps, state.seq, phaseEnd);
   const pairs = await Promise.all(
     seats.map(async (seat) => {
-      const window = openDecisionWindow(deps, state.seq, phaseEnd);
+      const window = batchWindow;
       let decision: AgentDecision;
       try {
         decision = await decideInWindow(
@@ -620,18 +621,17 @@ async function prefetchVotes(
       return [seat, { decision, window }] as const;
     }),
   );
-  const siblingDelayed = pairs.some(
-    ([, entry]) => entry.decision.timedOut === true || entry.decision.degraded === true,
-  );
-  const settledAt = siblingDelayed ? (deps.now ?? Date.now)() : undefined;
+  const siblingTimedOut = pairs.some(([, entry]) => entry.decision.timedOut === true);
+  const settledAt = siblingTimedOut ? (deps.now ?? Date.now)() : undefined;
   return Object.fromEntries(
     pairs.map(([seat, entry]): [number, PrefetchedDecision] => [
       seat,
       settledAt !== undefined &&
       entry.decision.action !== undefined &&
       !entry.decision.degraded &&
-      !entry.decision.timedOut
-        ? { ...entry, preservedAt: settledAt }
+      !entry.decision.timedOut &&
+      settledAt >= commitDeadline(entry.window, entry.decision)
+        ? { ...entry, preservedOnTime: true }
         : entry,
     ]),
   );
@@ -653,15 +653,15 @@ function resolveAiCommit(
   decision: AgentDecision,
   window: DecisionWindow | undefined,
   fallback: () => Action | undefined,
-  preservedAt?: number,
+  preservedOnTime = false,
 ): { action: Action; decision: AgentDecision; expired: boolean } {
   const committed = atCommit(deps, action);
   if (
     window === undefined ||
     decision.degraded === true ||
     decision.timedOut === true ||
-    committed.ts < commitDeadline(window, decision) ||
-    (preservedAt !== undefined && committed.ts <= preservedAt)
+    preservedOnTime ||
+    committed.ts < commitDeadline(window, decision)
   ) {
     return { action: committed, decision, expired: false };
   }
@@ -951,7 +951,7 @@ async function advanceGame(
               cached.action === undefined ? { ...cached, degraded: true } : cached,
               prefetched.window,
               () => timeoutActionFor(latestState, key),
-              prefetched.preservedAt,
+              prefetched.preservedOnTime,
             );
             if (resolved.expired && resolved.decision.action === undefined) continue;
             if (resolved.expired) cached = resolved.decision;
@@ -1086,7 +1086,7 @@ async function advanceGame(
     let degraded = false;
     let timedOut = false;
     let decisionWindow: DecisionWindow | undefined;
-    let preservedAt: number | undefined;
+    let preservedOnTime = false;
     let action: AgentDecision;
     if (!isAi && playerPhase) {
       const playerResult = await playerAction(seat, state.phase, deps, ctxFor(seat), record.gameId);
@@ -1101,7 +1101,7 @@ async function advanceGame(
       try {
         const cached = voteBatch?.[seat];
         if (cached !== undefined) delete voteBatch?.[seat];
-        preservedAt = cached?.preservedAt;
+        preservedOnTime = cached?.preservedOnTime === true;
         decisionWindow =
           cached?.window ??
           openDecisionWindow(deps, state.seq, phaseDeadlineAt(deps, record, state.phase));
@@ -1199,7 +1199,7 @@ async function advanceGame(
         degraded ? { ...action, degraded: true } : action,
         decisionWindow,
         () => (speechPhase ? speechFallback() : timeoutActionFor(latestState, seat)),
-        preservedAt,
+        preservedOnTime,
       );
       if (resolved.expired && resolved.decision.action === undefined) break;
       commitAction = resolved.action;
