@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 import { finishGameByApi } from './helpers';
+import { realTime } from './scheduling';
+
+test.describe.configure(realTime);
 
 /**
  * RFC-023 / F58（TEST-6）：赛后拷问主路径的浏览器冒烟。

@@ -40,6 +40,7 @@ export function run(
       env: childEnv(options.env),
       shell: needsWindowsShell(command),
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: options.timeoutMs !== undefined && process.platform !== 'win32',
     });
 
     let stdout = '';
@@ -51,17 +52,39 @@ export function run(
       stderr += chunk.toString();
     });
 
+    let timedOut = false;
     const timer =
       options.timeoutMs === undefined
         ? undefined
         : setTimeout(() => {
-            child.kill('SIGKILL');
+            timedOut = true;
+            stderr += `\n${command} 超时（${options.timeoutMs}ms）`;
+            // pnpm 可能还有 cmd、Vitest 和 worker 子进程占着同一输出管道。
+            if (child.pid === undefined) return;
+            if (process.platform === 'win32') {
+              const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+                stdio: 'ignore',
+              });
+              killer.once('error', () => child.kill('SIGKILL'));
+              killer.once('exit', (code) => {
+                if (code !== 0) child.kill('SIGKILL');
+              });
+            } else {
+              try {
+                process.kill(-child.pid, 'SIGKILL');
+              } catch {
+                child.kill('SIGKILL');
+              }
+            }
           }, options.timeoutMs);
 
-    child.on('error', reject);
+    child.on('error', (error) => {
+      if (timer !== undefined) clearTimeout(timer);
+      reject(error);
+    });
     child.on('close', (code) => {
       if (timer !== undefined) clearTimeout(timer);
-      resolvePromise({ code: code ?? -1, stdout, stderr });
+      resolvePromise({ code: timedOut ? -1 : (code ?? -1), stdout, stderr });
     });
   });
 }

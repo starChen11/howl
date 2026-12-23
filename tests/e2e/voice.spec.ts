@@ -5,6 +5,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
 
 import { installSpeech, openLongSpeech } from './speech-fixture';
+import { exclusive, realTime } from './scheduling';
+
+test.describe.configure({ mode: 'parallel', ...realTime });
 
 test('语音队列显示时输入区隐藏，点击推进后可回到真人输入', async ({ page }) => {
   test.setTimeout(120_000);
@@ -205,49 +208,53 @@ test('RFC-026 · 等待播报时狼人仍可确认自曝，白天结束且没有
   }
 });
 
-test('RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可以选刀口', async ({ page }) => {
-  await installSpeech(page, false);
-  await page.goto('/?home=1&seed=13');
-  await startFromHome(page);
-  await page.getByRole('button', { name: '知道了' }).click();
-  const stage = page.getByRole('region', { name: '当前发言' });
-  await expect(stage).toContainText('狼队讨论');
-  // 狼聊与狼票各保留一秒，专测到期结算。这里不使用普通局的主动准备。
-  const target = page.getByRole('button', { name: /^选 \d+ 号$/ }).first();
-  // 按绘制帧观察狼票入口，避免自动重试的退避间隔占掉短暂的选票时间。
-  await page.waitForFunction(
-    () => document.querySelector('.night button[aria-label^="选 "]:enabled') !== null,
-    undefined,
-    { timeout: 8_000 },
-  );
-  await expect(target).toBeEnabled({ timeout: 8_000 });
-  await expect(stage).toContainText('狼队讨论');
-  const selected = page.waitForResponse(
-    (res) => res.request().method() === 'POST' && res.url().endsWith('/actions'),
-  );
-  await target.click();
-  const response = await selected;
-  expect(response.status()).toBe(200);
-  expect(response.request().postDataJSON().action).toMatchObject({
-    type: 'WOLF_VOTE',
-    confirmed: false,
-  });
-  await expect(page.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
-  // 不手动确认。等页面自己的轮询带回服务器在截止点确认的那一票。
-  const gameUrl = response.url().slice(0, -'/actions'.length);
-  await page.waitForResponse(
-    async (res) => {
-      if (res.url() !== gameUrl || res.request().method() !== 'GET') return false;
-      const { view } = await res.json();
-      return view.privateEvents.some(
-        (event: { type: string; payload: { seat?: number } }) =>
-          event.type === 'WOLF_VOTE_CONFIRMED' && event.payload.seat === 1,
-      );
-    },
-    { timeout: 8_000 },
-  );
-  await expect(stage).toContainText('狼队讨论');
-});
+test(
+  'RFC-026 · 只听不点，狼队讨论照常到期，原话仍在播时可以选刀口',
+  exclusive,
+  async ({ page }) => {
+    await installSpeech(page, false);
+    await page.goto('/?home=1&seed=13');
+    await startFromHome(page);
+    await page.getByRole('button', { name: '知道了' }).click();
+    const stage = page.getByRole('region', { name: '当前发言' });
+    await expect(stage).toContainText('狼队讨论');
+    // 狼聊与狼票各保留一秒，专测到期结算。这里不使用普通局的主动准备。
+    const target = page.getByRole('button', { name: /^选 \d+ 号$/ }).first();
+    // 按绘制帧观察狼票入口，避免自动重试的退避间隔占掉短暂的选票时间。
+    await page.waitForFunction(
+      () => document.querySelector('.night button[aria-label^="选 "]:enabled') !== null,
+      undefined,
+      { timeout: 8_000 },
+    );
+    await expect(target).toBeEnabled({ timeout: 8_000 });
+    await expect(stage).toContainText('狼队讨论');
+    const selected = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && res.url().endsWith('/actions'),
+    );
+    await target.click();
+    const response = await selected;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON().action).toMatchObject({
+      type: 'WOLF_VOTE',
+      confirmed: false,
+    });
+    await expect(page.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
+    // 不手动确认。等页面自己的轮询带回服务器在截止点确认的那一票。
+    const gameUrl = response.url().slice(0, -'/actions'.length);
+    await page.waitForResponse(
+      async (res) => {
+        if (res.url() !== gameUrl || res.request().method() !== 'GET') return false;
+        const { view } = await res.json();
+        return view.privateEvents.some(
+          (event: { type: string; payload: { seat?: number } }) =>
+            event.type === 'WOLF_VOTE_CONFIRMED' && event.payload.seat === 1,
+        );
+      },
+      { timeout: 8_000 },
+    );
+    await expect(stage).toContainText('狼队讨论');
+  },
+);
 
 for (const role of ['wolf', 'villager'] as const) {
   test(`RFC-032 · ${role === 'wolf' ? '狼人' : '村民'}手机听长发言、展开记录和静音后，上一位的正文都能读`, async ({

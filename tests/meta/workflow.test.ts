@@ -66,14 +66,25 @@ describe('RFC-001 / RFC-016 · Playwright 跨平台命令', () => {
   }
 
   it('两个入口和显式选择的 Chrome 清单一致，保留主路径和语音专项', async () => {
-    const expected = await listChrome('test:e2e');
+    // 三个 CLI 入口各自真正启动并收集用例，仅读清单，不构建或占用端口。
+    const [expected, alias, selected] = await Promise.allSettled([
+      listChrome('test:e2e'),
+      listChrome('test:e2e:all'),
+      listChrome('test:e2e', '--project=chromium'),
+    ]).then((results) =>
+      results.map((entry) => {
+        if (entry.status === 'rejected') throw entry.reason;
+        return entry.value;
+      }),
+    );
+    if (!expected) throw new Error('缺少 Chrome 清单');
     const titles = expected.join('\n');
     expect(titles).toMatch(/browsers\.spec\.ts:.*主路径：开始一局 → 发言 → 投票/);
     expect(titles).toContain('voice.spec.ts');
     expect(titles).toContain('voice-tts.spec.ts');
     expect(titles).toContain('voice-input.spec.ts');
-    expect(await listChrome('test:e2e:all')).toEqual(expected);
-    expect(await listChrome('test:e2e', '--project=chromium')).toEqual(expected);
+    expect(alias).toEqual(expected);
+    expect(selected).toEqual(expected);
   });
 
   it('不存在的项目会让上层命令失败', async () => {

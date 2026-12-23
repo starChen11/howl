@@ -26,6 +26,7 @@ README 只保留**启动、操作、排障**这类需要直接看的说明。项
 pnpm install --frozen-lockfile
 pnpm dev        # http://localhost:5173
 pnpm test       # 单元 + 客户端 + meta
+pnpm verify     # 完整检查、首屏性能和 Chrome 端到端
 pnpm test:e2e   # Playwright 使用本机 Google Chrome 跑完整端到端测试
 ```
 
@@ -136,21 +137,17 @@ Get-Content logs/games/<gameId>.jsonl -Tail 20
 
 ### 无密钥的本机检查
 
-从仓库根目录依次执行，不必创建 `.env`。先关闭占用测试端口的本项目开发服务。同一工作区请串行运行，多个检查都会重建 `dist/`。
+从仓库根目录依次执行，不必创建 `.env`。先关闭占用测试端口的本项目开发服务。完整检查会自行安排并行任务，运行时不要另开会写入同一份 `dist/` 或占用测试端口的命令。
 
 ```text
 node scripts/verify-skills.mjs
 node scripts/trace-check.mjs .
-pnpm typecheck
-pnpm lint
-pnpm format:check
-pnpm test
-pnpm build
-pnpm test:e2e
-pnpm test:perf
+pnpm verify
 ```
 
-前两项只需 Node。`pnpm test:e2e` 和兼容入口 `pnpm test:e2e:all` 都只在本机 Google Chrome 运行同一套完整用例，任选其一。对局使用脚本 AI，保留桌面和手机视口、原生朗读与语音回退检查。首屏预算由 `pnpm test:perf` 单独验证。
+前两项只需 Node。`pnpm verify` 先执行 `pnpm test`，其中包括组件测试、并行的类型与静态和格式检查、带引擎覆盖率的单元测试、全新构建和服务启动检查。随后用这次构建测首屏，最后在脚本 AI 环境重新构建并执行 `pnpm test:e2e`。中途改动源码或配置后请重新运行。
+
+只查某一项时，仍可单独执行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm build` 或 `pnpm test:perf`。`pnpm test:e2e` 和兼容入口 `pnpm test:e2e:all` 都只在本机 Google Chrome 运行同一套完整用例，任选其一。独立页面可并行，真实朗读与限时操作按锁调度。排查问题可用 `pnpm test:e2e --workers=1`。
 
 `pnpm test:e2e --list` 仅列清单。Playwright 项目名沿用 `chromium`，例如 `pnpm test:e2e --project=chromium voice-tts.spec.ts` 只跑音频专项。排查命令问题见[工具验证计划](docs/process/TOOLING-TESTS.md)。
 

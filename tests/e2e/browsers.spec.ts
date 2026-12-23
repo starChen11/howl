@@ -50,12 +50,16 @@ import { checkLastWordsGestures } from './dialog-gestures';
 import { checkDrawerClicks, checkDrawerKeyboard } from './replay-gestures';
 import { inspectReplayEntry } from './replay-readability';
 import { dismissResultModal, startFromHome, waitForMyTurn } from './helpers';
+import { realTime } from './scheduling';
+
+// 大部分场景只操作当前页的路由与假语音，逐例调度。真实语音和限时操作另行加锁。
+test.describe.configure({ mode: 'parallel' });
 
 /**
  * RFC-016 §5 AC-1 / AC-2 / AC-3 / AC-8：Google Chrome 主路径、能力兜底与首屏请求。
  */
 
-test('主路径：开始一局 → 发言 → 投票', async ({ page }) => {
+test('主路径：开始一局 → 发言 → 投票', realTime, async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => requests.push(request.url()));
 
@@ -128,7 +132,7 @@ test(
 
 test.describe('RFC-037 · 复盘抽屉', () => {
   test.use({ hasTouch: true });
-  test('单击、双击与触屏连点遮罩只关闭一次，仍可主动再来一局', checkDrawerClicks);
+  test('单击、双击与触屏连点遮罩只关闭一次，仍可主动再来一局', realTime, checkDrawerClicks);
   test('按住回车关闭后不会重复开启，松开再按仍可打开', checkDrawerKeyboard);
 });
 
@@ -137,7 +141,11 @@ test.describe('RFC-012 · 首夜遗言的操作保护', () => {
   test('长按回车或空格移焦不激活发言按钮，松开再按只执行一次', checkSpeechButtons);
   test('记事板换行后关菜单或松开 Shift，按住的回车不代发遗言', checkEditing);
   test('360px 帮助里的八个术语可以通过键盘和点按完整阅读', checkGlossary);
-  test('手机连击死讯、按住回车关菜单、双击菜单外侧均不能代发遗言', checkLastWordsGestures);
+  test(
+    '手机连击死讯、按住回车关菜单、双击菜单外侧均不能代发遗言',
+    realTime,
+    checkLastWordsGestures,
+  );
 });
 
 test.describe('RFC-012 · 夜间查看身份', () => {

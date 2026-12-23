@@ -37,7 +37,12 @@ if (!hasSpecs(E2E_DIR)) {
 // 全量项目由 playwright.config.ts 定义。直接用 Node 启动本地 CLI，保留 --list、
 // --project 等参数边界，路径含空格时也无需 Windows 的 .cmd 或 shell 转义。
 const cli = fileURLToPath(import.meta.resolve('@playwright/test/cli'));
-const child = spawn(process.execPath, [cli, 'test', ...process.argv.slice(2)], {
+const args = process.argv.slice(2);
+// 用固定顺序穿插各文件，避免所有占用同一把锁的长对局都排在队尾。显式指定的顺序优先。
+if (!args.some((arg) => arg === '--shuffle' || arg.startsWith('--shuffle='))) {
+  args.unshift('--shuffle=42');
+}
+const child = spawn(process.execPath, [cli, 'test', ...args], {
   cwd: fileURLToPath(new URL('..', import.meta.url)),
   stdio: 'inherit',
 });

@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -13,9 +14,9 @@ export default defineConfig({
   testDir: 'tests/e2e',
   reporter: 'list',
   timeout: 60_000,
-  // 对局是有状态的：多个 worker 同时开新局会互相拖慢，个别用例偶发超时。
+  // 只在声明了隔离的文件内拆分。真实对局共用 scheduling.ts 的跨文件锁。
   fullyParallel: false,
-  workers: 1,
+  workers: availableParallelism() >= 4 ? 2 : 1,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
   },

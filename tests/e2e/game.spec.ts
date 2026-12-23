@@ -30,6 +30,9 @@ import {
   readHistory,
 } from './readable-history';
 import { openWithShortNarration } from './short-narration';
+import { realTime } from './scheduling';
+
+test.describe.configure(realTime);
 
 /**
  * RFC-012 §5 AC-1 / AC-8 / AC-9 / AC-10 / AC-11。

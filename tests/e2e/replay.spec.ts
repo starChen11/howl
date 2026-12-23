@@ -3,13 +3,16 @@ import { ReplaySnapshotSchema } from '../../src/shared/replay-schema';
 
 import { expectInFrame, releasedSpeech } from './replay-readability';
 import { finishGameByApi } from './helpers';
+import { realTime } from './scheduling';
+
+test.describe.configure({ mode: 'parallel' });
 
 /**
  * RFC-034 AC-1 / AC-2 / AC-3 / AC-4 / AC-10：
  * 终局 9 人翻牌谢幕、双栏复盘首屏、视角节点追踪与 1280×800 / 360×720 响应式零横滚。
  */
 
-test.describe('RFC-034 终局谢幕与双栏复盘（AC-1 / AC-2 / AC-10）', () => {
+test.describe('RFC-034 终局谢幕与双栏复盘（AC-1 / AC-2 / AC-10）', realTime, () => {
   test('1280×800 与 360×720 展示 9 人翻牌谢幕与双栏复盘，无横向滚动且视角不改时间线', async ({
     page,
   }) => {

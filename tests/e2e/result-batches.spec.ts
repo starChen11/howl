@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { resultBatches } from '../fixtures/result-batches';
 import { openWithShortNarration } from './short-narration';
+import { realTime } from './scheduling';
+
+test.describe.configure(realTime);
 
 test('同批公开结果先确认开枪或自曝再入夜，长按不能顺带关闭下一层', async ({ page }) => {
   for (const which of ['hunter', 'expose'] as const) {

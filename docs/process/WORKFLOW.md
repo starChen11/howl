@@ -202,14 +202,16 @@ Implemented / Reviewed ──(manage-changes 改了验收标准)──> Spec cha
 
 在仓库根目录依次运行，记录命令、退出码、关键输出和未验证原因。先定向验证，再跑全量。两边都要独立取得证据。所需环境见 [README](../../README.md#开发与测试环境)。
 
-同机工作树也会争用资源。错开固定端口或系统朗读，完整 `pnpm test` 运行期间暂停其他高负载构建、浏览器与批量文件扫描。文档核查等轻量工作可继续。计时异常保留原始结果，独占复验，仍按[副本规则](SUBAGENT-REVIEW.md#何时可以省去恢复后的第二次全量)处理不稳定结果。
+需要基本检查、首屏和完整浏览器时，一次 `pnpm verify` 覆盖下表前三类及首屏。仅需基本检查和端到端时，依次运行 `pnpm test` 和 `pnpm test:e2e` 即可。每次运行都从头验证，只有同一轮、同一版本的成功结果可以共用。实现与评审各自独立运行。
+
+同机工作树也会争用资源。错开固定端口或系统朗读，完整验证期间暂停其他高负载构建、浏览器与批量文件扫描。文档核查等轻量工作可继续。计时异常保留原始结果，独占复验，仍按[副本规则](SUBAGENT-REVIEW.md#何时可以省去恢复后的第二次全量)处理不稳定结果。
 
 | 范围 | 验证 |
 |---|---|
-| 基本检查 | `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm build`。完整测试含会启动服务、重新构建的 meta 测试，同一工作区串行进行 |
+| 基本检查 | `pnpm test` 内执行客户端测试，并发执行 `pnpm typecheck`、`pnpm lint` 和 `pnpm format:check`，随后执行带覆盖率的单元测试、清空产物后的 `pnpm build` 和 meta 断言。任一项失败都不能通过 |
 | 引擎覆盖率 | 按 TEST-2 核对行 ≥ 90%、分支 ≥ 85%。完整测试包含覆盖率门禁，可单独跑 `pnpm exec vitest run --project unit --coverage` |
 | UI、端到端或兼容性 | 实现与独立评审各自在本机 Google Chrome 上用 `pnpm test:e2e` 跑构建产物的全部用例，含桌面与手机视口、语音及回退。兼容命令 `pnpm test:e2e:all` 运行同一套用例。项目名为 `chromium`，`--list` 只列清单。其他浏览器标为未实测，详见 [CR-031](../../changes/CHANGE-REQUEST-031.md) |
-| 首屏与性能 | 涉及对应预算时运行 `pnpm test:perf` |
+| 首屏与性能 | `pnpm verify` 独占本轮基本检查的新产物测量首屏，随后端到端另按脚本环境构建。单独运行 `pnpm test:perf` 仍先构建 |
 | 无界面对局 | 按 RFC 用 `HOWL_FAKE_AI=1` 和新的输出目录跑 `pnpm selfplay`。真实模型可能计费，未获授权不调用，不能把替身结果写成真实模型验收 |
 
 通过、失败、未验证和不适用分别记录。不适用要写明依据。必跑项跳过、缺少依赖或起不来都记 `unverified`。仅有局部测试通过不能宣称完整门禁通过。

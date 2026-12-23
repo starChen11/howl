@@ -2,6 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { GameViewResponse } from '../../src/client/api';
 import { dismissResultModal, startFromHome } from './helpers';
+import { realTime } from './scheduling';
+
+test.describe.configure(realTime);
 
 const SAMPLE_RATE = 8000;
 

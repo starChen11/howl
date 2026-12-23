@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test';
 import { installRecognition, type MockSpeechControl } from './speech-fixture';
 import { waitForMyTurn } from './helpers';
 import { openWithShortNarration } from './short-narration';
+import { realTime } from './scheduling';
+
+test.describe.configure(realTime);
 
 /**
  * RFC-028 AC-7 / AC-9：玩家语音输入端到端主路径（注入假 SpeechRecognition，不请求真实麦克风）。

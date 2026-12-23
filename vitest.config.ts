@@ -1,9 +1,10 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 import { ALIAS } from './configs/alias.ts';
 
 /**
- * 两个 project：
+ * 三个 project：
  *
  * - `unit`：纯函数与静态扫描，快、可并行。
  * - `client`：React 组件与无障碍断言，`jsdom` 环境。
@@ -16,11 +17,12 @@ export default defineConfig({
   define: { __HOWL_FAKE_AI__: 'false' },
   resolve: { alias: ALIAS },
   test: {
+    // 限制 jsdom 并发内存，给浏览器外的系统任务留出一个逻辑核心。
+    maxWorkers: Math.min(8, Math.max(1, availableParallelism() - 1)),
     /**
      * 覆盖率门禁只针对 `src/engine/`（TEST-2 / AC-14）。
      *
-     * 平时 `pnpm test` 不算覆盖率（否则本地每次迭代都要多跑一遍），
-     * 由 `tests/meta/coverage.test.ts` 显式带 `--coverage` 跑并断言阈值。
+     * 完整门禁显式带 `--coverage` 跑一次 unit，由 meta 同时验命令和报告。
      */
     coverage: {
       provider: 'v8',
@@ -54,6 +56,7 @@ export default defineConfig({
           name: 'meta',
           include: ['tests/meta/**/*.test.ts'],
           environment: 'node',
+          globalSetup: ['tests/meta/helpers/full-setup.ts'],
           fileParallelism: false,
           testTimeout: 180_000,
           hookTimeout: 180_000,
