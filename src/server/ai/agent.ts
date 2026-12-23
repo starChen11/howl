@@ -1,7 +1,9 @@
 import type { Action } from '@shared/actions';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 
-import { decide } from '../llm/client';
+import { decide, LlmError } from '../llm/client';
+import { loadLlmConfig } from '../llm/config';
+import { SeatDecisions, type DecisionWindow } from './decision-window';
 import { toAction } from '../llm/to-action';
 import { logGame } from '../diagnostics';
 import { usageMetaLog } from '../llm/usage';
@@ -25,6 +27,8 @@ export interface AgentDecision {
 export type Decider = (input: {
   seat: number;
   ctx: ProjectedContext;
+  decisionWindow?: DecisionWindow;
+  engineRetry?: boolean;
   /** 引擎的真实相位——投影把夜间折成 `'NIGHT'`，AI 不能靠它选动作。 */
   phase: string;
   /** 上一次动作被拒绝的原因。 */
@@ -242,104 +246,114 @@ export const scriptedAgent: Decider = async ({ seat, ctx, phase }) => {
  */
 export function createLlmAgent(input: {
   gameId: string;
-  seq: () => number;
+  /** 独立调用者可提供序号，生产编排与自动对局均直接传入 decisionWindow。 */
+  seq?: () => number;
   mode: 'slaughter-side' | 'slaughter-all';
   /** 测试缝：生产不传，走真实 `decide`。 */
   decideFn?: typeof decide;
 }): Decider {
-  // 同一席位同时只保留一条在途调用：新触发到来时取消旧的，避免多路结果互相覆盖。
-  const controllers: Record<number, AbortController> = {};
+  const selections = new SeatDecisions();
+  return async ({
+    seat,
+    ctx,
+    phase,
+    feedback,
+    instruction,
+    onSpeechDelta,
+    signal,
+    decisionWindow,
+    engineRetry,
+  }) => {
+    if (signal?.aborted) return { action: undefined };
+    const seq = decisionWindow?.seq ?? input.seq?.();
+    if (seq === undefined) throw new Error('模型决策缺少本轮序号');
+    const window = decisionWindow ?? { seq, startedAt: Date.now(), deadlineAt: Infinity };
+    const config = loadLlmConfig(process.env);
+    const turn = selections.begin(seat, window, config.timeoutMs, engineRetry === true);
+    if (!turn) return { action: undefined };
+    const local = turn.controller.signal;
+    const active = signal ? AbortSignal.any([signal, local]) : local;
+    const personaId = ctx.self.personaId ?? null;
+    const runDecide = input.decideFn ?? decide;
 
-  return async ({ seat, ctx, phase, feedback, instruction, onSpeechDelta, signal }) => {
-    controllers[seat]?.abort();
-    const controller = new AbortController();
-    controllers[seat] = controller;
+    let lastFeedback = feedback;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (active.aborted) return { action: undefined };
+      if (Date.now() >= turn.deadlineAt) return { action: undefined, degraded: true };
+      try {
+        const outcome = await runDecide(
+          { config, metaLog: usageMetaLog },
+          {
+            gameId: input.gameId,
+            seq: turn.seq,
+            deadlineAt: turn.deadlineAt,
+            selection: ++turn.count,
+            ctx,
+            mode: input.mode,
+            personaId,
+            ...(lastFeedback === undefined ? {} : { feedback: lastFeedback }),
+            ...(instruction === undefined ? {} : { instruction }),
+            signal: active,
+            ...(onSpeechDelta === undefined
+              ? {}
+              : {
+                  onDelta: (text: string) => {
+                    if (!active.aborted && Date.now() < turn.deadlineAt) onSpeechDelta(text);
+                  },
+                }),
+          },
+        );
 
-    // 外层 deadline 和同席位新调用都必须能取消这条调用链；只 abort 自己的
-    // controller 不够——生产路径的 30 秒总预算在编排层（C-273）。
-    const abortFromOutside = (): void => controller.abort();
-    if (signal?.aborted === true) controller.abort();
-    else signal?.addEventListener('abort', abortFromOutside, { once: true });
+        if (active.aborted) return { action: undefined };
+        if (Date.now() >= turn.deadlineAt) return { action: undefined, degraded: true };
+        if ('duplicate' in outcome) return { action: undefined };
 
-    try {
-      if (controller.signal.aborted) return { action: undefined };
+        const translated = toAction(
+          outcome.decision,
+          {
+            seat: seat as never,
+            phase: phase as never,
+            day: ctx.day,
+            legalTargets: ctx.legalTargets,
+            ...(ctx.sheriffOrderOptions === undefined
+              ? {}
+              : { orderOptions: ctx.sheriffOrderOptions }),
+          },
+          Date.now(),
+        );
 
-      const { loadLlmConfig } = await import('../llm/config');
-      if (controller.signal.aborted) return { action: undefined };
-      const config = loadLlmConfig(process.env);
-      const personaId = ctx.self.personaId ?? null;
-      const runDecide = input.decideFn ?? decide;
+        const thought: { reason: string; claim?: unknown } = {
+          reason: outcome.decision.reason,
+        };
+        if (outcome.decision.claim !== undefined) thought.claim = outcome.decision.claim;
 
-      let lastFeedback = feedback;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        if (controller.signal.aborted) return { action: undefined };
-        try {
-          const outcome = await runDecide(
-            { config, metaLog: usageMetaLog },
-            {
-              gameId: input.gameId,
-              seq: input.seq(),
-              ctx,
-              mode: input.mode,
-              personaId,
-              ...(lastFeedback === undefined ? {} : { feedback: lastFeedback }),
-              ...(instruction === undefined ? {} : { instruction }),
-              signal: controller.signal,
-              ...(onSpeechDelta === undefined ? {} : { onDelta: onSpeechDelta }),
-            },
-          );
-
-          if (controller.signal.aborted) return { action: undefined };
-          if ('duplicate' in outcome) return { action: undefined };
-
-          const translated = toAction(
-            outcome.decision,
-            {
-              seat: seat as never,
-              phase: phase as never,
-              day: ctx.day,
-              legalTargets: ctx.legalTargets,
-              ...(ctx.sheriffOrderOptions === undefined
-                ? {}
-                : { orderOptions: ctx.sheriffOrderOptions }),
-            },
-            Date.now(),
-          );
-
-          const thought: { reason: string; claim?: unknown } = {
-            reason: outcome.decision.reason,
-          };
-          if (outcome.decision.claim !== undefined) thought.claim = outcome.decision.claim;
-
-          if (!('reject' in translated)) {
-            logGame(input.gameId, 'llm-decision', {
-              seat,
-              phase,
-              action: translated.action,
-              reason: outcome.decision.reason,
-            });
-            return { action: translated.action, thought };
-          }
-          lastFeedback = translated.reject;
-        } catch (error) {
-          if (controller.signal.aborted) return { action: undefined };
-          console.warn('[llm] 模型调用失败，标记降级', {
+        if (!('reject' in translated)) {
+          turn.canReselect = !engineRetry;
+          logGame(input.gameId, 'llm-decision', {
             seat,
             phase,
-            error: error instanceof Error ? error.message : String(error),
+            action: translated.action,
+            reason: outcome.decision.reason,
           });
-          // 不在这里替模型选目标。返回无动作 + degraded，让编排层按该阶段的合法默认值收尾；
-          // 脚本替身有自己的偏好，不能冒充这个模型最终作下的决定。
-          return { action: undefined, degraded: true };
+          return { action: translated.action, thought };
         }
+        lastFeedback = translated.reject;
+      } catch (error) {
+        if (active.aborted) return { action: undefined };
+        console.warn('[llm] 模型调用失败，标记降级', {
+          seat,
+          phase,
+          error: error instanceof LlmError ? error.failure : 'UNKNOWN',
+        });
+        // 不在这里替模型选目标。返回无动作 + degraded，让编排层按该阶段的合法默认值收尾；
+        // 脚本替身有自己的偏好，不能冒充这个模型最终作下的决定。
+        return { action: undefined, degraded: true };
       }
-
-      // 两次都被拒：不替它选目标，交给编排层做可见降级；否则嘴上说刀 4、系统却悄悄投 8。
-      console.warn('[llm] 动作连续被拒，标记降级', { seat, phase, reason: lastFeedback });
-      return { action: undefined, degraded: true };
-    } finally {
-      signal?.removeEventListener('abort', abortFromOutside);
     }
+
+    // 两次都被拒：不替它选目标，交给编排层做可见降级；否则嘴上说刀 4、系统却悄悄投 8。
+    console.warn('[llm] 动作连续被拒，标记降级', { seat, phase });
+    return { action: undefined, degraded: true };
   };
 }
 

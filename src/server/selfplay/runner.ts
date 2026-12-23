@@ -5,7 +5,7 @@ import type { InputChannel } from '@shared/channels';
 import type { EventEnvelope } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import type { Decider } from '../ai/agent';
-import { usageOf } from '../llm/usage';
+import { resetUsage, usageDetailsOf } from '../llm/usage';
 import { legalActionFor, mulberry32, scriptedPlayerAction, type Rng } from './scripted-player';
 import type { GameOutcome } from './report';
 
@@ -137,16 +137,17 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
         close() {},
       };
 
+      // 一局共用决策状态，传递整轮输入，包括序号、截止、拒绝反馈和取消信号。
+      const custom = options.decide({ gameId: record.gameId, seed });
       const result = await runGame({
         registry,
         session,
         gameId: record.gameId,
         input,
         output: { emit() {}, async flush() {} },
-        decide: async ({ seat, ctx, phase }) => {
-          // 默认策略保证合法；传入了 `decide` 就用它（生产是 LLM）。
-          const custom = options.decide({ gameId: record.gameId, seed });
-          const decision = await custom({ seat, ctx, phase });
+        decide: async (turn) => {
+          const { ctx } = turn;
+          const decision = await custom(turn);
           const action = decision.action;
           // 假 AI 可能挑到引擎会拒的目标（例如刀队友）；selfplay 要跑完整批，
           // 所以这里把不合法的选择换成合法回退，而不是让它中断整批。
@@ -177,7 +178,7 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
           ok: false,
           events: finished.events.length,
           durationMs: (options.now ?? Date.now)() - startedAt,
-          usage: usageOf(record.gameId),
+          usage: usageDetailsOf(record.gameId),
           failure: {
             seed,
             kind: playerActionType ? 'implementation' : 'model',
@@ -196,14 +197,14 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
           ok: false,
           events: finished.events.length,
           durationMs: (options.now ?? Date.now)() - startedAt,
-          usage: usageOf(record.gameId),
+          usage: usageDetailsOf(record.gameId),
           failure: { seed, ...playerRejection },
         });
         await report(options, outcomes[outcomes.length - 1] as GameOutcome, finished.events);
         continue;
       }
 
-      const usage = usageOf(record.gameId);
+      const usage = usageDetailsOf(record.gameId);
 
       outcomes.push({
         seed,
@@ -227,7 +228,7 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
         ok: false,
         events: 0,
         durationMs: (options.now ?? Date.now)() - startedAt,
-        usage: usageOf(record.gameId),
+        usage: usageDetailsOf(record.gameId),
         failure: {
           seed,
           kind: implementation ? 'implementation' : 'model',
@@ -236,6 +237,9 @@ export async function runSelfplay(options: SelfplayOptions): Promise<GameOutcome
         },
       });
       await report(options, outcomes[outcomes.length - 1] as GameOutcome, []);
+    } finally {
+      // 写完本局的回调后，结果只保留汇总，避免批量回放一直持有每条请求。
+      resetUsage(record.gameId);
     }
   }
 

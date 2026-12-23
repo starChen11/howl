@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { completeText } from '@server/llm/complete-text';
 import { LlmError } from '@server/llm/client';
@@ -46,6 +46,58 @@ function chatResponse(content: string, usage = { prompt_tokens: 11, completion_t
 }
 
 describe('RFC-023 B4 · completeText 读取集中配置并记录 CallMeta', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('赛后只受配置总预算约束，第二次尝试可以超过对局的 30 秒上限', async () => {
+    vi.useFakeTimers();
+    const metaLog = new CallMetaLog();
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(chatResponse('')), 20_000)),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(chatResponse('已完成')), 15_000)),
+      );
+    const outcome = completeText({ ...CONFIG, timeoutMs: 40_000 }, MESSAGES, {
+      ...CONTEXT,
+      metaLog,
+      fetchImpl,
+    }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(await outcome).toBe('已完成');
+    expect(metaLog.all()).toMatchObject([
+      { attempt: 1, latencyMs: 20_000, failure: 'EMPTY_CONTENT' },
+      { attempt: 2, latencyMs: 15_000, ok: true },
+    ]);
+  });
+
+  it.each(['TIMEOUT', 'ABORTED'])('外部信号先触发 %s，按首个原因结束', async (failure) => {
+    vi.useFakeTimers();
+    const metaLog = new CallMetaLog();
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async () => {
+      if (failure === 'TIMEOUT') controller.abort(new DOMException('SECRET', 'TimeoutError'));
+      else {
+        controller.abort();
+        vi.setSystemTime(Date.now() + CONFIG.timeoutMs);
+      }
+      return chatResponse('迟到');
+    });
+    await expect(
+      completeText(CONFIG, MESSAGES, {
+        ...CONTEXT,
+        metaLog,
+        fetchImpl,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: failure });
+    expect(metaLog.all()).toMatchObject([{ failure }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('temperature / max_tokens / model 来自 config，CallMeta 含耗时与 token', async () => {
     let body: {
       model?: string;

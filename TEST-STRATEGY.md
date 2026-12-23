@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.107 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.380 · 最后更新 2026-12-23
+> 版本 v1.108 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 / `RFCS.md` v2.382 · 最后更新 2026-12-23
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -322,13 +322,13 @@ pnpm test:e2e
 
 | Criterion | Test | Level | Exists? | Priority |
 |---|---|---|---|---|
-| 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文。错误对象、新增诊断和导出均查敏感测试串，覆盖提示、台词、隐藏推理及密钥 | security + unit | proposed: CR-032，原覆盖沿用 existing: tests/security/llm-isolation.test.ts + tests/server/llm/client.test.ts | Must |
-| 4、5 | `tests/server/llm/client.test.ts` 核对 `LLM_TIMEOUT_MS`、`LLM_MAX_RETRIES`、`LLM_MAX_OUTPUT_TOKENS` 覆盖与默认。连接错误、429、5xx、空正文或不合契约时在剩余预算内按配置重试。超时、取消、参数错误和未知不重试。阶段、配置、30 秒取最早截止，禁止 SDK 叠加 | unit | proposed: CR-032，沿用 client.test.ts | Must |
-| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型。加入重选、去重、迟到、请求前取消和发出后取消，计数对齐实际请求且最多一次生效 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/llm/client.test.ts | Must |
-| 7、8 | `tests/server/llm/schema.test.ts`（本轮新增）：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本。对照已无可用预算时不重试、不交脏数据 | unit | proposed: CR-032，原覆盖沿用 existing: tests/server/llm/schema.test.ts + tests/server/llm/client.test.ts | Must |
+| 1、2、3 | `tests/security/llm-isolation.test.ts`：扫描 `src/` 断言 `api.deepseek.com` 只出现在 `client.ts`、`DEEPSEEK_API_KEY` 只被 `config.ts` 读取、`.tsx` 也在扫描范围；`tests/server/llm/client.test.ts`：带敏感内容的 500 响应，断言错误 `message` 不含原文。错误对象、新增诊断和导出均查敏感测试串，覆盖提示、台词、隐藏推理及密钥 | security + unit | existing: tests/security/llm-isolation.test.ts、tests/server/llm/{client,request,usage}.test.ts | Must |
+| 4、5 | `tests/server/llm/client.test.ts` 核对 `LLM_TIMEOUT_MS`、`LLM_MAX_RETRIES`、`LLM_MAX_OUTPUT_TOKENS` 覆盖与默认。连接错误、429、5xx、空正文或不合契约时在剩余预算内按配置重试。超时、取消、参数错误和未知不重试。阶段、配置、30 秒取最早截止，禁止 SDK 叠加 | unit | existing: tests/server/llm/{client,request,agent-decision,complete-text}.test.ts、tests/server/orchestrator-decision-window.test.ts | Must |
+| 6 | 同上：`DecisionLog` 按 `(gameId, seq, seat)` 去重，同轮第二次返回 `{ duplicate: true }` 且不再调用模型。加入重选、去重、迟到、请求前取消和发出后取消，计数对齐实际请求且最多一次生效 | unit | existing: tests/server/llm/{client,request,agent-decision}.test.ts、tests/server/orchestrator-decision-window.test.ts | Must |
+| 7、8 | `tests/server/llm/schema.test.ts`：19 action / direction / reason 截断，缺 `reason` 被拒；`client.test.ts`：校验失败后第二次请求消息含首次错误文本。对照已无可用预算时不重试、不交脏数据 | unit | existing: tests/server/llm/{schema,client,request,client-output}.test.ts | Must |
 | 9、10 | `tests/server/llm/to-action.test.ts`：`vote` + 合法 / 非法 target、`abstain`、`speak` 空文本 reject、`shoot` 非开枪相位 reject；现行 delta 见 AC-16 ~ 20 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 11 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt` 输出断言不含 `human` / `真人` / `你是 AI` / `助手` / `玩家是用户`（有人格 / 无人格两种） | unit | existing: tests/server/llm/prompts.test.ts | Must |
-| 12、13 | `tests/server/llm/client.test.ts` 保留原 `CallMeta` 字段语义，逐次核对 `attempt`、错误类别、耗时及可得用量，重选与重试独立。`tests/security/llm-isolation.test.ts` 核对模型集中配置 | unit + security | proposed: CR-032，沿用客户端与隔离测试 | Must |
+| 12、13 | `tests/server/llm/client.test.ts` 保留原 `CallMeta` 字段语义，逐次核对 `attempt`、错误类别、耗时及可得用量，重选与重试独立。`tests/security/llm-isolation.test.ts` 核对模型集中配置 | unit + security | existing: tests/server/llm/{agent-decision,client,request,usage,usage-lifecycle}.test.ts、tests/security/llm-isolation.test.ts | Must |
 | 14 | `tests/server/llm/client.test.ts`：假 `fetch` 返回固定 JSON → 解析出 `Decision` 且 `CallMeta` 被写入；`tests/server/llm/thought.test.ts`：`AI_THOUGHT` 产出与 `claim` 原样带入；`complete-text.test.ts`：赛后文本调用 | unit | existing: tests/server/llm/client.test.ts + tests/server/llm/thought.test.ts + tests/server/llm/complete-text.test.ts | Must |
 
 新增 delta 计划行（C-266，本轮实核）：
@@ -343,7 +343,7 @@ pnpm test:e2e
 | 20 | `tests/server/llm/to-action.test.ts`：`shoot` 无 target → 不开枪；`expose` 9 个相位合法 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 21 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt({ personaId, mode })` 人格 / 胜利条件 / 禁词；`buildUserMessage` 的 `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords` 与 19 action 全集 | unit | existing: tests/server/llm/prompts.test.ts + tests/server/last-words.test.ts | Must |
 | 22 | 同上：`PENDING_HINTS` 18 项逐条断言，含 `sheriff-final-speech`「警长归票发言用 speak 或 skip」、`last-words`「发表遗言用 speak；放弃遗言用 skip」、`wolf-vote` 的 kill 提示（本轮新增） | unit | existing: tests/server/llm/prompts.test.ts | Must |
-| 23 | `tests/server/llm/client.test.ts` 配合可控响应分别走流式、普通决策和赛后文本。注入成功响应头后中断、只返回用量、连接失败、限流、空正文、解析和校验失败。按尝试核对未知、零与部分用量，错误和导出均无正文。真实模型费用观测仍按 M-5 | unit + security | proposed: CR-032 | Must |
+| 23 | `tests/server/llm/client.test.ts` 配合可控响应分别走流式、普通决策和赛后文本。注入成功响应头后中断、只返回用量、连接失败、限流、空正文、解析和校验失败。按尝试核对未知、零与部分用量，错误和导出均无正文。真实模型费用观测仍按 M-5 | unit + security | existing: tests/server/llm/{request,client,client-output,complete-text,usage,usage-lifecycle}.test.ts | Must |
 
 > **RFC-006 Round 5 阻塞修复（2026-12-17）**：C-266 重写本节；AC 1–14 的计划行按 `client.test.ts` / `to-action.test.ts` / `prompts.test.ts` / `thought.test.ts` / `complete-text.test.ts` / `last-words.test.ts` / `llm-isolation.test.ts` 回填，新增 AC-15 ~ 22 的 8 行 delta 计划；不存在的 `retry.test.ts` / `meta.test.ts` / `prompt-identity.test.ts` 引用已删，`schema.test.ts` 由本轮新增文件承接。详细证据见 `RFCs/RFC-006-llm-client-and-structured-decisions.md` §8.11 与 `reviews/REVIEW-RFC-006.md` Round 5。
 
@@ -631,6 +631,7 @@ pnpm test:e2e
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-23 | v1.108 | RFC-006 补齐请求与改选计数、流式中断、错误分类、阶段剩余时限、可得用量与释放的实跑文件。 |
 | 2026-12-23 | v1.107 | RFC-007、013 联合验证旧判断归属、夜间拒绝、遗言与开枪及移徽之间的真相权限。 |
 | 2026-12-23 | v1.106 | RFC-007 复评补充旧来源和判断、混合文本长度、独立全文比较、狼票完整集合及夜间查询与计时权限。 |
 | 2026-12-23 | v1.105 | RFC-007 补齐九席属性、跳过夜间行动、代发、实际模型请求和故障隔离回归。核对 21 行的测试路径。 |

@@ -1,14 +1,6 @@
-import type { CallMeta } from './meta';
+import { CallMetaLog, type CallMeta } from './meta';
 
-/**
- * 按对局聚合调用元数据（RFC-014 §2.1 / NFR-13）。
- *
- * 复盘要展示「这一局花了多少 token」。数据来自 RFC-006 的 `CallMeta`，按 `gameId` 聚合。
- *
- * 用一个进程级累加器：它只增不减、进程重启即清零——复盘用量本来就是运行时统计，
- * 不是对局状态的一部分（所以不进 `MetaStore`）。
- */
-
+/** 沿用费用汇总的四个字段。逐次记录仅留在服务端（RFC-006 §2.5）。 */
 export interface UsageTotals {
   calls: number;
   inputTokens: number;
@@ -16,44 +8,61 @@ export interface UsageTotals {
   cachedTokens: number;
 }
 
-const totals = new Map<string, UsageTotals>();
+export interface UsageDetails extends UsageTotals {
+  /** 各字段未返回有效用量的请求数，汇总只累加已知值。 */
+  missing: Omit<UsageTotals, 'calls'>;
+}
+
+const logs = new Map<string, CallMetaLog>();
 
 export function recordUsage(gameId: string, meta: CallMeta): void {
-  const current = totals.get(gameId) ?? {
-    calls: 0,
+  if (gameId !== meta.gameId) throw new Error('调用记录的对局编号不一致');
+  const log = logs.get(gameId) ?? new CallMetaLog();
+  log.record(meta);
+  logs.set(gameId, log);
+}
+
+export function callsOf(gameId: string): readonly CallMeta[] {
+  return logs.get(gameId)?.all() ?? [];
+}
+
+/** 终局快照与诊断读取同一份记录，失败与重试也按实际请求计次。 */
+export function usageDetailsOf(gameId: string): UsageDetails {
+  const calls = callsOf(gameId);
+  const details: UsageDetails = {
+    calls: calls.length,
     inputTokens: 0,
     outputTokens: 0,
     cachedTokens: 0,
+    missing: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 },
   };
-
-  totals.set(gameId, {
-    calls: current.calls + 1,
-    inputTokens: current.inputTokens + meta.inputTokens,
-    outputTokens: current.outputTokens + meta.outputTokens,
-    cachedTokens: current.cachedTokens + meta.cachedTokens,
-  });
+  for (const call of calls) {
+    for (const field of ['inputTokens', 'outputTokens', 'cachedTokens'] as const) {
+      const value = call[field];
+      if (value === null) details.missing[field] += 1;
+      else details[field] += value;
+    }
+  }
+  return details;
 }
 
 export function usageOf(gameId: string): UsageTotals {
-  return totals.get(gameId) ?? { calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+  const { calls, inputTokens, outputTokens, cachedTokens } = usageDetailsOf(gameId);
+  return { calls, inputTokens, outputTokens, cachedTokens };
 }
 
-/** 测试用：清空统计。 */
-export function resetUsage(): void {
-  totals.clear();
+/** 对局释放时按局清空。测试或批量对局启动前可清空进程内全部统计。 */
+export function resetUsage(gameId?: string): void {
+  if (gameId === undefined) logs.clear();
+  else logs.delete(gameId);
 }
 
-/**
- * 供 `decide()` 用的元数据 sink。
- *
- * 它记录**每一次调用**（包括失败与重试），这样复盘的「调用次数」与真实调用一致——
- * 只在成功时记账会少算失败的那次重试。
- */
+/** 供对局与赛后调用共用，size 仍为有记录的对局数。 */
 export const usageMetaLog = {
   record(meta: CallMeta): void {
     recordUsage(meta.gameId, meta);
   },
   get size(): number {
-    return totals.size;
+    return logs.size;
   },
 };

@@ -1,12 +1,10 @@
-import OpenAI from 'openai';
-
 import type { SeatId } from '@shared/domain';
 
 import type { LlmConfig } from './config';
 import type { CallMetaPhase, CallMetaSink } from './meta';
 import { logGame } from '../diagnostics';
-import { usageMetaLog } from './usage';
-import { DEEPSEEK_BASE_URL, LlmError, RETRYABLE, mapError } from './client';
+import { DEEPSEEK_BASE_URL } from './client';
+import { runRequest } from './request';
 
 export type TextMessage = { role: 'system' | 'user'; content: string };
 
@@ -38,13 +36,7 @@ export async function completeText(
   messages: TextMessage[],
   context: CompleteTextContext,
 ): Promise<string> {
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    baseURL: DEEPSEEK_BASE_URL,
-    ...(context.fetchImpl === undefined ? {} : { fetch: context.fetchImpl }),
-    maxRetries: 0,
-  });
-  const metaLog = context.metaLog ?? usageMetaLog;
+  const deadlineAt = Date.now() + config.timeoutMs;
   const baseContext = {
     gameId: context.gameId,
     seat: context.seat as SeatId,
@@ -54,65 +46,17 @@ export async function completeText(
   };
   logGame(context.gameId, 'llm-prompt', { ...baseContext, messages });
 
-  let lastError: LlmError | undefined;
-  // 与 `decide` 一致：`timeoutMs` 是整轮总预算，重试只在剩余预算里发生。
-  const deadlineAt = Date.now() + config.timeoutMs;
-  for (let attempt = 1; attempt <= 1 + config.maxRetries; attempt += 1) {
-    const remainingMs = deadlineAt - Date.now();
-    if (remainingMs <= 0) {
-      lastError = new LlmError('TIMEOUT', '调用超时');
-      break;
-    }
-    const startedAt = Date.now();
-    const baseMeta = {
-      ...baseContext,
-      model: config.model,
-      thinking: config.thinking,
-      attempt,
-    };
-    try {
-      const signal =
-        context.signal === undefined
-          ? AbortSignal.timeout(remainingMs)
-          : AbortSignal.any([AbortSignal.timeout(remainingMs), context.signal]);
-      const response = await client.chat.completions.create(
-        {
-          model: config.model,
-          messages,
-          temperature: config.temperature,
-          max_tokens: config.maxOutputTokens,
-        },
-        { signal },
-      );
-      const usage = response.usage;
-      const tokens = {
-        latencyMs: Date.now() - startedAt,
-        inputTokens: usage?.prompt_tokens ?? 0,
-        outputTokens: usage?.completion_tokens ?? 0,
-        cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
-      };
-      const content = response.choices[0]?.message.content?.trim() ?? '';
-      if (content === '') {
-        lastError = new LlmError('INVALID_OUTPUT', '模型返回空正文');
-        metaLog.record({ ...baseMeta, ...tokens, ok: false, errorCode: 'INVALID_OUTPUT' });
-        continue;
-      }
-      metaLog.record({ ...baseMeta, ...tokens, ok: true });
-      return content;
-    } catch (error) {
-      const mapped = mapError(error);
-      lastError = mapped;
-      metaLog.record({
-        ...baseMeta,
-        latencyMs: Date.now() - startedAt,
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedTokens: 0,
-        ok: false,
-        errorCode: mapped.code,
-      });
-      if (!RETRYABLE.has(mapped.code) || deadlineAt - Date.now() <= 0) break;
-    }
-  }
-  throw lastError ?? new LlmError('UNKNOWN', '调用失败且没有错误信息');
+  const { value } = await runRequest({
+    config,
+    baseURL: DEEPSEEK_BASE_URL,
+    fetchImpl: context.fetchImpl,
+    metaLog: context.metaLog,
+    context: baseContext,
+    deadlineAt,
+    signal: context.signal,
+    messages,
+    maxTokens: () => config.maxOutputTokens,
+    parse: (content) => content.trim(),
+  });
+  return value;
 }

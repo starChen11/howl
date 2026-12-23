@@ -1,4 +1,6 @@
-import type { UsageTotals } from '../llm/usage';
+import type { UsageDetails, UsageTotals } from '../llm/usage';
+
+type BatchUsage = UsageTotals & Partial<Pick<UsageDetails, 'missing'>>;
 
 /**
  * 批量对局的汇总（RFC-015 §2.3 / AC-4）。
@@ -30,7 +32,7 @@ export interface SelfplaySummary {
   degradedCount: number;
   /** 胜率（仅成局的样本）。 */
   wolfWinRate: number;
-  usage: UsageTotals;
+  usage: BatchUsage;
 }
 
 export interface GameOutcome {
@@ -40,19 +42,27 @@ export interface GameOutcome {
   durationMs: number;
   result?: 'wolf' | 'good';
   degraded?: number;
-  usage?: UsageTotals;
+  usage?: BatchUsage;
   failure?: GameFailure;
 }
 
-const EMPTY_USAGE: UsageTotals = { calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+const EMPTY_USAGE: BatchUsage = { calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
 
-function addUsage(a: UsageTotals, b: UsageTotals): UsageTotals {
-  return {
+function addUsage(a: BatchUsage, b: BatchUsage): BatchUsage {
+  const sum: BatchUsage = {
     calls: a.calls + b.calls,
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
     cachedTokens: a.cachedTokens + b.cachedTokens,
   };
+  if (a.missing || b.missing) {
+    sum.missing = {
+      inputTokens: (a.missing?.inputTokens ?? 0) + (b.missing?.inputTokens ?? 0),
+      outputTokens: (a.missing?.outputTokens ?? 0) + (b.missing?.outputTokens ?? 0),
+      cachedTokens: (a.missing?.cachedTokens ?? 0) + (b.missing?.cachedTokens ?? 0),
+    };
+  }
+  return sum;
 }
 
 export function summarize(outcomes: readonly GameOutcome[]): SelfplaySummary {

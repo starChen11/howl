@@ -72,7 +72,6 @@ async function main(): Promise<void> {
       : ({ gameId }) =>
           createLlmAgent({
             gameId,
-            seq: () => 0,
             mode: 'slaughter-side',
           }),
     onGame: async (outcome, events) => {

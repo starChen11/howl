@@ -46,7 +46,6 @@ const loop = new GameLoop({
   makeDecider: (gameId, aiMode) =>
     agentFor(aiMode === 'model' ? 'llm' : 'scripted', {
       gameId,
-      seq: () => 0,
       mode: 'slaughter-side',
     }),
 });

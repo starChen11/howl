@@ -22,7 +22,23 @@ function keyOf(input: DecisionKey): string {
 export class DecisionLog {
   private readonly seen = new Set<string>();
 
-  /** 记录本轮已产出 action；重复返回 `false`（调用方据此丢弃第二个）。 */
+  /** 预占键直到真正发送。SDK 准备期间取消或到期，不占用后续合法调用的机会。 */
+  async run<T>(
+    input: DecisionKey,
+    invoke: (onSend: () => void) => Promise<T>,
+  ): Promise<T | { duplicate: true }> {
+    if (!this.claim(input)) return { duplicate: true };
+    let sent = false;
+    try {
+      return await invoke(() => {
+        sent = true;
+      });
+    } finally {
+      if (!sent) this.seen.delete(keyOf(input));
+    }
+  }
+
+  /** 首次调用在任何异步操作前同步占位，进行中和已完成的重复请求均返回 false。 */
   claim(input: DecisionKey): boolean {
     const key = keyOf(input);
     if (this.seen.has(key)) return false;

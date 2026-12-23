@@ -1,0 +1,86 @@
+import { loadPhaseTimers, timeoutForPhase, type PhaseTimers } from '../config/phase-timers';
+import { HARD_TIMEOUT_MS } from '../llm/degrade';
+import type { AgentDecision, OrchestratorDeps } from '../orchestrator';
+import { phaseTimer } from '../project/timer';
+import { SESSION_TTL_MS, type GameRecord } from '../store/game-registry';
+import type { DecisionWindow } from './decision-window';
+
+/** 和倒计时共用起点（包括每位发言人的过麦时刻），结算用毫秒，不取整到秒。 */
+export function phaseStartedAt(
+  record: GameRecord,
+  phase: string,
+  timers: PhaseTimers,
+  now: number,
+): number {
+  const startedAt = phaseTimer(record, phase, timers, now)?.startedAt;
+  // 旧导入记录及脚本可能使用相对时间（如 ts: 1），甚至早于建局整段会话寿命。
+  // 只有这种时钟不一致的记录或缺少起点时才回退。正常过期的阶段不会重开。
+  if (startedAt === undefined || startedAt < record.createdAt - SESSION_TTL_MS) return now;
+  return Math.min(startedAt, now);
+}
+
+export function phaseDeadlineAt(deps: OrchestratorDeps, record: GameRecord, phase: string): number {
+  const timers = deps.phaseTimers ?? loadPhaseTimers();
+  const duration =
+    phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF'
+      ? (deps.wolfVoteMs ?? timers.wolfVoteMs)
+      : timeoutForPhase(phase, timers);
+  if (duration === null) return Number.POSITIVE_INFINITY;
+  return phaseStartedAt(record, phase, timers, (deps.now ?? Date.now)()) + duration;
+}
+
+export function openDecisionWindow(
+  deps: OrchestratorDeps,
+  seq: number,
+  phaseEnd: number,
+): DecisionWindow {
+  const startedAt = (deps.now ?? Date.now)();
+  const hardLimit = Math.min(deps.hardTimeoutMs ?? HARD_TIMEOUT_MS, HARD_TIMEOUT_MS);
+  return { seq, startedAt, deadlineAt: Math.min(phaseEnd, startedAt + hardLimit) };
+}
+
+/** 到点既要让编排器能立即结算，也要通知还在执行的请求停止。 */
+export async function decideInWindow(
+  deps: OrchestratorDeps,
+  decisionWindow: DecisionWindow,
+  input: Parameters<OrchestratorDeps['decide']>[0],
+): Promise<AgentDecision> {
+  const now = deps.now ?? Date.now;
+  const remaining = decisionWindow.deadlineAt - now();
+  const timedOut = { action: undefined, timedOut: true };
+  if (remaining <= 0) return timedOut;
+
+  const controller = new AbortController();
+  const { signal } = controller;
+  const expire = () => {
+    controller.abort(new DOMException('决策已到截止时间', 'TimeoutError'));
+    return timedOut;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<AgentDecision>((resolve) => {
+    timer = setTimeout(() => resolve(expire()), remaining);
+  });
+  try {
+    const work = deps.decide({
+      ...input,
+      decisionWindow,
+      signal,
+      ...(input.onSpeechDelta === undefined
+        ? {}
+        : {
+            onSpeechDelta(text: string) {
+              if (!signal.aborted && now() < decisionWindow.deadlineAt) input.onSpeechDelta?.(text);
+            },
+          }),
+    });
+    const result = await Promise.race([work, timeout]);
+    // 同步解析等工作可能阻塞定时器。即使回包先跑到微任务队列，也按绝对截止点判定。
+    return now() >= decisionWindow.deadlineAt ? expire() : result;
+  } catch (error) {
+    if (signal.aborted || now() >= decisionWindow.deadlineAt) return expire();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}

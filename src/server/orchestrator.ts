@@ -6,13 +6,20 @@ import type { PendingDecision, ProjectedContext } from '@shared/project';
 
 import { sheriffOrderOptions } from '@engine/phases/sheriff';
 
+import type { DecisionWindow } from './ai/decision-window';
+import {
+  decideInWindow,
+  openDecisionWindow,
+  phaseDeadlineAt,
+  phaseStartedAt,
+} from './ai/orchestrator-deadline';
+
 import { loadPhaseTimers, timeoutForPhase, type PhaseTimers } from './config/phase-timers';
 import {
   degradeSentence,
   initialDegradation,
   recordDegradation,
   recordSuccess,
-  HARD_TIMEOUT_MS,
   type DegradationState,
 } from './llm/degrade';
 import { project } from './project';
@@ -58,6 +65,9 @@ export interface OrchestratorDeps {
     onSpeechDelta?: (text: string) => void;
     /** 本轮决策的取消信号：deadline 到点或本轮已结算后必须 abort。 */
     signal?: AbortSignal;
+    /** 决策前的版本与绝对时限。引擎拒绝后换动作也沿用第一次的值。 */
+    decisionWindow?: DecisionWindow;
+    engineRetry?: boolean;
   }) => Promise<AgentDecision>;
   /** 提前结束（测试用）。 */
   maxSteps?: number;
@@ -538,139 +548,108 @@ function batchVotersOf(state: GameState, playerSeat: number): number[] {
     .map((seat) => seat.seat);
 }
 
+/** 恢复或并发提交后，同一席位已经锁定的表态不应再请求、也不能再次提交。 */
+function submittedInBatch(state: GameState, seat: number): boolean {
+  switch (state.phase) {
+    case 'DAY_SHERIFF_SIGNUP':
+      return (state.sheriffSignups ?? []).some((entry) => entry.seat === seat);
+    case 'DAY_SHERIFF_WITHDRAW':
+      return (state.sheriffWithdrawals ?? []).some((entry) => entry.seat === seat);
+    case 'DAY_SHERIFF_VOTE':
+    case 'DAY_SHERIFF_RUNOFF':
+      return (state.sheriffVotes ?? []).some((vote) => vote.seat === seat);
+    case 'DAY_VOTE':
+    case 'DAY_VOTE_RUNOFF':
+      return (state.votes ?? []).some((vote) => vote.seat === seat);
+    case 'NIGHT_WOLVES':
+    case 'NIGHT_WOLF_RUNOFF':
+      return (state.wolfVotes ?? []).some((vote) => vote.seat === seat && vote.confirmed !== false);
+    default:
+      return false;
+  }
+}
+
+interface PrefetchedDecision {
+  decision: AgentDecision;
+  window: DecisionWindow;
+}
+
 async function prefetchVotes(
   deps: OrchestratorDeps,
   record: GameRecord,
   state: GameState,
-): Promise<Record<number, AgentDecision>> {
-  const seats = batchVotersOf(state, record.playerSeat);
-  const timeoutMs = decisionBudgetMs(state.phase, deps);
+): Promise<Record<number, PrefetchedDecision>> {
+  const phaseEnd = phaseDeadlineAt(deps, record, state.phase);
+  const seats = batchVotersOf(state, record.playerSeat).filter(
+    (seat) => !submittedInBatch(state, seat),
+  );
   const pairs = await Promise.all(
     seats.map(async (seat) => {
+      const window = openDecisionWindow(deps, state.seq, phaseEnd);
+      let decision: AgentDecision;
       try {
-        const outcome = await withDecisionDeadline(
-          (signal) =>
-            deps.decide({
-              seat,
-              ctx: project({
-                state,
-                events: record.events,
-                observer: seat as never,
-                pending: pendingForPhase(state.phase),
-              }),
-              phase: state.phase,
-              signal,
-            }),
-          timeoutMs,
-        );
-        return [
+        decision = await decideInWindow(deps, window, {
           seat,
-          outcome.timedOut ? { action: undefined, timedOut: true } : outcome.value,
-        ] as const;
+          ctx: project({
+            state,
+            events: record.events,
+            observer: seat as never,
+            pending: pendingForPhase(state.phase),
+          }),
+          phase: state.phase,
+        });
       } catch {
-        return [seat, { action: undefined }] as const;
+        decision = { action: undefined };
       }
+      return [seat, { decision, window }] as const;
     }),
   );
-  const batch: Record<number, AgentDecision> = {};
-  for (const [seat, decision] of pairs) batch[seat] = decision;
-  return batch;
+  return Object.fromEntries(pairs);
 }
 
-/**
- * 一轮决策最多能等多久。零时长（自动阶段）返回 Infinity。
- *
- * 不用事件时间戳反推：测试和导入的旧事件可能用合成时间戳（`ts: 1`），那时
- * `phaseTimer` 会看起来早已归零。决策预算从真正开始等待的这一刻起算，阶段进入与
- * 开始决策在编排循环里是同一拍；玩家的输入超时仍沿用 `phaseTimer` 的权威余量。
- */
-function phaseBudgetMs(phase: string, deps: OrchestratorDeps): number {
-  return timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? Number.POSITIVE_INFINITY;
-}
-
-/**
- * 一轮 AI 决策的总预算：阶段计时与 NFR-1 的 30 秒硬超时取较小者。
- *
- * RUL-17 的 120 秒是「阶段到点结算」的兜底；NFR-1 要求单轮 30 秒就必须降级。
- * 两者不是二选一：先到哪个都算截止点。
- */
-function decisionBudgetMs(phase: string, deps: OrchestratorDeps): number {
-  return Math.min(phaseBudgetMs(phase, deps), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS);
-}
-
-type DeadlineResult<T> = { timedOut: true } | { timedOut: false; value: T };
-
-/**
- * 等一个决策，但绝不越过本阶段的剩余时间；超时返回 timedOut（迟到结果被忽略）。
- *
- * `abort` 与 deadline 同步结算：到点或 work 已有结果时都会 abort，调用方据此让
- * 本轮已经失效的 `onSpeechDelta` 立即 no-op（C-273）。
- */
-async function withDeadline<T>(
-  work: Promise<T>,
-  ms: number,
-  abort?: AbortController,
-): Promise<DeadlineResult<T>> {
-  if (!Number.isFinite(ms)) {
-    try {
-      return { timedOut: false, value: await work };
-    } finally {
-      abort?.abort();
-    }
-  }
-  if (ms <= 0) {
-    abort?.abort();
-    void work.catch(() => undefined);
-    return { timedOut: true };
-  }
-  return new Promise<DeadlineResult<T>>((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      abort?.abort();
-      resolve({ timedOut: true });
-    }, ms);
-    work.then(
-      (value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        abort?.abort();
-        resolve({ timedOut: false, value });
-      },
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        abort?.abort();
-        reject(error);
-      },
-    );
+/** 用包含拒绝原因的新投影征询一次。仍是第一次决策，不能用 REJECTED 的序号重新计时。 */
+async function retryRejectedDecision(
+  deps: OrchestratorDeps,
+  record: GameRecord,
+  seat: number,
+  window: DecisionWindow,
+  feedback: string,
+  speechFallback?: () => Action,
+) {
+  const state = deps.registry.stateOf(record);
+  const retry = await decideInWindow(deps, window, {
+    seat,
+    ctx: project({
+      state,
+      events: record.events,
+      observer: seat as never,
+      pending: pendingForPhase(state.phase),
+    }),
+    phase: state.phase,
+    engineRetry: true,
+    feedback,
   });
-}
+  // 换动作期间，玩家可能已经投票或自曝，不能用 REJECTED 时的快照覆盖。
+  const current = (await deps.registry.getGame(record.gameId)) ?? record;
+  const latest = deps.registry.stateOf(current);
+  const simultaneous =
+    state.phase === 'DAY_SHERIFF_SIGNUP' || state.phase === 'DAY_SHERIFF_WITHDRAW';
+  if (
+    latest.phase !== state.phase ||
+    latest.day !== state.day ||
+    submittedInBatch(latest, seat) ||
+    (!simultaneous && !isStillTheirTurn(state.phase, latest, seat))
+  )
+    return undefined;
 
-/**
- * 把一次决策的承诺和中止信号绑在同一个 deadline 上。
- *
- * 只用 `withDeadline` 让步调用方提前返回是不够的：decider 还在后台跑，迟到 token
- * 会继续进总线（C-273）。这里同时把 `AbortSignal` 交给 decider，并在到点 / 结算
- * 时 abort，让低层请求和流式回调一起失效。
- */
-async function withDecisionDeadline<T>(
-  run: (signal: AbortSignal) => Promise<T>,
-  ms: number,
-): Promise<DeadlineResult<T>> {
-  const controller = new AbortController();
-  if (ms <= 0) {
-    controller.abort();
-    return { timedOut: true };
+  const fallback = retry.timedOut || (retry.action === undefined && retry.degraded);
+  const action = fallback ? (speechFallback?.() ?? timeoutActionFor(latest, seat)) : retry.action;
+  if (action === undefined) throw new Error(`动作被拒绝：${feedback}`);
+  const result = await deps.registry.submit(deps.session, current, action, latest.seq);
+  if (!result.ok || result.events.some((event) => event.type === 'REJECTED')) {
+    throw new Error(`动作被拒绝：${feedback}`);
   }
-  try {
-    return await withDeadline(run(controller.signal), ms, controller);
-  } finally {
-    controller.abort();
-  }
+  return { result, decision: { ...retry, action, degraded: fallback || retry.degraded === true } };
 }
 
 /**
@@ -766,7 +745,7 @@ async function appendDecisionAudit(
 }
 
 export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResult> {
-  const { registry, session, input, decide } = deps;
+  const { registry, session, input } = deps;
   const maxSteps = deps.maxSteps ?? 500;
   const targetId = deps.gameId ?? session.gameIds[session.gameIds.length - 1] ?? '';
   const initial = await registry.getGame(targetId);
@@ -775,7 +754,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
 
   let steps = 0;
   let skipped = 0;
-  let voteBatch: Record<number, AgentDecision> | null = null;
+  let voteBatch: Record<number, PrefetchedDecision> | null = null;
   let voteBatchKey = '';
   // 同一局连续降级计数（AC-12）：成功一次清零，第 3 次降级后随 `degraded` 消息
   // 带上 `consecutive`，前端据此置 `warned` 并显示「模型不稳定」。
@@ -804,47 +783,70 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
           for (const key of Object.keys(voteBatch)
             .map(Number)
             .sort((a, b) => a - b)) {
-            const cached = voteBatch[key];
-            if (cached?.action === undefined) continue;
+            const prefetched = voteBatch[key];
+            if (prefetched === undefined) continue;
             const latest = await registry.getGame(record.gameId);
             if (latest === undefined) break;
             const latestState = registry.stateOf(latest);
             if (latestState.phase !== state.phase) break;
-            const result = await registry.submit(session, latest, cached.action, latestState.seq);
-            if (result.ok) {
-              record = result.record;
-              const rejected = result.events.some((event) => event.type === 'REJECTED');
-              if (!rejected) {
-                const audit = await appendDecisionAudit(registry, record, {
-                  seat: key,
-                  phase: state.phase,
-                  decision: cached,
-                  decisionSeq: result.version,
-                  degraded: cached.degraded === true || cached.timedOut === true,
-                  timedOut: cached.timedOut === true,
-                });
-                record = audit.record;
-                if (audit.degradedSeq === undefined) {
-                  degradationState = recordSuccess(degradationState);
-                } else {
-                  degradationState = recordDegradation(degradationState);
-                  deps.output.degraded?.(key as never, audit.degradedSeq, {
-                    reason: cached.timedOut === true ? 'timeout' : 'model-error',
-                    phase: state.phase,
-                    consecutive: degradationState.consecutive,
-                  });
-                }
-              }
+            if (submittedInBatch(latestState, key)) {
               delete voteBatch[key];
+              continue;
             }
+            let cached = prefetched.decision;
+            // 同时表态也要在原截止点结算。若先等玩家再处理失败席位，就会丢掉预取的时限。
+            const action = cached.action ?? defaultActionFor(latestState, key);
+            if (action === undefined) continue;
+            let result = await registry.submit(session, latest, action, latestState.seq);
+            if (!result.ok) continue;
+            const refusal = result.events.find((event) => event.type === 'REJECTED');
+            if (refusal !== undefined) {
+              const { code, message } = refusal.payload as { code: string; message: string };
+              const retry = await retryRejectedDecision(
+                deps,
+                result.record,
+                key,
+                prefetched.window,
+                `${code}：${message}`,
+              );
+              if (!retry) {
+                delete voteBatch[key];
+                continue;
+              }
+              cached = retry.decision;
+              result = retry.result;
+            }
+            const audit = await appendDecisionAudit(registry, result.record, {
+              seat: key,
+              phase: state.phase,
+              decision: cached,
+              decisionSeq: result.version,
+              degraded: cached.degraded === true || cached.timedOut === true,
+              timedOut: cached.timedOut === true,
+            });
+            record = audit.record;
+            if (audit.degradedSeq === undefined) {
+              degradationState = recordSuccess(degradationState);
+            } else {
+              degradationState = recordDegradation(degradationState);
+              deps.output.degraded?.(key as never, audit.degradedSeq, {
+                reason: cached.timedOut === true ? 'timeout' : 'model-error',
+                phase: state.phase,
+                consecutive: degradationState.consecutive,
+              });
+            }
+            delete voteBatch[key];
           }
         }
         // 并发调用期间玩家可能已经投票并推进了相位；重读后再继续。
         const latest = await registry.getGame(record.gameId);
         if (latest !== undefined) record = latest;
         state = registry.stateOf(record);
-        if (state.phase === 'FINISHED' || !BATCH_VOTE_PHASES.has(state.phase)) continue;
+        if (`${state.phase}|${state.day}` !== key) continue;
       }
+    } else {
+      voteBatch = null;
+      voteBatchKey = '';
     }
 
     /**
@@ -925,7 +927,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     }
     let degraded = false;
     let timedOut = false;
-    let decisionDeadlineAt: number | null = null;
+    let decisionWindow: DecisionWindow | undefined;
     let action: AgentDecision;
     if (!isAi && playerPhase) {
       const playerResult = await playerAction(seat, state.phase, deps, ctxFor(seat), record.gameId);
@@ -940,38 +942,28 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       try {
         const cached = voteBatch?.[seat];
         if (cached !== undefined) delete voteBatch?.[seat];
-        if (cached !== undefined) {
-          action = cached;
-          timedOut = cached.timedOut === true;
-        } else {
-          decisionDeadlineAt = Date.now() + decisionBudgetMs(state.phase, deps);
-          const outcome = await withDecisionDeadline(
-            (signal) =>
-              decide({
-                seat,
-                ctx: ctxFor(seat),
-                phase: state.phase,
-                signal,
-                ...(speechPhase
-                  ? {
-                      onSpeechDelta: (text: string) => {
-                        // deadline 到点或本轮已结算后，任何仍在跑的 decider 都不能再写总线。
-                        if (signal.aborted) return;
-                        deps.output.emit({
-                          seat: seat as never,
-                          id: (record.events?.length ?? 0) + 1,
-                          text,
-                          final: false,
-                        });
-                      },
-                    }
-                  : {}),
-              }),
-            Math.max(0, decisionDeadlineAt - Date.now()),
-          );
-          timedOut = outcome.timedOut;
-          action = outcome.timedOut ? { action: undefined } : outcome.value;
-        }
+        decisionWindow =
+          cached?.window ??
+          openDecisionWindow(deps, state.seq, phaseDeadlineAt(deps, record, state.phase));
+        action =
+          cached?.decision ??
+          (await decideInWindow(deps, decisionWindow, {
+            seat,
+            ctx: ctxFor(seat),
+            phase: state.phase,
+            ...(speechPhase
+              ? {
+                  onSpeechDelta: (text: string) =>
+                    deps.output.emit({
+                      seat: seat as never,
+                      id: (record.events?.length ?? 0) + 1,
+                      text,
+                      final: false,
+                    }),
+                }
+              : {}),
+          }));
+        timedOut = action.timedOut === true;
       } catch {
         if (speechPhase) {
           degraded = true;
@@ -1019,8 +1011,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
     // 路由会先把玩家的票/发言写进事件流，再唤醒这里；只比 nextActor 在某些
     // 并发时序下仍可能拿到旧回合，导致重复提交一条 ALREADY_VOTED 把对局停住。
     const alreadyActed =
-      ((state.phase === 'DAY_VOTE' || state.phase === 'DAY_VOTE_RUNOFF') &&
-        (latestState.votes ?? []).some((vote) => vote.seat === seat)) ||
+      submittedInBatch(latestState, seat) ||
       ((state.phase === 'DAY_SPEECH' ||
         state.phase === 'DAY_PK_SPEECH' ||
         state.phase === 'DAY_SHERIFF_SPEECH' ||
@@ -1028,17 +1019,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
         (state.phase === 'DAY_SHERIFF_SPEECH' || state.phase === 'DAY_SHERIFF_PK'
           ? (latestState.sheriffSpeech?.spoken ?? []).includes(seat as never)
           : (latestState.speech?.spoken ?? []).includes(seat as never))) ||
-      (state.phase === 'DAY_SHERIFF_FINAL_SPEECH' && latestState.sheriffFinalSpeechDone === true) ||
-      (state.phase === 'DAY_SHERIFF_SIGNUP' &&
-        (latestState.sheriffSignups ?? []).some((entry) => entry.seat === seat)) ||
-      (state.phase === 'DAY_SHERIFF_WITHDRAW' &&
-        (latestState.sheriffWithdrawals ?? []).some((entry) => entry.seat === seat)) ||
-      ((state.phase === 'DAY_SHERIFF_VOTE' || state.phase === 'DAY_SHERIFF_RUNOFF') &&
-        (latestState.sheriffVotes ?? []).some((vote) => vote.seat === seat)) ||
-      (state.phase === 'NIGHT_WOLVES' &&
-        (latestState.wolfVotes ?? []).some(
-          (vote) => vote.seat === seat && vote.confirmed !== false,
-        ));
+      (state.phase === 'DAY_SHERIFF_FINAL_SPEECH' && latestState.sheriffFinalSpeechDone === true);
     if (!stillTheirTurn || alreadyActed) {
       steps += 1;
       continue;
@@ -1067,95 +1048,63 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       const payload = rejected.payload as { code?: string; message?: string };
       const detail = `${payload.code ?? 'REJECTED'}：${payload.message ?? ''}`;
       // AI 的动作被引擎拒绝：把原因回喂一次，让它换一个合法动作，而不是整局停住。
-      if (seat !== record.playerSeat) {
-        const retryState = registry.stateOf(result.record);
-        const retryCtx = project({
-          state: retryState,
-          events: result.record.events ?? [],
-          observer: seat as never,
-          pending: pendingForPhase(state.phase),
-        });
-        const retryOutcome = await withDecisionDeadline(
-          (signal) =>
-            decide({
-              seat,
-              ctx: retryCtx,
-              phase: state.phase,
-              feedback: detail,
-              signal,
-            }),
-          Math.max(
-            0,
-            (decisionDeadlineAt ?? Date.now() + decisionBudgetMs(state.phase, deps)) - Date.now(),
-          ),
+      if (seat !== record.playerSeat && decisionWindow !== undefined) {
+        const resubmitted = await retryRejectedDecision(
+          deps,
+          result.record,
+          seat,
+          decisionWindow,
+          detail,
+          speechPhase ? speechFallback : undefined,
         );
-        let retry = retryOutcome.timedOut
-          ? {
-              action: speechPhase ? speechFallback() : timeoutActionFor(retryState, seat),
-              degraded: true,
-            }
-          : retryOutcome.value;
-        if (retry.action === undefined && retry.degraded === true) {
-          retry = {
-            ...retry,
-            action: speechPhase ? speechFallback() : timeoutActionFor(retryState, seat),
-          };
+        if (resubmitted === undefined) {
+          steps += 1;
+          continue;
         }
-        const retryDegraded = retryOutcome.timedOut || retry.degraded === true;
-        if (retry.action !== undefined) {
-          const retryResult = await registry.submit(
-            session,
-            result.record,
-            retry.action,
-            retryState.seq,
-          );
-          const retryRejected =
-            retryResult.ok && retryResult.events.some((event) => event.type === 'REJECTED');
-          if (retryResult.ok && !retryRejected) {
-            if (retry.action.type === 'SPEECH') {
-              const retrySpeechEvent = retryResult.events.find((event) => isSpeechEvent(event));
-              if (retrySpeechEvent !== undefined) {
-                deps.output.emit({
-                  seat: seat as never,
-                  id: retrySpeechEvent.seq,
-                  text: retry.action.text,
-                  final: true,
-                });
-              }
-            }
-            if (retryDegraded) {
-              const degradedSeq = retryResult.record.events.length + 1;
-              const fallbackText = retry.action.type === 'SPEECH' ? retry.action.text : undefined;
-              record = await registry.appendEvents(retryResult.record, [
-                {
-                  gameId: retryResult.record.gameId,
-                  seq: degradedSeq,
-                  ts: Date.now(),
-                  type: 'DEGRADED',
-                  visibleTo: 'public',
-                  payload: {
-                    seat,
-                    reason: 'retry-fallback',
-                    phase: state.phase,
-                    ...(fallbackText === undefined ? {} : { fallbackText }),
-                  },
-                },
-              ]);
-              degradationState = recordDegradation(degradationState);
-              deps.output.degraded?.(seat as never, degradedSeq, {
+        const { result: retryResult, decision: retry } = resubmitted;
+        const retryDegraded = retry.degraded;
+        if (retry.action.type === 'SPEECH') {
+          const retrySpeechEvent = retryResult.events.find((event) => isSpeechEvent(event));
+          if (retrySpeechEvent !== undefined) {
+            deps.output.emit({
+              seat: seat as never,
+              id: retrySpeechEvent.seq,
+              text: retry.action.text,
+              final: true,
+            });
+          }
+        }
+        if (retryDegraded) {
+          const degradedSeq = retryResult.record.events.length + 1;
+          const fallbackText = retry.action.type === 'SPEECH' ? retry.action.text : undefined;
+          record = await registry.appendEvents(retryResult.record, [
+            {
+              gameId: retryResult.record.gameId,
+              seq: degradedSeq,
+              ts: Date.now(),
+              type: 'DEGRADED',
+              visibleTo: 'public',
+              payload: {
+                seat,
                 reason: 'retry-fallback',
                 phase: state.phase,
                 ...(fallbackText === undefined ? {} : { fallbackText }),
-                consecutive: degradationState.consecutive,
-              });
-            } else {
-              record = retryResult.record;
-              degradationState = recordSuccess(degradationState);
-            }
-            steps += 1;
-            continue;
-          }
+              },
+            },
+          ]);
+          degradationState = recordDegradation(degradationState);
+          deps.output.degraded?.(seat as never, degradedSeq, {
+            reason: 'retry-fallback',
+            phase: state.phase,
+            ...(fallbackText === undefined ? {} : { fallbackText }),
+            consecutive: degradationState.consecutive,
+          });
+        } else {
+          record = retryResult.record;
+          degradationState = recordSuccess(degradationState);
         }
+        steps += 1;
+        continue;
       }
       // 玩家重复投票/发言是并发时序的正常结果，不是致命错误；重读后继续，
       // 让其余 AI 把这一轮走完。
@@ -1594,11 +1543,12 @@ async function playerAction(
  */
 async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promise<GameRecord> {
   const { registry, session } = deps;
-  const chatMs = deps.wolfChatMs ?? 100_000;
+  const timers = deps.phaseTimers ?? loadPhaseTimers();
+  const chatMs = deps.wolfChatMs ?? timers.wolfChatMs;
   const readyMs = deps.wolfReadyMs ?? 0;
   const aiReady = deps.wolfAiReady ?? 'auto';
   let aiReadyUnlocked = false;
-  let startedAt = (deps.now ?? Date.now)();
+  let startedAt = phaseStartedAt(initial, 'NIGHT_WOLF_CHAT', timers, (deps.now ?? Date.now)());
   let record = initial;
 
   const playerSeat = registry.stateOf(record).seats.find((seat) => seat.isPlayer)?.seat;
@@ -1620,25 +1570,31 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     chatGateKey = turnKey('NIGHT_WOLF_CHAT', registry.stateOf(record).day, playerSeat);
     startedAt = await deps.turnGate.waitForReady(chatGateKey);
   }
-  const chatElapsed = (): number => {
-    const now = (deps.now ?? Date.now)();
-    const effectiveStart =
-      chatGateKey === null || deps.turnGate === undefined
-        ? startedAt
-        : (deps.turnGate.startedAtFor(chatGateKey, now) ?? startedAt);
-    return Math.max(0, now - effectiveStart);
-  };
+  const chatStart = (now: number) =>
+    chatGateKey === null || deps.turnGate === undefined
+      ? startedAt
+      : (deps.turnGate.startedAtFor(chatGateKey, now) ?? startedAt);
 
   const decideWithinChat = async (
-    input: Parameters<typeof deps.decide>[0],
+    seat: number,
+    instruction?: string,
   ): Promise<AgentDecision | undefined> => {
-    const elapsed = chatElapsed();
-    // NFR-1 的 30 秒硬超时同样约束单次狼聊模型调用：不能一轮把有限的讨论时间全吃掉。
-    const outcome = await withDecisionDeadline(
-      (signal) => deps.decide({ ...input, signal }),
-      Math.min(Math.max(0, chatMs - elapsed), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS),
-    );
-    return outcome.timedOut ? undefined : outcome.value;
+    // 开场、跟聊和最终意见都用本次投影的快照序号。真人门闸只影响阶段起点。
+    const current = registry.stateOf(record);
+    const end = chatStart((deps.now ?? Date.now)()) + chatMs;
+    const window = openDecisionWindow(deps, current.seq, end);
+    const decision = await decideInWindow(deps, window, {
+      seat,
+      ctx: project({
+        state: current,
+        events: record.events,
+        observer: seat as never,
+        pending: 'chat',
+      }),
+      phase: 'NIGHT_WOLF_CHAT',
+      ...(instruction === undefined ? {} : { instruction }),
+    });
+    return decision.timedOut ? undefined : decision;
   };
   const markDegraded = async (seat: number): Promise<void> => {
     // 等模型时玩家可能经路由写入 WOLF_CHAT；必须重读最新事件流再追加，
@@ -1666,18 +1622,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   };
 
   const chatFromAi = async (seat: number): Promise<void> => {
-    // 每次都用**最新**聊天室记录重新投影：否则模型看到的是讨论开始前的快照。
-    const current = registry.stateOf(record);
-    const decision = await decideWithinChat({
-      seat,
-      ctx: project({
-        state: current,
-        events: record.events ?? [],
-        observer: seat as never,
-        pending: 'chat',
-      }),
-      phase: 'NIGHT_WOLF_CHAT',
-    });
+    const decision = await decideWithinChat(seat);
     if (decision === undefined) {
       await markDegraded(seat);
       return;
@@ -1723,18 +1668,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       if (registry.stateOf(record).phase !== 'NIGHT_WOLF_CHAT') break;
       const current = registry.stateOf(record);
       if ((current.wolfReady ?? []).includes(seat as never)) continue;
-      const decision = await decideWithinChat({
+      const decision = await decideWithinChat(
         seat,
-        ctx: project({
-          state: current,
-          events: record.events ?? [],
-          observer: seat as never,
-          pending: 'chat',
-        }),
-        phase: 'NIGHT_WOLF_CHAT',
-        instruction:
-          '狼队讨论的发言机会有限。如果还有新的信息或刀口建议，输出 action=chat 并在 speech 里说明；如果没有补充，输出 action=ready。',
-      });
+        '狼队讨论的发言机会有限。如果还有新的信息或刀口建议，输出 action=chat 并在 speech 里说明；如果没有补充，输出 action=ready。',
+      );
       if (decision === undefined) {
         await markDegraded(seat);
         await markReady(seat);
@@ -1760,17 +1697,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (author === seat) return;
     // 玩家发言只负责触发重新思考，不能绕过每夜 3 条的上限。
     if ((aiMessages[seat] ?? 0) >= 3) return;
-    const current = registry.stateOf(record);
-    const decision = await decideWithinChat({
-      seat,
-      ctx: project({
-        state: current,
-        events: record.events ?? [],
-        observer: seat as never,
-        pending: 'chat',
-      }),
-      phase: 'NIGHT_WOLF_CHAT',
-    });
+    const decision = await decideWithinChat(seat);
     if (decision === undefined) {
       await markDegraded(seat);
       return;
@@ -1808,7 +1735,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         lastChatSeq = Math.max(0, ...(record.events ?? []).map((event) => event.seq));
       }
 
-      const elapsed = chatElapsed();
+      const now = (deps.now ?? Date.now)();
+      const elapsed = Math.max(0, now - chatStart(now));
       if (!playerIsWolf) {
         // 玩家不是狼：狼队讨论是 AI 之间的事，不让玩家干等；
         // AI 之间的互相回应由上面的 chat 扫描处理。
@@ -1844,18 +1772,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         for (const seat of aiWolves()) {
           const current = registry.stateOf(record);
           if ((current.wolfReady ?? []).includes(seat as never)) continue;
-          const decision = await decideWithinChat({
+          const decision = await decideWithinChat(
             seat,
-            ctx: project({
-              state: current,
-              events: record.events ?? [],
-              observer: seat as never,
-              pending: 'chat',
-            }),
-            phase: 'NIGHT_WOLF_CHAT',
-            instruction:
-              '玩家已经有足够时间讨论/或已经准备。现在给最终意见：如果还有新的意见，输出 action=chat 并在 speech 里说明；否则输出 action=ready 表示准备完成。',
-          });
+            '玩家已经有足够时间讨论/或已经准备。现在给最终意见：如果还有新的意见，输出 action=chat 并在 speech 里说明；否则输出 action=ready 表示准备完成。',
+          );
           if (decision === undefined) {
             await markDegraded(seat);
             await markReady(seat);

@@ -145,12 +145,14 @@ interface CallMeta {
   model: string;
   thinking: boolean;
   latencyMs: number;
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedTokens: number | null;
+  selection?: number; // 同一决策第几次选动作，旧数据与赛后纯文本可缺省
   attempt: number;    // 第几次 HTTP 尝试，从 1 开始
   ok: boolean;
   errorCode?: string;
+  failure?: CallFailure; // 服务端细分原因，见 src/server/llm/meta.ts
 }
 ```
 
@@ -227,7 +229,7 @@ interface CallMeta {
 
 ## 8. Implementation Notes
 
-> [CR-032 C2](../changes/CHANGE-REQUEST-032.md)（D69）后为 **Spec changed**。本轮只更新规格。§8.1 至 §8.11 是原版记录，旧超时重试与字段计数不作为本轮证据。
+> [CR-032 C2](../changes/CHANGE-REQUEST-032.md)（D69）的实现与验证见 §8.13。§8.1 至 §8.12 是历史记录，旧超时重试与字段计数不作为本轮证据。
 
 ### 8.1 批准记录
 
@@ -403,3 +405,36 @@ CHANGE-REQUEST-016 / RFC-022：新增上警/退水/警下投票/发言顺序/警
 ### 8.12 CR-032 C2 · 调用失败与用量（Spec changed）
 
 原评审第 6 轮覆盖旧版。AC-3、5、6、8、12 和新增 AC-23 统一超时不重试、截止取早、真实尝试计数、脱敏分类及缺失用量口径。保留既有预算、思考模式与重选规则。返工须先核实 RFC-004、RFC-007，另交实现计划。生产编排与最终动作的关联在 RFC-010 验收。
+
+### 8.13 CR-032 C2 实现记录（2026-12-23）
+
+用户已批准本计划，分支 `codex/five-role-playtest-plan`，基线 `4faeb53`。按索引 §3 核对 004 和前向投影契约 007 均已评审，007 第八轮确认原有权限问题已关闭。013 的 C-446、C-447 另等计划批准，未改公开面板和真相内容。依 D69 与索引 §8.201 C-436 处理重试、改选与时限，沿用 §7 的思考模式、模型和判断可见范围。
+
+#### 调用与统计
+
+- `src/server/llm/client.ts`、`complete-text.ts`、`decision-log.ts` 和新增 `request.ts`、`request-error.ts`、`request-response.ts`。走 SDK 的同一次请求，关闭 SDK 重试，在实际发送入口开始计次。调用前占用本轮，未发出则释放。普通、流式和赛后文本共用错误、取消、用量与预算处理。流式路径复用当前 SDK 的 `_iterSSEMessages` 检查完成标记，防止响应体可解析却提前断流。这个导出需在 SDK 升级时复验。赛后文本按自身配置限时，不参加对局结算。
+- `src/server/llm/meta.ts`、`usage.ts` 和 `src/server/store/game-registry.ts`。单次记录保留原有模型、思考、席位、版本和耗时，新增 `selection` 标记同次决定的第几次选择，`attempt` 从每次选择的第一个请求重新算起。用量各项 `number | null`，缺失记 `null`。失败细分 `failure`，保留旧 `errorCode`。服务端 `callsOf` 返回副本，`usageDetailsOf` 给出已知总数与逐项缺失次数，`usageOf` 保持终局快照四项兼容。释放游戏时清理该局明细，不影响其他局和已有快照。内存明细重启后消失，释放后再调用赛后文本会产生新的记录。
+- `src/server/ai/agent.ts`、新增 `decision-window.ts`、`orchestrator-deadline.ts`、`src/server/orchestrator.ts`、`src/server/index.ts`。每局按席保留最近一次决策。编排传入真实决策前序号、起点和阶段截止时间。配置总预算、阶段余量和 30 秒硬上限取最早，预取结果与引擎拒绝改选沿用同一次。正常重选仍限一次，连续两次引擎拒绝沿用既有失败处理。已表态的席位恢复时跳过，不重复发送。起点缺失或比建局早逾整个会话寿命时兼容旧合成时钟，实际跨日恢复不重开时限。原编排文件已超 STYLE-6，时限逻辑单独提取，主文件净减少 80 行，仍超限。
+- `scripts/selfplay.ts`、`src/server/selfplay/runner.ts`、`report.ts`。每局创建一个决策器，传递完整输入。成局和失败局都计入用量，写完回调后清理逐次数据。新增诊断不含台词、提示、密钥、原始响应或隐藏推理，不写进事件、投影或复盘。README 记录的本地开发日志仍按原开关处理，其中既有提示和对局事件可能含原文。此次验证关闭该日志，未读取真实凭据。最终补位和玩家提醒归 010，复盘展示归 014。
+
+#### 测试文件与验收
+
+`tests/server/llm/` 中变更 `client.test.ts`、`complete-text.test.ts`，新增 `client-fixture.ts`、`client-output.test.ts`、`request.test.ts`、`agent-decision.test.ts`、`usage.test.ts`、`usage-lifecycle.test.ts`。另有 `tests/server/orchestrator-decision-window.test.ts`。长发言、增量、容错及无效声明的旧断言移至独立文件。原有模型隔离、结构化输出、动作、提示词、复盘等验证保留。
+
+| 验收 | 实跑证据 |
+|---|---|
+| 1、2、3 | `llm-isolation` 扫描端点、密钥与客户端。带识别串的普通、流式及赛后失败，核对错误对象、记录副本及汇总均无敏感原文 |
+| 4、5 | `client` 默认与覆盖配置，`request` 检查可重试与不可重试的实际次数、关重试、超时与取消首因。编排检查剩余 137 毫秒、刚到期及恢复。配置 500 毫秒、阶段 1 秒、30 秒硬上限分别最先到期。赛后 35 秒可成功 |
+| 6 | `agent-decision`、`request` 核对并发、完成后重复、下一轮取消、发前取消、发后和迟到。并发预取、常规和狼聊携带原序号，重选仍用原截止 |
+| 7、8 | `schema`、`client`、`request` 检查缺少判断、合法响应、错误反馈、无剩余时间不发 |
+| 9、10、11 | `to-action` 投票、弃权、非法目标、发言与开枪。`prompts` 检查五组禁词 |
+| 12、13、14 | `agent-decision` 用本地响应对照实际三次发送，同轮 91 的选择与尝试依次为 (1,1)、(1,2)、(2,1)。一次限流、一次响应合规但目标不可用、最后改选成功。核对各项缺失数 1、2、3。配置、SDK 解析与逐字段记录另由 `client`、`usage` 和隔离测试核对 |
+| 15 至 20 | `schema` 的 19 种动作、方向与字段约束。`to-action` 的狼票、准备、警长、重投、移徽、六个发言阶段、开枪与自曝。`client-output` 检查长句和可选字段 |
+| 21、22 | `prompts` 核实人格与模式、警长和遗言信息、动作全集和各待决提示 |
+| 23 | `request`、`complete-text`、`usage`、`usage-lifecycle` 注入响应头后中断、空内容、无结束标记、仅用量、解析与结构错误，核实实测零、部分缺失、流式分包、失败后留存、释放和导出 |
+
+初跑请求组 57 败 32 过，追加首因和预占验证后再有 3 败，最终 93 项通过。旧调用器 8 项中 7 败，两局重建 175 次。存储旧实现首次 5 败。编排首批 10 败，补查双拒及恢复时 14 项中 3 败，最终 14 项通过。原存储扫描还检出了每局新建的 Map，已按 9 席使用局部席位记录，不放宽扫描。最终定向 24 文件 314 项通过。
+
+`pnpm test` 退出 0，客户端 629、单元 1,439、工程 90，共 2,158 项。类型、静态、格式、覆盖率、构建、扫描及健康检查通过。覆盖率语句 96.07%、分支 89.95%、函数 98.63%、行 97.08%。产物摘要 `cf9428678648efc1c033cef0a637f7c95f2ae34175fbcabe57add2f3193acafb`。
+
+`dist/server/index.js` 使用独立进程内的假 fetch，选模型模式，种子 20261117，4 号玩家。首次返回 429，之后狼聊 6 次、狼票 3 次、查验 1 次，版本 23 正确交给 4 号用药，刀口 9 号，响应无私聊、理由、错误原文或逐次计费信息。`HOWL_FAKE_AI=1` 下执行 `pnpm selfplay --games=10 --seed=42 --out=<本轮独占目录>`，10 局各有一个终局，0 失败，0 模型请求，共 1,625 条事件。汇总文件 SHA-256 `81608fe80b887428d147ea12a71869d0908f5d8988c8039f861871b0d431695c`，11 份输出均已核验并收回。`pnpm test:e2e` 退出 0，Chrome 145 项通过（2.4 分钟），含 360、1366 整局、语音交接、狼队到期与赛后文本。依 CR-031 未实测其他浏览器。全部使用本地替身，未调用收费服务。取消后已验证调用方及时返回及流读取器释放，未实测完全忽略取消的非流式假传输能否释放底层读取器。

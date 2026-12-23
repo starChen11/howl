@@ -11,6 +11,7 @@ import { replay } from '@engine/replay';
 import { createEngine } from '@engine/step';
 import { visibleHistory } from '../project';
 import { logGame } from '../diagnostics';
+import { resetUsage } from '../llm/usage';
 import { aiModesResponse } from '../ai-mode';
 import { buildReplaySnapshot } from '../replay/snapshot';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
@@ -280,6 +281,7 @@ export class GameRegistry {
     const record = await this.store.get<GameRecord>(gameKey(gameId));
     if (record === undefined) return;
     await this.store.set(gameKey(gameId), { ...record, events: [] });
+    resetUsage(gameId);
   }
 
   /** 只在本**会话**范围内保留最近几局的完整事件流：别的会话的局不能被波及。 */
