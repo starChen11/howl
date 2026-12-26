@@ -171,7 +171,9 @@ function checkTitle(rows, id, kind) {
   // Parentheses can point to another milestone (RFC-029 cites RFC-027).
   const isReview = /(?:\bREVIEW\b|评审|审查)/i.test(title.text);
   assert(
-    kind === '评审' ? isReview && !rows.some((r) => /^\*\*Depends on\*\*/.test(r.text)) : !isReview,
+    kind === '评审'
+      ? isReview && !rows.some((r) => /^\s*\*\*Depends on\*\*/i.test(r.text))
+      : !isReview,
     kind + '标题与材料类型不符',
   );
   const primary = title.text.split(/[（(]/, 1)[0];
@@ -187,7 +189,9 @@ function checkTitle(rows, id, kind) {
 
 // One recorded exception. If its text or schema changes, require a human check.
 function recordedOrder(index) {
-  const rows = index.filter((r) => /^\|\s*(?:\*\*)?C-40(?:\*\*)?\s*\|/.test(r.text.trim()));
+  // Also count possible duplicates in Markdown tables without a leading pipe or with
+  // annotated IDs. Only the canonical row below can actually establish the exception.
+  const rows = index.filter((r) => /^\|?\s*(?:\*\*)?C-40\b.*\|/i.test(r.text.trim()));
   if (rows.length !== 1) return false;
   const row = rows[0];
   const fields = row.text
