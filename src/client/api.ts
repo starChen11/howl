@@ -352,19 +352,25 @@ export class ApiClient {
     options?: OpenStreamOptions,
   ): () => void {
     const source = new EventSource(streamUrl(this.baseUrl, gameId, options));
+    let closed = false;
 
     source.onopen = () => {
+      if (closed) return;
       options?.onOpen?.();
     };
     source.onmessage = (event: MessageEvent<string>) => {
+      if (closed) return;
       const message = parseSseData(event.data);
       if (message !== undefined) onMessage(message);
     };
     source.onerror = () => {
+      if (closed) return;
       options?.onError?.();
     };
 
     return () => {
+      if (closed) return;
+      closed = true;
       source.onopen = null;
       source.onmessage = null;
       source.onerror = null;

@@ -3,6 +3,7 @@ import type { StreamMessage } from '@shared/stream';
 import { isVisibleTo } from '@shared/visibility';
 
 import { degradationConsecutiveBySeq } from '../ai/decision-outcome';
+import { visibleDegradation } from '../project/degradation';
 import { resolveSpeechSources } from '../project/speech-source';
 import type { GameRecord, GameRegistry } from '../store/game-registry';
 
@@ -66,11 +67,7 @@ export function committedMessages(
     const payload = event.payload as {
       seat?: number;
       text?: string;
-      reason?: string;
-      phase?: string;
-      fallbackText?: string;
       speechSource?: 'speaker' | 'system' | 'uncertain';
-      speechSeq?: number;
     };
     const seat = (payload.seat ?? record.playerSeat) as never;
 
@@ -84,20 +81,12 @@ export function committedMessages(
       });
     } else if (event.type === 'DEGRADED') {
       const consecutive = consecutiveByDegraded[event.seq];
-      const speechSeq =
-        typeof payload.speechSeq === 'number' &&
-        Number.isInteger(payload.speechSeq) &&
-        payload.speechSeq > 0
-          ? payload.speechSeq
-          : undefined;
+      const fault = visibleDegradation(event);
       messages.push({
         type: 'degraded',
         id: event.seq,
+        ...fault,
         seat,
-        ...(payload.reason === undefined ? {} : { reason: payload.reason }),
-        ...(payload.phase === undefined ? {} : { phase: payload.phase }),
-        ...(payload.fallbackText === undefined ? {} : { fallbackText: payload.fallbackText }),
-        ...(speechSeq === undefined ? {} : { speechSeq }),
         ...(consecutive === undefined ? {} : { consecutive }),
       });
     }

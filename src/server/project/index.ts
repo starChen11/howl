@@ -15,6 +15,7 @@ import { seatAt } from '@engine/queries';
 import { speechOrder } from '@engine/phases/day';
 import { knowledgeOf } from './knowledge';
 import { legalTargetsOf } from './targets';
+import { visibleDegradation } from './degradation';
 import { resolveSpeechSources } from './speech-source';
 import { annotateSpeechThoughts } from './speech-thought';
 
@@ -112,6 +113,10 @@ export function visibleHistory(
     if (!isVisibleTo(event, observer, cursor)) continue;
 
     const visibleTo = effectiveVisibility(event, cursor);
+    if (event.type === 'DEGRADED') {
+      visible.push({ ...event, visibleTo, payload: visibleDegradation(event) });
+      continue;
+    }
     if (event.type === 'REJECTED' && projectedPhaseOf(cursor.phase) === 'NIGHT') {
       // C-444：只隐藏消息仍可逐个试交动作，用「不是你的回合」与「阶段不符」探出谁在行动。
       // 按拒绝发生时的阶段统一对外反馈。原始审计和本人可见的用药等具体错误保持原样。

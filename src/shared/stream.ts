@@ -13,7 +13,12 @@ import { seatIdSchema } from './schemas';
 export const SNAPSHOT_REQUIRED = 'SNAPSHOT_REQUIRED';
 
 export const StreamMessageSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('thinking'), id: z.number().int(), seat: seatIdSchema }),
+  z.object({
+    type: z.literal('thinking'),
+    id: z.number().int(),
+    seat: seatIdSchema,
+    cancelled: z.literal(true).optional(),
+  }),
   z.object({
     type: z.literal('delta'),
     id: z.number().int(),

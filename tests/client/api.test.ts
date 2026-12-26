@@ -344,10 +344,25 @@ describe('ApiClient.openStream · 续传参数、事件回调与关闭清理', (
     expect(errored).toBe(1);
     expect(seen).toEqual([{ type: 'delta', id: 251, seat: 3, text: '你好' }]);
 
+    const capturedOpen = created[1]?.onopen;
+    const capturedMessage = created[1]?.onmessage;
+    const capturedError = created[1]?.onerror;
+
+    closeRecovered();
     closeRecovered();
     expect(created[1]?.closed).toBe(true);
     expect(created[1]?.onopen).toBeNull();
     expect(created[1]?.onmessage).toBeNull();
     expect(created[1]?.onerror).toBeNull();
+
+    // 迟到旧连接回调不得在关闭后再触发副作用。
+    capturedOpen?.();
+    capturedMessage?.({
+      data: JSON.stringify({ type: 'degraded', id: 252, seat: 3, consecutive: 3 }),
+    } as MessageEvent<string>);
+    capturedError?.();
+    expect(opened).toBe(1);
+    expect(errored).toBe(1);
+    expect(seen).toEqual([{ type: 'delta', id: 251, seat: 3, text: '你好' }]);
   });
 });

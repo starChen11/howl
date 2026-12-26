@@ -143,4 +143,34 @@ describe('RFC-033 AC-11 · 观战真相浮层抽屉', () => {
     expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();
     expect(screen.getByRole('button', { name: '打开真相视图' })).toBe(document.activeElement);
   });
+
+  it('C-478 · 抽屉按原动作日次展示 9 号跨夜系统弃权与同席跨日补位', async () => {
+    const user = userEvent.setup();
+    const client = {
+      game: async () => ({ version: 8, seed: 13, view: deadSpectatorView() }),
+      openStream: () => () => undefined,
+      truth: async () => ({
+        ...fullTruth(),
+        degraded: [
+          { seat: 9, day: 1 },
+          { seat: 9, day: 2 },
+        ],
+      }),
+    } as unknown as ApiClient;
+
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    const dismiss = screen.queryByRole('button', { name: '知道了' });
+    if (dismiss !== null) await user.click(dismiss);
+
+    await user.click(await screen.findByRole('button', { name: '打开真相视图' }));
+    const dialog = await screen.findByRole('dialog', { name: '真相视图' });
+    expect(within(dialog).getByRole('heading', { name: '系统补位' })).toBeTruthy();
+    expect(
+      within(dialog).getByText('9 号（第 1 天）：本轮模型未给出可用结果，已用系统默认动作补齐'),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText('9 号（第 2 天）：本轮模型未给出可用结果，已用系统默认动作补齐'),
+    ).toBeTruthy();
+  });
 });

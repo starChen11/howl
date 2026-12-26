@@ -98,6 +98,17 @@ export async function decideInWindow(
               return delivery;
             },
           }),
+      ...(input.onSpeechRetry === undefined
+        ? {}
+        : {
+            onSpeechRetry() {
+              if (
+                !signal.aborted &&
+                now() < Math.min(decisionWindow.deadlineAt, delivery?.deadlineAt() ?? Infinity)
+              )
+                input.onSpeechRetry?.();
+            },
+          }),
       ...(input.onSpeechDelta === undefined
         ? {}
         : {

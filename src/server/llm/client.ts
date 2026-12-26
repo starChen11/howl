@@ -49,6 +49,7 @@ export interface DecideInput {
   signal?: AbortSignal;
   /** 白天发言：每收到一段 speech 文本就回调一次（token 级流式）。 */
   onDelta?: (text: string) => void;
+  onRetry?: () => void;
 }
 
 export interface WolfChatContext {
@@ -146,6 +147,7 @@ async function decideOnce(
       onSend?.();
     },
     onDelta: input.onDelta,
+    onRetry: input.onRetry,
     maxTokens: (attempt) => maxTokensFor(config, input.personaId ?? null) * (attempt === 1 ? 1 : 2),
     parse(content) {
       const raw = safeJson(content);

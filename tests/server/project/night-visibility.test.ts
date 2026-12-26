@@ -274,7 +274,7 @@ describe('AC-26 · 夜间降级只在原行动的权限内可见', () => {
         expect(view.publicEvents).toEqual(before.publicEvents);
         expect(view.privateEvents).toEqual([
           ...before.privateEvents,
-          { ...fault, visibleTo: scope },
+          { ...fault, visibleTo: scope, payload: { ...fault.payload, reason: 'unknown' } },
         ]);
       } else {
         // 比较整个视图，同时拦截从隐藏事件派生的合法目标、阶段、身份提示等旁路。
@@ -285,6 +285,7 @@ describe('AC-26 · 夜间降级只在原行动的权限内可见', () => {
       );
     }
     expect(fault.visibleTo).toBe('public');
+    expect(fault.payload.reason).toBe('private-fault');
     expect(replay(legacy)).toEqual(after);
   });
 
@@ -330,8 +331,11 @@ describe('AC-26 · 夜间降级只在原行动的权限内可见', () => {
       expect(view.self.alive).toBe(end < death.seq);
       expect(view.publicEvents.some((event) => event.type === 'DEGRADED')).toBe(false);
       expect(view.privateEvents.filter((event) => event.type === 'DEGRADED')).toEqual(
-        end < fault.seq ? [] : [{ ...fault, visibleTo: role }],
+        end < fault.seq
+          ? []
+          : [{ ...fault, visibleTo: role, payload: { ...fault.payload, reason: 'unknown' } }],
       );
     }
+    expect(fault.payload.reason).toBe('before-death');
   });
 });

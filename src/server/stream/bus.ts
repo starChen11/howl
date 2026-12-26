@@ -25,7 +25,9 @@ interface GameChannel {
   evictedMaxId: number;
 }
 
-function isDraftMessage(message: StreamMessage): boolean {
+function isDraftMessage(
+  message: StreamMessage,
+): message is Extract<StreamMessage, { type: 'thinking' | 'delta' }> {
   return message.type === 'thinking' || message.type === 'delta';
 }
 
@@ -53,6 +55,12 @@ export class StreamBus {
     const channel = this.channelOf(gameId);
     if (channel.ended) return;
 
+    if (message.type === 'thinking') {
+      // 新尝试和撤销都是草稿边界，重连时不应再送出同席同序号的旧增量。
+      channel.history = channel.history.filter(
+        (prev) => prev.id !== message.id || !isDraftMessage(prev) || prev.seat !== message.seat,
+      );
+    }
     channel.history.push(message);
     if (channel.history.length > BUS_HISTORY) {
       const dropped = channel.history.shift();

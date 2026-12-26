@@ -51,7 +51,8 @@ export interface DegradedDetail {
 
 export interface OutputChannel {
   /** 开始思考（模型调用还没返回）。 */
-  thinking?(seat: SeatId, id: number): void;
+  /** 同序号重选重新开始。取消时仅撤掉临时文本，不生成一条假终稿。 */
+  thinking?(seat: SeatId, id: number, options?: { cancelled: true }): void;
   /** 以增量方式输出一段 AI 发言。 */
   emit(chunk: SpeechChunk): void;
   /** 这一轮被降级：`id` 必须是 `DEGRADED` 事件的 `seq`。 */

@@ -529,3 +529,332 @@ describe('App / useGameSession 集成 · 过麦清稿、超窗恢复、过期轮
     expect(g2Conn?.closed).toBe(true);
   });
 });
+
+describe('C-475 · 快照恢复期间的连续三次告警（四时点、重复连接、成功重计、迟到旧连接与换局）', () => {
+  const warningText = '模型不稳定，系统已按规则补位';
+
+  it('第三次告警发生在要求快照前：首次仅提示一次，恢复与重复连接不重播旧话', async () => {
+    const harness = makeHarness({ version: 45, view: baseView('g-before-req') });
+    render(<App gameId="g-before-req" client={harness.client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+
+    act(() => {
+      harness.connections[0]?.push({
+        type: 'error',
+        id: 1,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 250,
+        warned: true,
+      });
+    });
+
+    await waitFor(() => expect(harness.connections).toHaveLength(2));
+    expect(screen.getAllByText(warningText)).toHaveLength(1);
+
+    act(() => {
+      harness.connections[1]?.open();
+      // 恢复连接补发同一触发告警与同序号重放，均不得重复提示。
+      harness.connections[1]?.push({
+        type: 'degraded',
+        id: 45,
+        seat: 3,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 3,
+      });
+      harness.connections[1]?.push({
+        type: 'degraded',
+        id: 45,
+        seat: 3,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 3,
+      });
+      harness.connections[1]?.push({ type: 'delta', id: 251, seat: 4, text: '恢复后新发言' });
+    });
+
+    expect(screen.getAllByText(warningText)).toHaveLength(1);
+    expect(screen.getByText('恢复后新发言')).toBeTruthy();
+  });
+
+  it('第三次告警发生在要求快照后至取快照前：即使恢复流交接序号更大仍补齐首次提醒且不重播旧话', async () => {
+    const snapshotView = baseView('g-before-snap', {
+      publicEvents: [
+        ...baseView('g-before-snap').publicEvents,
+        {
+          gameId: 'g-before-snap',
+          seq: 44,
+          ts: 0,
+          type: 'SPEECH',
+          visibleTo: 'public',
+          payload: { seat: 3, text: '我再看一轮。', speechSource: 'system' },
+        } as never,
+        {
+          gameId: 'g-before-snap',
+          seq: 45,
+          ts: 0,
+          type: 'DEGRADED',
+          visibleTo: 'public',
+          payload: {
+            seat: 3,
+            phase: 'DAY_SPEECH',
+            reason: 'timeout',
+            fallbackText: '我再看一轮。',
+            speechSeq: 44,
+          },
+        } as never,
+      ],
+    });
+    const harness = makeHarness({ version: 10, view: baseView('g-before-snap') });
+    render(<App gameId="g-before-snap" client={harness.client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+
+    // 要求快照时仅 2 次降级，尚未带 warned；取快照前第 3 次落盘并已进入 version=45。
+    harness.setResponse({ version: 45, view: snapshotView });
+    act(() => {
+      harness.connections[0]?.push({
+        type: 'error',
+        id: 1,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 250,
+      });
+    });
+
+    await waitFor(() => expect(harness.connections).toHaveLength(2));
+    expect(screen.queryByText(warningText)).toBeNull();
+
+    act(() => {
+      // onOpen 先把 lastId 推进到 250，随后服务端按鉴权结果交接 seq=45 的首次 3 连降级。
+      harness.connections[1]?.open();
+      harness.connections[1]?.push({
+        type: 'degraded',
+        id: 45,
+        seat: 3,
+        phase: 'DAY_SPEECH',
+        reason: 'timeout',
+        fallbackText: '我再看一轮。',
+        speechSeq: 44,
+        consecutive: 3,
+      });
+    });
+
+    expect(screen.getAllByText(warningText)).toHaveLength(1);
+    expect(screen.getAllByText('我再看一轮。')).toHaveLength(1);
+
+    act(() => {
+      harness.connections[1]?.push({ type: 'delta', id: 251, seat: 4, text: '后续正常发言' });
+    });
+    expect(screen.getByText('后续正常发言')).toBeTruthy();
+    expect(screen.getAllByText(warningText)).toHaveLength(1);
+  });
+
+  it('第三次告警发生在取快照后至重连间与重连后：均按序补齐首次提醒且成功重计不误报', async () => {
+    const harness = makeHarness({ version: 40, view: baseView('g-between') });
+    const { rerender } = render(<App gameId="g-between" client={harness.client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+
+    // 场景 A：取快照后（version=40）至重连间出现第 3 次（id=42 < resumeAfter=250）。
+    act(() => {
+      harness.connections[0]?.push({
+        type: 'error',
+        id: 1,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 250,
+      });
+    });
+    await waitFor(() => expect(harness.connections).toHaveLength(2));
+    act(() => {
+      harness.connections[1]?.open();
+      harness.connections[1]?.push({
+        type: 'degraded',
+        id: 42,
+        seat: 3,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 3,
+      });
+    });
+    expect(screen.getAllByText(warningText)).toHaveLength(1);
+
+    // 换局到 g-after：旧局告警清空；重连后先经过成功重计，真正连续第 3 次才提示。
+    harness.setResponse({ version: 10, view: baseView('g-after') });
+    rerender(<App gameId="g-after" client={harness.client} />);
+    await waitFor(() =>
+      expect(harness.connections.some((entry) => entry.gameId === 'g-after')).toBe(true),
+    );
+    expect(screen.queryByText(warningText)).toBeNull();
+
+    // 迟到旧连接（g-between）推送告警帧不得污染新局 g-after。
+    act(() => {
+      harness.connections[1]?.push({
+        type: 'degraded',
+        id: 260,
+        seat: 3,
+        phase: 'DAY_SPEECH',
+        consecutive: 3,
+      });
+    });
+    expect(screen.queryByText(warningText)).toBeNull();
+
+    const gAfterFirst = harness.connections.find((entry) => entry.gameId === 'g-after');
+    act(() => {
+      gAfterFirst?.push({
+        type: 'error',
+        id: 1,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 250,
+      });
+    });
+    await waitFor(() =>
+      expect(harness.connections.filter((entry) => entry.gameId === 'g-after')).toHaveLength(2),
+    );
+    const gAfterRecovered = harness.connections
+      .filter((entry) => entry.gameId === 'g-after')
+      .at(-1);
+
+    act(() => {
+      gAfterRecovered?.open();
+      gAfterRecovered?.push({
+        type: 'degraded',
+        id: 251,
+        seat: 2,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 1,
+      });
+      gAfterRecovered?.push({
+        type: 'degraded',
+        id: 252,
+        seat: 3,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 2,
+      });
+      // 成功重计：下一次失败从 1 开始，未连续满 3 次不得误报。
+      gAfterRecovered?.push({
+        type: 'done',
+        id: 253,
+        seat: 4,
+        text: '正常恢复。',
+        speechSource: 'speaker',
+      });
+      gAfterRecovered?.push({
+        type: 'degraded',
+        id: 254,
+        seat: 5,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 1,
+      });
+      gAfterRecovered?.push({
+        type: 'degraded',
+        id: 255,
+        seat: 6,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 2,
+      });
+    });
+    expect(screen.queryByText(warningText)).toBeNull();
+
+    // 重连后真正达到连续第 3 次：仅提示一次。
+    act(() => {
+      gAfterRecovered?.push({
+        type: 'degraded',
+        id: 256,
+        seat: 7,
+        phase: 'DAY_SHERIFF_SIGNUP',
+        reason: 'timeout',
+        consecutive: 3,
+      });
+    });
+    expect(screen.getAllByText(warningText)).toHaveLength(1);
+  });
+
+  it('重复连接与迟到旧连接隔离，且第 3 次恢复快照失败后仍可由 observeVersion 补连并遵守重试上限', async () => {
+    const connections: (MockConnection & { forcePush: (message: StreamMessage) => void })[] = [];
+    const seen: StreamMessage[] = [];
+    let snapshotResult: number | null = 10;
+    let exhausted = 0;
+
+    const controller = createStreamRecovery({
+      gameId: 'g-dup',
+      openStream: (gameId, onMessage, options) => {
+        const entry: MockConnection & { forcePush: (message: StreamMessage) => void } = {
+          gameId,
+          options,
+          closed: false,
+          push: (message) => {
+            if (!entry.closed) onMessage(message);
+          },
+          forcePush: (message) => {
+            onMessage(message);
+          },
+          open: () => {
+            if (!entry.closed) options?.onOpen?.();
+          },
+        };
+        connections.push(entry);
+        return () => {
+          entry.closed = true;
+        };
+      },
+      loadSnapshot: async () => snapshotResult,
+      onMessage: (message) => seen.push(message),
+      onExhausted: () => {
+        exhausted += 1;
+      },
+    });
+
+    controller.start();
+    controller.start();
+    expect(connections).toHaveLength(2);
+    expect(connections[0]?.closed).toBe(true);
+
+    // 即使底层传输在关闭后仍发出迟到帧，控制器代际守卫也必须拦截。
+    connections[0]?.forcePush({ type: 'degraded', id: 9, seat: 3, consecutive: 3 });
+    expect(seen).toEqual([]);
+
+    // 前 2 次快照成功但继续超窗；第 3 次快照暂时失败（null），随后 observeVersion 补连。
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      snapshotResult = 10 + attempt;
+      connections.at(-1)?.push({
+        type: 'error',
+        id: attempt,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 200 + attempt,
+      });
+      await waitFor(() => expect(connections).toHaveLength(2 + attempt));
+    }
+
+    snapshotResult = null;
+    connections.at(-1)?.push({
+      type: 'error',
+      id: 3,
+      message: 'SNAPSHOT_REQUIRED',
+      resumeAfter: 203,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(connections).toHaveLength(4);
+
+    controller.observeVersion(30);
+    expect(connections).toHaveLength(5);
+    expect(connections[4]?.options).toMatchObject({
+      after: 203,
+      snapshotVersion: 30,
+      snapshotRecovery: true,
+    });
+
+    // 第 4 次超窗：达到 MAX_RECOVERY_ATTEMPTS 上限，立即停止。
+    connections[4]?.push({
+      type: 'error',
+      id: 4,
+      message: 'SNAPSHOT_REQUIRED',
+      resumeAfter: 204,
+    });
+    expect(exhausted).toBe(1);
+    expect(connections).toHaveLength(5);
+    controller.close();
+  });
+});

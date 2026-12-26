@@ -112,6 +112,11 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
       ? { ...state, errorMessage: null, resumeAfter: null }
       : state;
 
+  if (message.type === 'thinking' && message.cancelled) {
+    if (state.speechId !== message.id || state.seat !== message.seat) return state;
+    return clearDraftFields(clearedError);
+  }
+
   // 新一段发言：`text` / `firstDeltaAt` 必须重置，否则第二段会把第一段的正文接上去，
   // per-speech 的首字延迟也会一直停在上一段（C-89）。
   const base =

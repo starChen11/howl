@@ -1,4 +1,5 @@
 import type { GameState, SeatId } from '@shared/domain';
+import { normalizeDegradationReason } from '@shared/degradation';
 import type { EventEnvelope, Visibility } from '@shared/events';
 import { effectiveVisibility, isVisibleTo } from '@shared/visibility';
 
@@ -57,13 +58,7 @@ const FLAGS: ReadonlySet<string> = new Set([
   'cancelled',
   'unknown',
 ]);
-const SAFE_REASONS: ReadonlySet<string> = new Set([
-  'timeout',
-  'model-error',
-  'retry-fallback',
-  'chat-timeout-or-error',
-  'unknown',
-]);
+
 const ACTION_TYPE = /^[A-Z][A-Z_]{0,31}$/;
 const VISIBILITY = /^(public|wolves|seer|witch|hunter|server|self:[1-9])$/;
 
@@ -88,7 +83,7 @@ function safeVisibility(value: unknown): Visibility {
 
 function safeReason(value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  return typeof value === 'string' && SAFE_REASONS.has(value) ? value : 'unknown';
+  return normalizeDegradationReason(value);
 }
 
 /** 逐字段白名单复制：调用方对象里的提示词、台词或上游错误原文不会进入账本。 */

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 
+import type { DecisionOutcomeEntry } from '@server/ai/decision-outcome';
+import { voteFallbackDays } from '@server/replay/action-moment';
+import { replayCalendar } from '@server/replay/calendar';
 import { buildTimeline } from '@server/replay/snapshot';
 import type { EventEnvelope } from '@shared/events';
 import { dayLabel } from '@shared/phase-labels';
@@ -169,4 +172,80 @@ it('RFC-010 AC-13 · 遗言系统代发后进入次夜，后置降级仍归属�
   const degraded = rows.find((entry) => entry.seq === 6);
   expect([speech?.day, speech?.phase]).toEqual([1, 'DAY_LAST_WORDS']);
   expect([degraded?.day, degraded?.phase]).toEqual([1, 'DAY_LAST_WORDS']);
+});
+
+it('C-478 · 首轮非末票、重投末票和次日同席末票分别按原日次，不能错用另一轮的序号', () => {
+  const events: EventEnvelope[] = [];
+  const add = (
+    type: EventEnvelope['type'],
+    payload: Record<string, unknown>,
+    visibleTo: EventEnvelope['visibleTo'] = 'public',
+  ) => {
+    const seq = events.length + 1;
+    events.push({ type, payload, seq, ts: seq, visibleTo, gameId: 'g' });
+    return seq;
+  };
+  const decisionOutcomes: DecisionOutcomeEntry[] = [];
+  const vote = (day: number, phase: 'DAY_VOTE' | 'DAY_VOTE_RUNOFF', last: boolean) => {
+    const visibleTo = 'self:9';
+    add('PHASE_CHANGED', { to: phase });
+    const eventSeq = add(
+      'VOTE_CAST',
+      { seat: 9, target: phase === 'DAY_VOTE_RUNOFF' ? 7 : 'abstain' },
+      visibleTo,
+    );
+    if (last) {
+      add('VOTE_REVEALED', {
+        votes: [{ seat: 9, target: phase === 'DAY_VOTE_RUNOFF' ? 7 : 'abstain' }],
+      });
+      add('NIGHT_STARTED', {});
+      add('PHASE_CHANGED', { to: 'NIGHT_WOLF_CHAT' });
+    }
+    const degradedSeq = add('DEGRADED', { seat: 9, phase, reason: 'timeout' }, visibleTo);
+    const entry: DecisionOutcomeEntry = {
+      seat: 9,
+      day,
+      phase,
+      decisionSeq: eventSeq - 1,
+      actionType: 'VOTE',
+      status: 'degraded',
+      visibleTo,
+      anchorSeq: degradedSeq,
+      eventSeq,
+      degradedSeq,
+    };
+    decisionOutcomes.push(entry);
+    return { entry, eventSeq, degradedSeq };
+  };
+  add('DAY_STARTED', { day: 1, diedLastNight: [] });
+  const first = vote(1, 'DAY_VOTE', false);
+  const runoff = vote(1, 'DAY_VOTE_RUNOFF', true);
+  add('DAY_STARTED', { day: 2, diedLastNight: [] });
+  const tomorrow = vote(2, 'DAY_VOTE', true);
+  const calendar = replayCalendar();
+  const dated = events.map((event) => ({ event, ...calendar(event) }));
+  const dates = (items: DecisionOutcomeEntry[]) =>
+    voteFallbackDays('g', dated, { gameId: 'g', decisionOutcomes: items });
+  expect(dates(decisionOutcomes)).toEqual({
+    [runoff.degradedSeq]: 1,
+    [tomorrow.degradedSeq]: 2,
+  });
+  const timeline = buildTimeline({ seats: [] } as unknown as GameState, events);
+  for (const { degradedSeq, day, phase } of decisionOutcomes) {
+    expect(timeline.find((e) => e.seq === degradedSeq)).toMatchObject({
+      day,
+      phase,
+      seq: degradedSeq,
+    });
+  }
+  expect(dates([{ ...runoff.entry, eventSeq: first.eventSeq, decisionSeq: 0 }])).toEqual({});
+  expect(dates([{ ...tomorrow.entry, eventSeq: first.eventSeq, decisionSeq: 0 }])).toEqual({});
+  expect(dates([runoff.entry, runoff.entry])).toEqual({});
+  expect(dates([{ ...runoff.entry, actionType: 'SPEECH' }])).toEqual({});
+  const mixed = dated.map((row) =>
+    row.event.seq === tomorrow.eventSeq
+      ? { ...row, event: { ...row.event, gameId: 'other' } }
+      : row,
+  );
+  expect(voteFallbackDays('g', mixed, { gameId: 'g', decisionOutcomes })).toEqual({});
 });

@@ -1638,3 +1638,241 @@ describe('过麦清稿与断线恢复 · 服务端 SSE 边界', () => {
     expect(liveBody).not.toContain('1000');
   });
 });
+
+describe('C-475 · 快照交接与断线期间的连续告警', () => {
+  async function table(playerSeat: 1 | 2 = 1) {
+    const store = new InMemoryMetaStore();
+    const registry = new GameRegistry(store);
+    const session = await registry.createSession();
+    let record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 20_261_117,
+      playerSeat,
+    });
+    record = await advanceToDay(registry, session, record);
+    const { gameId } = record;
+    const cookie = `session=${session.id}`;
+    const version = () => registry.stateOf(record).seq;
+    const url = `/api/games/${gameId}/stream`;
+    async function decide(seat: number, status: 'adopted' | 'degraded' = 'degraded', wolf = false) {
+      const decisionSeq = version();
+      const visibleTo = wolf ? 'wolves' : 'public';
+      const phase = wolf ? 'NIGHT_WOLF_CHAT' : 'DAY_SPEECH';
+      let seq = decisionSeq;
+      const events: GameRecord['events'] = [];
+      const speechSeq = seq + 1;
+      if (!wolf)
+        events.push({
+          gameId,
+          type: 'SPEECH',
+          seq: ++seq,
+          ts: seq,
+          visibleTo,
+          payload: {
+            seat,
+            text: '已在快照',
+            speechSource: status === 'adopted' ? 'speaker' : 'system',
+          },
+        } as never);
+      if (status === 'degraded')
+        events.push({
+          gameId,
+          type: 'DEGRADED',
+          seq: ++seq,
+          ts: seq,
+          visibleTo,
+          payload: {
+            seat,
+            phase,
+            reason: 'timeout',
+            ...(!wolf ? { speechSeq, fallbackText: '已在快照' } : {}),
+          },
+        } as never);
+      record = await registry.appendEvents(record, events);
+      record = await registry.recordDecisionOutcome(record, {
+        seat,
+        day: 1,
+        decisionSeq,
+        phase,
+        status,
+        visibleTo,
+        anchorSeq: seq,
+        ...(status === 'degraded' ? { degradedSeq: seq } : {}),
+        ...(!wolf ? { speechSeq } : {}),
+      });
+      return seq;
+    }
+    async function connect(snapshot?: number, live?: (bus: StreamBus) => void) {
+      const { app, bus, ready } = observedStream(store);
+      const after = version() + 1;
+      bus.publish(gameId, { type: 'thinking', id: after, seat: 3 });
+      for (let n = 0; n < 205; n++)
+        bus.publish(gameId, { type: 'delta', id: after, seat: 3, text: '过' });
+      if (snapshot === undefined) {
+        const res = await app.inject({ url, headers: { cookie, 'last-event-id': '1' } });
+        return { body: res.body, frames: parsedFrames(res.body) };
+      }
+      const pending = app.inject({
+        url: url + `?snapshot=1&after=${after}&version=${snapshot}`,
+        headers: { cookie },
+      });
+      await ready;
+      live?.(bus);
+      bus.end(gameId);
+      const { body } = await pending;
+      return { body, frames: parsedFrames(body) };
+    }
+    await decide(4);
+    await decide(5);
+    return { decide, connect, version, gameId, registry, store, url };
+  }
+  it('第三次在要求快照前、快照前后或恢复后发生，均能提醒，恢复不得重放旧话或倒退游标', async () => {
+    const { decide, connect, version, gameId } = await table();
+    const before = version();
+    expect((await connect()).frames).toEqual([
+      { type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED', resumeAfter: before + 1 },
+    ]);
+    const live = await connect(before, (bus) =>
+      bus.publish(gameId, { type: 'degraded', id: before + 2, seat: 6, consecutive: 3 }),
+    );
+    expect(live.frames).toEqual([{ type: 'degraded', id: before + 2, seat: 6, consecutive: 3 }]);
+    const id = await decide(6);
+    expect((await connect()).frames).toEqual([
+      expect.objectContaining({ type: 'error', warned: true }),
+    ]);
+    const notice = { type: 'degraded', id, seat: 6, consecutive: 3, speechSeq: id - 1 };
+    expect((await connect(before)).frames).toEqual([
+      expect.objectContaining({ type: 'done', id: id - 1 }),
+      expect.objectContaining(notice),
+    ]);
+    for (const later of [false, true]) {
+      if (later) await decide(7, 'adopted');
+      const { body, frames } = await connect(version());
+      expect(frames).toEqual([expect.objectContaining(notice)]);
+      expect(body).not.toContain('已在快照');
+      expect(
+        body
+          .split('\n')
+          .filter((line) => line.startsWith('id:'))
+          .at(-1),
+      ).toBe('id: ' + version());
+    }
+  });
+
+  it.each([1, 2] as const)(
+    '仅授权的狼席能收到私密第三次提醒（%i 号视角），异会话不可见',
+    async (seat) => {
+      const { decide, connect, version, registry, url, store } = await table(seat);
+      const id = await decide(2, 'degraded', true);
+      const { app } = observedStream(store);
+      const other = await registry.createSession();
+      const forbidden = await app.inject({
+        url: url + '?snapshot=1&after=' + id,
+        headers: { cookie: 'session=' + other.id },
+      });
+      expect(forbidden.statusCode).toBe(404);
+      expect(forbidden.body).not.toMatch(/warned|degraded/);
+      const gap = await connect();
+      const recovered = await connect(version());
+      if (seat === 1) {
+        expect(gap.body).not.toContain('warned');
+        expect(recovered.frames).toEqual([]);
+      } else {
+        expect(gap.frames[0]).toMatchObject({ warned: true });
+        expect(recovered.frames).toEqual([
+          expect.objectContaining({
+            type: 'degraded',
+            id,
+            phase: 'NIGHT_WOLF_CHAT',
+            consecutive: 3,
+          }),
+        ]);
+      }
+    },
+  );
+  it('两次失败、一次成功、再两次失败不触发提醒', async () => {
+    const { decide, connect, version } = await table();
+    await decide(6, 'adopted');
+    await decide(7);
+    await decide(8);
+    expect((await connect()).body).not.toContain('warned');
+    expect((await connect(version())).frames).toEqual([]);
+  });
+
+  it('实时与重播总线帧按 normalizeDegradationReason 规范化出站原因，且实时隐藏私密失败', async () => {
+    const store = new InMemoryMetaStore();
+    const registry = new GameRegistry(store);
+    const session = await registry.createSession();
+    // seed 20_261_117：1 号是好人，2/3/8 是狼。
+    const created = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 20_261_117,
+      playerSeat: 1 as never,
+    });
+    const record = created;
+    const { app, bus, ready } = observedStream(store);
+    const cookie = `session=${session.id}`;
+    const baseSeq = registry.stateOf(record).seq;
+    // 重播总线帧带原始上游错误串与合法原因。
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: baseSeq + 1,
+      seat: 4,
+      phase: 'DAY_SPEECH',
+      reason: 'RAW_UPSTREAM_502_STACK',
+    });
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: baseSeq + 2,
+      seat: 5,
+      phase: 'DAY_SPEECH',
+      reason: 'empty-content',
+    });
+
+    const pending = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie, 'last-event-id': String(baseSeq) },
+    });
+    await ready;
+
+    // 实时总线帧：私密狼聊对 1 号好人隐藏；公开非白名单原因转为 unknown，白名单原因保留。
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: baseSeq + 3,
+      seat: 2,
+      phase: 'NIGHT_WOLF_CHAT',
+      reason: 'SECRET_WOLF_ERR',
+      consecutive: 3,
+    });
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: baseSeq + 4,
+      seat: 6,
+      phase: 'DAY_SPEECH',
+      reason: 'HTTP_503_RAW_DETAIL',
+    });
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: baseSeq + 5,
+      seat: 7,
+      phase: 'DAY_SPEECH',
+      reason: 'invalid-action',
+    });
+    bus.end(record.gameId);
+
+    const body = (await pending).body;
+    expect(body).not.toContain('RAW_UPSTREAM_502_STACK');
+    expect(body).not.toContain('HTTP_503_RAW_DETAIL');
+    expect(body).not.toContain('SECRET_WOLF_ERR');
+    expect(body).not.toContain('NIGHT_WOLF_CHAT');
+
+    const frames = parsedFrames(body).filter((m) => m.type === 'degraded');
+    expect(frames).toEqual([
+      expect.objectContaining({ id: baseSeq + 1, reason: 'unknown' }),
+      expect.objectContaining({ id: baseSeq + 2, reason: 'empty-content' }),
+      expect.objectContaining({ id: baseSeq + 4, reason: 'unknown' }),
+      expect.objectContaining({ id: baseSeq + 5, reason: 'invalid-action' }),
+    ]);
+  });
+});

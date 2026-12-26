@@ -6,6 +6,7 @@ import type { ApiClient, OpenStreamOptions } from './api';
 import {
   initialStreamState,
   markStreamSynced,
+  markUnstable,
   reconcileStreamWithVersion,
   streamReducer,
   type StreamState,
@@ -177,13 +178,14 @@ export function createStreamRecovery(options: StreamRecoveryOptions): StreamReco
   return {
     start() {
       if (closed) return;
+      clearTimer();
       const gen = ++generation;
       connect(gen);
     },
     observeVersion(version: number) {
       if (closed || !Number.isSafeInteger(version) || version < 0) return;
       if (version > committedVersion) committedVersion = version;
-      if (awaitingSnapshotReconnect && unsubscribe === null && recoveryAttempts < maxAttempts) {
+      if (awaitingSnapshotReconnect && unsubscribe === null && recoveryAttempts <= maxAttempts) {
         const nextGen = ++generation;
         const after = Math.max(committedVersion, lastStreamSeq);
         connect(nextGen, {
@@ -244,7 +246,21 @@ export function useStreamSession({
       gameId,
       openStream: (id, onMessage, options) => api.openStream(id, onMessage, options),
       loadSnapshot,
-      onMessage: (message) => setStream((previous) => streamReducer(previous, message, Date.now())),
+      onMessage: (message) =>
+        setStream((previous) => {
+          // 恢复时服务端只补门槛事件的计数。快照已覆盖的发言不能再上台，
+          // 也不能用较早的告警序号覆盖当前草稿和恢复位置。
+          if (
+            message.type === 'degraded' &&
+            message.consecutive !== undefined &&
+            message.id <= previous.committedVersion &&
+            message.consecutive >= 3
+          ) {
+            return markUnstable(previous, message.consecutive);
+          }
+          const next = streamReducer(previous, message, Date.now());
+          return message.type === 'degraded' ? markUnstable(next, message.consecutive ?? 0) : next;
+        }),
       onSynced: (cursor) => setStream((previous) => markStreamSynced(previous, cursor)),
     });
     recoveryRef.current = recovery;

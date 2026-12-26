@@ -2,11 +2,13 @@ import { PassThrough } from 'node:stream';
 
 import type { FastifyInstance } from 'fastify';
 
+import { normalizeDegradationReason } from '@shared/degradation';
 import { isSpeechEvent, type EventEnvelope } from '@shared/events';
 import { encodeSseFrame, SNAPSHOT_REQUIRED, type StreamMessage } from '@shared/stream';
 import { isVisibleTo } from '@shared/visibility';
 
 import { degradationStateFor } from '../ai/decision-outcome';
+import { UNSTABLE_AFTER } from '../llm/degrade';
 import { resolveSession } from '../session';
 import { committedMessages, isStreamMessageVisible } from '../stream/committed';
 import type { GameRecord, GameRegistry } from '../store/game-registry';
@@ -57,6 +59,12 @@ function indexEventsBySeq(
   return index;
 }
 
+function sanitizeOutboundMessage(message: StreamMessage): StreamMessage {
+  if (message.type !== 'degraded' || message.reason === undefined) return message;
+  const reason = normalizeDegradationReason(message.reason);
+  return reason === message.reason ? message : { ...message, reason };
+}
+
 function filterBusMessages(
   messages: readonly StreamMessage[],
   record: GameRecord,
@@ -81,19 +89,31 @@ function mergeOrdered(
   fromBus: readonly StreamMessage[],
   committed: readonly StreamMessage[],
 ): StreamMessage[] {
-  const busIds = new Set(fromBus.map((message) => message.id));
+  const committedDegradedIds = new Set(
+    committed.filter((message) => message.type === 'degraded').map((message) => message.id),
+  );
+  const keptBus = fromBus.filter(
+    (message) => !(message.type === 'degraded' && committedDegradedIds.has(message.id)),
+  );
+  const busIds = new Set(keptBus.map((message) => message.id));
   // 同一段发言可能「总线只有部分增量、committed 已有完结的 done」。
   // 这时不能把 committed 整条丢掉，否则客户端停在 speaking 半句。
   const extras = committed.filter((message) => {
     if (!busIds.has(message.id)) return true;
     return (
       message.type === 'done' &&
-      !fromBus.some((busMessage) => busMessage.id === message.id && busMessage.type === 'done')
+      !keptBus.some((busMessage) => busMessage.id === message.id && busMessage.type === 'done')
     );
   });
   // 同 id 时总线的增量在前、committed 的 done 在后：反过来会出现
   // `done → thinking → delta`，客户端最终停在 speaking 半句（C-86）。
-  return [...fromBus, ...extras].sort((a, b) => a.id - b.id);
+  return [...keptBus, ...extras].sort((a, b) => a.id - b.id);
+}
+
+function triggersWarning(
+  message: StreamMessage,
+): message is Extract<StreamMessage, { type: 'degraded' }> {
+  return message.type === 'degraded' && (message.consecutive ?? 0) >= UNSTABLE_AFTER;
 }
 
 export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutesOptions): void {
@@ -172,13 +192,33 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
           baseVersion < state.seq;
         if (stillBehindWindow) return sendSnapshotRequired(cursor);
 
-        committed = committedMessages(record, state).filter((message) => message.id > baseVersion);
+        const allCommitted = committedMessages(record, state);
+        committed = allCommitted.filter((message) => message.id > baseVersion);
         fromBus = filterBusMessages(
           bus.replayFromSnapshot(record.gameId, Math.max(cursor, state.seq)),
           record,
           state,
           eventsBySeq,
         );
+        // 第三次失败可能在超窗错误与取快照之间落盘。只取这个观察者已经获权的
+        // 真实事件，补交计数，不重复送出已在快照里的原话或代发短句。
+        if (!committed.some(triggersWarning) && !fromBus.some(triggersWarning)) {
+          const first = allCommitted.find(triggersWarning);
+          if (first && first.id <= baseVersion) {
+            const { id, seat, phase, consecutive, speechSeq } = first;
+            const notice = encodeSseFrame({
+              type: 'degraded',
+              id,
+              seat,
+              phase,
+              consecutive,
+              speechSeq,
+            });
+            // 不带 data 的 SSE 游标更新不会触发 onmessage，避免原生重连退回旧告警之后。
+            const resume = Math.min(baseVersion, state.seq);
+            stream.write(id < resume ? notice + 'id: ' + resume + '\n\n' : notice);
+          }
+        }
       } else {
         // 断线重连（Last-Event-ID 或普通游标）：早于窗口起点明确返回 SNAPSHOT_REQUIRED。
         const replayable = bus.replay(record.gameId, cursor);
@@ -196,7 +236,9 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
       }
 
       const ordered = mergeOrdered(fromBus, committed);
-      for (const message of ordered) stream.write(encodeSseFrame(message));
+      for (const message of ordered) {
+        stream.write(encodeSseFrame(sanitizeOutboundMessage(message)));
+      }
 
       if (bus.isEnded(record.gameId)) {
         stream.end();
@@ -205,7 +247,7 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
 
       const unsubscribe = bus.subscribe(record.gameId, (message) => {
         if (!isStreamMessageVisible(message, record, state)) return;
-        stream.write(encodeSseFrame(message));
+        stream.write(encodeSseFrame(sanitizeOutboundMessage(message)));
       });
       const endSubscription = bus.onEnd(record.gameId, () => {
         unsubscribe();

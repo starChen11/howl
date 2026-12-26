@@ -4,6 +4,7 @@ import type { PendingDecision, ProjectedContext } from '@shared/project';
 import { decide, LlmError } from '../llm/client';
 import { loadLlmConfig } from '../llm/config';
 import { SeatDecisions } from './decision-window';
+import { failedDecision } from './failure-reason';
 import { toAction } from '../llm/to-action';
 import { logGame } from '../diagnostics';
 import { withUsageScope } from '../llm/usage';
@@ -260,6 +261,7 @@ export function createLlmAgent(input: {
       feedback,
       instruction,
       onSpeechDelta,
+      onSpeechRetry,
       signal,
       decisionWindow,
       wolfChat,
@@ -281,7 +283,6 @@ export function createLlmAgent(input: {
     const active = signal ? AbortSignal.any([signal, local]) : local;
     const personaId = ctx.self.personaId ?? null;
     const runDecide = input.decideFn ?? decide;
-
     let lastFeedback = feedback;
     let mappingRejected = false;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -289,14 +290,15 @@ export function createLlmAgent(input: {
       if (Date.now() >= turn.deadlineAt)
         return wolfChat?.sent === false
           ? { action: undefined }
-          : {
-              action: undefined,
-              degraded: true,
-              timedOut: true,
-              deadlineAt: turn.deadlineAt,
-              ...(mappingRejected ? { mappingRejected: true } : {}),
-            };
+          : failedDecision('TIMEOUT', turn.deadlineAt, mappingRejected);
+      // 每次映射重选有独立的增量回调。传输重试不再流式输出。
+      let streaming = true;
+      const retry = () => {
+        if (streaming) onSpeechRetry?.();
+        streaming = false;
+      };
       try {
+        if (attempt > 0) onSpeechRetry?.();
         const outcome = await runDecide(
           { config, metaLog },
           {
@@ -317,8 +319,10 @@ export function createLlmAgent(input: {
             ...(onSpeechDelta === undefined
               ? {}
               : {
+                  onRetry: retry,
                   onDelta: (text: string) => {
-                    if (!active.aborted && Date.now() < turn.deadlineAt) onSpeechDelta(text);
+                    if (streaming && !active.aborted && Date.now() < turn.deadlineAt)
+                      onSpeechDelta(text);
                   },
                 }),
           },
@@ -326,7 +330,7 @@ export function createLlmAgent(input: {
 
         if (active.aborted) return { action: undefined, cancelled: true };
         if (Date.now() >= turn.deadlineAt)
-          return { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt };
+          return failedDecision('TIMEOUT', turn.deadlineAt, mappingRejected);
         if ('duplicate' in outcome) return { action: undefined };
 
         const translated = toAction(
@@ -368,28 +372,12 @@ export function createLlmAgent(input: {
         lastFeedback = translated.reject;
       } catch (error) {
         if (active.aborted) return { action: undefined, cancelled: true };
-        const timedOut = error instanceof LlmError && error.failure === 'TIMEOUT';
-        if (wolfChat?.sent === false && timedOut) return { action: undefined };
-        console.warn('[llm] 模型调用失败，标记降级', {
-          seat,
-          phase,
-          error: error instanceof LlmError ? error.failure : 'UNKNOWN',
-        });
-        // 不在这里替模型选目标。返回无动作 + degraded，让编排层按该阶段的合法默认值收尾；
-        // 脚本替身有自己的偏好，不能冒充这个模型最终作下的决定。
-        return timedOut
-          ? {
-              action: undefined,
-              degraded: true,
-              timedOut: true,
-              deadlineAt: turn.deadlineAt,
-              ...(mappingRejected ? { mappingRejected: true } : {}),
-            }
-          : {
-              action: undefined,
-              degraded: true,
-              ...(mappingRejected ? { mappingRejected: true } : {}),
-            };
+        const failure = error instanceof LlmError ? error.failure : 'UNKNOWN';
+        if (wolfChat?.sent === false && failure === 'TIMEOUT') return { action: undefined };
+        console.warn('[llm] 模型调用失败，标记降级', { seat, phase, error: failure });
+        return failedDecision(failure, turn.deadlineAt, mappingRejected);
+      } finally {
+        streaming = false;
       }
     }
 

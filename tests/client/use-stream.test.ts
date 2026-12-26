@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { StreamMessageSchema } from '@shared/stream';
 
 import {
   initialStreamState,
@@ -7,6 +8,23 @@ import {
   reconcileStreamWithVersion,
   streamReducer,
 } from '@client/use-stream';
+
+it('只有同一条未定稿能被撤销，已确认的原话、其他席位和告警保留', () => {
+  const draft = streamReducer(
+    { ...initialStreamState, warned: true },
+    { type: 'delta', id: 17, seat: 3, text: '保留' },
+  );
+  const cancel = StreamMessageSchema.parse({ type: 'thinking', cancelled: true, id: 17, seat: 3 });
+  expect(streamReducer(draft, cancel)).toMatchObject({
+    phase: 'idle',
+    warned: true,
+    text: '',
+    firstDeltaAt: null,
+  });
+  expect(streamReducer(draft, { type: 'thinking', id: 17, seat: 4, cancelled: true })).toBe(draft);
+  const done = streamReducer(draft, { type: 'done', id: 17, seat: 3, text: '确定' });
+  expect(streamReducer(done, cancel)).toBe(done);
+});
 
 /**
  * RFC-010 §5 AC-1 / 2 / 4 / 5（客户端侧）：纯状态机。

@@ -472,3 +472,21 @@ RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点�
 - 首次完整 Chrome 141 过、4 败。三项夹具错误地用座号当流序号，另有 360×320 下首行被裁切。修正后矮屏样例通过，样式兼容检查仍拦截了不兼容选择器。改用页面属性后，重新核验组件及兼容性 `29 passed (29)`、原四项与超时相邻路径 `5 passed (29.0s)`。
 - 最终 `pnpm verify` 退出 0。客户端 `664 passed (664)`，单元 `1734 passed (1734)`，工程检查 `90 passed (90)`。类型、静态、格式、生产构建与产物检查通过。引擎语句 96.55%，分支 89.71%，函数 100%，行 96.88%。本机 Chrome 首屏 `3 passed`，完整端到端 `145 passed (3.9m)`，含短屏按键与语音专项。单独用本地合成记录在 360×640、568×320、1440×900 查看首次上警超时及三次警告，菜单可点，无横向溢出。
 - `HOWL_FAKE_AI=1` 下 `pnpm selfplay --games=10 --seed=42` 使用独立输出目录，10 局完成，失败 0。真实模型和云配音未调用。010 AC-1、3 的真实 p95 仍为 `unverified`，需另获真实调用授权后按 M-2 在同局连续至少 30 次发言采样。未实测其他浏览器或物理手机。
+
+### 8.26 重说、撤销、连续提醒与旧记录（2026-12-27，C-473 至 C-477）
+
+分支 `codex/five-role-playtest-plan`，基线 `799a09e`。本轮依据索引 §8.216 及已批准的 CR-032 返工计划，沿用原回合时限、默认动作和观察者权限。与 013、026 共用以下验证记录。
+
+- 同一个业务序号内，映射拒绝、引擎拒绝和传输重试都要区分每一次尝试。新尝试立即清稿，迟到的增量不能追加到新稿。撤销使用兼容的 `thinking.cancelled` 标记，按席位与序号清除未定稿。保留已有终稿、实际执行的规则动作及取消记录。
+- 补快照时，服务端按当前席位可见的已提交记录核对连续降级。若第三次失败已进入快照，恢复订阅只补原事件的提醒，不再发送台词。较早的提醒不改变当前草稿，原生重连位置不能退到旧发言。换局或关闭后忽略旧回调。
+- 请求失败按最后可证实的结果归类，保留较早拒绝的标记。先核对来源和访问权限，再让投影与已提交补发共用出站字段清单。实时和重播总线同样收窄原因。保留合法分类、旧记录缺省、玩家同文原话和服务端原件。
+- 文件涉及 `src/server/ai/{agent,decision-outcome,failure-reason,orchestrator-deadline}.ts`、`src/server/llm/{client,request}.ts`、`src/server/orchestrator.ts`、`src/server/channels/sse.ts`、`src/server/stream/{bus,committed}.ts`、`src/server/project/{degradation,index}.ts`、`src/server/replay/fallback.ts`、`src/server/routes/stream.ts`、`src/shared/{channels,stream}.ts`、`src/client/{api,stream-recovery,use-stream}.ts`。测试涉及 `tests/server/{batch-cancel,stream,stream-privacy}.test.ts`、`tests/server/project/{project,speech-source}.test.ts`、`tests/client/{api,use-stream}.test.ts`、`tests/client/stream-recovery.test.tsx`。
+
+**本轮联合验证**
+
+- 33 个源码与测试文件和四组交付逐一核对。联合专项 39 个单元文件 584 项、5 个客户端文件 84 项通过，类型、静态、格式通过。隔离副本复跑第十六轮的超窗、第三次失败时序、预言家与女巫权限、旧原因泄漏，加上撤销后同序号重说，8 项通过，副本还原。
+- 在联合版本 `77e978a` 上复验关键路径，单元 108 项、客户端 79 项通过。上述两次专项有重叠。`HOWL_FAKE_AI=1 pnpm selfplay --games=10 --seed=42` 在独立目录得到 10 局成功、0 失败，每局各一次 GAME_ENDED。未使用真实付费模型和云配音，AC-1、3 的真实模型 p95 仍未验证。
+- 开发分支首次 `pnpm verify` 退出 1。客户端 670 通过，类型、静态、格式通过。单元初验 1782 通过、7 失败，工程检查未跑完。存储约束检查把日期函数的临时 Map 一并拦截，集成时将 `action-moment.ts`、`truth.ts` 与 `replay-chronology.test.ts` 改为按序号查询的局部对象，保留原检查。相关 43 项通过，复查类型、静态和格式通过。
+- 集成后单独执行 `pnpm build`、`pnpm exec playwright test -c playwright.perf.config.ts`、`pnpm test:e2e`，退出码均为 0。Chrome 首屏 3 通过，完整端到端 145 通过（约 181 秒）。技能校验通过，追踪检查 0 失败、15 警告。
+- `pnpm exec vitest run --project unit --coverage` 复验 1783 通过、6 失败。均在 `tests/server/project/night-visibility.test.ts`，旧用例比较整条私密事件，预期含未分类原因原文。按 D69 和 §8.216，原始事件仍留在服务端，观察者只收到 `unknown`。经负责人确认，仅在本机更新上述文件的两处参数化预期，保留身份、时间、序号与整条记录比较，新增两处原始原因不变断言。未放宽对外读取或写入权限。
+- 调整后先对夜间可见性、投影、原话来源、普通读取、动作回执与 SSE 执行 6 文件 103 条专项，全部通过。再在同一工作树执行 `pnpm verify`，退出 0。客户端 670、单元 1789、工程 124 项全部通过。类型、静态、格式、生产构建及产物检查通过，引擎覆盖率行 97.16%、分支 90.06%。Chrome 首屏 3 项通过，完整端到端 145 项通过（181.4 秒）。集成版以同一命令再完成 10 局离线对局，每局各一次终局事件。

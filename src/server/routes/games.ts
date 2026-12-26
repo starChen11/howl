@@ -238,7 +238,14 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     }
 
     // 响应也过同一份契约：字段一改，服务端先炸，而不是让客户端悄悄错位。
-    return reply.send(TruthViewSchema.parse(buildTruth(state, record.events)));
+    return reply.send(
+      TruthViewSchema.parse(
+        buildTruth(state, record.events, {
+          gameId: record.gameId,
+          decisionOutcomes: record.decisionOutcomes ?? [],
+        }),
+      ),
+    );
   });
 
   // 草稿同步：客户端每敲几个字就 POST 一次，超时由服务端用它提交（AC-6）。

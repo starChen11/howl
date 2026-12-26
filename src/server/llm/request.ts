@@ -20,6 +20,7 @@ interface RequestOptions<T> {
   maxTokens: (attempt: number) => number;
   onSend?: (() => void) | undefined;
   onDelta?: ((text: string) => void) | undefined;
+  onRetry?: (() => void) | undefined;
   parse: (content: string) => T;
 }
 
@@ -88,6 +89,7 @@ async function sendAttempts<T>(options: RequestOptions<T>): Promise<{ value: T; 
         logLevel: 'off',
       });
       const stream = attempt === 1 && options.onDelta !== undefined;
+      if (attempt > 1) options.onRetry?.();
       const response = await client.chat.completions
         .create(
           {

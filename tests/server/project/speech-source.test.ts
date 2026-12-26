@@ -277,3 +277,81 @@ describe('AC-24 · 按原发言身份和序号读取，保留可重放的原记�
     expect(() => read()).toThrow(/混入了别的对局/);
   });
 });
+
+describe('C-477 · 旧发言凭据与不可识别原因的出站收窄', () => {
+  it('带阶段旧降级注入合成诊断后仍保留原话配对与正常短句，投影与回执折叠为 unknown 且不改原记录', () => {
+    const { append, events, at, read } = history('DAY_SPEECH');
+    const verbatim = append('SPEECH', { seat: 6, text: line.text, speechSource: 'speaker' });
+    const fallback = append('SPEECH', line);
+    const mark = append('DEGRADED', {
+      seat: 5,
+      phase: 'DAY_SPEECH',
+      reason: 'HTTP 502 SYNTH_DIAG_SPEECH_REASON',
+      fallbackText: line.text,
+      chatSeenThrough: 12,
+      rawError: 'SYNTH_DIAG_SPEECH_EXTRA',
+    } as GameEventMap['DEGRADED']);
+
+    const before = structuredClone(events);
+    expect(at(verbatim)).toEqual({ seat: 6, text: line.text, speechSource: 'speaker' });
+    expect(at(fallback)).toEqual({ ...line, speechSource: 'system' });
+    expect(at(mark)).toEqual({
+      seat: 5,
+      phase: 'DAY_SPEECH',
+      reason: 'unknown',
+      fallbackText: line.text,
+      speechSeq: fallback,
+    });
+    expect(JSON.stringify(read())).not.toMatch(
+      /SYNTH_DIAG_SPEECH_REASON|SYNTH_DIAG_SPEECH_EXTRA|chatSeenThrough/,
+    );
+
+    const registry = new GameRegistry(new InMemoryMetaStore());
+    const receipt = registry.visibleEventsOf(
+      { events } as Parameters<GameRegistry['visibleEventsOf']>[0],
+      3,
+    );
+    expect(JSON.stringify(receipt)).not.toMatch(
+      /SYNTH_DIAG_SPEECH_REASON|SYNTH_DIAG_SPEECH_EXTRA|chatSeenThrough/,
+    );
+    expect(events).toEqual(before);
+  });
+
+  it('无阶段且非 model-error 的合成诊断旧记录不恢复为公开降级；合法 model-error 仍恢复并剥离额外键', () => {
+    const unknownLegacy = history('DAY_SPEECH');
+    const speechSeq = unknownLegacy.append('SPEECH', line);
+    const markSeq = unknownLegacy.append('DEGRADED', {
+      seat: 5,
+      reason: 'SYNTH_DIAG_NO_PHASE_REASON',
+      fallbackText: line.text,
+    });
+    expect(unknownLegacy.at(speechSeq)).toEqual(line);
+    expect(unknownLegacy.at(markSeq)).toBeUndefined();
+    expect(JSON.stringify(unknownLegacy.read())).not.toContain('SYNTH_DIAG_NO_PHASE_REASON');
+    const record = {
+      events: unknownLegacy.events,
+      playerSeat: 3,
+    } as Parameters<typeof committedMessages>[0];
+    const frames = committedMessages(record, replay(unknownLegacy.events));
+    expect(frames.map((message) => message.type)).toEqual(['done']);
+    expect(JSON.stringify(frames)).not.toContain('SYNTH_DIAG_NO_PHASE_REASON');
+
+    const validLegacy = history('DAY_SPEECH');
+    const recoveredSpeech = validLegacy.append('SPEECH', line);
+    const recoveredMark = validLegacy.append('DEGRADED', {
+      seat: 5,
+      reason: 'model-error',
+      fallbackText: line.text,
+      rawError: 'SYNTH_DIAG_VALID_LEGACY_EXTRA',
+    } as GameEventMap['DEGRADED']);
+    expect(validLegacy.at(recoveredSpeech)).toEqual({ ...line, speechSource: 'system' });
+    expect(validLegacy.at(recoveredMark)).toEqual({
+      seat: 5,
+      phase: 'DAY_SPEECH',
+      reason: 'model-error',
+      fallbackText: line.text,
+      speechSeq: recoveredSpeech,
+    });
+    expect(JSON.stringify(validLegacy.read())).not.toContain('SYNTH_DIAG_VALID_LEGACY_EXTRA');
+  });
+});

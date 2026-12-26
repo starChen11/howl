@@ -5,6 +5,7 @@ import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
 import { resolveSpeechSources } from '../project/speech-source';
+import { voteFallbackDays, type VoteJournal } from '../replay/action-moment';
 import { replayCalendar } from '../replay/calendar';
 
 /**
@@ -158,12 +159,17 @@ function actionsBySeat(state: GameState, events: readonly EventEnvelope[]): Map<
   return result;
 }
 
-export function buildTruth(state: GameState, events: readonly EventEnvelope[]): TruthView {
+export function buildTruth(
+  state: GameState,
+  events: readonly EventEnvelope[],
+  journal?: VoteJournal,
+): TruthView {
   // 死亡、补位、狼票与警长定序统一按真实引擎换日口径归档（replayCalendar，RFC-013 C-447）。
   // 复用共享来源解析（resolveSpeechSources），不修改原事件流，按已核实原序号归属补位日次与署名。
   const resolved = resolveSpeechSources(events);
   const calendar = replayCalendar();
   const dated = resolved.map((event) => ({ event, ...calendar(event) }));
+  const voteDays = voteFallbackDays(state.gameId, dated, journal);
   const speechDays = new Map<number, number>();
   for (const { event, day } of dated) {
     if (isSpeechEvent(event)) speechDays.set(event.seq, day);
@@ -216,7 +222,10 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
     // 已核实原序号的公开发言补位（含放逐遗言转夜后写入的 DEGRADED）按原发言日次归档。
     if (event.type === 'DEGRADED') {
       const speechSeq = payload['speechSeq'];
-      const originDay = typeof speechSeq === 'number' ? (speechDays.get(speechSeq) ?? day) : day;
+      const originDay =
+        typeof speechSeq === 'number'
+          ? (speechDays.get(speechSeq) ?? day)
+          : (voteDays[event.seq] ?? day);
       degraded.push({ seat: (event.payload as { seat: number }).seat, day: originDay });
       continue;
     }

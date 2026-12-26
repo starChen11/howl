@@ -239,7 +239,7 @@ export function analyzeReplayFallbacks(events: readonly EventEnvelope[]): Replay
         seq: resolvedEvent.seq,
         day,
         phase,
-        text: `${String(rawSeat)} 号降级（动作未知）：${reasonLabel}，具体处理方式无法核实`,
+        text: `未知席位降级（动作未知）：${reasonLabel}，具体处理方式无法核实`,
       };
     }
 

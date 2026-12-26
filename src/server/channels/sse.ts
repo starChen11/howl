@@ -17,8 +17,8 @@ export class SseOutputChannel implements OutputChannel {
     this.gameId = gameId;
   }
 
-  thinking(seat: number, id: number): void {
-    this.bus.publish(this.gameId, { type: 'thinking', id, seat: seat as never });
+  thinking(seat: number, id: number, options?: { cancelled: true }): void {
+    this.bus.publish(this.gameId, { type: 'thinking', id, seat: seat as never, ...options });
   }
 
   emit(chunk: SpeechChunk): void {

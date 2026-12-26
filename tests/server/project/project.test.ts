@@ -5,6 +5,9 @@ import { SEAT_IDS } from '@shared/domain';
 import type { EventEnvelope } from '@shared/events';
 
 import { project } from '@server/project';
+import { buildApp } from '@server/app';
+import { buildReplaySnapshot } from '@server/replay/snapshot';
+import { finishedGame } from '../../fixtures/finished-replay';
 import { wrapPublicUtterance } from '@server/project/inject';
 import { INJECTION_NOTICE } from '@shared/injection';
 import { step } from '@engine/step';
@@ -299,4 +302,73 @@ describe('AC-16 · 当轮发言不重复', () => {
 
     expect(ctx.publicEvents.some((event) => event.seq === speech.seq)).toBe(false);
   });
+});
+
+it('C-477 · 同一旧记录在复盘和逐席回看中按权限隐藏诊断，合法原因不丢失', async () => {
+  const { store, registry, session, record } = await finishedGame();
+  const { seats } = registry.stateOf(record);
+  const wolf = seats.find((s) => s.role === 'wolf')?.seat;
+  const villager = seats.find((s) => s.role === 'villager')?.seat;
+  const ended = record.events.at(-1);
+  if (!wolf || !villager || ended?.type !== 'GAME_ENDED') throw new Error('缺少完整终局');
+  const events = record.events.slice(0, -1);
+  function append(seat: SeatId, reason: string, visibleTo: EventEnvelope['visibleTo'] = 'public') {
+    const seq = events.length + 1;
+    const phase = visibleTo === 'public' ? 'DAY_SHERIFF_SIGNUP' : 'NIGHT_WOLF_CHAT';
+    events.push({
+      gameId: record.gameId,
+      seq,
+      ts: seq,
+      type: 'DEGRADED',
+      visibleTo,
+      payload: { seat, phase, reason, chatSeenThrough: 99, rawError: 'SYNTH_DIAG' },
+    });
+    return seq;
+  }
+  const secret = append(wolf, 'SYNTH_DIAG_WOLF', 'wolves');
+  const unknown = append(villager, 'SYNTH_DIAG_PUBLIC');
+  const valid = append(villager, 'timeout');
+  events.push({ ...ended, seq: events.length + 1 });
+  const snapshot = buildReplaySnapshot(registry.stateOf({ ...record, events }), events, {
+    ...record,
+    finishedAt: record.finishedAt ?? ended.ts,
+  });
+  const original = structuredClone(events);
+  await store.set(`game:${record.gameId}`, { ...record, events, snapshot });
+  const app = buildApp({ store });
+  async function read(path: string) {
+    const res = await app.inject({
+      url: `/api/games/${record.gameId}/replay${path}`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toMatch(/SYNTH_DIAG|chatSeenThrough/);
+    return res;
+  }
+  try {
+    const { timeline } = (await read('')).json<typeof snapshot>();
+    expect(timeline.find((e) => e.seq === unknown)?.degradation).toMatchObject({
+      reason: 'unknown',
+      reasonLabel: '原因未知',
+    });
+    expect(timeline.find((e) => e.seq === valid)?.degradation).toMatchObject({
+      reason: 'timeout',
+      reasonLabel: '等待超时',
+    });
+    for (const seat of [villager, wolf]) {
+      const { view } = (await read(`/seat/${seat}?seq=${events.length}`)).json<{
+        view: ReturnType<typeof project>;
+      }>();
+      expect(view.publicEvents.find((e) => e.seq === unknown)?.payload).toMatchObject({
+        seat: villager,
+        reason: 'unknown',
+      });
+      expect(view.privateEvents.find((e) => e.seq === secret)?.payload).toEqual(
+        seat === wolf ? { seat: wolf, phase: 'NIGHT_WOLF_CHAT', reason: 'unknown' } : undefined,
+      );
+    }
+    expect((await registry.getGame(record.gameId))?.events).toEqual(original);
+  } finally {
+    await app.close();
+  }
 });
