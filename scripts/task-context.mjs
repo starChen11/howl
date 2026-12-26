@@ -202,6 +202,9 @@ function recordedOrder(index) {
   const start = above.findLastIndex((r) => !r.text.trim().startsWith('|')) + 1;
   return (
     fields.length === 6 &&
+    fields[0] === '' &&
+    (fields[1] === 'C-40' || fields[1] === '**C-40**') &&
+    fields[5] === '' &&
     fields[2] &&
     fields[4] &&
     /^### 8\.12\s/.test(above.findLast((r) => /^#{1,3}\s/.test(r.text))?.text ?? '') &&

@@ -218,7 +218,15 @@ it('006 的越号裁决只覆盖 007，不能吞掉额外前置', () => {
     put(path, base + '、RFC-008');
     expect(invoke('lead', '006').status).toBe(1);
     put(path, base);
+    put(index, idx + heading + row.replace('**C-40**', 'C-40'));
+    expect(invoke('lead', '006').status).toBe(0);
     for (const bad of [
+      row.replace('C-40', 'C-40-1'),
+      row.replace('C-40', 'C-40 / C-41'),
+      row.replace('C-40', 'C-40（已撤销）'),
+      row.replace('C-40', 'c-40'),
+      row.replace('**C-40**', 'C-40**'),
+      row.trimEnd() + '待复核',
       '',
       row + row,
       row + row.replace(/^\| /, '').replace(decision, '相反裁决'),
