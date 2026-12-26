@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.411 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.412 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -48,10 +48,10 @@
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Implemented |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Changes requested |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
-| [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Implemented |
+| [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Changes requested |
 | [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Spec changed |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Changes requested |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -2776,10 +2776,27 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 非阻塞规则和文档差异。按 ARCH-2，C-13 的例外未包括 `src/shared/degradation.ts:78–174` 的运行时判断和文案函数。按 C-42、C-57 的既有处理，此次登记为待整理，不自行扩大例外。建议结合 STYLE-6 拆分超长文件，校准 TEST-STRATEGY §013 的笔记用例路径，按 TEST-2 采用含子目录的覆盖率总数。
 
+### 8.217 RFC-010 Round 17、RFC-013 Round 8 与 RFC-026 Round 7 独立评审（2026-12-27）
+
+待审 `7c51e12649247993640321a21dd11d986e497044`，三项均为 `Changes requested`。见 [010 第十七轮及共用实跑](reviews/REVIEW-RFC-010.md#round-17----2026-12-27)、[013 第八轮](reviews/REVIEW-RFC-013.md#round-8----2026-12-27)、[026 第七轮](reviews/REVIEW-RFC-026.md#round-7----2026-12-27)。D 级双副本。独立全量、Chrome 及离线 10 局通过。18 次单点变异均打红目标断言，恢复后 216 项专项通过。010 AC-1、3 真实模型延迟仍未验证。
+
+按 PRD > FEATURES > RULES > RFC > 计划，延续 §8.215–216。以 FR-20、NFR-9、F18、UI-3 要求新尝试正文完整，以 D69、UI-5 区分动作被拒与模型请求失败，以 UI-8 要求补位按原动作发生时确定日次。D35 与 SEC-5/6 的知情范围保持不变。无新增产品取舍。
+
+| 编号 | 复核与依据 |
+|---|---|
+| C-473、C-474 | 关闭原重选拼稿与取消残留、取消丢失。M1–5、17。长稿超窗后重说另见 C-481 |
+| C-475 | 关闭。第三次失败在错误前、快照前后和重开后四个时序可恢复提醒。M6、7、18 |
+| C-476、C-477 | 关闭原公开发言原因误报和旧诊断原文透传。M8–11、15、16。私密狼聊分类另见 C-480 |
+| C-478 | 关闭。普通放逐末票与重投入夜，真相均按原投票日次。M12–14 |
+| C-479 | 013、026 阻塞，首夜枪权另涉 010 AC-11。放逐猎人默认不开枪、警长自曝后撕徽被真相和局内说明记到次夜。竞选自曝后首夜猎人默认不开枪，真相和回放同误。UI-8、013 AC-9 相邻记录、026 AC-6 |
+| C-480 | 010、026 阻塞。狼聊两次映射拒绝误报超时或服务故障，拒绝后空回复丢拒绝标志，明确超时仍被合并。D69、010 AC-9/11/15、026 AC-6 |
+| C-481 | 010 阻塞。超窗旧尝试被新稿替代后，冷开和快照重开漏掉否定词，逐帧正文先见“同意”，终稿才恢复“我不同意”。010 AC-2/5/13 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.412 | 010 第十七轮、013 第八轮、026 第七轮。关闭 C-473 至 C-478 原路径，新增 C-479 至 C-481，三项均置 `Changes requested`，详见 §8.217 |
 | 2026-12-27 | v2.411 | 010、013、026 按 §8.216 的 C-473 至 C-478 完成重说、撤销、提醒、出站原因和末票日期修复，置 `Implemented`。验证见 010 §8.26、013 §8.13 和 026 第六轮后实施记录，交独立评审核对。 |
 | 2026-12-27 | v2.410 | 同版独立评审 010 第十六轮、013 第七轮、026 第六轮。关闭 C-466 至 C-472 原复现，新增 C-473 至 C-478，三项均置 `Changes requested`。见 §8.216。 |
 | 2026-12-26 | v2.409 | 五身份试玩首轮按批准方案 D 完成 010、013、026 的过麦清稿、断线恢复、取消计数、补位说明与归属。C-466 至 C-472 和 026 AC-6/7 待独立评审。见 010 §8.25、013 §8.12、026 §4。 |

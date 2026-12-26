@@ -4128,3 +4128,108 @@ node node_modules/vitest/vitest.mjs run tests/server/batch-cancel.test.ts tests/
 采用 SUBAGENT-REVIEW §3 双副本条款。完成 A 无过滤全量后才在 P 注入，A 不改动。恢复后重新核对原库、A、P 均为 2edcbae，877 文件、逐文件字节摘要 c88f359ab2606444、索引 aa05fa4d6cfdd526 与开始时一致，普通状态均空。O₀ 870 文件和索引也与开始时一致。无补丁和额外输入。首次环境问题已定位到缺少本机解释器路径和配套媒体工具，补足后同条件完整验证和定向基线通过，探针前后无波动。依据三项条件省去恢复后的第二次全量。
 
 逐树检查绝对路径、独占分离 HEAD、占用进程和 `git status --porcelain --untracked-files=all --ignored`。再次逐行比对清单，A、P、O₀ 分别 52443、51991、51668 项，均为本轮安装依赖、覆盖率、构建、脚本对局日志、测试结果。三个 `git worktree remove` 均退出 0，登记已撤。逐树不跟随联接复查，根下仅 node_modules，各 354 目录、675 个本树内部目录联接、0 文件。按 Windows 约定整目录移入回收站并核实原位置。另核对本轮临时日志与清单，135 目录、1400 文件、无联接，同样回收。原路径均已消失。写报告前再次核对原 HEAD、索引和字节不变。应主会话复验需要，只移交五份合成测试片段到其指定并负责收尾的外部临时目录。未移交原始日志。
+
+## Round 17 -- 2026-12-27
+
+**Changes requested · High。** C-473 至 C-477 的原复现均已通过双向验证。补测发现，跨夜的猎人补位仍可能落错日次，狼聊把动作不合规则说成等待超时或服务故障，长草稿重选后的冷开与超窗续接还会丢掉新稿开头。见 C-479 至 C-481。AC-1、3 的真实模型 p95 仍未验证。
+
+### 本轮阻塞与复现
+
+**C-481 · 有效新稿漏掉否定词，终稿才恢复原意。** FR-20、NFR-9、F18、UI-3、§2.1–2.2、AC-2/5/13。`tests/server/stream.test.ts` 的 R17-SDKwindow 沿用 `daySpeechProduction(15,2)` 和 `observedStream`。2 号过麦后版本 36。3 号经 `runGame → createLlmAgent → decide`，仅用本地 fetch 提供 SDK 流。第一次模型输出 action=kill，speech 分 202 帧各一个“废”，映射失败。第二次用 speak，同为 #37。保持第二次响应流开启，等总线收到“我不”后再冷开 HTTP SSE，订阅就绪再送“同意”、完整 JSON 和结束标记。仅收到 `delta 同意 → done 我不同意`。另一例在重选开始后持 0 请求，得到 SNAPSHOT_REQUIRED，按真实版本用 `?snapshot=1&after=37&version=36` 恢复，同样丢字。两例在终稿前经 `markStreamSynced → streamReducer → buildSpeechLines` 读到的均为 `{id:1000000,seat:3,text:"同意"}`，与实际立场相反。实测至界面用的逐帧数据，未测该帧在屏幕上停留多久。两次请求，一次采纳，未发现重复落盘。
+
+同一用例把首稿缩到 3 帧，或保留长稿只改为 `Last-Event-ID: 37` 原生重连，均按思考、“我不”、“同意”、终稿的顺序送达。`src/server/stream/bus.ts:58–64,144–147` 清除了前次增量，却仍以旧尝试被挤出时的最大序号排除新尝试。`src/server/routes/stream.ts:172–180,198` 又把流恢复位置当作已提交边界。建议区分业务已提交位置和当前尝试的起点。最新一段的思考帧仍完整时补齐该段，缺头时防止半句独立上台，同时保证取消、过麦和旧尝试不复活。
+
+**C-480 · 狼聊丢了动作拒绝的依据，向有权者误报故障。** D69、CR-032 C2、UI-5、§2.4/2.6、AC-9/11/15、026 AC-6。`tests/server/batch-cancel.test.ts` 的 R17-chat 用 `table('NIGHT_WOLF_CHAT',1)`，种子 3，真实 agent、decide、SDK、SSE 通道和复盘，`wolfAiReady='model'`，只替换 fetch。两次 HTTP 200 都给 `{"action":"kill","speech":"测试","reason":"测试"}`。狼聊不允许直接刀人，两次请求分别为 selection 1、2，均解析成功，编排拿到映射失败。4 号 #2 账本却是 `degraded, flags=[], reason=chat-timeout-or-error`。玩家 1 的 `fallbackNotices` 和 `buildReplaySnapshot` 均为“等待超时或服务暂时不可用”。第一次拒绝、第二次选取连续两次空回复时，最终原因正确，账本仍没有 `mapping-rejected`。单独返回 HTTP 408，明确的 TIMEOUT 也被并入同一句模糊原因。连续空回复正确显示“没有收到内容”，正常发言和只取消不增加降级。
+
+`src/server/orchestrator.ts:1950–1953,1986–1998,2108–2114,2181–2191` 把已超时的决定转成空值，写狼聊故障时只取 failureReason，缺值就用旧的合并分类，遗漏映射标志。建议沿用 `ai/failure-reason.ts:39–44` 的最终证据优先顺序，保留较早拒绝和已发送的超时，区分未发请求、取消与未知。保持狼队原权限。该发现涉及归因，未发现上述真实路径向非狼公开原因。
+
+**C-479 · 竞选自曝后，首夜猎人补位的复盘日期晚一天。** UI-8、AC-11、026 AC-6，详见 [013 第八轮](REVIEW-RFC-013.md#round-8----2026-12-27)。种子 20261117，玩家 2 竞选中自曝，5 号被刀并跳过遗言，在 `NIGHT_HUNTER_SHOOT` 由系统按规则不开枪。账本首日 #27，#28/29 转夜，#30 DEGRADED。`buildTimeline` 与授权真相均为第 2 天。普通视图没有这条提醒。`src/server/replay/fallback.ts:216–235` 只在补位仍处于白天枪权阶段时转换内部夜间阶段名，已入夜时也无法匹配前一阶段。建议按原动作核验昼夜、阶段及日期。相关白天猎人与撕徽的复盘为第 1 天，错误发生在真相与局内展开。
+
+### 本轮直接实跑与共享依据
+
+本轮为全新独立上下文，未参与实现。010/013/026 的前置依次为 006 Reviewed、011 Reviewed、无直接 RFC 前置。PRD 指定 game + web app。沿用 RFCS §8.117、8.120、8.203、8.215、8.216，按 PRD、FEATURES、RULES、RFC、测试计划的顺序核对。D 级窄复核，触及权限、共用协议、决策账与投票。**本版引用（仅 C 级）无**。下列均为同一评审者在同一提交上的直接运行，供 013 第八轮、026 第七轮共用。没有真实模型或云配音调用。原生应用、第三方数据库及长连接并发压测不适用于本轮单机网页游戏验收，未实测实体手机与其他浏览器。
+
+- 原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/five-role-playtest-plan`，HEAD `7c51e12649247993640321a21dd11d986e497044`。开始时三项 Implemented，状态、暂存、未跟踪均空。核对第一父链 `b727052 → … → 2edcbae → 799a09e → 4a1be66 → 7c51e12`。对照 010 §8.26、013 §8.13、026 §4，整段 108 文件，上轮以来 64 文件，流程同步 23 文件，报告后 38 文件。`review-context` 不接收一次传多个 RFC，且流程同步点晚于上轮，故分别对三个编号执行 `node scripts/review-context.mjs --base b727052 --previous 2edcbae15c4509e7759a62b66d99c86fd120d201 --rfc <编号>`，均 0。另核对 `git diff 799a09e HEAD`、`git diff 4a1be66 HEAD`，检查修改、新增、上轮报告与夜间两处参数化断言，未放宽其余可见字段。
+- 原件 `node scripts/review-sandbox.mjs prepare 2`。首次因 .git 锁无写权限，改用授权身份后退出 0。根 `C:/Users/10713/AppData/Local/Temp/howl-review-C9yj2x`，A 为 full，P 为 probe。两个 detached 副本无补丁。三处文件摘要 `4318ce704529b98065872e1a521c216f06e88219e15ef8fe3b501e9411aa011f`、索引摘要 `24a021eaf02eb9653f7a83f4ce18f6c9ef1e11dd5d8b0972ec6d5fa64eb8d1f1`。Node 22.24.0，pnpm 10.33.0，Vitest 5.1.0，Playwright 1.65.1，HOWL_DIAGNOSTICS=0，HOWL_PYTHON 指本机 3.12.16，PATH 前置 howl-026-av-9.0.2-b449。首次安装受 pnpm 存储链接权限限制，改用授权身份各自 `pnpm install --frozen-lockfile --offline` 均 0，各复用 281，下载 0。预检时普通身份 Git 拒绝管理员所有的副本，在原件复查差异，并以副本创建身份复核版本和状态，无全局配置改动。独立 node_modules、构建、输出和测试缓存，全量和 P 的 TEMP/TMP 分属各自 `node_modules/.tmp-review`，仅 A 使用浏览器端口，无并发跑两树测试。
+- A 的 `node scripts/verify-skills.mjs`、`node scripts/trace-check.mjs .`、`git diff --check 799a09e HEAD` 均 0。21 个技能一致，0 failure(s), 15 warning(s)。A 预检及 P 变异前、恢复后分别用 `pnpm exec vitest run` 加以下文件列表，三次均 0，`12 passed (12), 216 passed (216)`。服务端 `tests/server/{batch-cancel,stream,stream-privacy,project/project,project/night-visibility,project/speech-source,replay-chronology,truth-guard}.test.ts`，客户端 `tests/client/{api,use-stream}.test.ts`、`tests/client/{stream-recovery,truth-modal}.test.tsx`。
+- A 独占 `pnpm verify` 退出 0。客户端 64 文件 670，单元 162 文件 1789，工程 13 文件 124，均通过。lint、format:check、typecheck、build 均 0，`All matched files use Prettier code style!`。引擎含子目录语句 96.23%，分支 897/996 = 90.06%，函数 98.97%，行 1132/1165 = 97.16%。dist SHA-256 `e4da47c5514fb3f6d5f6592c7755de3617d22c5c51649675e68d60f38202b52f`，产物检查通过。`pnpm exec playwright test -c playwright.perf.config.ts` 为 `3 passed (4.3s)`，含五次冷启中位数。`pnpm test:e2e` 本机 Chrome 桌面、移动视口、播报及回退，`145 passed (3.0m)`，两 worker，seed 42。A 开启 HOWL_FAKE_AI=1，`pnpm selfplay --games=10 --seed=42 --out=<A>/node_modules/.tmp-review/self` 退出 0，成 10 败 0，game-42 至 game-51 分别只有一条 GAME_ENDED。
+
+### 上轮阻塞的双向复核
+
+P 的追加用例只在本轮副本临时写入，均保存、逐字节恢复并复查 SHA-256。运行 `node node_modules/vitest/vitest.mjs run --project unit --disableConsoleIntercept <文件> -t <过滤词>`。B、S、P₁、T 分别指 `tests/server/{batch-cancel,stream,stream-privacy,truth-guard}.test.ts`。本轮重演结果如下。
+
+| 编号 | 重演和对照 | 反向 |
+|---|---|---|
+| C-473 关闭原路径 | B 的 R17-retry 映射拒绝后，2 号 #27 逐帧正文为 [测试废稿, 新的立场]，终稿仅后者，账本 adopted，带 mapping-rejected。同文、过麦和迟到见 B:21–105、284–371。超窗另见 C-481 | M1–3、17 |
+| C-474 关闭原路径 | 同局单独取消为 thinking 27、delta 27、thinking.cancelled 27，版本 26，`buildSpeechLines=[]`。非狼自曝被拒后重选取消，账本 cancelled，flags 为 engine-rejected、reselect、cancelled，原 #28 系统发言保留，无 DEGRADED。B:131–170 | M4、5 |
+| C-475 关闭 | S 的 R17-recover，用同一局 15/2、首席 202 个“甲”。在错误帧前、错误与快照间、快照与重开间、重开后分别让第三席失败。四组最终均为 [新的,true]，冷开数 1,2,3。原失效时序为 resumeAfter=40，快照 42，仅补 #42 consecutive=3、speechSeq=41 和 #43 新发言，未重播 #41。客户端另测换局、迟到与恢复尝试次数 | M6、7、18 |
+| C-476 关闭原公开路径 | B 的 R17-Reasons 用原 3/1 警上首席，空回复、缺尾 JSON、普通异常分别请求 2、2、1 次，依次为空、格式错、未知，各只出 #27 系统发言和 #28 补位，账本耗时分别为 1、1、1 ms，局内与复盘标签一致。503 两次报服务故障，408 一次报超时，500 后成功共两次零降级。R17-retry 与 R17-Reasons 合计 9 过，退出 0。狼聊另见 C-480 | M8 |
+| C-477 关闭 | S 的 R17-old 用 setup 追加 3 号公开上警旧原因 `RAW_STACK_INTERNAL_R16`。首次夹具对未创建通道的 bus.end 无效，流未结束超时 5000ms，前四项恢复通过。先建立并解除订阅再结束，重跑 R17-old 1 过，GET 及冷开 SSE 均为 [200,不含哨兵,含 unknown]。P₁ 的 R17-private 用 20261117 逐席注入旧误标公开的查验、用药故障，普通 GET、实时、冷开及断点均为 [[1],[],[],[4],[],[],[],[],[]]，仅本人可见 unknown。P₁:184、245 同验操作回执、狼聊、私有票与混合计数 | M9–11、15、16 |
+| C-478 关闭末票 | T 的 R17-date 还原 5 号观战、9 号末票的 #54–58，真相、账本和复盘均为首日。重投、异会话、存活、遗言与相邻日期详见 013 | M12–14 |
+
+**新增反例的直接结果。** R17-date 在 T 的原摘要 29cfdeb7d0c5 上临时追加，含局内提示的版本 c044aea5f826 为 2 failed / 2 passed，竞选自曝 2f7b6061a4f4 为 1 failed。R17-chat 在 B 的 c72f7fb675ed → e1a7c18e0ebe，3 failed / 3 passed，失败行 418、420、421。R17-SDKwindow 在 S 的 98b542dcc981 → 2fe358a651f1，2 failed / 2 passed，加入真实 GET 与界面行数据后 d7f5cc2a0d61 仍 2 failed / 2 passed，失败行 1932、1935。以上退出 1，未选中用例不计。T、B、S 各次重验回到原摘要。已把三组可重演用例与命令另交主会话。正式回归仍需补入项目。
+
+### 反向探针
+
+P 中用 Node 按唯一字面定位，内存保存原字节，每次只改一处，校对写入后用 `node node_modules/vitest/vitest.mjs run --project <unit 或 client> <文件> -t <对应标题片段>`。下表为源 SHA-256 前缀变化和实际失败位置。每项 Vitest 退出 1，均有目标断言失败。每次 finally 核对变异字节后还原，逐文件复算为箭头左值。U 为 `tests/client/stream-recovery.test.tsx`，N 为 `tests/server/project/night-visibility.test.ts`。
+
+| 号 | 单处变异与摘要前缀 | 实际命中 |
+|---|---|---|
+| M1 | agent:301 不通知映射重选，9646a33e202c → b9b900c331c5 | B mapping:96 拼成“测试废稿新的立场” |
+| M2 | llm/request:92 不通知传输重试，ba2efdcacd9a → 553f611a3096 | B parse:97 第二次发请求时仍有测试废稿 |
+| M3 | stream/bus:58 保留先前尝试，6855040e6f52 → bbe86c0d6247 | B mapping:101 断点重放两份草稿 |
+| M4 | orchestrator:1284 取消不通知，e066463134f7 → 6886bfcd8966 | B 取消 false:163 仍 speaking、座 2 |
+| M5 | orchestrator:798 仅并行保留取消，e066463134f7 → 82c922da22d3 | B 取消 true:149 最终状态非 cancelled |
+| M6 | routes/stream:207 跳过快照内提醒，07797ebba08b → fe5b5dcc221d | S 第三次在要求快照前:1751 应有提醒实为 [] |
+| M7 | stream-recovery:259 忽略较早的门槛帧，f6719edf5e98 → 7c849b820886 | U 快照前第三次:641 找不到“模型不稳定，系统已按规则补位” |
+| M8 | failure-reason:34 统一 model-error，85a4501a6042 → 384ed6281867 | B 分类 empty、bad、unknown:115 三项 reason 均错 |
+| M9 | project/index:117 返回原载荷，ec4d691da262 → 0e60a97ca5d8 | P₁ 普通 GET:201 含内部信息 |
+| M10 | stream/committed:84 原载荷扩展进流，b8d7f6b3272a → 2d408fa6dc61 | P₁ 冷开流:253 含内部字段。原因还有第二层过滤，另用 M15 验 |
+| M11 | routes/stream:64 实时原因直出，07797ebba08b → e5961a89baff | S 实时与重播:1865 含 RAW_UPSTREAM_502_STACK |
+| M12 | view/truth:228 只用公告日，684b352d244f → b76e8043c54b | T 9 号末票:306 三项实际第 2 天 |
+| M13 | routes/games:245 不传账本，f03142314f2d → b0e269434b88 | T:343 两个有权请求均第 2 天，存活对照通过 |
+| M14 | replay/action-moment:21 去掉局号匹配，5ae376973479 → bde9bef03240 | T:296 三项错误使用外局证据，实际第 1 天 |
+| M15 | shared/degradation:91 透传原因，7b8785683f45 → 3c7d5f0b7838 | P₁ C-477:201、253 两项 GET/SSE 都检出合成诊断 |
+| M16 | project/degradation:11 保留旧私密原文，39fd0a94cb0b → fa908688e900 | N AC-26:275 等六项失败，含本人出局前后的故障 |
+| M17 | agent:324 允许上次增量回调，9646a33e202c → 6666146f097d | B mapping:96 出现“迟到的废稿新的立场” |
+| M18 | stream-recovery:188 上限改为严格小于，f6719edf5e98 → 897e66ca07dc | U 第三次恢复失败:842 应 5 次连接实为 4 次 |
+
+### 逐条验收
+
+以下 O、L、R 指 `tests/server/orchestrator-streaming.test.ts`、`tests/server/llm/`、`tests/server/replay-sources.test.ts`，V 指 `tests/client/use-stream.test.ts`。文件和断言对照本次实际运行，未把旧版实跑折算成本版结果。
+
+| AC | 本次结果与会捕获退化的断言 |
+|---|---|
+| 1 | unverified。V 的 thinking、firstDeltaAt 与 O:488 首帧顺序通过。C-93、M-2 要求真实 API 下单局连续至少 30 次发言，缺浏览器收到首 SSE 至可见进度 p95 ≤2 秒样本 |
+| 2 | 部分失败，C-481。O:488 约束两次增量和引擎终稿，V:75 核对中间态，L/client-output 核对 JSON 提取。M1–3、17 证普通重说，长稿断点组合缺永久断言 |
+| 3 | unverified。同 AC-1，缺真实完整发言 p95 ≤20 秒样本。首屏和脚本用量均不抵扣 |
+| 4 | 通过。O 六阶段流式顺序、V:75、121、133 及 galgame-stage 检查思考与说话状态、切段重置 |
+| 5 | 部分失败，C-481。S:338–488、608、881、1264–1578 核对流序号、三种终稿、过麦、夹转场和窗口。M6、7、18 锁定提醒与重开，未保护相同序号的完整新尝试 |
+| 6 | 通过。S:178、189 每个切点及逐字节还原中文，L/client-output 核对转义 |
+| 7 | 通过。O:520、598、672、703、938 与 L/commit-deadline 验较早截止、单次短句、迟到无效和真人过麦 |
+| 8 | 通过。L/request 限制可恢复重试及 TIMEOUT 次数，B:340 比较两次截止，R17-Reasons 验恢复后不降级 |
+| 9 | 部分失败，C-480。app:174、229、257 验首个提示、上警默认动作和连续提醒。O:873、S:881 核对两个独立序号。狼聊错误分类未覆盖 |
+| 10 | 通过。O:520、L/commit-deadline-batch 与 decision-resume 核对后席、序号、已交票与重入。10 局各一次终局 |
+| 11 | 失败，C-479、480。R:101、159、263、299、392 和 replay-chronology:90、114、177 约束六阶段来源、实际默认票和旧记录未知。仍缺首夜枪权跨夜与狼聊拒绝后原因 |
+| 12 | 通过。O:634、1241、S:1151、B:196、V:270/328 验 1,2,3、成功、1 及取消不清零，配音独立，恢复不重报见 M6、7、18 |
+| 13 | 部分失败，C-481。O:984、1054、1140、1195 和 speech-source 锁定同文、转场、脚本、过麦与代发。voice-pack-route 验禁止代发播报。普通重说及撤销见 M1–5、17 |
+| 14 | 已测范围通过。S:1027、1087、1119、1579、1762，P₁、N、truth-guard、spectator 约束狼队和非狼、误标旧记录、私密计数、观战与真相。R17-private、M9–11、15–16 补逐席和原始响应 |
+| 15 | 部分失败，C-480。decision-outcome 核对尝试、去重、用量与未知，B:21、131、172 及 M4、5、8 检查取消和原因。公开样本原报告的三类 model-error 本版分别为空、格式错和未知，详见上表。未把历史耗时作为同版证据，未做付费前后测 |
+
+TEST-STRATEGY §010 的模型断言还分布在 L/client-output 与 L/request，查验及用药的逐席 SSE 建议固化。原 50 字全链路手工样本见 Round 16，本次未重演该原样本，用映射、增量、重选及 202 帧组合核对增量影响。C-466–472 原双向记录见 §8.216，本版通过 S、B、R、truth、voice-pack-route 核查旧路径。沿用 C-93、D-6 的真实延迟手工项，未获真实调用授权。
+
+### 五维结论与建议
+
+| 维度 | 结论 | 依据与建议 |
+|---|---|---|
+| RFC 符合度 | FAIL | C-479–481。将原席位、原动作日次、重选中间态及最终原因加入真实路由断言 |
+| 规则 | FAIL | FR-20、D69、UI-3/5/8。流式恢复与动作分类应按本次已核实依据处理。保留原时限和引擎默认动作 |
+| 安全 | PASS | 已测降级权限、未知原因、会话与观战边界通过。保留出站白名单和原始响应断言 |
+| 性能 | NEEDS WORK | 首屏通过，BUS_HISTORY 200 有界。AC-1、3 缺真实样本。恢复时需避免重复重放长历史 |
+| 可维护性 | NEEDS WORK | 普通决定与狼聊的失败分类不同，日期分散在三处。建议共用已有分类并按原动作归档。STYLE-6 的 orchestrator、stream、stream-recovery 超长文件和 ARCH-2 的 shared/degradation 历史偏离仍按 §8.216 登记，不扩大例外 |
+
+三项均有可复现行为阻塞，无新增玩法冲突。FEATURES 没有状态列，未变更产品规格和实现。
+
+### 两份副本的恢复与收尾
+
+原件 `node scripts/review-sandbox.mjs verify <根>` 返回三处 HEAD、索引、受控清单和实际字节均与开始时相同。两份 `git status --porcelain --untracked-files=all --ignored` 只有本轮生成物。无跟随联接的统计为 A 覆盖率 1、dist 108、test-results 81、node_modules 18396 个文件，P 仅 node_modules 16755 个文件，各 675 个内部联接。核实归属及摘要 `0e9c229e8cd2c62d46e68cd734273a19e7c20affda7f4c20e6beae581940ef3d` 后执行 cleanup。Git 已撤登记，因 Windows 目录残留退出 1。复核根目录、清单与锁，不跟随联接逐项查得每树仅 node_modules 下 354 个目录、675 个内部目录联接、0 文件。整树移至回收站并核实两条原始位置，`finish` 退出 0，removed=true。再次确认登记、目录及评审锁消失，原件 HEAD 不变且状态空。按 SUBAGENT-REVIEW §3 双副本规则，A 先全量且未做变异，P 专项前后均为 216 过，省去第二次全量。按主会话要求移交了六份合成用例片段和 HOWTO，由主会话负责仓库外证据目录的收尾。
