@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { REPO_ROOT } from '../meta/helpers/run';
@@ -128,6 +129,41 @@ describe('独立定向探针', () => {
       [{ ...report([fail]), testResults: [] }, 1],
     ])
       expect(invoke('validateRun', [plan, data, code, probe]).status).toBe(1);
+  });
+  it('真实嵌套 afterAll 失败不能混同于单个目标断言失败', () => {
+    const root = mkdtempSync(join(tmpdir(), 'howl nested '));
+    try {
+      const target = join(root, 'nested.test.js');
+      const output = join(root, 'result.json');
+      const code = `import {startVitest} from 'vitest/node';
+        import {runWithReporter} from './scripts/review-probe.mjs';
+        const [root,file,out]=process.argv.slice(1);
+        await runWithReporter(startVitest,file,{root,config:false,globals:true},out);`;
+      for (const broken of [false, true]) {
+        writeFileSync(
+          target,
+          `describe("outer",()=>describe("inner",()=>{
+          afterAll(()=>{if(${broken})throw new Error("CLEANUP_FAILURE")});
+          it("assertion",()=>expect(201).toBe(200));
+        }));`,
+        );
+        const proc = spawnSync(
+          process.execPath,
+          ['--input-type=module', '-e', code, '--', root, target, output],
+          { cwd: REPO_ROOT, encoding: 'utf8' },
+        );
+        expect(proc.status, proc.stderr).toBe(broken ? 2 : 1);
+        const data = JSON.parse(readFileSync(output, 'utf8'));
+        expect(data.numFailedTests).toBe(1);
+        expect(data.testResults[0].assertionResults[0].failureMessages[0]).toContain(
+          'expected 201 to be 200',
+        );
+        if (broken) expect(proc.stderr).toContain('套件或未捕获异常');
+        rmSync(output);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
   it('禁止在原件写入，无参数非零退出', () => {
     const before = readFileSync(script);

@@ -107,6 +107,44 @@ function file(path) {
   return readFileSync(path);
 }
 
+// Vitest's JSON only reports file-level errors. Inspect every suite in the SAME run,
+// including describe/afterAll failures that accompany an expected assertion failure.
+export async function runWithReporter(startVitest, test, options, output) {
+  let valid = false;
+  const audit = {
+    onTestRunEnd(modules, unhandled, reason) {
+      valid =
+        modules.length === 1 &&
+        ['passed', 'failed'].includes(reason) &&
+        unhandled.length === 0 &&
+        modules.every(
+          (mod) =>
+            [mod, ...mod.children.allSuites()].every((suite) => suite.errors().length === 0) &&
+            [...mod.children.allTests()].every((item) => item.attempts().length <= 1),
+        );
+    },
+  };
+  const ctx = await startVitest([test], {
+    ...options,
+    run: true,
+    watch: false,
+    reporters: ['json', audit],
+    outputFile: output,
+  });
+  await ctx.close();
+  if (!valid) {
+    console.error('套件或未捕获异常、重试或中断，拒绝采信探针');
+    process.exitCode = 2;
+  }
+}
+
+const runInChild = `
+  import {startVitest} from 'vitest/node';
+  import {runWithReporter} from ${JSON.stringify(import.meta.url)};
+  const [test,project,testNamePattern,output]=process.argv.slice(1);
+  await runWithReporter(startVitest,test,{project:[project],testNamePattern},output);
+`;
+
 function run(plan, change) {
   const keys = [...new Set((change ? [change] : plan.cases).map((c) => escapePattern(c.title)))];
   const folder = mkdtempSync(join(tmpdir(), 'howl-probe-'));
@@ -115,20 +153,19 @@ function run(plan, change) {
     const r = spawnSync(
       process.execPath,
       [
-        'node_modules/vitest/vitest.mjs',
-        'run',
-        '--project',
-        plan.project,
+        '--input-type=module',
+        '-e',
+        runInChild,
+        '--',
         plan.test,
-        '-t',
+        plan.project,
         '(?:^|\\s)(?:' + keys.join('|') + ')$',
-        '--reporter=json',
-        '--outputFile',
         output,
       ],
       { encoding: 'utf8', timeout: 120000, env: { ...process.env, NO_COLOR: '1' } },
     );
     if (r.error) throw r.error;
+    if (r.status === 2) throw new Error('套件或未捕获异常、重试或中断，探针无效');
     assert(
       lstatSync(output, { throwIfNoEntry: false })?.isFile(),
       '缺 Vitest 报告，检查环境和用例',
