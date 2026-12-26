@@ -88,10 +88,10 @@
       }
     },
     "review-rfc": {
-      "version": "3.1.0",
+      "version": "3.1.0-howl.1",
       "source": "https://github.com/nurettincoban/ai-prd-workflow",
       "files": {
-        "SKILL.md": "sha256:baa2bc97aee24ff72776f1881ea4c45a7ee237edffd79f7252f5a89a335461ef"
+        "SKILL.md": "sha256:a0bc2454c9c005b1201cf0b8f9f25316222eacafa667803f64810b7f69137454"
       }
     },
     "subagent-driven-development": {

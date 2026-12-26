@@ -167,6 +167,7 @@ it.each([
 
 it.each([
   [review, files[spec], '评审标题'],
+  [review, files[spec].replace('# RFC-013\n', '# REVIEW · RFC-013 · Round 1\n '), '评审标题'],
   [spec, files[spec].replace('# RFC-013', '# REVIEW-RFC-013'), '规格标题'],
   [review, files[spec].replace('# RFC-013', '# RFC-013 评审'), '评审标题'],
   [spec, files[spec].replace('# RFC-013', '# RFC-012'), '规格标题'],
@@ -217,9 +218,31 @@ it('006 的越号裁决只覆盖 007，不能吞掉额外前置', () => {
     put(path, base + '、RFC-008');
     expect(invoke('lead', '006').status).toBe(1);
     put(path, base);
+    put(index, idx + heading + row.replace('**C-40**', 'C-40'));
+    expect(invoke('lead', '006').status).toBe(0);
+    const other = row.replace('RFC-004 + RFC-007', 'RFC-004 + RFC-008');
+    const unrelated = other
+      .replace('C-40', 'C-400 / C-41 ~ C-43')
+      .replace('的顺序', '的顺序（参照 C-40）');
+    put(index, idx + heading + row + unrelated);
+    expect(invoke('lead', '006').status).toBe(0);
     for (const bad of [
+      row + other.replace('C-40', 'C-41 / C-40'),
+      row + other.replace('C-40', 'C-41、C-40、C-42'),
+      row + other.replace('C-40', 'C-41 / C-40（顺序）').slice(2),
+      row + other.replace('C-40', 'C-38 ~ C-41'),
+      row + other.replace('C-40', 'C-44、C-41～C-39'),
+      row + other.replace('C-40', 'C-40 / C-41'),
+      row.replace('C-40', 'C-40-1'),
+      row.replace('C-40', 'C-40 / C-41'),
+      row.replace('C-40', 'C-40（已撤销）'),
+      row.replace('C-40', 'c-40'),
+      row.replace('**C-40**', 'C-40**'),
+      row.trimEnd() + '待复核',
       '',
       row + row,
+      row + row.replace(/^\| /, '').replace(decision, '相反裁决'),
+      row + row.replace('C-40', 'C-40（顺序）').replace(decision, '待确认'),
       row.replace(decision, ''),
       row.replace(decision, '待裁决'),
       row.replace('RFC-004 + RFC-007', 'RFC-004 + RFC-008'),

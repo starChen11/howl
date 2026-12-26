@@ -99,6 +99,10 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | `pnpm test:e2e:all` | 与 `pnpm test:e2e` 相同的兼容入口，唯一项目为 `chromium`，通道为 `chrome` |
 | `pnpm test:perf` | 本机 Google Chrome 的首屏预算与打包产物断言（RFC-016） |
 | `pnpm selfplay --games=N --seed=S` | 无 UI 批量对局（F39） |
+| `node scripts/review-context.mjs --base <sha> [--previous <sha>] [--rfc 013]` | 只读核对总差异、增量及分级建议 |
+| `node scripts/review-sandbox.mjs prepare 1` | 建立并核对独占副本，也可用 verify、cleanup |
+| `node scripts/review-probe.mjs <计划文件>` | 在探针副本定向变异，按断言核对和还原 |
+| `node scripts/review-evidence.mjs record <目录>` | 执行完整验证并保留证据，check 核对可信摘要与本版输入 |
 | `node scripts/task-context.mjs --rfc 013 --role worker` | 本地只读定位，角色和输出范围见[开发流程 §5](docs/process/WORKFLOW.md#查进度与单个-rfc-的前置) |
 
 ---
@@ -208,7 +212,7 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 ### OPS · 构建与运行
 
 - **OPS-1**: 包管理器为 pnpm，版本写入 `package.json` 的 `packageManager` 字段
-- **OPS-2**: 脚本名固定为 §3 的集合；新增脚本需在本节登记。只读定位脚本 `scripts/task-context.mjs` 不参与产品构建和阶段裁决
+- **OPS-2**: 脚本名固定为 §3 的集合；新增脚本需在本节登记。只读定位脚本 `scripts/task-context.mjs` 和四个评审辅助命令均不参与产品构建和阶段裁决
 - **OPS-3**: `pnpm selfplay` 必须能在无浏览器环境下跑完指定局数并输出汇总（F39）
 - **OPS-4**: 生产构建产物不得包含服务端代码；首屏不得加载 LLM 相关代码（F42）
 - **OPS-5**: `package.json` 的 `engines.node` 必须为 `>=22.13.0`，与 §2 一致

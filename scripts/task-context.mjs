@@ -171,7 +171,9 @@ function checkTitle(rows, id, kind) {
   // Parentheses can point to another milestone (RFC-029 cites RFC-027).
   const isReview = /(?:\bREVIEW\b|评审|审查)/i.test(title.text);
   assert(
-    kind === '评审' ? isReview && !rows.some((r) => /^\*\*Depends on\*\*/.test(r.text)) : !isReview,
+    kind === '评审'
+      ? isReview && !rows.some((r) => /^\s*\*\*Depends on\*\*/i.test(r.text))
+      : !isReview,
     kind + '标题与材料类型不符',
   );
   const primary = title.text.split(/[（(]/, 1)[0];
@@ -187,7 +189,22 @@ function checkTitle(rows, id, kind) {
 
 // One recorded exception. If its text or schema changes, require a human check.
 function recordedOrder(index) {
-  const rows = index.filter((r) => /^\|\s*(?:\*\*)?C-40(?:\*\*)?\s*\|/.test(r.text.trim()));
+  // Search the whole ID cell, including grouped IDs and ranges. Mentions in other
+  // columns do not establish a second decision. Only the exact row below can grant it.
+  const rows = index.filter(({ text }) => {
+    const line = text.trim().replace(/^\|/, '').replaceAll('\\|', ' ');
+    const end = line.indexOf('|');
+    if (end < 0) return false;
+    const cell = line.slice(0, end).replace(/[*_]/g, '');
+    if (/\bC-40\b/i.test(cell)) return true;
+    const ranges = cell.matchAll(/\bC-(\d+)\s*(?:[~～–—至到-]|\.\.)\s*(?:C-)?(\d+)\b/gi);
+    for (const [, start, stop] of ranges) {
+      const a = Number(start);
+      const b = Number(stop);
+      if (Math.min(a, b) <= 40 && Math.max(a, b) >= 40) return true;
+    }
+    return false;
+  });
   if (rows.length !== 1) return false;
   const row = rows[0];
   const fields = row.text
@@ -198,6 +215,9 @@ function recordedOrder(index) {
   const start = above.findLastIndex((r) => !r.text.trim().startsWith('|')) + 1;
   return (
     fields.length === 6 &&
+    fields[0] === '' &&
+    (fields[1] === 'C-40' || fields[1] === '**C-40**') &&
+    fields[5] === '' &&
     fields[2] &&
     fields[4] &&
     /^### 8\.12\s/.test(above.findLast((r) => /^#{1,3}\s/.test(r.text))?.text ?? '') &&
