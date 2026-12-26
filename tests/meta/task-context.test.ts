@@ -27,7 +27,7 @@ const files = {
 | C-478 | 013 阻塞。末票跨夜 |
 `,
   [review]:
-    '首轮\n## Round 6 -- 2026-12-17\nC-478 诊断勿输出\n## Round 5 -- 2026-12-16\nC-471 已关闭\n',
+    '# REVIEW-RFC-013\n首轮\n## Round 6 -- 2026-12-17\nC-478 诊断勿输出\n## Round 5 -- 2026-12-16\nC-471 已关闭\n',
   [spec]:
     '# RFC-013\n**Depends on**: RFC-011\n## 8. Implementation Notes\n历史\n## 9. 授权条件\n保护\n',
   [plan]: '## RFC-013: 末票\n计划与断言\n## 变更历史\n旧记录\n',
@@ -111,7 +111,7 @@ it('仅定位原文，按角色区分责任，独立评审不带开发结论', (
 });
 
 it('首轮没有标准标题仍能定位，有阻塞时不把旧状态当通过', () => {
-  put(review, '初次评审 C-478\n');
+  put(review, '# RFC-013 评审\n初次评审 C-478\n');
   put(index, files[index].replace('Implemented', 'Changes requested'));
   const out = success();
   expect(out).toContain('首轮');
@@ -127,8 +127,11 @@ it('忽略代码示例内的伪标题，兼容尚未开工的正式状态', () =
 });
 
 it('后文引用较多时保留本轮发现的位置，不猜测是否关闭', () => {
-  put(review, '## Round 1 -- 2026-12-27\n**C-473 · 发现**\nC-1 C-2 C-3 C-4 C-5 C-6 C-7 C-8 C-9');
-  expect(success()).toContain('C-473@2');
+  put(
+    review,
+    '# RFC-013 评审\n## Round 1 -- 2026-12-27\n**C-473 · 发现**\nC-1 C-2 C-3 C-4 C-5 C-6 C-7 C-8 C-9',
+  );
+  expect(success()).toContain('C-473@3');
 });
 
 it('没有旧报告的首次评审可定位，已评审却缺报告须停止', () => {
@@ -160,6 +163,56 @@ it.each([
   const result = invoke();
   expect(result.status).toBe(1);
   expect(result.stderr).toContain(hint);
+});
+
+it.each([
+  [spec, files[spec].replace('# RFC-013', '# RFC-012'), '规格标题'],
+  [spec, files[spec].replace('# RFC-013', ''), '规格标题'],
+  [spec, files[spec] + '# RFC-013\n', '规格标题'],
+  [review, files[review].replace('# REVIEW-RFC-013', '# REVIEW-RFC-012'), '评审标题'],
+  [review, files[review].replace('# REVIEW-RFC-013', '# REVIEW · RFC-011 · Round 1'), '评审标题'],
+  [review, '# RFC-013 评审\n---\n| 依据 | 结果 |\n|---|---|\n', '评审内容'],
+  [review, '# RFC-013 评审\n', '评审内容'],
+  [review, '# RFC-013 评审\n## Round 1\n<!-- 旧记录 -->\n', '评审内容'],
+  [plan, files[plan].replace('计划与断言', '| 标准 | 场景 |\n|---|---|\n'), '测试'],
+  [plan, files[plan].replace('计划与断言', '<!-- 计划待补 -->'), '测试'],
+  [plan, files[plan].replace('计划与断言', '<!--\n## RFC-016: 示例\n覆盖一项\n-->'), '测试'],
+])('错置或没有实质内容的 %s 不得成为当前依据', (file, content, hint) => {
+  put(file, content);
+  const result = invoke();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(hint);
+});
+
+it('标题括号解释关联里程碑，不会替换或伪造主编号', () => {
+  put(spec, files[spec].replace('# RFC-013', '# RFC-013 · 真相（RFC-012 里程碑 B）'));
+  expect(success()).toContain('RFC-013');
+  put(spec, files[spec].replace('# RFC-013', '# RFC-012 · 真相（RFC-013 里程碑 B）'));
+  expect(invoke().status).toBe(1);
+});
+
+it('006 的越号裁决只覆盖 007，不能吞掉额外前置', () => {
+  const idx = files[index]
+    .replaceAll('013', '006')
+    .replaceAll('011', '004')
+    .replace('## 3.', '| [RFC-007](RFCs/RFC-007-player.md) | 前置 | Reviewed |\n## 3.')
+    .replace('| 004 |', '| 004, 007 |');
+  put(index, idx + '\n### 8.12 RFC-006 / RFC-007（C-40）\n| **C-40** | RFC-006 依赖 RFC-007 |\n');
+  put(plan, files[plan].replace('013', '006'));
+  const path = 'RFCs/RFC-006-test.md';
+  const base =
+    '# RFC-006\n**Depends on**: RFC-004\n**Forward contract**: 投影契约来自 RFC-007（RFC-007 已交付）';
+  put(path, base);
+  try {
+    expect(invoke('lead', '006').status).toBe(0);
+    put(path, base + '、RFC-008');
+    expect(invoke('lead', '006').status).toBe(1);
+    put(path, base);
+    put(index, idx);
+    expect(invoke('lead', '006').status).toBe(1);
+  } finally {
+    rmSync(join(cwd, path));
+  }
 });
 
 it('缺文件、越界参数和未知角色均不可执行，不回显任意输入', () => {

@@ -66,14 +66,27 @@ function read(path, hash) {
   if (lines.at(-1) === '') lines.pop();
   // Preserve source positions while excluding fenced examples from heading and table searches.
   let fence;
+  let comment = false;
   return lines.map((text, i) => {
     const marker = text.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
     if (fence) {
       if (marker?.startsWith(fence) && text.trim() === marker) fence = undefined;
       text = '';
-    } else if (marker) {
+    } else if (!comment && marker) {
       fence = marker;
       text = '';
+    }
+    if (!fence) {
+      const visible = [];
+      while (text.length) {
+        const delimiter = comment ? '-->' : '<!--';
+        const at = text.indexOf(delimiter);
+        if (!comment) visible.push(at < 0 ? text : text.slice(0, at));
+        if (at < 0) break;
+        comment = !comment;
+        text = text.slice(at + delimiter.length);
+      }
+      text = visible.join('');
     }
     return { text, n: i + 1 };
   });
@@ -141,6 +154,32 @@ function status(value) {
   return value;
 }
 
+function hasBody(rows) {
+  return rows.some(({ text }, i) => {
+    const line = text.trim();
+    if (!line || /^#+\s/.test(line) || !/[\p{L}\p{N}]/u.test(line)) return false;
+    // A column name above an empty table is not test or review evidence.
+    return !line.includes('|') || !/^\s*\|?[\s:|-]*-{3}/.test(rows[i + 1]?.text ?? '');
+  });
+}
+
+function checkTitle(rows, id, kind) {
+  const title = unique(
+    rows.filter((r) => /^#\s+/.test(r.text)),
+    kind + '标题',
+  );
+  // Parentheses can point to another milestone (RFC-029 cites RFC-027).
+  const primary = title.text.split(/[（(]/, 1)[0];
+  const ids = primary.match(/\bRFC-\d+\b/g) ?? [];
+  assert(
+    /^#\s+(?:REVIEW(?:\s*·\s*|-))?RFC-\d{3}\b/.test(primary) &&
+      ids.length &&
+      ids.every((value) => value === 'RFC-' + id) &&
+      rows.find((row) => row.text.trim()) === title,
+    kind + '标题与目标不符',
+  );
+}
+
 function dependencies(index, spec, id, expected) {
   const firstSection = spec.findIndex((row) => /^##\s/.test(row.text));
   const header = firstSection < 0 ? spec : spec.slice(0, firstSection);
@@ -149,16 +188,25 @@ function dependencies(index, spec, id, expected) {
     'Depends on',
   );
   const raw = field.text.replace(/^\*\*Depends on\*\*[:：]\s*/, '').trim();
-  const correction = id === '026' && /^CR-021（[^）]+）$/.test(raw);
+  const correction =
+    id === '026' &&
+    /^CR-021（对已交付 RFC-003 \/ 005 \/ 010 \/ 011 \/ 012 \/ 014 \/ 025 的修正）$/.test(raw);
   assert(correction || /^(?:none|RFC-\d{3}(?:,\s*RFC-\d{3})*)$/.test(raw), 'Depends on 格式异常');
   const actual = correction ? [] : [...raw.matchAll(/RFC-(\d{3})/g)].map((m) => m[1]);
   const forward = header.filter((r) => /^\*\*Forward contract\*\*/.test(r.text));
-  if (forward.length) {
+  if (forward.length || id === '006') {
     assert(
       id === '006' &&
         forward.length === 1 &&
-        /RFC-007\b/.test(forward[0].text) &&
-        index.some((r) => /\bC-40\b/.test(r.text) && /RFC-007\b/.test(r.text)),
+        /^(\*\*Forward contract\*\*)[:：]/.test(forward[0].text) &&
+        forward[0].text.includes('RFC-007') &&
+        (forward[0].text.match(/\bRFC-\d+\b/g) ?? []).every((key) => key === 'RFC-007') &&
+        index.some(
+          (r) =>
+            /^\|\s*\*{0,2}C-40\b/.test(r.text) &&
+            r.text.includes('RFC-006') &&
+            r.text.includes('RFC-007'),
+        ),
       '需核实 Forward contract 裁决',
     );
     actual.push('007');
@@ -187,6 +235,7 @@ function reviewInfo(id, state, hash, role) {
   if (!existsSync(path) && !['Changes requested', 'Reviewed'].includes(state))
     return ['无既有评审报告'];
   const rows = read(path, hash);
+  checkTitle(rows, id, '评审');
   const rounds = rows
     .filter((r) => /^##\s+Round\b/i.test(r.text))
     .map((row) => ({
@@ -204,7 +253,7 @@ function reviewInfo(id, state, hash, role) {
     .slice(latest.number ? latest.n : 0, end - 1)
     .map((r) => r.text)
     .join('\n');
-  assert(body.trim(), '最新评审内容为空');
+  assert(hasBody(rows.slice(latest.number ? latest.n : 0, end - 1)), '最新评审内容为空');
   const issues = [...new Set(body.match(/\bC-\d+\b/g) ?? [])];
   const label = latest.number ? 'Round ' + latest.number : '首轮（无编号，核对原文）';
   const out = [path + ':' + latest.n + '-' + (end - 1) + '  ' + label];
@@ -268,6 +317,7 @@ function locate({ id, role }) {
     '目标索引链接与 RFC 文件不符',
   );
   const spec = read(path, hash);
+  checkTitle(spec, id, '规格');
   const { ids, line, note } = dependencies(index, spec, id, dep.value);
   const deps = ids.map((key) => {
     const value = status(statusRow(key).value);
@@ -282,12 +332,7 @@ function locate({ id, role }) {
     new RegExp('^## RFC-' + id + '[:：]'),
     '测试小节',
   );
-  assert(
-    plan
-      .slice(1)
-      .some((r) => r.text.trim() && !/^\s*(?:#+\s|[|:\s-]+$|\|\s*Criterion\s*\|)/i.test(r.text)),
-    '测试小节为空',
-  );
+  assert(hasBody(plan.slice(1)), '测试小节为空');
   const toc = spec.filter((row) => /^##\s/.test(row.text));
   const notes = toc.find((row) => /Implementation Notes/i.test(row.text));
   const later = notes ? toc.filter((row) => row.n > notes.n).map((row) => path + ':' + row.n) : [];
