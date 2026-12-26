@@ -37,15 +37,66 @@ function ballotText(vote: { seat: number; target: number | 'abstain' }, weight?:
     : `${vote.seat} 号投 ${vote.target} 号${weightText}`;
 }
 
+function isPublicEvent(event: ProjectedContext['publicEvents'][number]): boolean {
+  return (event.visibleTo as string | undefined) === undefined || event.visibleTo === 'public';
+}
+
+/** 公开 `PLAYER_DIED` 只展示已公开的放逐、枪杀与自曝，绝不展开夜间死因。 */
+function playerDiedEntry(
+  event: ProjectedContext['publicEvents'][number],
+  date: EventDate,
+  anchor: number | null,
+): PanelEntry | null {
+  const { seat, cause } = event.payload as { seat: number; cause: string };
+  if (cause === 'lynch') {
+    return { seq: event.seq, ...date, kind: 'banish', text: `${seat} 号被放逐`, anchor };
+  }
+  if (cause === 'shoot') {
+    return { seq: event.seq, ...date, kind: 'death', text: `${seat} 号被开枪带走`, anchor };
+  }
+  if (cause === 'self-expose') {
+    return { seq: event.seq, ...date, kind: 'death', text: `${seat} 号自曝出局`, anchor };
+  }
+  return null;
+}
+
 export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
   const entries: PanelEntry[] = [];
   let date: EventDate = { day: null };
+  const publicEvents = ctx.publicEvents.filter(isPublicEvent);
+
+  // 先收齐天亮合报与公开死亡的席位，确保同一出局只记一次且以权威公告为准（C-446）。
+  const announcedDeaths = new Set<number>();
+  let hasGameEnded = ctx.phase === 'FINISHED';
+  for (const event of publicEvents) {
+    if (event.type === 'GAME_ENDED') {
+      hasGameEnded = true;
+      continue;
+    }
+    if (event.type === 'DAY_STARTED') {
+      const payload = event.payload as { diedLastNight?: number[] };
+      for (const seat of payload.diedLastNight ?? []) announcedDeaths.add(seat);
+      continue;
+    }
+    if (event.type === 'PLAYER_DIED') {
+      const payload = event.payload as { seat: number; cause: string };
+      if (
+        payload.cause === 'lynch' ||
+        payload.cause === 'shoot' ||
+        payload.cause === 'self-expose'
+      ) {
+        announcedDeaths.add(payload.seat);
+      }
+    }
+  }
 
   // 公开事件按 seq 排序。早于首段发言的公告仍可定位后文，唱票只用此前原话。
-  const first = ctx.publicEvents.find(isSpeechEvent)?.seq ?? null;
+  const first = publicEvents.find(isSpeechEvent)?.seq ?? null;
   let previous: number | null = null;
-  for (const event of ctx.publicEvents) {
+  let exposed = false;
+  for (const event of publicEvents) {
     date = eventDate(date, event);
+    if (event.type === 'DAY_STARTED' || date.night) exposed = false;
     if (isSpeechEvent(event)) previous = event.seq;
     const anchor = previous ?? first;
     if (event.type === 'DAY_STARTED') {
@@ -64,15 +115,45 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
     }
 
     if (event.type === 'PLAYER_DIED') {
-      const payload = event.payload as { seat: number; cause: string };
-      // 夜间死亡已经由「天亮」那条播报过了；这里只补**放逐**与**枪杀**。
-      if (payload.cause === 'lynch' || payload.cause === 'shoot') {
+      // 夜间死亡已经由「天亮」那条播报过了；这里只补已公开的放逐、枪杀与自曝。
+      const entry = playerDiedEntry(event, date, anchor);
+      if (entry !== null) entries.push(entry);
+      continue;
+    }
+
+    if (event.type === 'HUNTER_SHOOT') {
+      const payload = event.payload as { target: number | null };
+      // 普通自曝取消投票，公开记录里可能没有入夜公告。竞选自曝后仍会先公布天亮。
+      const shotDate = exposed && date.day !== null ? { day: date.day + 1, night: true } : date;
+      // 首夜遗言后开枪或夜间开枪直接终局时，PLAYER_DIED 仅服务端可见；
+      // 仅在有明确目标、未提前公布且未被天亮合报/公开死亡覆盖时按原序号补齐（C-446）。
+      if (
+        typeof payload.target === 'number' &&
+        (shotDate.night === false || hasGameEnded) &&
+        !announcedDeaths.has(payload.target)
+      ) {
+        announcedDeaths.add(payload.target);
+        entries.push({
+          seq: event.seq,
+          ...shotDate,
+          kind: 'death',
+          text: `${payload.target} 号被开枪带走`,
+          anchor,
+        });
+      }
+      continue;
+    }
+
+    if (event.type === 'SELF_EXPOSE') {
+      exposed = date.night === false;
+      const payload = event.payload as { seat: number };
+      if (typeof payload.seat === 'number' && !announcedDeaths.has(payload.seat)) {
+        announcedDeaths.add(payload.seat);
         entries.push({
           seq: event.seq,
           ...date,
-          kind: payload.cause === 'lynch' ? 'banish' : 'death',
-          text:
-            payload.cause === 'lynch' ? `${payload.seat} 号被放逐` : `${payload.seat} 号被开枪带走`,
+          kind: 'death',
+          text: `${payload.seat} 号自曝出局`,
           anchor,
         });
       }

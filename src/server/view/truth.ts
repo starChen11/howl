@@ -4,6 +4,8 @@ import type { EventEnvelope } from '@shared/events';
 import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
+import { replayCalendar } from '../replay/calendar';
+
 /**
  * 真相视图的数据（RFC-013 §2.3 / SEC-6）。
  *
@@ -150,102 +152,56 @@ function actionsBySeat(state: GameState, events: readonly EventEnvelope[]): Map<
 }
 
 export function buildTruth(state: GameState, events: readonly EventEnvelope[]): TruthView {
-  // 死亡发生在哪一天。
-  //
-  // **夜 N 属于第 N 天**：第一夜在第一个 `DAY_STARTED` 之前，所以不能只看
-  // 「此前最后一个 DAY_STARTED」——那会把第一夜算成第 0 天（C-155）。
-  let dayCount = 0;
-  let inNight = false;
-  const deaths: { seat: number; day: number; cause: string }[] = [];
-
-  for (const event of events) {
-    if (event.type === 'DAY_STARTED') {
-      dayCount = (event.payload as { day: number }).day;
-      inNight = false;
-      continue;
-    }
-    if (event.type === 'PHASE_CHANGED') {
-      const to = (event.payload as { to: string }).to;
-      if (to.startsWith('NIGHT')) inNight = true;
-      continue;
-    }
-    if (event.type !== 'PLAYER_DIED') continue;
-
-    const payload = event.payload as { seat: number; cause: string };
-    const day = inNight ? Math.max(dayCount, 0) + 1 : dayCount;
-    deaths.push({ seat: payload.seat, day, cause: payload.cause });
-  }
-
-  const actions = actionsBySeat(state, events);
-
-  // 哪些轮次是系统用合法默认值兜底的：只认事件流里的 DEGRADED，不猜测模型语气。
-  // 天/夜按与该文件上方死亡记录相同的口径（第 N 夜属于第 N 天）。
-  const degraded: { seat: number; day: number }[] = [];
-  let degradedDay = 0;
-  let degradedNight = false;
-  for (const event of events) {
-    if (event.type === 'DAY_STARTED') {
-      degradedDay = (event.payload as { day: number }).day;
-      degradedNight = false;
-      continue;
-    }
-    if (event.type === 'PHASE_CHANGED') {
-      const to = (event.payload as { to: string }).to;
-      if (to.startsWith('NIGHT')) degradedNight = true;
-      continue;
-    }
-    if (event.type === 'DEGRADED') {
-      degraded.push({
-        seat: (event.payload as { seat: number }).seat,
-        day: degradedNight ? Math.max(degradedDay, 0) + 1 : Math.max(degradedDay, 1),
-      });
-    }
-  }
-
-  // 每一夜的狼队票型（复盘/真相里展示「他们当时怎么定的刀」）。
-  let voteDay = 0;
-  const wolfVotes: { day: number; votes: { seat: number; target: number }[]; tied?: number[] }[] =
-    [];
-  for (const event of events) {
-    if (event.type === 'DAY_STARTED') {
-      voteDay = (event.payload as { day: number }).day;
-      continue;
-    }
-    if (event.type !== 'WOLF_VOTE_REVEALED') continue;
-    const payload = event.payload as {
-      votes: { seat: number; target: number }[];
-      tied?: number[];
-    };
-    wolfVotes.push({
-      day: Math.max(voteDay, 1),
-      votes: payload.votes,
-      ...(payload.tied === undefined ? {} : { tied: payload.tied }),
-    });
-  }
+  // 死亡、补位、狼票与警长定序统一按真实引擎换日口径归档（replayCalendar，RFC-013 C-447）。
+  const calendar = replayCalendar();
+  const deaths: TruthView['deaths'] = [];
+  const degraded: NonNullable<TruthView['degraded']> = [];
+  const wolfVotes: TruthView['wolfVotes'] = [];
 
   // 警长竞选的真相摘要（RFC-022 AC-15）：每一轮票、每次定序、每次移交都不丢。
-  let sheriffDay = 0;
   let elected: number | null = null;
   let badge: 'none' | 'held' | 'destroyed' = 'none';
-  const sheriffVotes: {
-    round: 'initial' | 'runoff';
-    votes: { seat: number; target: number | 'abstain' }[];
-    tied?: number[];
-  }[] = [];
-  const sheriffOrders: {
-    day: number;
-    startSeat: number;
-    direction: 'clockwise' | 'counterclockwise';
-  }[] = [];
-  const transfers: { from: number; to: number }[] = [];
+  const sheriffVotes: NonNullable<TruthView['sheriff']>['votes'] = [];
+  const sheriffOrders: NonNullable<TruthView['sheriff']>['orders'] = [];
+  const transfers: NonNullable<TruthView['sheriff']>['transfers'] = [];
+
   for (const event of events) {
-    if (event.type === 'DAY_STARTED') {
-      sheriffDay = (event.payload as { day: number }).day;
+    const { day, phase } = calendar(event);
+    const payload = event.payload as Record<string, unknown>;
+
+    if (event.type === 'PLAYER_DIED') {
+      const died = event.payload as { seat: number; cause: string };
+      deaths.push({
+        seat: died.seat,
+        day,
+        cause: died.cause,
+        ...(died.cause === 'shoot' && phase === 'NIGHT_HUNTER_SHOOT' ? { night: true } : {}),
+      });
       continue;
     }
-    const payload = event.payload as Record<string, unknown>;
+
+    // 哪些轮次是系统用合法默认值兜底的：只认事件流里的 DEGRADED，不猜测模型语气。
+    if (event.type === 'DEGRADED') {
+      degraded.push({ seat: (event.payload as { seat: number }).seat, day });
+      continue;
+    }
+
+    // 每一夜的狼队票型（复盘/真相里展示「他们当时怎么定的刀」）。
+    if (event.type === 'WOLF_VOTE_REVEALED') {
+      const revealed = event.payload as {
+        votes: { seat: number; target: number | 'abstain' }[];
+        tied?: number[];
+      };
+      wolfVotes.push({
+        day,
+        votes: revealed.votes.map(({ seat, target }) => ({ seat, target })),
+        ...(revealed.tied === undefined ? {} : { tied: [...revealed.tied] }),
+      });
+      continue;
+    }
+
     if (event.type === 'SHERIFF_ELECTED' && typeof payload['seat'] === 'number') {
-      elected = payload['seat'] as number;
+      elected = payload['seat'];
       badge = 'held';
       continue;
     }
@@ -262,21 +218,25 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
       continue;
     }
     if (event.type === 'SHERIFF_VOTE_REVEALED') {
+      const votes = payload['votes'] as { seat: number; target: number | 'abstain' }[];
+      const tied = payload['tied'] as number[] | undefined;
       sheriffVotes.push({
         round: payload['round'] as 'initial' | 'runoff',
-        votes: payload['votes'] as { seat: number; target: number | 'abstain' }[],
-        ...(payload['tied'] === undefined ? {} : { tied: payload['tied'] as number[] }),
+        votes: votes.map(({ seat, target }) => ({ seat, target })),
+        ...(tied === undefined ? {} : { tied: [...tied] }),
       });
       continue;
     }
     if (event.type === 'SHERIFF_ORDER_CHOSEN') {
       sheriffOrders.push({
-        day: Math.max(sheriffDay, 1),
+        day,
         startSeat: payload['startSeat'] as number,
         direction: payload['direction'] as 'clockwise' | 'counterclockwise',
       });
     }
   }
+
+  const actions = actionsBySeat(state, events);
 
   return {
     wolfVotes,

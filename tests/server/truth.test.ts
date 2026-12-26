@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { applyEvent } from '@engine/apply';
+import { createEmptyState } from '@engine/init';
+import { currentSpeaker } from '@engine/phases/day';
+import { pendingVoters } from '@engine/phases/vote';
+import type { Action } from '@shared/actions';
+import type { SeatId } from '@shared/domain';
+import type { EventEnvelope, GameEvent } from '@shared/events';
+import { TruthViewSchema } from '@shared/truth';
 import { buildApp } from '@server/app';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
@@ -406,5 +414,304 @@ describe('真相视图包含每一夜的狼队票型（RUL-13）', () => {
         if (vote.target !== 'abstain') expect(vote.target).toBeGreaterThanOrEqual(1);
       }
     }
+  });
+});
+
+/** 用引擎折叠逐条核对指定事件发生时的真实 state.day。 */
+function engineDaysFor(events: readonly EventEnvelope[], type: EventEnvelope['type']): number[] {
+  let state = createEmptyState();
+  const days: number[] = [];
+  for (const event of events as readonly GameEvent[]) {
+    state = applyEvent(state, event);
+    if (event.type === type) days.push(state.day);
+  }
+  return days;
+}
+
+/** 固定种子 20261117（1 预言家、2/3/8 狼、4 女巫、5 猎人、6/7/9 村民）的真引擎驱动。 */
+async function createRealEngineTable(playerSeat: SeatId) {
+  const store = new InMemoryMetaStore();
+  const registry = new GameRegistry(store);
+  const session = await registry.createSession();
+  let record = await registry.createGame(session, {
+    mode: 'slaughter-side',
+    seed: 20_261_117,
+    playerSeat,
+    aiMode: 'scripted',
+  });
+  let ts = 1;
+
+  const stateOf = () => registry.stateOf(record);
+
+  async function act(action: Action) {
+    const result = await registry.submit(session, record, action, stateOf().seq);
+    if (!result.ok) throw new Error(`提交失败：${result.code}`);
+    expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
+    record = result.record;
+  }
+
+  async function appendDegraded(
+    seat: SeatId,
+    phase: string,
+    visibleTo: EventEnvelope['visibleTo'],
+  ) {
+    record = await registry.appendEvents(record, [
+      {
+        gameId: record.gameId,
+        seq: stateOf().seq + 1,
+        ts: ts++,
+        type: 'DEGRADED',
+        visibleTo,
+        payload: { seat, phase, reason: 'timeout' },
+      },
+    ]);
+  }
+
+  async function skipElection(skipLastWords = false) {
+    record = await skipSheriffElectionInRegistry(registry, session, record, { skipLastWords });
+  }
+
+  async function passDayToNight() {
+    for (let guard = 0; guard < 20 && stateOf().phase === 'DAY_SPEECH'; guard += 1) {
+      const speaker = currentSpeaker(stateOf());
+      if (speaker === undefined) break;
+      await act({ type: 'SPEECH_SKIP', seat: speaker, ts: ts++ });
+    }
+    expect(stateOf().phase).toBe('DAY_VOTE');
+    for (let guard = 0; guard < 20 && stateOf().phase === 'DAY_VOTE'; guard += 1) {
+      const voter = pendingVoters(stateOf())[0];
+      if (voter === undefined) break;
+      await act({ type: 'VOTE', seat: voter, target: 'abstain', ts: ts++ });
+    }
+    expect(stateOf().phase).toBe('NIGHT_WOLF_CHAT');
+  }
+
+  return {
+    store,
+    registry,
+    session,
+    recordOf: () => record,
+    stateOf,
+    act,
+    appendDegraded,
+    skipElection,
+    passDayToNight,
+    nextTs: () => ts++,
+  };
+}
+
+describe('C-447 · 真相视图按真实引擎换日校准日期与狼票', () => {
+  it('首日开枪、补位与自曝为第 1 天，次夜夜死与补位为第 2 天且原事件不变', async () => {
+    const game = await createRealEngineTable(5);
+    const wolves = [2, 3, 8] as const;
+
+    // 第一夜：三狼刀 5 号猎人，预言家查 2 号，女巫不用药
+    for (const seat of wolves) await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    for (const seat of wolves) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 5, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 2, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+
+    // 首日竞选全员不上警 → 公布首夜死讯 → 5 号跳过遗言进入 NIGHT_HUNTER_SHOOT
+    await game.skipElection(false);
+    expect(game.stateOf().phase).toBe('DAY_LAST_WORDS');
+    expect(canSeeTruth(game.stateOf(), 5)).toBe(false);
+    await game.act({ type: 'SPEECH_SKIP', seat: 5, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('NIGHT_HUNTER_SHOOT');
+    expect(canSeeTruth(game.stateOf(), 5)).toBe(false);
+
+    // 5 号开枪带走 2 号（第 1 天），同日补位与 3 号自曝均应为第 1 天
+    await game.act({ type: 'HUNTER_SHOOT', seat: 5, target: 2, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('DAY_SPEECH');
+    expect(canSeeTruth(game.stateOf(), 5)).toBe(true);
+    await game.appendDegraded(6, 'DAY_SPEECH', 'public');
+    await game.act({ type: 'SELF_EXPOSE', seat: 3, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('NIGHT_WOLF_CHAT');
+
+    // 第二夜：仅剩 8 号狼，夜间补位后刀 7 号并天亮公布（普通夜死，第 2 天）
+    await game.appendDegraded(8, 'NIGHT_WOLF_CHAT', 'wolves');
+    await game.act({ type: 'WOLF_READY', seat: 8, ts: game.nextTs() });
+    await game.act({ type: 'WOLF_VOTE', seat: 8, target: 7, ts: game.nextTs() });
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 8, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+
+    const state = game.stateOf();
+    const record = game.recordOf();
+    expect(state.phase).toBe('DAY_SPEECH');
+    expect(state.day).toBe(2);
+
+    const beforeEvents = JSON.stringify(record.events);
+    const truth = TruthViewSchema.parse(buildTruth(state, record.events));
+    expect(JSON.stringify(record.events)).toBe(beforeEvents);
+
+    // 校验返回副本不影响原事件流
+    truth.wolfVotes[0]?.votes.push({ seat: 9, target: 1 });
+    expect(JSON.stringify(record.events)).toBe(beforeEvents);
+
+    const fresh = TruthViewSchema.parse(buildTruth(state, record.events));
+    expect(fresh.deaths).toEqual([
+      { seat: 5, day: 1, cause: 'wolf' },
+      { seat: 2, day: 1, cause: 'shoot' },
+      { seat: 3, day: 1, cause: 'self-expose' },
+      { seat: 7, day: 2, cause: 'wolf' },
+    ]);
+    expect(fresh.degraded).toEqual([
+      { seat: 6, day: 1 },
+      { seat: 8, day: 2 },
+    ]);
+    expect(fresh.wolfVotes.map((round) => round.day)).toEqual([1, 2]);
+
+    // 逐条核对引擎 applyEvent 的真实 state.day
+    expect(fresh.deaths.map((death) => death.day)).toEqual(
+      engineDaysFor(record.events, 'PLAYER_DIED'),
+    );
+    expect((fresh.degraded ?? []).map((entry) => entry.day)).toEqual(
+      engineDaysFor(record.events, 'DEGRADED'),
+    );
+    expect(fresh.wolfVotes.map((round) => round.day)).toEqual(
+      engineDaysFor(record.events, 'WOLF_VOTE_REVEALED'),
+    );
+
+    // 只读接口与授权口径不变
+    const app = buildApp({ store: game.store, bus: new StreamBus() });
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/games/${record.gameId}/truth`,
+        headers: { cookie: `session=${game.session.id}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(fresh);
+      expect(JSON.stringify((await game.registry.getGame(record.gameId))?.events)).toBe(
+        beforeEvents,
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('首日猎人未开枪后，同日补位与后续自曝仍为第 1 天', async () => {
+    const game = await createRealEngineTable(5);
+    const wolves = [2, 3, 8] as const;
+
+    for (const seat of wolves) await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    for (const seat of wolves) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 5, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 2, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+
+    await game.skipElection(false);
+    await game.act({ type: 'SPEECH_SKIP', seat: 5, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('NIGHT_HUNTER_SHOOT');
+
+    // 5 号放弃开枪，不产生枪杀死亡，回到第 1 天 DAY_SPEECH
+    await game.act({ type: 'HUNTER_SHOOT', seat: 5, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('DAY_SPEECH');
+    expect(game.stateOf().day).toBe(1);
+
+    await game.appendDegraded(6, 'DAY_SPEECH', 'public');
+    await game.act({ type: 'SELF_EXPOSE', seat: 3, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('NIGHT_WOLF_CHAT');
+    expect(game.stateOf().day).toBe(2);
+
+    const record = game.recordOf();
+    const beforeEvents = JSON.stringify(record.events);
+    const truth = TruthViewSchema.parse(buildTruth(game.stateOf(), record.events));
+    expect(JSON.stringify(record.events)).toBe(beforeEvents);
+
+    expect(truth.deaths).toEqual([
+      { seat: 5, day: 1, cause: 'wolf' },
+      { seat: 3, day: 1, cause: 'self-expose' },
+    ]);
+    expect(truth.degraded).toEqual([{ seat: 6, day: 1 }]);
+    expect(truth.seats.find((seat) => seat.seat === 5)?.actions).toContain('没有开枪');
+    expect(truth.deaths.map((death) => death.day)).toEqual(
+      engineDaysFor(record.events, 'PLAYER_DIED'),
+    );
+    expect((truth.degraded ?? []).map((entry) => entry.day)).toEqual(
+      engineDaysFor(record.events, 'DEGRADED'),
+    );
+  });
+
+  it('第二夜重投与第三夜狼票日次为 1、2、2、3，普通夜死与补位一致', async () => {
+    const game = await createRealEngineTable(6);
+    const wolves = [2, 3, 8] as const;
+
+    // 第一夜：三狼刀 6 号村民（首夜无开枪），全员不上警并跳过遗言
+    for (const seat of wolves) await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    for (const seat of wolves) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 6, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 2, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+    await game.skipElection(true);
+    expect(game.stateOf().phase).toBe('DAY_SPEECH');
+
+    // 第 1 天全员过麦并弃权 → 进入第 2 夜
+    await game.passDayToNight();
+    expect(game.stateOf().day).toBe(2);
+
+    // 第二夜：三狼分投 1、4、7 平票进入 NIGHT_WOLF_RUNOFF，同夜补位后全投 7 号
+    for (const seat of wolves) await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    await game.act({ type: 'WOLF_VOTE', seat: 2, target: 1, ts: game.nextTs() });
+    await game.act({ type: 'WOLF_VOTE', seat: 3, target: 4, ts: game.nextTs() });
+    await game.act({ type: 'WOLF_VOTE', seat: 8, target: 7, ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('NIGHT_WOLF_RUNOFF');
+    await game.appendDegraded(2, 'NIGHT_WOLF_RUNOFF', 'wolves');
+    for (const seat of wolves) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 7, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 3, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('DAY_SPEECH');
+    expect(game.stateOf().day).toBe(2);
+
+    // 第 2 天全员过麦并弃权 → 进入第 3 夜
+    await game.passDayToNight();
+    expect(game.stateOf().day).toBe(3);
+
+    // 第三夜：三狼刀 5 号猎人（普通夜死，尚未发出第 3 天 DAY_STARTED 即应记为第 3 天）
+    for (const seat of wolves) await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    for (const seat of wolves) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 5, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 8, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('NIGHT_HUNTER_SHOOT');
+    expect(game.stateOf().day).toBe(3);
+
+    const record = game.recordOf();
+    const beforeEvents = JSON.stringify(record.events);
+    const truth = TruthViewSchema.parse(buildTruth(game.stateOf(), record.events));
+    expect(JSON.stringify(record.events)).toBe(beforeEvents);
+
+    expect(truth.wolfVotes.map((round) => round.day)).toEqual([1, 2, 2, 3]);
+    expect(truth.wolfVotes[1]?.tied).toEqual([1, 4, 7]);
+    expect(truth.wolfVotes[2]?.tied).toBeUndefined();
+    expect(truth.deaths).toEqual([
+      { seat: 6, day: 1, cause: 'wolf' },
+      { seat: 7, day: 2, cause: 'wolf' },
+      { seat: 5, day: 3, cause: 'wolf' },
+    ]);
+    expect(truth.degraded).toEqual([{ seat: 2, day: 2 }]);
+    expect(truth.wolfVotes.map((round) => round.day)).toEqual(
+      engineDaysFor(record.events, 'WOLF_VOTE_REVEALED'),
+    );
+    expect(truth.deaths.map((death) => death.day)).toEqual(
+      engineDaysFor(record.events, 'PLAYER_DIED'),
+    );
+    expect((truth.degraded ?? []).map((entry) => entry.day)).toEqual(
+      engineDaysFor(record.events, 'DEGRADED'),
+    );
+    await game.act({ type: 'HUNTER_SHOOT', seat: 5, target: 2, ts: game.nextTs() });
+    const afterShot = TruthViewSchema.parse(buildTruth(game.stateOf(), game.recordOf().events));
+    expect(afterShot.deaths.find((entry) => entry.seat === 2)).toEqual({
+      seat: 2,
+      day: 3,
+      night: true,
+      cause: 'shoot',
+    });
   });
 });

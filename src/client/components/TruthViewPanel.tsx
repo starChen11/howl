@@ -88,7 +88,9 @@ export function TruthViewPanel({
                 {death.seat} 号（
                 {dayLabel(
                   death.day,
-                  death.cause === 'wolf' || death.cause === 'poison' ? 'NIGHT' : 'DAY',
+                  death.night || death.cause === 'wolf' || death.cause === 'poison'
+                    ? 'NIGHT'
+                    : 'DAY',
                 )}
                 ，{causeLabel(death.cause)}）
               </li>

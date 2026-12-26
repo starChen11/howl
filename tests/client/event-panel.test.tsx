@@ -7,7 +7,18 @@ import { buildEventTimes, buildSpeechLines, LIVE_STREAM_LINE_ID } from '@client/
 import { SpectatorBar } from '@client/components/SpectatorBar';
 import { initialStreamState } from '@client/use-stream';
 import { toggleTruth, initialTruthState } from '@client/state/truth-view';
+import { currentSpeaker } from '@engine/phases/day';
+import { nextLastWordsSpeaker } from '@engine/phases/last-words';
+import { pendingSignups } from '@engine/phases/sheriff';
+import { pendingVoters } from '@engine/phases/vote';
+import { step } from '@engine/step';
+import { project } from '@server/project';
+import type { Action } from '@shared/actions';
+import type { GameState, SeatId } from '@shared/domain';
+import type { GameEvent } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
+import { ROLE_LABELS } from '@shared/terms';
+import { lobbyState, startActionOf } from '../fixtures/states';
 
 /**
  * RFC-013 §5 AC-1 ~ AC-3 / AC-8 ~ AC-10：事件面板与真相开关。
@@ -395,4 +406,410 @@ it('同一席位重复原话，发言、遗言各留一条，重复事件和流�
     fallbackText: speech.payload.text,
   });
   expect(degraded.filter((line) => line.degraded).map((line) => line.id)).toEqual([7]);
+});
+
+/** 固定种子（20261117）：狼 [2,3,8]、预言家 1、女巫 4、猎人 5、村民 [6,7,9]。 */
+function realProjectionTable(observer: SeatId = 6) {
+  const lobby = lobbyState({ seed: 20_261_117, playerSeat: observer });
+  const started = step(lobby, startActionOf(lobby));
+  let state: GameState = started.state;
+  const events: GameEvent[] = [...started.events];
+  let ts = 2_000;
+
+  const act = (action: Action) => {
+    const result = step(state, action);
+    expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
+    state = result.state;
+    events.push(...result.events);
+  };
+
+  const runNight = (kill: SeatId, poison?: SeatId) => {
+    const wolves = state.seats.filter((seat) => seat.alive && seat.role === 'wolf');
+    for (const wolf of wolves) act({ type: 'WOLF_READY', seat: wolf.seat, ts: ts++ });
+    for (const wolf of wolves) {
+      act({ type: 'WOLF_VOTE', seat: wolf.seat, target: kill, ts: ts++ });
+    }
+    const seer = state.seats.find((seat) => seat.alive && seat.role === 'seer');
+    const target = state.seats.find((seat) => seat.alive && seat.seat !== seer?.seat);
+    if (seer && target) {
+      act({ type: 'SEER_CHECK', seat: seer.seat, target: target.seat, ts: ts++ });
+    }
+    const witch = state.seats.find((seat) => seat.alive && seat.role === 'witch');
+    if (witch) {
+      act(
+        poison === undefined
+          ? { type: 'WITCH_ACT', seat: witch.seat, potion: 'none', ts: ts++ }
+          : { type: 'WITCH_ACT', seat: witch.seat, potion: 'poison', target: poison, ts: ts++ },
+      );
+    }
+  };
+
+  const skipElection = () => {
+    for (let guard = 0; guard < 12 && state.phase === 'DAY_SHERIFF_SIGNUP'; guard += 1) {
+      const seat = pendingSignups(state)[0];
+      if (seat === undefined) break;
+      act({ type: 'SHERIFF_SIGNUP', seat, run: false, ts: ts++ });
+    }
+  };
+
+  const skipAllLastWords = () => {
+    for (let guard = 0; guard < 10 && state.phase === 'DAY_LAST_WORDS'; guard += 1) {
+      const seat = nextLastWordsSpeaker(state);
+      if (seat === undefined) break;
+      act({ type: 'SPEECH_SKIP', seat, ts: ts++ });
+    }
+  };
+
+  const finishDaySpeech = () => {
+    for (let guard = 0; guard < 12 && state.phase === 'DAY_SPEECH'; guard += 1) {
+      const seat = currentSpeaker(state);
+      if (seat === undefined) break;
+      act({ type: 'SPEECH_SKIP', seat, ts: ts++ });
+    }
+  };
+
+  const voteAll = (target: SeatId | 'abstain') => {
+    for (let guard = 0; guard < 12 && state.phase === 'DAY_VOTE'; guard += 1) {
+      const seat = pendingVoters(state)[0];
+      if (seat === undefined) break;
+      act({ type: 'VOTE', seat, target: seat === target ? 'abstain' : target, ts: ts++ });
+    }
+  };
+
+  const viewFor = (seat: SeatId = observer) =>
+    project({ state, events, observer: seat, pending: null });
+  const nextTs = () => ts++;
+  return {
+    act,
+    runNight,
+    skipElection,
+    skipAllLastWords,
+    finishDaySpeech,
+    voteAll,
+    viewFor,
+    nextTs,
+    stateOf: () => state,
+  };
+}
+
+function publicSeqOf(
+  projected: ProjectedContext,
+  predicate: (event: ProjectedContext['publicEvents'][number]) => boolean,
+): number {
+  const found = projected.publicEvents.find(predicate);
+  expect(found).toBeDefined();
+  return found?.seq ?? -1;
+}
+
+function deathEntriesOf(projected: ProjectedContext) {
+  return buildPanelEntries(projected).filter(
+    (entry) => entry.kind === 'death' || entry.kind === 'banish',
+  );
+}
+
+describe('RFC-013 C-446 · 真实投影下的公开出局记录', () => {
+  it('首日普通自曝后第二夜开枪终局，未天亮也能确定枪杀日期', () => {
+    const table = realProjectionTable(6);
+    table.runNight(6);
+    table.skipElection();
+    table.skipAllLastWords();
+    table.act({ type: 'SELF_EXPOSE', seat: 3, ts: table.nextTs() });
+    table.runNight(5, 7);
+    table.act({ type: 'HUNTER_SHOOT', seat: 5, target: 9, ts: table.nextTs() });
+    expect(table.stateOf().phase).toBe('FINISHED');
+    const projected = table.viewFor(6);
+    const shot = publicSeqOf(projected, (e) => e.type === 'HUNTER_SHOOT');
+    const rows = deathEntriesOf(projected);
+    expect(rows.map((row) => row.text)).toEqual(['6 号出局', '3 号自曝出局', '9 号被开枪带走']);
+    expect(rows.at(-1)).toMatchObject({ seq: shot, day: 2, night: true });
+    const fragment = projected.publicEvents.filter((event) => event.type === 'HUNTER_SHOOT');
+    expect(deathEntriesOf({ ...projected, phase: 'NIGHT', publicEvents: fragment })).toEqual([]);
+    expect(deathEntriesOf({ ...projected, publicEvents: fragment })[0]?.day).toBeNull();
+  });
+
+  it('首夜遗言后开枪与白天自曝都按原序号、日期和锚点进入面板，不泄漏刀毒或身份', () => {
+    const table = realProjectionTable(6);
+    table.runNight(5);
+    table.skipElection();
+    table.act({ type: 'SPEECH', seat: 5, text: '我带走 2 号', ts: table.nextTs() });
+    table.act({ type: 'HUNTER_SHOOT', seat: 5, target: 2, ts: table.nextTs() });
+    const speaker = currentSpeaker(table.stateOf());
+    expect(speaker).toBeDefined();
+    if (speaker !== undefined) {
+      table.act({ type: 'SPEECH', seat: speaker, text: '先记一下场上信息', ts: table.nextTs() });
+    }
+    table.act({ type: 'SELF_EXPOSE', seat: 3, ts: table.nextTs() });
+    table.runNight(7);
+
+    const projected = table.viewFor(6);
+    const entries = buildPanelEntries(projected);
+    const deaths = deathEntriesOf(projected);
+
+    const day1Seq = publicSeqOf(
+      projected,
+      (e) => e.type === 'DAY_STARTED' && (e.payload as { day: number }).day === 1,
+    );
+    const lastWordsSeq = publicSeqOf(projected, (e) => e.type === 'LAST_WORDS');
+    const shootSeq = publicSeqOf(projected, (e) => e.type === 'HUNTER_SHOOT');
+    const daySpeechSeq = publicSeqOf(projected, (e) => e.type === 'SPEECH');
+    const exposeDiedSeq = publicSeqOf(
+      projected,
+      (e) =>
+        e.type === 'PLAYER_DIED' &&
+        (e.payload as { seat: number; cause: string }).seat === 3 &&
+        (e.payload as { cause: string }).cause === 'self-expose',
+    );
+    const day2Seq = publicSeqOf(
+      projected,
+      (e) => e.type === 'DAY_STARTED' && (e.payload as { day: number }).day === 2,
+    );
+
+    expect(deaths).toEqual([
+      {
+        seq: day1Seq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '5 号出局',
+        anchor: lastWordsSeq,
+      },
+      {
+        seq: shootSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '2 号被开枪带走',
+        anchor: lastWordsSeq,
+      },
+      {
+        seq: exposeDiedSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '3 号自曝出局',
+        anchor: daySpeechSeq,
+      },
+      {
+        seq: day2Seq,
+        day: 2,
+        night: false,
+        kind: 'death',
+        text: '7 号出局',
+        anchor: daySpeechSeq,
+      },
+    ]);
+
+    const serialized = JSON.stringify(entries);
+    for (const word of Object.values(ROLE_LABELS)) expect(serialized).not.toContain(word);
+    expect(serialized).not.toContain('被狼刀');
+    expect(serialized).not.toContain('被毒');
+  });
+
+  it('首夜放弃开枪不生成目标；普通、竞选中及仅 SELF_EXPOSE 自曝各有一条记录', () => {
+    const declined = realProjectionTable(6);
+    declined.runNight(5);
+    declined.skipElection();
+    declined.skipAllLastWords();
+    declined.act({ type: 'HUNTER_SHOOT', seat: 5, ts: declined.nextTs() });
+    declined.act({ type: 'SELF_EXPOSE', seat: 3, ts: declined.nextTs() });
+
+    const declinedView = declined.viewFor(6);
+    const day1Seq = publicSeqOf(declinedView, (e) => e.type === 'DAY_STARTED');
+    const exposeSeq = publicSeqOf(
+      declinedView,
+      (e) => e.type === 'PLAYER_DIED' && (e.payload as { cause: string }).cause === 'self-expose',
+    );
+    expect(deathEntriesOf(declinedView)).toEqual([
+      { seq: day1Seq, day: 1, night: false, kind: 'death', text: '5 号出局', anchor: null },
+      {
+        seq: exposeSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '3 号自曝出局',
+        anchor: null,
+      },
+    ]);
+
+    const election = realProjectionTable(7);
+    election.runNight(6);
+    election.act({ type: 'SELF_EXPOSE', seat: 3, ts: election.nextTs() });
+    const electionView = election.viewFor(7);
+    const elecExposeSeq = publicSeqOf(
+      electionView,
+      (e) => e.type === 'PLAYER_DIED' && (e.payload as { cause: string }).cause === 'self-expose',
+    );
+    const elecDawnSeq = publicSeqOf(electionView, (e) => e.type === 'DAY_STARTED');
+    expect(deathEntriesOf(electionView)).toEqual([
+      {
+        seq: elecExposeSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '3 号自曝出局',
+        anchor: null,
+      },
+      {
+        seq: elecDawnSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '6 号出局',
+        anchor: null,
+      },
+    ]);
+
+    const onlyExpose = ctx([
+      { ...dayStarted, seq: 1, payload: { day: 1, diedLastNight: [], speechStartSeat: 2 } },
+      { ...dayStarted, seq: 8, type: 'SELF_EXPOSE', payload: { seat: 3 } },
+    ]);
+    expect(deathEntriesOf(onlyExpose)).toEqual([
+      { seq: 8, day: 1, night: false, kind: 'death', text: '3 号自曝出局', anchor: null },
+    ]);
+  });
+
+  it('第二夜开枪直接终局时只补齐公开的开枪目标，不提前泄漏未公布的刀毒死亡与身份', () => {
+    const table = realProjectionTable(6);
+    table.runNight(6);
+    table.skipElection();
+    table.skipAllLastWords();
+    table.finishDaySpeech();
+    table.voteAll('abstain');
+    table.runNight(5, 7);
+    table.act({ type: 'HUNTER_SHOOT', seat: 5, target: 9, ts: table.nextTs() });
+    expect(table.stateOf().phase).toBe('FINISHED');
+
+    const projected = table.viewFor(6);
+    const day1Seq = publicSeqOf(projected, (e) => e.type === 'DAY_STARTED');
+    const shootSeq = publicSeqOf(projected, (e) => e.type === 'HUNTER_SHOOT');
+    const deaths = deathEntriesOf(projected);
+    expect(deaths).toEqual([
+      { seq: day1Seq, day: 1, night: false, kind: 'death', text: '6 号出局', anchor: null },
+      {
+        seq: shootSeq,
+        day: 2,
+        night: true,
+        kind: 'death',
+        text: '9 号被开枪带走',
+        anchor: null,
+      },
+    ]);
+
+    const serialized = JSON.stringify(buildPanelEntries(projected));
+    for (const word of Object.values(ROLE_LABELS)) expect(serialized).not.toContain(word);
+    expect(serialized).not.toContain('被狼刀');
+    expect(serialized).not.toContain('被毒');
+    expect(deaths.some((entry) => entry.text.includes('5 号') || entry.text.includes('7 号'))).toBe(
+      false,
+    );
+
+    // 未天亮且未终局的夜间片段不得提前暴露夜间开枪目标或刀毒死亡。
+    const premature = {
+      ...projected,
+      phase: 'NIGHT' as const,
+      publicEvents: [
+        ...projected.publicEvents.filter((event) => event.type !== 'GAME_ENDED'),
+        { ...died, seq: 99, payload: { seat: 5, cause: 'wolf' } } as never,
+        { ...died, seq: 100, payload: { seat: 7, cause: 'poison' } } as never,
+      ],
+    };
+    expect(deathEntriesOf(premature)).toEqual([
+      { seq: day1Seq, day: 1, night: false, kind: 'death', text: '6 号出局', anchor: null },
+    ]);
+  });
+
+  it('白天放逐后开枪只记公开死亡序号，次夜开枪继续天亮只记天亮合报，不重复也不漏记', () => {
+    const exile = realProjectionTable(6);
+    exile.runNight(6);
+    exile.skipElection();
+    exile.skipAllLastWords();
+    exile.finishDaySpeech();
+    exile.voteAll(5);
+    exile.skipAllLastWords();
+    exile.act({ type: 'HUNTER_SHOOT', seat: 5, target: 2, ts: exile.nextTs() });
+
+    const exileView = exile.viewFor(6);
+    const exileDawnSeq = publicSeqOf(exileView, (e) => e.type === 'DAY_STARTED');
+    const lynchSeq = publicSeqOf(
+      exileView,
+      (e) => e.type === 'PLAYER_DIED' && (e.payload as { cause: string }).cause === 'lynch',
+    );
+    const shootDiedSeq = publicSeqOf(
+      exileView,
+      (e) => e.type === 'PLAYER_DIED' && (e.payload as { cause: string }).cause === 'shoot',
+    );
+    expect(deathEntriesOf(exileView)).toEqual([
+      {
+        seq: exileDawnSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '6 号出局',
+        anchor: null,
+      },
+      {
+        seq: lynchSeq,
+        day: 1,
+        night: false,
+        kind: 'banish',
+        text: '5 号被放逐',
+        anchor: null,
+      },
+      {
+        seq: shootDiedSeq,
+        day: 1,
+        night: false,
+        kind: 'death',
+        text: '2 号被开枪带走',
+        anchor: null,
+      },
+    ]);
+
+    const dawnShot = realProjectionTable(6);
+    dawnShot.runNight(6);
+    dawnShot.skipElection();
+    dawnShot.skipAllLastWords();
+    dawnShot.finishDaySpeech();
+    dawnShot.voteAll('abstain');
+    dawnShot.runNight(5);
+    dawnShot.act({ type: 'HUNTER_SHOOT', seat: 5, target: 2, ts: dawnShot.nextTs() });
+
+    const dawnShotView = dawnShot.viewFor(6);
+    const d1Seq = publicSeqOf(
+      dawnShotView,
+      (e) => e.type === 'DAY_STARTED' && (e.payload as { day: number }).day === 1,
+    );
+    const d2Seq = publicSeqOf(
+      dawnShotView,
+      (e) => e.type === 'DAY_STARTED' && (e.payload as { day: number }).day === 2,
+    );
+    expect(deathEntriesOf(dawnShotView)).toEqual([
+      { seq: d1Seq, day: 1, night: false, kind: 'death', text: '6 号出局', anchor: null },
+      { seq: d2Seq, day: 2, night: false, kind: 'death', text: '2 号出局', anchor: null },
+      { seq: d2Seq, day: 2, night: false, kind: 'death', text: '5 号出局', anchor: null },
+    ]);
+
+    const dawnDecline = realProjectionTable(6);
+    dawnDecline.runNight(6);
+    dawnDecline.skipElection();
+    dawnDecline.skipAllLastWords();
+    dawnDecline.finishDaySpeech();
+    dawnDecline.voteAll('abstain');
+    dawnDecline.runNight(5);
+    dawnDecline.act({ type: 'HUNTER_SHOOT', seat: 5, ts: dawnDecline.nextTs() });
+
+    const dawnDeclineView = dawnDecline.viewFor(6);
+    const dd1Seq = publicSeqOf(
+      dawnDeclineView,
+      (e) => e.type === 'DAY_STARTED' && (e.payload as { day: number }).day === 1,
+    );
+    const dd2Seq = publicSeqOf(
+      dawnDeclineView,
+      (e) => e.type === 'DAY_STARTED' && (e.payload as { day: number }).day === 2,
+    );
+    expect(deathEntriesOf(dawnDeclineView)).toEqual([
+      { seq: dd1Seq, day: 1, night: false, kind: 'death', text: '6 号出局', anchor: null },
+      { seq: dd2Seq, day: 2, night: false, kind: 'death', text: '5 号出局', anchor: null },
+    ]);
+  });
 });
