@@ -194,8 +194,13 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
 
         const allCommitted = committedMessages(record, state);
         committed = allCommitted.filter((message) => message.id > baseVersion);
+        const resumeSeq = Math.max(cursor, state.seq);
         fromBus = filterBusMessages(
-          bus.replayFromSnapshot(record.gameId, Math.max(cursor, state.seq)),
+          bus.replayFromSnapshot(
+            record.gameId,
+            resumeSeq,
+            cursor > state.seq ? { includeDraftAt: cursor } : undefined,
+          ),
           record,
           state,
           eventsBySeq,
@@ -220,9 +225,21 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
           }
         }
       } else {
-        // 断线重连（Last-Event-ID 或普通游标）：早于窗口起点明确返回 SNAPSHOT_REQUIRED。
-        const replayable = bus.replay(record.gameId, cursor);
-        if (replayable === undefined) return sendSnapshotRequired(cursor);
+        // 断线重连（Last-Event-ID 或普通游标）：早于有效窗口起点或断点草稿真缺头返回 SNAPSHOT_REQUIRED。
+        let replayable = bus.replay(record.gameId, cursor, { committedSeq: state.seq });
+        if (replayable === undefined) {
+          // 断点本身已落盘为非发言事件（如引擎拒收 REJECTED 或 SPEECH_SKIPPED）时，
+          // 旧序号残稿已作废；只要其后没有活跃缺头草稿，可直接从 cursor 之后续播新尝试。
+          const committedAtCursor = eventsBySeq[cursor];
+          const cursorIsDeadDraft =
+            committedAtCursor !== undefined &&
+            committedAtCursor.gameId === record.gameId &&
+            !isSpeechEvent(committedAtCursor) &&
+            cursor >= state.seq &&
+            bus.activeEvictedMaxId(record.gameId) <= cursor;
+          if (!cursorIsDeadDraft) return sendSnapshotRequired(cursor);
+          replayable = bus.replayFromSnapshot(record.gameId, cursor);
+        }
 
         fromBus = filterBusMessages(replayable, record, state, eventsBySeq);
         const hasSameIdDraft = fromBus.some(
@@ -236,7 +253,9 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
       }
 
       const ordered = mergeOrdered(fromBus, committed);
+      const sentDoneIds = new Set<number>();
       for (const message of ordered) {
+        if (message.type === 'done') sentDoneIds.add(message.id);
         stream.write(encodeSseFrame(sanitizeOutboundMessage(message)));
       }
 
@@ -245,8 +264,28 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
         return reply.send(stream);
       }
 
+      // 建流时已缺头的尝试不得再把后续实时残字发给未见过其头部的连接；
+      // 直到该席位以新的 thinking 重开尝试或收到完整终稿 done 才解除压制。
+      const suppressedHeadless = bus.headlessDraftAttempts(record.gameId);
       const unsubscribe = bus.subscribe(record.gameId, (message) => {
         if (!isStreamMessageVisible(message, record, state)) return;
+        if (message.type === 'done') {
+          suppressedHeadless.delete(`${message.id}:${message.seat}`);
+          if (sentDoneIds.has(message.id)) return;
+          sentDoneIds.add(message.id);
+        } else if (message.type === 'thinking') {
+          suppressedHeadless.delete(`${message.id}:${message.seat}`);
+          if (sentDoneIds.has(message.id)) return;
+        } else if (message.type === 'delta') {
+          if (sentDoneIds.has(message.id)) return;
+          const suppressedAttempt = suppressedHeadless.get(`${message.id}:${message.seat}`);
+          if (
+            suppressedAttempt !== undefined &&
+            bus.currentAttemptOf(record.gameId, message.id, message.seat) === suppressedAttempt
+          ) {
+            return;
+          }
+        }
         stream.write(encodeSseFrame(sanitizeOutboundMessage(message)));
       });
       const endSubscription = bus.onEnd(record.gameId, () => {

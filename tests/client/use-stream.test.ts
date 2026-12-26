@@ -454,4 +454,62 @@ describe('过麦清稿与版本交接 · reconcileStreamWithVersion / markStream
     expect(state.lastId).toBe(250);
     expect(state.warned).toBe(true);
   });
+
+  it('C-481 · 快照交接后同序号重说保留否定前缀与首字时间，终稿幂等且不同席位同序号不串字', () => {
+    let state = streamReducer(
+      initialStreamState,
+      { type: 'delta', id: 36, seat: 3, text: '作废旧稿' },
+      50,
+    );
+    state = streamReducer(state, {
+      type: 'error',
+      id: 1,
+      message: 'SNAPSHOT_REQUIRED',
+      resumeAfter: 36,
+    });
+    state = markStreamSynced(state, { version: 35, streamSeq: 36 });
+    expect(state.phase).toBe('idle');
+    expect(state.text).toBe('');
+    expect(state.lastId).toBe(36);
+
+    state = streamReducer(state, { type: 'thinking', id: 36, seat: 3 }, 100);
+    expect(state.phase).toBe('thinking');
+    state = streamReducer(state, { type: 'delta', id: 36, seat: 3, text: '不是' }, 120);
+    expect(state.phase).toBe('speaking');
+    expect(state.text).toBe('不是');
+    expect(state.firstDeltaAt).toBe(120);
+
+    state = streamReducer(state, { type: 'delta', id: 36, seat: 3, text: '我投的。' }, 180);
+    expect(state.text).toBe('不是我投的。');
+    expect(state.firstDeltaAt).toBe(120);
+
+    state = streamReducer(
+      state,
+      { type: 'done', id: 36, seat: 3, text: '不是我投的。', speechSource: 'speaker' },
+      240,
+    );
+    expect(state.phase).toBe('done');
+    expect(state.text).toBe('不是我投的。');
+    expect(state.firstDeltaAt).toBe(120);
+
+    // 重复终稿幂等，不覆盖也不重置首字时间。
+    expect(
+      streamReducer(
+        state,
+        { type: 'done', id: 36, seat: 3, text: '不是我投的。', speechSource: 'speaker' },
+        300,
+      ),
+    ).toBe(state);
+
+    // 不同席位复用同序号 delta 时不拼接上一席位的半句。
+    let crossSeat = streamReducer(
+      initialStreamState,
+      { type: 'delta', id: 40, seat: 3, text: '旧席' },
+      10,
+    );
+    crossSeat = streamReducer(crossSeat, { type: 'delta', id: 40, seat: 4, text: '新席' }, 20);
+    expect(crossSeat.seat).toBe(4);
+    expect(crossSeat.text).toBe('新席');
+    expect(crossSeat.firstDeltaAt).toBe(20);
+  });
 });

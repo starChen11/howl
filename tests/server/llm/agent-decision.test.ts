@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectedContext } from '@shared/project';
 import { createLlmAgent, scriptedAgent, type Decider } from '@server/ai/agent';
-import { decide, type DecideInput } from '@server/llm/client';
+import { decideInWindow } from '@server/ai/orchestrator-deadline';
+import { decide, type DecideInput, type WolfChatContext } from '@server/llm/client';
 import { API_KEY_ENV } from '@server/llm/config';
 import { callsOf, resetUsage, usageDetailsOf, usageOf } from '@server/llm/usage';
 import { runSelfplay } from '@server/selfplay/runner';
@@ -195,6 +196,48 @@ describe('RFC-006 AC-5/6/12 · 同一轮只交一个动作', () => {
         expect.objectContaining({ seq: 92, ok: true }),
       ]),
     );
+  });
+
+  it('C-480 · 映射拒绝后再取消或在截止点超时，均保留 mappingRejected 且区分未发与 408', async () => {
+    const controller = new AbortController();
+    const { agent } = agentForResponses((i) => {
+      if (i === 1) return 9;
+      controller.abort();
+      return 1;
+    });
+    const cancelled = await agent({ ...turn, signal: controller.signal });
+    expect(cancelled).toMatchObject({ action: undefined, cancelled: true, mappingRejected: true });
+
+    // 狼聊未发请求即到期 → 返回空动作且不标故障；已发后 408 → timedOut + degraded。
+    const wolfChatUnsent: WolfChatContext = { requireOpinion: true, remainingMs: () => 0 };
+    const { agent: unsentAgent, sent: unsentCount } = agentForResponses(() => 1);
+    vi.setSystemTime(start + 4000);
+    const unsentRes = await unsentAgent({
+      ...turn,
+      phase: 'NIGHT_WOLF_CHAT',
+      wolfChat: wolfChatUnsent,
+    });
+    expect(unsentRes).toEqual({ action: undefined });
+    expect(unsentCount()).toBe(0);
+    expect(wolfChatUnsent.sent).toBe(false);
+
+    vi.setSystemTime(start + 100);
+    const wolfChat408: WolfChatContext = { requireOpinion: true, remainingMs: () => 10_000 };
+    const { agent: agent408 } = agentForResponses(() => new Response('', { status: 408 }));
+    const res408 = await agent408({ ...turn, phase: 'NIGHT_WOLF_CHAT', wolfChat: wolfChat408 });
+    expect(res408).toMatchObject({ action: undefined, degraded: true, timedOut: true });
+    expect(wolfChat408.sent).toBe(true);
+
+    // decideInWindow 在第二次选动作超时/临界到达时也保留 mappingRejected。
+    vi.setSystemTime(start + 100);
+    const { agent: boundaryAgent } = agentForResponses((i) => {
+      if (i === 1) return 9;
+      vi.setSystemTime(start + 4000);
+      return 1;
+    });
+    const windowDeps = { decide: boundaryAgent } as never;
+    const timedOut = await decideInWindow(windowDeps, turn.decisionWindow, turn);
+    expect(timedOut).toMatchObject({ action: undefined, timedOut: true, mappingRejected: true });
   });
 });
 

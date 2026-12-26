@@ -1,19 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Action } from '@shared/actions';
+import { DEGRADATION_REASON_LABELS } from '@shared/degradation';
+import type { StreamMessage } from '@shared/stream';
+import { fallbackNotices } from '@client/degradation';
+import { initialStreamState, streamReducer } from '@client/use-stream';
 import { createLlmAgent } from '@server/ai/agent';
+import { decisionOutcomeReport, degradationStateFor } from '@server/ai/decision-outcome';
 import { buildApp } from '@server/app';
 import { HttpInputChannel } from '@server/channels/http';
 import { ChannelRegistry } from '@server/channels/session';
+import { SseOutputChannel } from '@server/channels/sse';
 import { turnKey } from '@server/channels/turn';
 import { DEFAULT_PHASE_TIMERS } from '@server/config/phase-timers';
 import { decide } from '@server/llm/client';
 import { API_KEY_ENV } from '@server/llm/config';
 import { callsOf, resetUsage } from '@server/llm/usage';
 import { runGame } from '@server/orchestrator';
+import { project } from '@server/project';
+import { buildReplaySnapshot } from '@server/replay/snapshot';
 import { GameRegistry, type GameRecord } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
+import { committedMessages } from '@server/stream/committed';
 import { modelAgent } from './orchestrator-decision-table';
 
 beforeEach(() => {
@@ -353,5 +362,579 @@ describe('C-457 · 狼聊到点立即转狼票，只记录实际在途的故障'
     expect(deps.registry.stateOf(record).phase).toBe('NIGHT_WOLVES');
     expect(record.events.filter((e) => e.type === 'PHASE_CHANGED')).toMatchObject([{ ts: end }]);
     expect(record.events.filter((e) => e.type === 'REJECTED' || e.type === 'DEGRADED')).toEqual([]);
+  });
+});
+
+describe('C-480 · 狼聊失败原因、重选标记、取消与临界超时', () => {
+  async function wolfChatSetup(playerSeat: 1 | 2) {
+    const store = new InMemoryMetaStore();
+    const registry = new GameRegistry(store);
+    const session = await registry.createSession();
+    const { gameId } = await registry.createGame(session, {
+      seed: 3,
+      mode: 'slaughter-side',
+      aiMode: 'model',
+      playerSeat,
+    });
+    const bus = new StreamBus();
+    const frames: StreamMessage[] = [];
+    let client = initialStreamState;
+    bus.subscribe(gameId, (message) => {
+      frames.push(message);
+      client = streamReducer(client, message);
+    });
+    const output = new SseOutputChannel(bus, gameId);
+    return { registry, session, gameId, frames, client: () => client, output };
+  }
+
+  it.each([
+    {
+      kind: 'double-kill' as const,
+      expectedReason: 'retry-fallback' as const,
+      expectMappingFlag: true,
+      expectedCalls: 2,
+    },
+    {
+      kind: 'reject-then-empty' as const,
+      expectedReason: 'empty-content' as const,
+      expectMappingFlag: true,
+      expectedCalls: 3,
+    },
+    {
+      kind: 'http-408' as const,
+      expectedReason: 'timeout' as const,
+      expectMappingFlag: false,
+      expectedCalls: 1,
+    },
+    {
+      kind: 'reject-then-408' as const,
+      expectedReason: 'timeout' as const,
+      expectMappingFlag: true,
+      expectedCalls: 2,
+    },
+    {
+      kind: 'empty' as const,
+      expectedReason: 'empty-content' as const,
+      expectMappingFlag: false,
+      expectedCalls: 2,
+    },
+    {
+      kind: 'adopted' as const,
+      expectedReason: null,
+      expectMappingFlag: false,
+      expectedCalls: 1,
+    },
+    {
+      kind: 'reject-then-adopted' as const,
+      expectedReason: null,
+      expectMappingFlag: true,
+      expectedCalls: 2,
+    },
+  ])(
+    '种子 3 狼聊场景 $kind：账本、实时、普通页与复盘分类一致，拒绝标志不替代最终原因',
+    async ({ kind, expectedReason, expectMappingFlag, expectedCalls }) => {
+      const { registry, session, gameId, frames, client, output } = await wolfChatSetup(1);
+      let seat4Calls = 0;
+      const agent = createLlmAgent({
+        gameId,
+        mode: 'slaughter-side',
+        decideFn: (config, request) =>
+          decide(
+            {
+              ...config,
+              async fetchImpl() {
+                const seat = request.ctx.self.seat;
+                const final = request.instruction !== undefined;
+                if (seat === 4 && !final) {
+                  seat4Calls += 1;
+                  if (kind === 'double-kill') {
+                    return Response.json({
+                      choices: [
+                        {
+                          message: {
+                            content: JSON.stringify({
+                              action: 'kill',
+                              target: 2,
+                              reason: '未采纳的击杀理由',
+                            }),
+                          },
+                        },
+                      ],
+                    });
+                  }
+                  if (kind === 'reject-then-empty') {
+                    if (seat4Calls === 1) {
+                      return Response.json({
+                        choices: [
+                          {
+                            message: {
+                              content: JSON.stringify({
+                                action: 'kill',
+                                target: 2,
+                                reason: '未采纳的击杀理由',
+                              }),
+                            },
+                          },
+                        ],
+                      });
+                    }
+                    return Response.json({ choices: [{ message: { content: '' } }] });
+                  }
+                  if (kind === 'http-408') {
+                    return Response.json(
+                      { error: { message: 'RAW-408-DIAG-SECRET' } },
+                      { status: 408 },
+                    );
+                  }
+                  if (kind === 'reject-then-408') {
+                    if (seat4Calls === 1) {
+                      return Response.json({
+                        choices: [
+                          {
+                            message: {
+                              content: JSON.stringify({
+                                action: 'kill',
+                                target: 2,
+                                reason: '未采纳的击杀理由',
+                              }),
+                            },
+                          },
+                        ],
+                      });
+                    }
+                    return Response.json(
+                      { error: { message: 'RAW-408-DIAG-SECRET' } },
+                      { status: 408 },
+                    );
+                  }
+                  if (kind === 'empty') {
+                    return Response.json({ choices: [{ message: { content: '' } }] });
+                  }
+                  if (kind === 'reject-then-adopted' && seat4Calls === 1) {
+                    return Response.json({
+                      choices: [
+                        {
+                          message: {
+                            content: JSON.stringify({
+                              action: 'kill',
+                              target: 2,
+                              reason: '未采纳的击杀理由',
+                            }),
+                          },
+                        },
+                      ],
+                    });
+                  }
+                  return Response.json({
+                    choices: [
+                      {
+                        message: {
+                          content: JSON.stringify({
+                            action: 'chat',
+                            speech: '4 号建议先刀 2 号',
+                            reason: '4 号有效讨论',
+                          }),
+                        },
+                      },
+                    ],
+                  });
+                }
+                const content = JSON.stringify(
+                  final
+                    ? { action: 'ready', reason: `${seat} 号同意` }
+                    : {
+                        action: 'chat',
+                        speech: `${seat} 号建议刀 5 号，消息 ${request.seq}`,
+                        reason: `${seat} 号正常讨论`,
+                      },
+                );
+                return Response.json({ choices: [{ message: { content } }] });
+              },
+            },
+            request,
+          ),
+      });
+
+      const { record } = await runGame({
+        registry,
+        session,
+        gameId,
+        decide: agent,
+        output,
+        maxSteps: 1,
+        wolfAiReady: 'model',
+        phaseTimers: DEFAULT_PHASE_TIMERS,
+        input: {
+          async read() {
+            return { kind: 'skip' };
+          },
+          close() {},
+        },
+      });
+
+      expect(seat4Calls).toBe(expectedCalls);
+      const endState = registry.stateOf(record);
+      expect(endState.phase).toBe('NIGHT_WOLVES');
+
+      const reports = decisionOutcomeReport(gameId, record).filter((r) => r.seat === 4);
+      const openingReport = reports[0];
+      expect(openingReport).toBeDefined();
+      const seat4Degraded = record.events.filter(
+        (e) => e.type === 'DEGRADED' && (e.payload as { seat: number }).seat === 4,
+      );
+      const view = project({ state: endState, events: record.events, observer: 1, pending: null });
+      const notices = fallbackNotices(view, new Map(), client().latestFallback);
+      const snapshot = buildReplaySnapshot(endState, record.events, {
+        gameId,
+        seed: 3,
+        finishedAt: Date.now(),
+        playerSeat: 1,
+      });
+
+      if (expectedReason === null) {
+        expect(seat4Degraded).toHaveLength(0);
+        expect(frames.filter((m) => m.type === 'degraded')).toEqual([]);
+        expect(notices).toEqual([]);
+        expect(snapshot.degraded).toEqual([]);
+        expect(openingReport).toMatchObject({
+          status: 'adopted',
+          actionType: 'WOLF_CHAT',
+          fallback: false,
+          unknown: false,
+        });
+        expect(openingReport?.flags).toEqual(expectMappingFlag ? ['mapping-rejected'] : []);
+        expect(JSON.stringify(snapshot.thoughts)).toContain('4 号有效讨论');
+        expect(JSON.stringify(snapshot.thoughts)).not.toContain('未采纳的击杀理由');
+        return;
+      }
+
+      const label = DEGRADATION_REASON_LABELS[expectedReason];
+      expect(seat4Degraded).toHaveLength(1);
+      expect(seat4Degraded[0]).toMatchObject({
+        visibleTo: 'wolves',
+        payload: { seat: 4, phase: 'NIGHT_WOLF_CHAT', reason: expectedReason },
+      });
+
+      // 账本：拒绝标志与最终原因分开保存，不相互覆盖。
+      expect(openingReport).toMatchObject({
+        status: 'degraded',
+        phase: 'NIGHT_WOLF_CHAT',
+        reason: expectedReason,
+        degradedSeq: seat4Degraded[0]?.seq,
+        fallback: true,
+        unknown: false,
+      });
+      expect(openingReport?.flags).toContain('fallback');
+      if (expectMappingFlag) expect(openingReport?.flags).toContain('mapping-rejected');
+      else expect(openingReport?.flags).not.toContain('mapping-rejected');
+
+      // 实时流与续传一致。
+      for (const streamFrames of [frames, committedMessages(record, endState)]) {
+        expect(streamFrames.filter((m) => m.type === 'degraded')).toMatchObject([
+          {
+            id: seat4Degraded[0]?.seq,
+            seat: 4,
+            phase: 'NIGHT_WOLF_CHAT',
+            reason: expectedReason,
+            consecutive: 1,
+          },
+        ]);
+      }
+
+      // 普通页：白话提示与默认动作文案，无技术诊断或原始错误。
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.summary).toContain(label);
+      expect(notices[0]?.summary).toContain('系统执行默认动作');
+      expect(notices[0]?.detail).toContain(label);
+      expect(JSON.stringify(notices)).not.toMatch(/RAW-408|408|retry-fallback|mapping-rejected/);
+      expect(JSON.stringify(view.privateEvents)).not.toContain('chatSeenThrough');
+
+      // 复盘：按最终实际原因归类，不带未采纳理由与技术诊断。
+      expect(snapshot.degraded).toContain(seat4Degraded[0]?.seq);
+      const timelineFault = snapshot.timeline.find((e) => e.seq === seat4Degraded[0]?.seq);
+      expect(timelineFault?.degradation).toMatchObject({
+        seat: 4,
+        action: 'action',
+        phase: 'NIGHT_WOLF_CHAT',
+        reason: expectedReason,
+        reasonLabel: label,
+      });
+      expect(timelineFault?.text).toContain(label);
+      expect(JSON.stringify(snapshot)).not.toMatch(/RAW-408|未采纳的击杀理由/);
+    },
+  );
+
+  it.each([false, true])(
+    '种子 3 狼聊取消（先拒绝=%s）：保留取消与拒绝标记，不计降级，仍按规则推进',
+    async (rejectFirst) => {
+      const { registry, session, gameId, frames, client, output } = await wolfChatSetup(1);
+      const { record } = await runGame({
+        registry,
+        session,
+        gameId,
+        output,
+        maxSteps: 1,
+        wolfAiReady: 'model',
+        phaseTimers: DEFAULT_PHASE_TIMERS,
+        decide: async ({ seat, instruction }) => {
+          if (seat === 4 && instruction === undefined) {
+            return {
+              action: undefined,
+              cancelled: true,
+              ...(rejectFirst ? { mappingRejected: true } : {}),
+            };
+          }
+          if (seat === 8 && instruction !== undefined) {
+            return { action: undefined, cancelled: true };
+          }
+          if (instruction !== undefined) {
+            return { action: { type: 'WOLF_READY', ts: Date.now(), seat: seat as never } };
+          }
+          return {
+            action: {
+              type: 'WOLF_CHAT',
+              ts: Date.now(),
+              seat: seat as never,
+              text: `${seat} 号建议刀 5 号`,
+            },
+          };
+        },
+        input: {
+          async read() {
+            return { kind: 'skip' };
+          },
+          close() {},
+        },
+      });
+
+      const endState = registry.stateOf(record);
+      expect(endState.phase).toBe('NIGHT_WOLVES');
+      expect(record.events.filter((e) => e.type === 'DEGRADED')).toEqual([]);
+      expect(frames.filter((m) => m.type === 'degraded')).toEqual([]);
+      const view = project({ state: endState, events: record.events, observer: 1, pending: null });
+      expect(fallbackNotices(view, new Map(), client().latestFallback)).toEqual([]);
+
+      const reports = decisionOutcomeReport(gameId, record);
+      const cancelledRow = reports.find((r) => r.seat === 4 && r.status === 'cancelled');
+      expect(cancelledRow).toMatchObject({
+        seat: 4,
+        day: 1,
+        phase: 'NIGHT_WOLF_CHAT',
+        status: 'cancelled',
+        fallback: false,
+        unknown: false,
+      });
+      expect(cancelledRow?.flags).toContain('cancelled');
+      if (rejectFirst) expect(cancelledRow?.flags).toContain('mapping-rejected');
+
+      const seat8Ready = record.events.find(
+        (e) => e.type === 'WOLF_READY_MARKED' && (e.payload as { seat: number }).seat === 8,
+      );
+      const seat8Cancelled = reports.find((r) => r.seat === 8 && r.status === 'cancelled');
+      expect(seat8Cancelled).toMatchObject({
+        seat: 8,
+        day: 1,
+        phase: 'NIGHT_WOLF_CHAT',
+        status: 'cancelled',
+        actionType: 'WOLF_READY',
+        eventSeq: seat8Ready?.seq,
+        fallback: false,
+        unknown: false,
+      });
+      expect(seat8Cancelled?.flags).toEqual(['cancelled']);
+      expect(degradationStateFor(record, 1, endState)).toEqual({
+        consecutive: 0,
+        total: 0,
+        warned: false,
+      });
+    },
+  );
+
+  it('种子 3 临界超时区分未发请求与已收响应，且好人视角不泄漏狼聊故障', async () => {
+    const phaseTimers = { ...DEFAULT_PHASE_TIMERS, wolfChatMs: 20_000 };
+    vi.stubEnv('HOWL_WOLF_CHAT_MS', '20000');
+
+    // A：未发请求即到达阶段截止 → 0 请求、0 DEGRADED、0 账本降级。
+    const unsent = await wolfChatSetup(1);
+    const unsentStart = Date.now();
+    let unsentFetches = 0;
+    const unsentAgent = createLlmAgent({
+      gameId: unsent.gameId,
+      mode: 'slaughter-side',
+      decideFn: (config, request) =>
+        decide(
+          {
+            ...config,
+            async fetchImpl() {
+              unsentFetches += 1;
+              const content = JSON.stringify({ action: 'ready', reason: 'r' });
+              return Response.json({ choices: [{ message: { content } }] });
+            },
+          },
+          request,
+        ),
+    });
+    vi.setSystemTime(unsentStart + phaseTimers.wolfChatMs);
+    const unsentResult = await runGame({
+      registry: unsent.registry,
+      session: unsent.session,
+      gameId: unsent.gameId,
+      decide: unsentAgent,
+      output: unsent.output,
+      maxSteps: 1,
+      wolfAiReady: 'model',
+      phaseTimers,
+      input: {
+        async read() {
+          return { kind: 'timeout', text: '' };
+        },
+        close() {},
+      },
+    });
+    expect(unsentFetches).toBe(0);
+    expect(callsOf(unsent.gameId)).toEqual([]);
+    expect(unsentResult.record.events.filter((e) => e.type === 'DEGRADED')).toEqual([]);
+    expect(decisionOutcomeReport(unsent.gameId, unsentResult.record)).toEqual([]);
+    expect(unsent.registry.stateOf(unsentResult.record).phase).toBe('NIGHT_WOLVES');
+
+    // B：已发请求并在截止临界收到响应（先拒绝一次击杀，再于截止点返回 200）→ 不采用迟到回复，记 timeout 且保留 mapping-rejected。
+    // 同时以好人视角（playerSeat = 2）核对权限隔离与复盘一致。
+    const boundary = await wolfChatSetup(2);
+    const bStart = Date.now();
+    const bEnd = bStart + phaseTimers.wolfChatMs;
+    let seat1Calls = 0;
+    const boundaryAgent = createLlmAgent({
+      gameId: boundary.gameId,
+      mode: 'slaughter-side',
+      decideFn: (config, request) =>
+        decide(
+          {
+            ...config,
+            async fetchImpl() {
+              const seat = request.ctx.self.seat;
+              if (seat === 1 && request.instruction === undefined) {
+                seat1Calls += 1;
+                if (seat1Calls === 1) {
+                  return Response.json({
+                    choices: [
+                      {
+                        message: {
+                          content: JSON.stringify({
+                            action: 'kill',
+                            target: 2,
+                            reason: '非法击杀',
+                          }),
+                        },
+                      },
+                    ],
+                  });
+                }
+                // 第二次请求发出后，响应在截止点到达。
+                vi.setSystemTime(bEnd);
+                return Response.json({
+                  choices: [
+                    {
+                      message: {
+                        content: JSON.stringify({
+                          action: 'chat',
+                          speech: '迟到的狼聊不能落盘',
+                          reason: '迟到理由',
+                        }),
+                      },
+                    },
+                  ],
+                });
+              }
+              return Response.json({
+                choices: [
+                  {
+                    message: {
+                      content: JSON.stringify({
+                        action: 'chat',
+                        speech: `${seat} 号开场`,
+                        reason: `${seat} 号理由`,
+                      }),
+                    },
+                  },
+                ],
+              });
+            },
+          },
+          request,
+        ),
+    });
+
+    const boundaryResult = await runGame({
+      registry: boundary.registry,
+      session: boundary.session,
+      gameId: boundary.gameId,
+      decide: boundaryAgent,
+      output: boundary.output,
+      maxSteps: 1,
+      wolfAiReady: 'model',
+      phaseTimers,
+      input: {
+        async read() {
+          return { kind: 'skip' };
+        },
+        close() {},
+      },
+    });
+
+    const bRecord = boundaryResult.record;
+    const bState = boundary.registry.stateOf(bRecord);
+    expect(bState.phase).toBe('NIGHT_WOLVES');
+    expect(seat1Calls).toBe(2);
+    expect(JSON.stringify(bRecord.events)).not.toContain('迟到的狼聊不能落盘');
+    expect(JSON.stringify(bRecord.events)).not.toContain('迟到理由');
+
+    const bFaults = bRecord.events.filter((e) => e.type === 'DEGRADED');
+    expect(bFaults).toHaveLength(1);
+    expect(bFaults[0]).toMatchObject({
+      visibleTo: 'wolves',
+      payload: { seat: 1, phase: 'NIGHT_WOLF_CHAT', reason: 'timeout' },
+    });
+
+    // 账本：拒绝标志不替代最终原因 timeout。
+    const seat1Report = decisionOutcomeReport(boundary.gameId, bRecord).find((r) => r.seat === 1);
+    expect(seat1Report).toMatchObject({
+      seat: 1,
+      phase: 'NIGHT_WOLF_CHAT',
+      status: 'degraded',
+      reason: 'timeout',
+      degradedSeq: bFaults[0]?.seq,
+      fallback: true,
+      unknown: false,
+    });
+    expect(seat1Report?.flags).toEqual(expect.arrayContaining(['mapping-rejected', 'fallback']));
+
+    // 权限隔离：2 号好人看不到狼聊实时/普通页故障，1 号狼人能看到「等待超时」。
+    expect(boundary.frames.filter((m) => m.type === 'degraded')).toEqual([]);
+    expect(committedMessages(bRecord, bState).filter((m) => m.type === 'degraded')).toEqual([]);
+    const villagerView = project({
+      state: bState,
+      events: bRecord.events,
+      observer: 2,
+      pending: null,
+    });
+    expect(fallbackNotices(villagerView, new Map(), boundary.client().latestFallback)).toEqual([]);
+    const wolfView = project({ state: bState, events: bRecord.events, observer: 1, pending: null });
+    const wolfNotices = fallbackNotices(wolfView, new Map(), null);
+    expect(wolfNotices).toHaveLength(1);
+    expect(wolfNotices[0]?.summary).toContain('等待超时');
+
+    // 复盘：按最终实际原因记录等待超时。
+    const bSnapshot = buildReplaySnapshot(bState, bRecord.events, {
+      gameId: boundary.gameId,
+      seed: 3,
+      finishedAt: Date.now(),
+      playerSeat: 2,
+    });
+    expect(bSnapshot.timeline.find((e) => e.seq === bFaults[0]?.seq)?.degradation).toMatchObject({
+      seat: 1,
+      phase: 'NIGHT_WOLF_CHAT',
+      reason: 'timeout',
+      reasonLabel: '等待超时',
+    });
   });
 });

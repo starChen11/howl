@@ -5,7 +5,7 @@ import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
 import { resolveSpeechSources } from '../project/speech-source';
-import { voteFallbackDays, type VoteJournal } from '../replay/action-moment';
+import { actionFallbackDays, type ActionJournal } from '../replay/action-moment';
 import { replayCalendar } from '../replay/calendar';
 
 /**
@@ -162,14 +162,14 @@ function actionsBySeat(state: GameState, events: readonly EventEnvelope[]): Map<
 export function buildTruth(
   state: GameState,
   events: readonly EventEnvelope[],
-  journal?: VoteJournal,
+  journal?: ActionJournal,
 ): TruthView {
   // 死亡、补位、狼票与警长定序统一按真实引擎换日口径归档（replayCalendar，RFC-013 C-447）。
   // 复用共享来源解析（resolveSpeechSources），不修改原事件流，按已核实原序号归属补位日次与署名。
   const resolved = resolveSpeechSources(events);
   const calendar = replayCalendar();
   const dated = resolved.map((event) => ({ event, ...calendar(event) }));
-  const voteDays = voteFallbackDays(state.gameId, dated, journal);
+  const actionDays = actionFallbackDays(state.gameId, dated, journal);
   const speechDays = new Map<number, number>();
   for (const { event, day } of dated) {
     if (isSpeechEvent(event)) speechDays.set(event.seq, day);
@@ -225,7 +225,7 @@ export function buildTruth(
       const originDay =
         typeof speechSeq === 'number'
           ? (speechDays.get(speechSeq) ?? day)
-          : (voteDays[event.seq] ?? day);
+          : (actionDays[event.seq] ?? day);
       degraded.push({ seat: (event.payload as { seat: number }).seat, day: originDay });
       continue;
     }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import type { DecisionOutcomeEntry } from '@server/ai/decision-outcome';
-import { voteFallbackDays } from '@server/replay/action-moment';
+import { actionFallbackDays } from '@server/replay/action-moment';
 import { replayCalendar } from '@server/replay/calendar';
 import { buildTimeline } from '@server/replay/snapshot';
 import type { EventEnvelope } from '@shared/events';
@@ -225,7 +225,7 @@ it('C-478 · 首轮非末票、重投末票和次日同席末票分别按原日�
   const calendar = replayCalendar();
   const dated = events.map((event) => ({ event, ...calendar(event) }));
   const dates = (items: DecisionOutcomeEntry[]) =>
-    voteFallbackDays('g', dated, { gameId: 'g', decisionOutcomes: items });
+    actionFallbackDays('g', dated, { gameId: 'g', decisionOutcomes: items });
   expect(dates(decisionOutcomes)).toEqual({
     [runoff.degradedSeq]: 1,
     [tomorrow.degradedSeq]: 2,
@@ -247,5 +247,5 @@ it('C-478 · 首轮非末票、重投末票和次日同席末票分别按原日�
       ? { ...row, event: { ...row.event, gameId: 'other' } }
       : row,
   );
-  expect(voteFallbackDays('g', mixed, { gameId: 'g', decisionOutcomes })).toEqual({});
+  expect(actionFallbackDays('g', mixed, { gameId: 'g', decisionOutcomes })).toEqual({});
 });

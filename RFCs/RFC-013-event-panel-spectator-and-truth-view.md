@@ -275,6 +275,12 @@ $ pnpm test:e2e → 9 passed
 
 改动为 `src/server/routes/games.ts`、`src/server/view/truth.ts`、`src/server/replay/action-moment.ts`、`tests/server/truth-guard.test.ts`、`tests/server/replay-chronology.test.ts` 和 `tests/client/truth-modal.test.tsx`。真实引擎对照 6 号已出局、7 号存活、异会话及 9 号末票。重投再次平票时默认动作可投给候选人，初版按弃权筛选仍报第二天。取消对票面值的依赖后，37 项单元与 3 项客户端专项通过。共同验收见 [010 §8.26](RFC-010-streaming-thinking-indicator-and-degrade.md#826-重说撤销连续提醒与旧记录2026-12-27c-473-至-c-477)。
 
+### 8.14 枪权与警徽转夜（2026-12-27）
+
+按索引 §8.217 C-479，在 `codex/five-role-playtest-plan` 的 `7c51e12` 上返工。授权真相按同局、同席、可见范围、原动作和转夜次序核对账本。缺失、冲突、重复或跨局引用不据此改日。普通玩家仅依据公开动作和入夜记录校正该条提醒。首夜枪权经过竞选自曝、遗言再转夜时，回放沿用开枪选择所在的实际白天，私密补位不进入普通视图。后续事件照常从新一夜计算。
+
+改动为 `src/server/replay/{action-moment,fallback}.ts`、`src/server/view/truth.ts`、`src/client/app-helpers.ts` 和 `tests/server/{replay-chronology,truth-guard}.test.ts`。种子 20261117 三个新增引擎及路由场景修前全部失败，修复后含原有场景的 8 文件 114 项通过。另复跑评审的白天猎人、撕徽、竞选自曝后首夜猎人、末票及遗言对照 5 项，均通过。联合验收见 [010 §8.27](RFC-010-streaming-thinking-indicator-and-degrade.md#827-断线重说与狼聊故障2026-12-27)。
+
 ## 9. 出局后的能力矩阵（实现后补充）
 
 > 依据 PRD D35、FR-9/10/11/29、F27/F28 及 RFC-022、024，见索引 §8.203。出局后只要本人仍有决定，真相就保持关闭。别人的待办不单独阻止本人查看。

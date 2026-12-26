@@ -13,6 +13,7 @@ import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/ev
 import type { ReplayDegradation, TimelineEntry } from '@shared/replay';
 
 import { resolveSpeechSources } from '../project/speech-source';
+import { nightBoundaryAction } from './action-moment';
 import { replayCalendar } from './calendar';
 
 export interface ReplayMoment {
@@ -220,7 +221,18 @@ export function analyzeReplayFallbacks(events: readonly EventEnvelope[]): Replay
       day = linkedMoment.day;
       phase = linkedMoment.phase;
     } else if (knownPhase !== undefined) {
-      if (knownPhase === 'NIGHT_HUNTER_SHOOT' && fallbackMoment.phase === 'DAY_HUNTER_SHOOT') {
+      const beforeNight =
+        validOrder &&
+        knownPhase === 'NIGHT_HUNTER_SHOOT' &&
+        nightBoundaryAction(events[index - 3], events[index - 2], events[index - 1], raw) ===
+          'HUNTER_SHOOT'
+          ? moments[index - 3]
+          : undefined;
+      if (
+        knownPhase === 'NIGHT_HUNTER_SHOOT' &&
+        (fallbackMoment.phase === 'DAY_HUNTER_SHOOT' || beforeNight?.phase === 'DAY_HUNTER_SHOOT')
+      ) {
+        day = beforeNight?.day ?? day;
         phase = 'DAY_HUNTER_SHOOT';
         degradationPhase = 'DAY_HUNTER_SHOOT';
       } else if (knownPhase === fallbackMoment.phase) {

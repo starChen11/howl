@@ -5,6 +5,7 @@ import { phaseTimer } from '../project/timer';
 import { SESSION_TTL_MS, type GameRecord } from '../store/game-registry';
 import type { DecisionDelivery } from './decision-delivery';
 import type { DecisionWindow } from './decision-window';
+import { cancelledDecision } from './failure-reason';
 
 /** 和倒计时共用起点（包括每位发言人的过麦时刻），结算用毫秒，不取整到秒。 */
 export function phaseStartedAt(
@@ -69,9 +70,22 @@ export async function decideInWindow(
 
   const controller = new AbortController();
   const { signal } = controller;
-  const expire = (at = now(), cutoff = decisionWindow.deadlineAt): AgentDecision => {
+  let mappingRejected = false;
+  const wasRejected = (extra = false) =>
+    mappingRejected || extra || input.wolfChat?.mappingRejected === true;
+  const expire = (
+    at = now(),
+    cutoff = decisionWindow.deadlineAt,
+    rejected = false,
+  ): AgentDecision => {
     controller.abort(new DOMException('决策已到截止时间', 'TimeoutError'));
-    return { action: undefined, timedOut: true, budgetExpiredAt: at, deadlineAt: cutoff };
+    return {
+      action: undefined,
+      timedOut: true,
+      budgetExpiredAt: at,
+      deadlineAt: cutoff,
+      ...(wasRejected(rejected) ? { mappingRejected: true } : {}),
+    };
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<AgentDecision>((resolve) => {
@@ -83,6 +97,10 @@ export async function decideInWindow(
       ...input,
       decisionWindow,
       signal,
+      onMappingRejected() {
+        mappingRejected = true;
+        input.onMappingRejected?.();
+      },
       ...(record === undefined
         ? {}
         : {
@@ -129,9 +147,9 @@ export async function decideInWindow(
     );
     const finishedAt = now();
     // 同步解析等工作可能阻塞定时器。即使回包先跑到微任务队列，也按绝对截止点判定。
-    if (finishedAt >= cutoff) return expire(finishedAt, cutoff);
+    if (finishedAt >= cutoff) return expire(finishedAt, cutoff, result.mappingRejected === true);
     // 取消不采纳在途结果或理由。到期引起的中断已在上面按时限处理。
-    if (result.cancelled) return { action: undefined, cancelled: true };
+    if (result.cancelled) return cancelledDecision(wasRejected(result.mappingRejected === true));
     return result.action !== undefined &&
       !result.degraded &&
       !result.timedOut &&
@@ -142,7 +160,7 @@ export async function decideInWindow(
     const at = now();
     if (signal.aborted || at >= decisionWindow.deadlineAt) return expire(at);
     if (error instanceof Error && error.name === 'AbortError') {
-      return { action: undefined, cancelled: true };
+      return cancelledDecision(wasRejected());
     }
     throw error;
   } finally {

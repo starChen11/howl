@@ -144,7 +144,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
       };
     case 'delta': {
       // 没有 thinking 的流（例如缓存命中）：第一条 delta 也算新一段发言。
-      const sameSpeech = base.speechId === message.id;
+      const sameSpeech = base.speechId === message.id && base.seat === message.seat;
       return {
         ...base,
         phase: 'speaking',
@@ -159,7 +159,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
       };
     }
     case 'done': {
-      const sameSpeech = base.speechId === message.id;
+      const sameSpeech = base.speechId === message.id && base.seat === message.seat;
       return {
         ...base,
         phase: 'done',

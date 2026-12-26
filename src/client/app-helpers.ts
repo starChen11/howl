@@ -114,15 +114,50 @@ export function currentWolfVotes(events: EventEnvelope[]) {
   return { votes: [...votes.values()], boundary, tied };
 }
 
+/** 公开投影不含夜间换相。只有默认动作、入夜和同席补位完整吻合才沿用动作时间。 */
+function beforeNight(
+  action: EventEnvelope | undefined,
+  night: EventEnvelope | undefined,
+  fault: EventEnvelope,
+) {
+  if (
+    fault.type !== 'DEGRADED' ||
+    fault.visibleTo !== 'public' ||
+    night?.type !== 'NIGHT_STARTED' ||
+    !action ||
+    action.visibleTo !== 'public' ||
+    night.visibleTo !== 'public' ||
+    action.gameId !== fault.gameId ||
+    night.gameId !== fault.gameId ||
+    night.seq !== action.seq + 1 ||
+    fault.seq !== night.seq + 2
+  )
+    return;
+  const mark = fault.payload as GameEventMap['DEGRADED'];
+  if (mark.speechSeq !== undefined) return;
+  if (
+    mark.phase === 'DAY_BADGE_TRANSFER' &&
+    action.type === 'BADGE_DESTROYED' &&
+    (action.payload as GameEventMap['BADGE_DESTROYED']).seat === mark.seat
+  )
+    return action.seq;
+  if (mark.phase === 'DAY_HUNTER_SHOOT' && action.type === 'HUNTER_SHOOT') {
+    const shot = action.payload as GameEventMap['HUNTER_SHOOT'];
+    if (shot.seat === mark.seat && shot.target === null) return action.seq;
+  }
+}
+
 export function buildEventTimes(safeView: ProjectedContext | null): Map<number, string> {
   if (safeView === null) return new Map<number, string>();
   const times = new Map<number, string>();
   const all = [...safeView.publicEvents, ...safeView.privateEvents].sort((a, b) => a.seq - b.seq);
   const opening = openingWolfSeq(all, safeView.day);
   let date: EventDate = { day: null };
-  for (const event of all) {
+  for (const [index, event] of all.entries()) {
     date = event.seq === opening ? { day: 1, night: true } : eventDate(date, event);
-    times.set(event.seq, dateText(date));
+    const origin = beforeNight(all[index - 2], all[index - 1], event);
+    const original = origin === undefined ? undefined : times.get(origin);
+    times.set(event.seq, original ?? dateText(date));
   }
   return times;
 }

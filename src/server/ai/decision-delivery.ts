@@ -26,6 +26,7 @@ export class DecisionDelivery {
   private rejection?: string;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private expiredDeadline: number | undefined;
+  private mappingRejected = false;
   private closed = false;
 
   constructor(
@@ -36,8 +37,13 @@ export class DecisionDelivery {
   private expire() {
     // 只留已经用过预算的标记，防止配置变长或重进 /play 后重新请求。
     this.expiredDeadline ??= this.deadlineAt();
+    const rejected = this.mappingRejected;
     this.close();
-    this.result = { action: undefined, timedOut: true };
+    this.result = {
+      action: undefined,
+      timedOut: true,
+      ...(rejected ? { mappingRejected: true } : {}),
+    };
     return this.result;
   }
 
@@ -59,6 +65,7 @@ export class DecisionDelivery {
 
   private async select(choose: Choose) {
     const result = await choose(this.window, this.selections, this.rejection);
+    if (result.mappingRejected === true) this.mappingRejected = true;
     const remaining = this.deadlineAt() - Date.now();
     if (this.closed || remaining <= 0) return this.expire();
     this.result = result;
@@ -70,7 +77,11 @@ export class DecisionDelivery {
   reject(feedback: string) {
     clearTimeout(this.timer);
     if (this.rejection !== undefined) {
-      this.result = { action: undefined, degraded: true };
+      this.result = {
+        action: undefined,
+        degraded: true,
+        ...(this.mappingRejected ? { mappingRejected: true } : {}),
+      };
       return;
     }
     this.rejection = feedback;
@@ -80,6 +91,7 @@ export class DecisionDelivery {
   close() {
     clearTimeout(this.timer);
     this.closed = true;
+    this.mappingRejected = false;
     this.selections.cancel(this.seat);
     delete this.rejection;
     delete this.result;

@@ -36,6 +36,14 @@ export function failedDecision(
   };
 }
 
+export function cancelledDecision(mappingRejected: boolean): AgentDecision {
+  return {
+    action: undefined,
+    cancelled: true,
+    ...(mappingRejected ? { mappingRejected: true } : {}),
+  };
+}
+
 // 已落实的最后一次请求失败优先于较早的映射或引擎拒绝，后者仍单独记在 flags。
 export function finalFailureReason(decision: AgentDecision, rejected: boolean): DegradationReason {
   if (decision.timedOut) return 'timeout';

@@ -1876,3 +1876,804 @@ describe('C-475 · 快照交接与断线期间的连续告警', () => {
     ]);
   });
 });
+
+describe('C-481 · 长稿作废后重说的断线恢复与尝试完整性', () => {
+  function createObservedApp(store: InMemoryMetaStore) {
+    let waiters: (() => void)[] = [];
+    class MultiObservedBus extends StreamBus {
+      override onEnd(gameId: string, listener: () => void) {
+        const unsubscribe = super.onEnd(gameId, listener);
+        const pending = waiters;
+        waiters = [];
+        for (const resolve of pending) resolve();
+        return unsubscribe;
+      }
+    }
+    const bus = new MultiObservedBus();
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const waitSubscribed = () =>
+      new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    return { bus, app, waitSubscribed };
+  }
+
+  async function reduceUntilDone(frames: readonly StreamMessage[], targetId: number) {
+    const { initialStreamState, streamReducer } = await import('@client/use-stream');
+    let state = initialStreamState;
+    let beforeDone: typeof state | null = null;
+    let tick = 100;
+    for (const frame of frames) {
+      if (frame.type === 'done' && frame.id === targetId && beforeDone === null) {
+        beforeDone = state;
+      }
+      state = streamReducer(state, frame, tick);
+      tick += 10;
+    }
+    return { beforeDone, afterDone: state };
+  }
+
+  it('种子 15 同序号重选：旧稿超 200 帧被拒重选，冷开、快照续接与常规断点在终稿前读到含否定前缀的完整新句', async () => {
+    const { BUS_HISTORY } = await import('@server/stream/bus');
+    expect(BUS_HISTORY).toBe(200);
+
+    const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+    const record = await submitDirect(registry, session, day, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    const stateBefore = registry.stateOf(record);
+    const speaker = currentSpeaker(stateBefore);
+    if (speaker === undefined) throw new Error('没有 AI 发言人');
+    const speechSeq = stateBefore.seq + 1;
+
+    const { bus, app, waitSubscribed } = createObservedApp(store);
+    const cookie = `session=${session.id}`;
+    const output = new SseOutputChannel(bus, record.gameId);
+
+    let prefixSent = () => {};
+    const prefixReady = new Promise<void>((resolve) => {
+      prefixSent = resolve;
+    });
+    let releaseTail = () => {};
+    const tailGate = new Promise<void>((resolve) => {
+      releaseTail = resolve;
+    });
+
+    const { createLlmAgent } = await import('@server/ai/agent');
+    const { decide } = await import('@server/llm/client');
+    const { API_KEY_ENV } = await import('@server/llm/config');
+    const { vi } = await import('vitest');
+    vi.stubEnv(API_KEY_ENV, 'local-fixture');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    let attempts = 0;
+    const data = (content: string) =>
+      'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n';
+    const end = data('","reason":"本地合成回复"}') + 'data: [DONE]\n\n';
+    const headers = { 'content-type': 'text/event-stream' };
+    const encoder = new TextEncoder();
+    const unsubscribe = bus.subscribe(record.gameId, (frame) => {
+      if (frame.type === 'delta' && frame.id === speechSeq && frame.text === '不是') prefixSent();
+    });
+    onTestFinished(() => {
+      unsubscribe();
+      releaseTail();
+    });
+    const agent = createLlmAgent({
+      gameId: record.gameId,
+      mode: 'slaughter-side',
+      decideFn: (config, input) =>
+        decide(
+          {
+            ...config,
+            async fetchImpl() {
+              if (++attempts === 1)
+                return new Response(
+                  data('{"action":"kill","speech":"') + data('旧').repeat(205) + end,
+                  { headers },
+                );
+              return new Response(
+                new ReadableStream({
+                  async start(controller) {
+                    controller.enqueue(encoder.encode(data('{"action":"speak","speech":"不是')));
+                    await tailGate;
+                    controller.enqueue(encoder.encode(data('我投的，2号才是狼。') + end));
+                    controller.close();
+                  },
+                }),
+                { headers },
+              );
+            },
+          },
+          input,
+        ),
+    });
+    const running = runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: idleChannel(),
+      output,
+      maxSteps: 1,
+      decide: agent,
+    });
+
+    await prefixReady;
+
+    // 1. 旧游标触发 SNAPSHOT_REQUIRED，再拉快照核实版本与续接游标。
+    const gapRes = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie, 'last-event-id': '1' },
+    });
+    const gapFrame = parsedFrames(gapRes.body)[0];
+    expect(gapFrame).toMatchObject({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED' });
+    const resumeAfter =
+      gapFrame?.type === 'error' ? (gapFrame.resumeAfter ?? stateBefore.seq) : stateBefore.seq;
+
+    const snapRes = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}`,
+      headers: { cookie },
+    });
+    expect(snapRes.statusCode).toBe(200);
+    const snapVersion = (snapRes.json() as { version: number }).version;
+    expect(snapVersion).toBe(stateBefore.seq);
+
+    // 无权异会话在各入口均 404 且不泄露任何草稿文本。
+    const otherSession = await registry.createSession();
+    for (const url of [
+      `/api/games/${record.gameId}/stream`,
+      `/api/games/${record.gameId}/stream?after=${resumeAfter}&version=${snapVersion}&snapshot=1`,
+    ]) {
+      const forbidden = await app.inject({
+        method: 'GET',
+        url,
+        headers: { cookie: `session=${otherSession.id}` },
+      });
+      expect(forbidden.statusCode).toBe(404);
+      expect(forbidden.body).not.toContain('不是');
+      expect(forbidden.body).not.toContain('旧');
+    }
+
+    // 2. 冷开、快照续接（含 resumeAfter 游标与旧协议 version 游标）、常规断点（同序号与前一序号）。
+    const openStream = async (url: string, headers: Record<string, string> = {}) => {
+      const ready = waitSubscribed();
+      const pending = app.inject({ method: 'GET', url, headers: { cookie, ...headers } });
+      await ready;
+      return { pending };
+    };
+
+    const { pending: coldPending } = await openStream(`/api/games/${record.gameId}/stream`);
+    const { pending: snapResumePending } = await openStream(
+      `/api/games/${record.gameId}/stream?after=${resumeAfter}&version=${snapVersion}&snapshot=1`,
+    );
+    const { pending: snapVersionOnlyPending } = await openStream(
+      `/api/games/${record.gameId}/stream?after=${snapVersion}&version=${snapVersion}&snapshot=1`,
+    );
+    const { pending: sameSeqPending } = await openStream(`/api/games/${record.gameId}/stream`, {
+      'last-event-id': String(speechSeq),
+    });
+    const { pending: prevSeqPending } = await openStream(`/api/games/${record.gameId}/stream`, {
+      'last-event-id': String(stateBefore.seq),
+    });
+
+    releaseTail();
+    const result = await running;
+    bus.end(record.gameId);
+
+    const speech = result.record.events.find(
+      (event) => event.seq === speechSeq && event.type === 'SPEECH',
+    );
+    expect(speech?.payload).toMatchObject({
+      seat: speaker,
+      text: '不是我投的，2号才是狼。',
+      speechSource: 'speaker',
+    });
+    expect(attempts).toBe(2);
+
+    const responses = await Promise.all([
+      coldPending,
+      snapResumePending,
+      snapVersionOnlyPending,
+      sameSeqPending,
+      prevSeqPending,
+    ]);
+
+    for (const response of responses) {
+      expect(response.body).not.toContain('SNAPSHOT_REQUIRED');
+      expect(response.body).not.toContain('旧');
+      const frames = parsedFrames(response.body);
+      const doneFrames = frames.filter((frame) => frame.type === 'done' && frame.id === speechSeq);
+      expect(doneFrames).toHaveLength(1);
+
+      const { beforeDone, afterDone } = await reduceUntilDone(frames, speechSeq);
+      expect(beforeDone?.phase).toBe('speaking');
+      expect(beforeDone?.text).toBe('不是我投的，2号才是狼。');
+      expect(beforeDone?.firstDeltaAt).not.toBeNull();
+      expect(afterDone.phase).toBe('done');
+      expect(afterDone.text).toBe('不是我投的，2号才是狼。');
+      expect(afterDone.firstDeltaAt).toBe(beforeDone?.firstDeltaAt);
+    }
+
+    // 3. 终稿落盘后刷新（原总线与新总线）：不循环要求快照，终稿只出现一次，不复活旧稿。
+    const sameBusRefresh = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie },
+    });
+    expect(sameBusRefresh.body).not.toContain('SNAPSHOT_REQUIRED');
+    expect(sameBusRefresh.body).not.toContain('旧');
+    expect(
+      parsedFrames(sameBusRefresh.body).filter(
+        (frame) => frame.type === 'done' && frame.id === speechSeq,
+      ),
+    ).toHaveLength(1);
+
+    const freshRefresh = await collectFresh(store, session, record.gameId);
+    expect(freshRefresh.body).not.toContain('SNAPSHOT_REQUIRED');
+    expect(freshRefresh.body).not.toContain('旧');
+    expect(
+      freshRefresh.frames.filter((frame) => frame.type === 'done' && frame.id === speechSeq),
+    ).toHaveLength(1);
+  });
+
+  it('种子 15 后序号重选与短稿对照：引擎拒收后新序号与短稿重选均在终稿前读到完整否定新句', async () => {
+    // A. 后序号重选：第一次尝试超过 200 帧后被引擎拒绝写下 REJECTED(seq1)，重选在 seq2=seq1+1 起新稿。
+    const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+    const record = await submitDirect(registry, session, day, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    const stateBefore = registry.stateOf(record);
+    const speaker = currentSpeaker(stateBefore);
+    if (speaker === undefined) throw new Error('没有 AI 发言人');
+    expect(speaker).not.toBe(2);
+    const rejectedSeq = stateBefore.seq + 1;
+    const retrySeq = rejectedSeq + 1;
+
+    const { bus, app, waitSubscribed } = createObservedApp(store);
+    const cookie = `session=${session.id}`;
+    const output = new SseOutputChannel(bus, record.gameId);
+
+    let prefixSent = () => {};
+    const prefixReady = new Promise<void>((resolve) => {
+      prefixSent = resolve;
+    });
+    let releaseTail = () => {};
+    const tailGate = new Promise<void>((resolve) => {
+      releaseTail = resolve;
+    });
+
+    let calls = 0;
+    const running = runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: idleChannel(),
+      output,
+      maxSteps: 1,
+      decide: async ({ seat, onSpeechDelta }) => {
+        calls += 1;
+        if (calls === 1) {
+          for (let i = 0; i < 205; i += 1) onSpeechDelta?.('旧');
+          return {
+            action: {
+              type: 'SPEECH',
+              ts: 1,
+              seat: (seat === 3 ? 4 : 3) as never,
+              text: '错席被拒稿',
+            },
+          };
+        }
+        onSpeechDelta?.('不要');
+        prefixSent();
+        await tailGate;
+        onSpeechDelta?.('投我，我是好人。');
+        return {
+          action: { type: 'SPEECH', ts: 1, seat: seat as never, text: '不要投我，我是好人。' },
+        };
+      },
+    });
+
+    await prefixReady;
+    const midSnap = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}`,
+      headers: { cookie },
+    });
+    const midVersion = (midSnap.json() as { version: number }).version;
+    expect(midVersion).toBe(rejectedSeq);
+
+    const openStream = async (url: string, headers: Record<string, string> = {}) => {
+      const ready = waitSubscribed();
+      const pending = app.inject({ method: 'GET', url, headers: { cookie, ...headers } });
+      await ready;
+      return { pending };
+    };
+
+    const { pending: coldPending } = await openStream(`/api/games/${record.gameId}/stream`);
+    const { pending: snapPending } = await openStream(
+      `/api/games/${record.gameId}/stream?after=${retrySeq}&version=${midVersion}&snapshot=1`,
+    );
+    const { pending: sameSeqPending } = await openStream(`/api/games/${record.gameId}/stream`, {
+      'last-event-id': String(retrySeq),
+    });
+    const { pending: prevRejectedSeqPending } = await openStream(
+      `/api/games/${record.gameId}/stream`,
+      {
+        'last-event-id': String(rejectedSeq),
+      },
+    );
+
+    releaseTail();
+    const result = await running;
+    bus.end(record.gameId);
+
+    expect(calls).toBe(2);
+    expect(result.record.events.some((e) => e.seq === rejectedSeq && e.type === 'REJECTED')).toBe(
+      true,
+    );
+    expect(result.record.events.some((e) => e.seq === retrySeq && e.type === 'SPEECH')).toBe(true);
+
+    const responses = await Promise.all([
+      coldPending,
+      snapPending,
+      sameSeqPending,
+      prevRejectedSeqPending,
+    ]);
+    for (const response of responses) {
+      expect(response.body).not.toContain('SNAPSHOT_REQUIRED');
+      expect(response.body).not.toContain('旧');
+      const frames = parsedFrames(response.body);
+      expect(frames.filter((frame) => frame.type === 'done' && frame.id === retrySeq)).toHaveLength(
+        1,
+      );
+      const { beforeDone, afterDone } = await reduceUntilDone(frames, retrySeq);
+      expect(beforeDone?.phase).toBe('speaking');
+      expect(beforeDone?.text).toBe('不要投我，我是好人。');
+      expect(beforeDone?.firstDeltaAt).not.toBeNull();
+      expect(afterDone.phase).toBe('done');
+      expect(afterDone.text).toBe('不要投我，我是好人。');
+    }
+
+    // B. 短稿对照（旧稿仅 5 帧未超窗）：同序号撤销重说同样保持完整否定前缀与首字。
+    const shortFx = await daySpeechProduction(15, 2);
+    const shortRec = await submitDirect(shortFx.registry, shortFx.session, shortFx.record, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    const shortSeq = shortFx.registry.stateOf(shortRec).seq + 1;
+    const shortObs = createObservedApp(shortFx.store);
+    const shortCookie = `session=${shortFx.session.id}`;
+    shortObs.bus.publish(shortRec.gameId, { type: 'thinking', id: shortSeq, seat: 3 });
+    for (let i = 0; i < 5; i += 1) {
+      shortObs.bus.publish(shortRec.gameId, { type: 'delta', id: shortSeq, seat: 3, text: '短' });
+    }
+    shortObs.bus.publish(shortRec.gameId, { type: 'thinking', id: shortSeq, seat: 3 });
+    shortObs.bus.publish(shortRec.gameId, { type: 'delta', id: shortSeq, seat: 3, text: '不是' });
+
+    const r1 = shortObs.waitSubscribed();
+    const shortCold = shortObs.app.inject({
+      method: 'GET',
+      url: `/api/games/${shortRec.gameId}/stream`,
+      headers: { cookie: shortCookie },
+    });
+    await r1;
+    const r2 = shortObs.waitSubscribed();
+    const shortBp = shortObs.app.inject({
+      method: 'GET',
+      url: `/api/games/${shortRec.gameId}/stream`,
+      headers: { cookie: shortCookie, 'last-event-id': String(shortSeq) },
+    });
+    await r2;
+
+    shortObs.bus.publish(shortRec.gameId, { type: 'delta', id: shortSeq, seat: 3, text: '我。' });
+    shortObs.bus.publish(shortRec.gameId, {
+      type: 'done',
+      id: shortSeq,
+      seat: 3,
+      text: '不是我。',
+      speechSource: 'speaker',
+    });
+    shortObs.bus.end(shortRec.gameId);
+
+    for (const res of await Promise.all([shortCold, shortBp])) {
+      expect(res.body).not.toContain('短');
+      const frames = parsedFrames(res.body);
+      expect(frames.filter((f) => f.type === 'done' && f.id === shortSeq)).toHaveLength(1);
+      const { beforeDone, afterDone } = await reduceUntilDone(frames, shortSeq);
+      expect(beforeDone?.text).toBe('不是我。');
+      expect(beforeDone?.firstDeltaAt).not.toBeNull();
+      expect(afterDone.text).toBe('不是我。');
+    }
+  });
+
+  it('实际缺头不把残句当原话：真缺头时冷开与快照续接压住残段与后续实时残字，仅在终稿或新尝试后输出', async () => {
+    const { store, registry, session, record } = await setup();
+    const stateSeq = registry.stateOf(record).seq;
+    const speechSeq = stateSeq + 1;
+    const { bus, app, waitSubscribed } = createObservedApp(store);
+    const cookie = `session=${session.id}`;
+
+    // 在超窗前已在线的订阅者已收到开头，不受缺头压制影响。
+    const liveReady = waitSubscribed();
+    const livePending = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie },
+    });
+    await liveReady;
+
+    // 发出 thinking + 否定前缀 + 200 个后续增量（共 202 帧，thinking 与「不是」均被挤出）。
+    bus.publish(record.gameId, { type: 'thinking', id: speechSeq, seat: 3 });
+    bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '不是' });
+    for (let i = 0; i < 200; i += 1) {
+      bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '长' });
+    }
+
+    // 常规断点遇到真缺头必须要求快照。
+    for (const lastId of [stateSeq, speechSeq]) {
+      const gap = await app.inject({
+        method: 'GET',
+        url: `/api/games/${record.gameId}/stream`,
+        headers: { cookie, 'last-event-id': String(lastId) },
+      });
+      expect(parsedFrames(gap.body)).toEqual([
+        { type: 'error', id: lastId, message: 'SNAPSHOT_REQUIRED', resumeAfter: speechSeq },
+      ]);
+    }
+
+    // 冷开与快照续接在真缺头期间接入：不循环要求快照，也不得输出残句与后续残字。
+    const coldReady = waitSubscribed();
+    const coldPending = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie },
+    });
+    await coldReady;
+
+    const snapReady = waitSubscribed();
+    const snapPending = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream?after=${speechSeq}&version=${stateSeq}&snapshot=1`,
+      headers: { cookie },
+    });
+    await snapReady;
+
+    // 同一缺头尝试继续推实时残字，随后落终稿。
+    bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '我投的。' });
+    const fullText = `不是${'长'.repeat(200)}我投的。`;
+    bus.publish(record.gameId, {
+      type: 'done',
+      id: speechSeq,
+      seat: 3,
+      text: fullText,
+      speechSource: 'speaker',
+    });
+    bus.end(record.gameId);
+
+    const [liveRes, coldRes, snapRes] = await Promise.all([livePending, coldPending, snapPending]);
+    // 原本就在线的订阅者完整收到含否定前缀的逐字流与单次终稿。
+    const liveReduced = await reduceUntilDone(parsedFrames(liveRes.body), speechSeq);
+    expect(liveReduced.beforeDone?.text).toBe(fullText);
+    expect(liveReduced.afterDone.text).toBe(fullText);
+    expect(
+      parsedFrames(liveRes.body).filter((f) => f.type === 'done' && f.id === speechSeq),
+    ).toHaveLength(1);
+
+    // 真缺头期间接入的冷开与快照续接：绝无 delta 残句，只收到单次完整终稿。
+    for (const res of [coldRes, snapRes]) {
+      expect(res.body).not.toContain('SNAPSHOT_REQUIRED');
+      const frames = parsedFrames(res.body).filter((f) => f.id === speechSeq);
+      expect(frames.some((f) => f.type === 'delta')).toBe(false);
+      expect(frames.filter((f) => f.type === 'done')).toEqual([
+        { type: 'done', id: speechSeq, seat: 3, text: fullText, speechSource: 'speaker' },
+      ]);
+    }
+
+    // 缺头期间接入后若原尝试被撤销并重开新尝试：压制解除，完整收到新尝试的否定前缀与终稿。
+    const fx2 = await setup();
+    const seq2 = fx2.registry.stateOf(fx2.record).seq + 1;
+    const obs2 = createObservedApp(fx2.store);
+    const cookie2 = `session=${fx2.session.id}`;
+    obs2.bus.publish(fx2.record.gameId, { type: 'thinking', id: seq2, seat: 3 });
+    for (let i = 0; i < 205; i += 1) {
+      obs2.bus.publish(fx2.record.gameId, { type: 'delta', id: seq2, seat: 3, text: '旧' });
+    }
+    const r2 = obs2.waitSubscribed();
+    const cold2 = obs2.app.inject({
+      method: 'GET',
+      url: `/api/games/${fx2.record.gameId}/stream`,
+      headers: { cookie: cookie2 },
+    });
+    await r2;
+    obs2.bus.publish(fx2.record.gameId, { type: 'delta', id: seq2, seat: 3, text: '残尾' });
+    obs2.bus.publish(fx2.record.gameId, { type: 'thinking', id: seq2, seat: 3 });
+    obs2.bus.publish(fx2.record.gameId, { type: 'delta', id: seq2, seat: 3, text: '并非' });
+    obs2.bus.publish(fx2.record.gameId, { type: 'delta', id: seq2, seat: 3, text: '如此。' });
+    obs2.bus.publish(fx2.record.gameId, {
+      type: 'done',
+      id: seq2,
+      seat: 3,
+      text: '并非如此。',
+      speechSource: 'speaker',
+    });
+    obs2.bus.end(fx2.record.gameId);
+
+    const cold2Res = await cold2;
+    expect(cold2Res.body).not.toContain('旧');
+    expect(cold2Res.body).not.toContain('残尾');
+    const reduced2 = await reduceUntilDone(parsedFrames(cold2Res.body), seq2);
+    expect(reduced2.beforeDone?.text).toBe('并非如此。');
+    expect(reduced2.afterDone.text).toBe('并非如此。');
+  });
+
+  it('边界 199/200/201、取消与非狼隐私隔离：窗口恰好 200 帧完整、201 帧缺头，取消不复活旧稿', async () => {
+    // 1. 单次尝试边界 199 / 200 / 201 帧（前面先铺旧历史触发窗口驱逐）。
+    for (const totalFrames of [199, 200, 201] as const) {
+      const { store, registry, session, record } = await setup();
+      const stateSeq = registry.stateOf(record).seq;
+      const speechSeq = stateSeq + 1;
+      const { bus, app, waitSubscribed } = createObservedApp(store);
+      const cookie = `session=${session.id}`;
+
+      bus.publish(record.gameId, { type: 'done', id: stateSeq, seat: 1, text: '前一句' });
+      bus.publish(record.gameId, { type: 'thinking', id: speechSeq, seat: 3 });
+      bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '不' });
+      for (let i = 0; i < totalFrames - 2; i += 1) {
+        bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '字' });
+      }
+
+      if (totalFrames <= 200) {
+        const expectedBeforeTail = `不${'字'.repeat(totalFrames - 2)}`;
+        const r1 = waitSubscribed();
+        const cold = app.inject({
+          method: 'GET',
+          url: `/api/games/${record.gameId}/stream`,
+          headers: { cookie },
+        });
+        await r1;
+        const r2 = waitSubscribed();
+        const bp = app.inject({
+          method: 'GET',
+          url: `/api/games/${record.gameId}/stream`,
+          headers: { cookie, 'last-event-id': String(speechSeq) },
+        });
+        await r2;
+        bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '尾' });
+        bus.publish(record.gameId, {
+          type: 'done',
+          id: speechSeq,
+          seat: 3,
+          text: `${expectedBeforeTail}尾`,
+          speechSource: 'speaker',
+        });
+        bus.end(record.gameId);
+
+        for (const res of await Promise.all([cold, bp])) {
+          expect(res.body).not.toContain('SNAPSHOT_REQUIRED');
+          const { beforeDone } = await reduceUntilDone(parsedFrames(res.body), speechSeq);
+          expect(beforeDone?.text).toBe(`${expectedBeforeTail}尾`);
+        }
+      } else {
+        // 201 帧：当前尝试的 thinking 已被挤出 → 常规断点要求快照，冷开不发残句。
+        const bp = await app.inject({
+          method: 'GET',
+          url: `/api/games/${record.gameId}/stream`,
+          headers: { cookie, 'last-event-id': String(speechSeq) },
+        });
+        expect(bp.body).toContain('SNAPSHOT_REQUIRED');
+
+        const r1 = waitSubscribed();
+        const cold = app.inject({
+          method: 'GET',
+          url: `/api/games/${record.gameId}/stream`,
+          headers: { cookie },
+        });
+        await r1;
+        bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '残尾' });
+        bus.publish(record.gameId, {
+          type: 'done',
+          id: speechSeq,
+          seat: 3,
+          text: '完整终稿',
+          speechSource: 'speaker',
+        });
+        bus.end(record.gameId);
+
+        const coldRes = await cold;
+        const speechFrames = parsedFrames(coldRes.body).filter((f) => f.id === speechSeq);
+        expect(speechFrames.some((f) => f.type === 'delta')).toBe(false);
+        expect(speechFrames.filter((f) => f.type === 'done')).toHaveLength(1);
+      }
+    }
+
+    // 2. 旧稿 199/200/201 帧被撤销重选：无论旧稿是否恰好超窗，新尝试都完整可读。
+    for (const oldFrames of [199, 200, 201] as const) {
+      const { store, registry, session, record } = await setup();
+      const stateSeq = registry.stateOf(record).seq;
+      const speechSeq = stateSeq + 1;
+      const { bus, app, waitSubscribed } = createObservedApp(store);
+      const cookie = `session=${session.id}`;
+
+      bus.publish(record.gameId, { type: 'thinking', id: speechSeq, seat: 3 });
+      for (let i = 0; i < oldFrames - 1; i += 1) {
+        bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '废' });
+      }
+      bus.publish(record.gameId, { type: 'thinking', id: speechSeq, seat: 3 });
+      bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '并非' });
+
+      const r1 = waitSubscribed();
+      const snap = app.inject({
+        method: 'GET',
+        url: `/api/games/${record.gameId}/stream?after=${speechSeq}&version=${stateSeq}&snapshot=1`,
+        headers: { cookie },
+      });
+      await r1;
+      bus.publish(record.gameId, { type: 'delta', id: speechSeq, seat: 3, text: '如此。' });
+      bus.publish(record.gameId, {
+        type: 'done',
+        id: speechSeq,
+        seat: 3,
+        text: '并非如此。',
+        speechSource: 'speaker',
+      });
+      bus.end(record.gameId);
+
+      const res = await snap;
+      expect(res.body).not.toContain('废');
+      const { beforeDone } = await reduceUntilDone(parsedFrames(res.body), speechSeq);
+      expect(beforeDone?.text).toBe('并非如此。');
+    }
+
+    // 3. 长稿超过 200 帧后被取消（cancelled: true）：冷开/快照不复活旧稿，同序号断点收到撤销信号，后续新稿正常。
+    const cancelFx = await setup();
+    const cancelSeq = cancelFx.registry.stateOf(cancelFx.record).seq + 1;
+    const cancelObs = createObservedApp(cancelFx.store);
+    const cancelCookie = `session=${cancelFx.session.id}`;
+    cancelObs.bus.publish(cancelFx.record.gameId, { type: 'thinking', id: cancelSeq, seat: 3 });
+    for (let i = 0; i < 205; i += 1) {
+      cancelObs.bus.publish(cancelFx.record.gameId, {
+        type: 'delta',
+        id: cancelSeq,
+        seat: 3,
+        text: '废',
+      });
+    }
+    cancelObs.bus.publish(cancelFx.record.gameId, {
+      type: 'thinking',
+      id: cancelSeq,
+      seat: 3,
+      cancelled: true,
+    });
+
+    const cReady = cancelObs.waitSubscribed();
+    const cancelCold = cancelObs.app.inject({
+      method: 'GET',
+      url: `/api/games/${cancelFx.record.gameId}/stream`,
+      headers: { cookie: cancelCookie },
+    });
+    await cReady;
+    const bpReady = cancelObs.waitSubscribed();
+    const cancelBp = cancelObs.app.inject({
+      method: 'GET',
+      url: `/api/games/${cancelFx.record.gameId}/stream`,
+      headers: { cookie: cancelCookie, 'last-event-id': String(cancelSeq) },
+    });
+    await bpReady;
+
+    const nextSeq = cancelSeq + 1;
+    cancelObs.bus.publish(cancelFx.record.gameId, { type: 'thinking', id: nextSeq, seat: 4 });
+    cancelObs.bus.publish(cancelFx.record.gameId, {
+      type: 'delta',
+      id: nextSeq,
+      seat: 4,
+      text: '不是我。',
+    });
+    cancelObs.bus.publish(cancelFx.record.gameId, {
+      type: 'done',
+      id: nextSeq,
+      seat: 4,
+      text: '不是我。',
+      speechSource: 'speaker',
+    });
+    cancelObs.bus.end(cancelFx.record.gameId);
+
+    const [cancelColdRes, cancelBpRes] = await Promise.all([cancelCold, cancelBp]);
+    expect(cancelColdRes.body).not.toContain('废');
+    expect(cancelBpRes.body).not.toContain('废');
+    expect(
+      parsedFrames(cancelBpRes.body).some(
+        (f) => f.type === 'thinking' && f.id === cancelSeq && f.cancelled === true,
+      ),
+    ).toBe(true);
+    const cancelNext = await reduceUntilDone(parsedFrames(cancelColdRes.body), nextSeq);
+    expect(cancelNext.beforeDone?.text).toBe('不是我。');
+
+    // 4. 非狼观察者权限隔离：长稿作废重说期间夹带私密狼聊故障，冷开/快照/resumeAfter 均不泄露。
+    const privStore = new InMemoryMetaStore();
+    const privRegistry = new GameRegistry(privStore);
+    const privSession = await privRegistry.createSession();
+    const privRec = await privRegistry.createGame(privSession, {
+      mode: 'slaughter-side',
+      seed: 20_261_117,
+      playerSeat: 1 as never,
+    });
+    const privBase = privRegistry.stateOf(privRec).seq;
+    const privSpeechSeq = privBase + 1;
+    const privObs = createObservedApp(privStore);
+    const privCookie = `session=${privSession.id}`;
+    privObs.bus.publish(privRec.gameId, { type: 'thinking', id: privSpeechSeq, seat: 4 });
+    for (let i = 0; i < 205; i += 1) {
+      privObs.bus.publish(privRec.gameId, {
+        type: 'delta',
+        id: privSpeechSeq,
+        seat: 4,
+        text: '旧',
+      });
+    }
+    privObs.bus.publish(privRec.gameId, { type: 'thinking', id: privSpeechSeq, seat: 4 });
+    privObs.bus.publish(privRec.gameId, {
+      type: 'delta',
+      id: privSpeechSeq,
+      seat: 4,
+      text: '不是',
+    });
+    privObs.bus.publish(privRec.gameId, {
+      type: 'degraded',
+      id: privSpeechSeq + 50,
+      seat: 2,
+      phase: 'NIGHT_WOLF_CHAT',
+      reason: 'chat-timeout-or-error',
+    });
+
+    const privGap = await privObs.app.inject({
+      method: 'GET',
+      url: `/api/games/${privRec.gameId}/stream`,
+      headers: { cookie: privCookie, 'last-event-id': '0' },
+    });
+    expect(privGap.body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(parsedFrames(privGap.body)[0]).toMatchObject({
+      type: 'error',
+      message: 'SNAPSHOT_REQUIRED',
+      resumeAfter: privSpeechSeq,
+    });
+
+    const pReady = privObs.waitSubscribed();
+    const privSnap = privObs.app.inject({
+      method: 'GET',
+      url: `/api/games/${privRec.gameId}/stream?after=${privSpeechSeq}&version=${privBase}&snapshot=1`,
+      headers: { cookie: privCookie },
+    });
+    await pReady;
+    privObs.bus.publish(privRec.gameId, {
+      type: 'delta',
+      id: privSpeechSeq,
+      seat: 4,
+      text: '好人。',
+    });
+    privObs.bus.publish(privRec.gameId, {
+      type: 'done',
+      id: privSpeechSeq,
+      seat: 4,
+      text: '不是好人。',
+      speechSource: 'speaker',
+    });
+    privObs.bus.end(privRec.gameId);
+
+    const privSnapRes = await privSnap;
+    expect(privSnapRes.body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(privSnapRes.body).not.toContain('旧');
+    const privReduced = await reduceUntilDone(parsedFrames(privSnapRes.body), privSpeechSeq);
+    expect(privReduced.beforeDone?.text).toBe('不是好人。');
+  });
+});

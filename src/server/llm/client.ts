@@ -57,6 +57,8 @@ export interface WolfChatContext {
   remainingMs: () => number;
   /** 由模型入口标记。只有实际调用 fetch 才算发出，重试不重置。 */
   sent?: boolean;
+  /** 由模型入口标记。动作映射被拒过即置位，超时或取消时不丢失。 */
+  mappingRejected?: boolean;
   /** 仅供服务端在狼聊写入中断后核实原模型时限。 */
   deadlineAt?: number;
 }

@@ -4,7 +4,7 @@ import type { PendingDecision, ProjectedContext } from '@shared/project';
 import { decide, LlmError } from '../llm/client';
 import { loadLlmConfig } from '../llm/config';
 import { SeatDecisions } from './decision-window';
-import { failedDecision } from './failure-reason';
+import { cancelledDecision, failedDecision } from './failure-reason';
 import { toAction } from '../llm/to-action';
 import { logGame } from '../diagnostics';
 import { withUsageScope } from '../llm/usage';
@@ -254,26 +254,19 @@ export function createLlmAgent(input: {
   }
 
   async function select(
-    {
-      seat,
-      ctx,
-      phase,
-      feedback,
-      instruction,
-      onSpeechDelta,
-      onSpeechRetry,
-      signal,
-      decisionWindow,
-      wolfChat,
-      engineRetry,
-    }: Parameters<Decider>[0],
+    args: Parameters<Decider>[0],
     selections: SeatDecisions,
     metaLog: CallMetaSink,
   ): Promise<AgentDecision> {
+    const { seat, ctx, phase, feedback, instruction, onSpeechDelta, onSpeechRetry } = args;
+    const { signal, decisionWindow, wolfChat, engineRetry, onMappingRejected } = args;
     if (signal?.aborted) return { action: undefined, cancelled: true };
     const seq = decisionWindow?.seq ?? input.seq?.();
     if (seq === undefined) throw new Error('模型决策缺少本轮序号');
-    if (wolfChat) wolfChat.sent = false;
+    if (wolfChat) {
+      wolfChat.sent = false;
+      wolfChat.mappingRejected = false;
+    }
     const window = decisionWindow ?? { seq, startedAt: Date.now(), deadlineAt: Infinity };
     const config = loadLlmConfig(process.env);
     const turn = selections.begin(seat, window, config.timeoutMs, engineRetry === true);
@@ -286,7 +279,7 @@ export function createLlmAgent(input: {
     let lastFeedback = feedback;
     let mappingRejected = false;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (active.aborted) return { action: undefined, cancelled: true };
+      if (active.aborted) return cancelledDecision(mappingRejected);
       if (Date.now() >= turn.deadlineAt)
         return wolfChat?.sent === false
           ? { action: undefined }
@@ -328,7 +321,7 @@ export function createLlmAgent(input: {
           },
         );
 
-        if (active.aborted) return { action: undefined, cancelled: true };
+        if (active.aborted) return cancelledDecision(mappingRejected);
         if (Date.now() >= turn.deadlineAt)
           return failedDecision('TIMEOUT', turn.deadlineAt, mappingRejected);
         if ('duplicate' in outcome) return { action: undefined };
@@ -369,9 +362,11 @@ export function createLlmAgent(input: {
           };
         }
         mappingRejected = true;
+        if (wolfChat) wolfChat.mappingRejected = true;
+        onMappingRejected?.();
         lastFeedback = translated.reject;
       } catch (error) {
-        if (active.aborted) return { action: undefined, cancelled: true };
+        if (active.aborted) return cancelledDecision(mappingRejected);
         const failure = error instanceof LlmError ? error.failure : 'UNKNOWN';
         if (wolfChat?.sent === false && failure === 'TIMEOUT') return { action: undefined };
         console.warn('[llm] 模型调用失败，标记降级', { seat, phase, error: failure });

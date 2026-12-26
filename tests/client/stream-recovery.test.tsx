@@ -857,4 +857,41 @@ describe('C-475 · 快照恢复期间的连续三次告警（四时点、重复�
     expect(connections).toHaveLength(5);
     controller.close();
   });
+
+  it('C-481 · 超窗快照恢复后同序号新尝试从头收到否定前缀并在终稿前展示完整新句', async () => {
+    const harness = makeHarness({ version: 35, view: baseView('g-c481') });
+    render(<App gameId="g-c481" client={harness.client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+
+    act(() => {
+      harness.connections[0]?.push({ type: 'thinking', id: 36, seat: 3 });
+      harness.connections[0]?.push({ type: 'delta', id: 36, seat: 3, text: '被作废的旧稿' });
+      harness.connections[0]?.push({
+        type: 'error',
+        id: 1,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 36,
+      });
+    });
+
+    await waitFor(() => expect(harness.connections).toHaveLength(2));
+    expect(harness.connections[0]?.closed).toBe(true);
+    expect(harness.connections[1]?.options).toMatchObject({
+      after: 36,
+      snapshotVersion: 35,
+      snapshotRecovery: true,
+    });
+
+    act(() => {
+      harness.connections[1]?.open();
+      harness.connections[1]?.push({ type: 'thinking', id: 36, seat: 3 });
+      harness.connections[1]?.push({ type: 'delta', id: 36, seat: 3, text: '不是' });
+      harness.connections[1]?.push({ type: 'delta', id: 36, seat: 3, text: '我投的。' });
+    });
+
+    expect(screen.getByText('不是我投的。')).toBeTruthy();
+    expect(screen.queryByText('被作废的旧稿')).toBeNull();
+    expect(screen.queryByText(/实时连接出现波动/)).toBeNull();
+    expect(harness.connections).toHaveLength(2);
+  });
 });

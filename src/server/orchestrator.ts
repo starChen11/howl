@@ -80,6 +80,7 @@ export interface OrchestratorDeps {
     instruction?: string;
     onSpeechDelta?: (text: string) => void;
     onSpeechRetry?: () => void;
+    onMappingRejected?: () => void;
     /** 本轮决策的取消信号：deadline 到点或本轮已结算后必须 abort。 */
     signal?: AbortSignal;
     /** 决策前的版本与绝对时限。引擎拒绝后换动作也沿用第一次的值。 */
@@ -683,14 +684,24 @@ function resolveAiCommit(
   if (fallbackAction === undefined) {
     return {
       action: committed,
-      decision: { action: undefined, degraded: true, timedOut: true },
+      decision: {
+        action: undefined,
+        degraded: true,
+        timedOut: true,
+        ...(decision.mappingRejected ? { mappingRejected: true } : {}),
+      },
       expired: true,
     };
   }
   const timedOutAction = { ...fallbackAction, ts: committed.ts };
   return {
     action: timedOutAction,
-    decision: { action: timedOutAction, degraded: true, timedOut: true },
+    decision: {
+      action: timedOutAction,
+      degraded: true,
+      timedOut: true,
+      ...(decision.mappingRejected ? { mappingRejected: true } : {}),
+    },
     expired: true,
   };
 }
@@ -775,7 +786,12 @@ async function retryRejectedDecision(
       if (!turn) return undefined;
     } else {
       expiredAt = action.ts;
-      retry = { action: undefined, degraded: true, timedOut: true };
+      retry = {
+        action: undefined,
+        degraded: true,
+        timedOut: true,
+        ...(retry.mappingRejected ? { mappingRejected: true } : {}),
+      };
     }
   }
 
@@ -795,7 +811,16 @@ async function retryRejectedDecision(
   if (result.events.some((event) => event.type === 'REJECTED')) {
     throw new Error(`默认动作被拒绝：${state.phase} ${action.type}`);
   }
-  if (retry.cancelled) return { result, decision: { action, cancelled: true } };
+  if (retry.cancelled) {
+    return {
+      result,
+      decision: {
+        action,
+        cancelled: true,
+        ...(retry.mappingRejected ? { mappingRejected: true } : {}),
+      },
+    };
+  }
   return {
     result,
     decision: {
@@ -1909,10 +1934,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
   const remainingMs = (now = (deps.now ?? Date.now)()) => chatStart(now) + chatMs - now;
 
   let reply: WolfReply | undefined;
-  const decideWithinChat = async (
-    seat: number,
-    instruction?: string,
-  ): Promise<AgentDecision | undefined> => {
+  const decideWithinChat = async (seat: number, instruction?: string): Promise<AgentDecision> => {
     // 开场、跟聊和最终意见都用本次投影的快照序号。真人门闸只影响阶段起点。
     record = (await loadForPlay(registry, record.gameId)) ?? record;
     const current = registry.stateOf(record);
@@ -1938,29 +1960,88 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       ...(instruction === undefined ? {} : { instruction }),
     });
     if (decision.timedOut && wolfChat.sent === false) return { action: undefined };
-    if (wolfChat.deadlineAt !== undefined && !decision.degraded && !decision.timedOut) {
+    const mappingRejected = decision.mappingRejected === true || wolfChat.mappingRejected === true;
+    const normalized: AgentDecision = {
+      ...decision,
+      ...(decision.timedOut ? { degraded: true } : {}),
+      ...(mappingRejected ? { mappingRejected: true } : {}),
+    };
+    if (
+      wolfChat.deadlineAt !== undefined &&
+      normalized.action !== undefined &&
+      !normalized.degraded &&
+      !normalized.timedOut &&
+      !normalized.cancelled
+    ) {
       reply = {
         seat,
-        decision,
+        decision: normalized,
         deadlineAt: wolfChat.deadlineAt,
         seq: current.seq,
         final: instruction !== undefined,
       };
     }
-    return decision.timedOut ? undefined : decision;
+    return normalized;
   };
-  const markDegraded = async (seat: number, decision?: AgentDecision): Promise<void> => {
-    const reason = decision?.failureReason ?? 'chat-timeout-or-error';
+  const recordCancelled = async (
+    seat: number,
+    decision: AgentDecision,
+    committed?: { actionType: string; eventSeq: number },
+    decisionSeqOverride?: number,
+  ): Promise<void> => {
+    const latest = (await loadForPlay(registry, record.gameId)) ?? record;
+    const state = registry.stateOf(latest);
+    const anchor = committed?.eventSeq ?? latest.events.at(-1)?.seq ?? state.seq;
+    let outcomeDecisionSeq =
+      decisionSeqOverride ?? decisionSeqs[seat] ?? seenThrough[seat] ?? anchor;
+    if (
+      (latest.decisionOutcomes ?? []).some(
+        (existing) =>
+          existing.decisionSeq === outcomeDecisionSeq &&
+          existing.seat === seat &&
+          existing.phase === 'NIGHT_WOLF_CHAT',
+      )
+    ) {
+      outcomeDecisionSeq = anchor;
+    }
+    const flags: DecisionOutcomeFlag[] = [];
+    if (decision.mappingRejected === true) flags.push('mapping-rejected');
+    flags.push('cancelled');
+    const entry: DecisionOutcomeEntry = {
+      decisionSeq: outcomeDecisionSeq,
+      seat,
+      day: initialState.day,
+      phase: 'NIGHT_WOLF_CHAT',
+      status: 'cancelled',
+      visibleTo: decisionVisibility(
+        { gameId: latest.gameId, phase: 'NIGHT_WOLF_CHAT', seat, anchorSeq: anchor },
+        state,
+      ),
+      anchorSeq: anchor,
+      ...(committed === undefined
+        ? {}
+        : { actionType: committed.actionType, eventSeq: committed.eventSeq }),
+      flags,
+    };
+    record = await registry.recordDecisionOutcome(latest, entry);
+  };
+  const markDegraded = async (
+    seat: number,
+    decision?: AgentDecision,
+    decisionSeqOverride?: number,
+  ): Promise<DecisionOutcomeEntry | undefined> => {
+    const reason =
+      decision === undefined ? 'chat-timeout-or-error' : finalFailureReason(decision, false);
     // 等模型时玩家可能经路由写入 WOLF_CHAT；必须重读最新事件流再追加，
     // 不能用等待前的 record（否则会把并发发言覆盖掉）。
     const latest = (await loadForPlay(registry, record.gameId)) ?? record;
-    if (!sameNight(registry.stateOf(latest))) return;
+    if (!sameNight(registry.stateOf(latest))) return undefined;
     if (needsOpinion) failedOpening.add(seat);
     const state = registry.stateOf(latest);
     const event = {
       gameId: latest.gameId,
       seq: latest.events.length + 1,
-      ts: Date.now(),
+      ts: (deps.now ?? Date.now)(),
       type: 'DEGRADED',
       visibleTo: 'wolves',
       payload: {
@@ -1974,7 +2055,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     record = await registry.appendEvents(latest, [scoped]);
     const degradedEvent = record.events.at(-1);
     const degradedSeq = degradedEvent?.seq ?? event.seq;
-    let outcomeDecisionSeq = decisionSeqs[seat] ?? seenThrough[seat] ?? degradedSeq;
+    let outcomeDecisionSeq =
+      decisionSeqOverride ?? decisionSeqs[seat] ?? seenThrough[seat] ?? degradedSeq;
     if (
       (latest.decisionOutcomes ?? []).some(
         (existing) =>
@@ -1985,6 +2067,9 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     ) {
       outcomeDecisionSeq = degradedSeq;
     }
+    const flags: DecisionOutcomeFlag[] = [];
+    if (decision?.mappingRejected === true) flags.push('mapping-rejected');
+    flags.push('fallback');
     const entry: DecisionOutcomeEntry = {
       decisionSeq: outcomeDecisionSeq,
       seat,
@@ -1995,6 +2080,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       anchorSeq: degradedSeq,
       degradedSeq,
       reason,
+      flags,
     };
     record = await registry.recordDecisionOutcome(record, entry);
     const afterState = registry.stateOf(record);
@@ -2006,6 +2092,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         consecutive: degradationState.consecutive,
       });
     }
+    return entry;
   };
 
   const submit = async (
@@ -2013,23 +2100,25 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     action: Action,
     decision?: AgentDecision,
     resumed = false,
-  ): Promise<void> => {
+  ): Promise<{ eventSeq?: number; degraded?: DecisionOutcomeEntry }> => {
     const latest = await registry.getGame(record.gameId);
-    if (!latest?.events.length) return;
+    if (!latest?.events.length) return {};
     record = latest;
     const state = registry.stateOf(record);
-    if (!sameNight(state)) return;
-    if (resumed && reply?.seq !== state.seq) return;
+    if (!sameNight(state)) return {};
+    if (resumed && reply?.seq !== state.seq) return {};
     // 准备只锁定准备动作。讨论仍开放时，准备过的队友和其他存活狼一样可以跟聊。
     // 路由先提交准备再唤醒输入。到期和唤醒都只补尚未准备的席位。
-    if (action.type === 'WOLF_READY' && ready(state, seat)) return;
+    if (action.type === 'WOLF_READY' && ready(state, seat)) return {};
     // 路由可在等待最终回复期间收到新消息。先把它交给队友，不能用旧回复结束讨论。
-    if (seat !== playerSeat && aiReadyUnlocked && pendingPlayerChat() && remainingMs() > 0) return;
+    if (seat !== playerSeat && aiReadyUnlocked && pendingPlayerChat() && remainingMs() > 0)
+      return {};
     if (action.type === 'WOLF_CHAT' && seat !== playerSeat) {
       // 以引擎实际保留的本夜文本为准，开场、跟聊与收尾使用同一限制。
       const previous = messagesOf(state, seat);
       const text = action.text.slice(0, WOLF_CHAT_LIMIT).trim();
-      if (previous.length >= maxMessages || !text || text === previous.at(-1)?.text.trim()) return;
+      if (previous.length >= maxMessages || !text || text === previous.at(-1)?.text.trim())
+        return {};
     }
     const modelReply = decision && reply?.decision === decision ? reply : undefined;
     const batch =
@@ -2039,12 +2128,27 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (modelReply) batch?.queueReply(modelReply, Date.now());
     // 核对动作本身的时间戳。检查后再取一次时钟可能刚好跨到截止点。
     const committed = atCommit(deps, action);
-    if (modelReply && (committed.ts >= modelReply.deadlineAt || remainingMs(committed.ts) <= 0)) {
+    const deadline = modelReply?.deadlineAt ?? decision?.deadlineAt;
+    if (
+      decision !== undefined &&
+      seat !== playerSeat &&
+      ((deadline !== undefined && committed.ts >= deadline) || remainingMs(committed.ts) <= 0)
+    ) {
       batch?.close();
-      return;
+      const degraded = await markDegraded(
+        seat,
+        {
+          action: undefined,
+          degraded: true,
+          timedOut: true,
+          ...(decision.mappingRejected ? { mappingRejected: true } : {}),
+        },
+        modelReply?.seq,
+      );
+      return degraded === undefined ? {} : { degraded };
     }
     const result = await registry.submit(session, record, committed, state.seq);
-    if (!result.ok) return;
+    if (!result.ok) return {};
     record = result.record;
     if (seat !== playerSeat && result.events.some((event) => event.type === 'WOLF_CHAT_POSTED')) {
       needsOpinion = false;
@@ -2052,7 +2156,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     }
     // 自动准备、重复表态或被引擎拒绝的发言都没有可归属的模型理由。
     const expected = action.type === 'WOLF_CHAT' ? 'WOLF_CHAT_POSTED' : 'WOLF_READY_MARKED';
-    const accepted = result.events.some((event) => event.type === expected);
+    const outcomeEvent = result.events.find((event) => event.type === expected);
+    const accepted = outcomeEvent !== undefined;
     if (decision?.thought && !decision.degraded && accepted) {
       const audit = await appendDecisionAudit(registry, record, {
         seat,
@@ -2065,8 +2170,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       record = audit.record;
     }
     if (decision !== undefined && !decision.degraded && accepted) {
-      const outcomeEvent = result.events.find((event) => event.type === expected);
-      const seq = outcomeEvent?.seq ?? record.events.at(-1)?.seq ?? state.seq;
+      const seq = outcomeEvent.seq;
       const afterState = registry.stateOf(record);
       const outcomeDecisionSeq =
         reply?.decision === decision && reply?.seq !== undefined
@@ -2091,6 +2195,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       };
       record = await registry.recordDecisionOutcome(record, entry);
     }
+    return outcomeEvent === undefined ? {} : { eventSeq: outcomeEvent.seq };
   };
 
   const chatFromAi = async (seat: number, trigger?: number): Promise<void> => {
@@ -2106,11 +2211,14 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (count >= maxMessages || (trigger === undefined && (count > 0 || ready(current, seat))))
       return;
     const decision = await decideWithinChat(seat);
-    if (decision === undefined) {
-      await markDegraded(seat);
+    if (decision.cancelled === true) {
+      await recordCancelled(seat, decision);
       return;
     }
-    if (decision.degraded === true) await markDegraded(seat, decision);
+    if (decision.degraded === true || decision.timedOut === true) {
+      await markDegraded(seat, decision);
+      return;
+    }
     if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action, decision);
     // 玩家还在讨论时，AI 不能靠一次 ready 决策提前收场；等玩家发过言或主动准备后再统一收尾。
     if (decision.action?.type === 'WOLF_READY' && aiReadyUnlocked) {
@@ -2118,8 +2226,13 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     }
   };
 
-  const markReady = async (seat: number): Promise<void> => {
-    await submit(seat, { type: 'WOLF_READY', ts: (deps.now ?? Date.now)(), seat: seat as never });
+  const markReady = async (seat: number): Promise<number | undefined> => {
+    const { eventSeq } = await submit(seat, {
+      type: 'WOLF_READY',
+      ts: (deps.now ?? Date.now)(),
+      seat: seat as never,
+    });
+    return eventSeq;
   };
 
   // 已读只代表请求看到过这条消息。若中断在实际写入之前，先交还原回答，再处理未读。
@@ -2137,13 +2250,27 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         (final && decision.action?.type === 'WOLF_READY')
       ) {
         reply = saved;
-        await submit(seat, decision.action, decision, true);
+        const submitted = await submit(seat, decision.action, decision, true);
         if (
           final &&
           decision.action.type === 'WOLF_CHAT' &&
           messagesOf(registry.stateOf(record), seat).length > messagesOf(initialState, seat).length
-        )
+        ) {
           await markReady(seat);
+        } else if (
+          final &&
+          submitted.degraded !== undefined &&
+          !ready(registry.stateOf(record), seat)
+        ) {
+          const readySeq = await markReady(seat);
+          if (readySeq !== undefined) {
+            record = await registry.recordDecisionOutcome(record, {
+              ...submitted.degraded,
+              actionType: 'WOLF_READY',
+              eventSeq: readySeq,
+            });
+          }
+        }
       }
     }
   }
@@ -2180,21 +2307,40 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       record = (await loadForPlay(registry, record.gameId)) ?? record;
       if (!sameNight(registry.stateOf(record))) break;
       if (pendingPlayerChat() && remainingMs() > 0) {
-        if (decision === undefined || decision.degraded) await markDegraded(seat, decision);
+        if (decision.cancelled === true) await recordCancelled(seat, decision);
+        else if (decision.degraded === true || decision.timedOut === true) {
+          await markDegraded(seat, decision);
+        }
         break;
       }
-      if (decision === undefined) {
-        await markDegraded(seat);
-        await markReady(seat);
+      if (decision.cancelled === true) {
+        const readySeq = await markReady(seat);
+        await recordCancelled(
+          seat,
+          decision,
+          readySeq === undefined ? undefined : { actionType: 'WOLF_READY', eventSeq: readySeq },
+        );
         continue;
       }
-      if (decision.degraded === true) await markDegraded(seat, decision);
-      if (decision.action?.type === 'WOLF_CHAT' || decision.action?.type === 'WOLF_READY') {
-        await submit(seat, decision.action, decision);
+      let degradedEntry: DecisionOutcomeEntry | undefined;
+      if (decision.degraded === true || decision.timedOut === true) {
+        degradedEntry = await markDegraded(seat, decision);
+      } else if (decision.action?.type === 'WOLF_CHAT' || decision.action?.type === 'WOLF_READY') {
+        const submitted = await submit(seat, decision.action, decision);
+        degradedEntry = submitted.degraded;
       }
       // 模型选了准备，但到提交时可能已经过期。只按实际落盘的准备状态补齐。
       const after = registry.stateOf(record);
-      if (sameNight(after) && !ready(after, seat)) await markReady(seat);
+      if (sameNight(after) && !ready(after, seat)) {
+        const readySeq = await markReady(seat);
+        if (degradedEntry !== undefined && readySeq !== undefined) {
+          record = await registry.recordDecisionOutcome(record, {
+            ...degradedEntry,
+            actionType: 'WOLF_READY',
+            eventSeq: readySeq,
+          });
+        }
+      }
     }
   };
 
