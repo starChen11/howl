@@ -166,6 +166,9 @@ it.each([
 });
 
 it.each([
+  [review, files[spec], '评审标题'],
+  [spec, files[spec].replace('# RFC-013', '# REVIEW-RFC-013'), '规格标题'],
+  [review, files[spec].replace('# RFC-013', '# RFC-013 评审'), '评审标题'],
   [spec, files[spec].replace('# RFC-013', '# RFC-012'), '规格标题'],
   [spec, files[spec].replace('# RFC-013', ''), '规格标题'],
   [spec, files[spec] + '# RFC-013\n', '规格标题'],
@@ -197,7 +200,13 @@ it('006 的越号裁决只覆盖 007，不能吞掉额外前置', () => {
     .replaceAll('011', '004')
     .replace('## 3.', '| [RFC-007](RFCs/RFC-007-player.md) | 前置 | Reviewed |\n## 3.')
     .replace('| 004 |', '| 004, 007 |');
-  put(index, idx + '\n### 8.12 RFC-006 / RFC-007（C-40）\n| **C-40** | RFC-006 依赖 RFC-007 |\n');
+  const heading =
+    '\n### 8.12 RFC-006 / RFC-007（C-40）\n| # | 冲突 | 处理 | 状态与痕迹 |\n|---|---|---|---|\n';
+  const decision =
+    '按用户裁决改顺序：**RFC-007 只依赖 RFC-005；RFC-006 依赖 RFC-004 + RFC-007**。同步改 `RFCS.md` §1 的依赖图与 §3 的依赖表';
+  const row =
+    '| **C-40** | RFC-006 和 RFC-007 的顺序 | ' + decision + ' | RFC-006、RFC-007 已处理 |\n';
+  put(index, idx + heading + row);
   put(plan, files[plan].replace('013', '006'));
   const path = 'RFCs/RFC-006-test.md';
   const base =
@@ -208,8 +217,18 @@ it('006 的越号裁决只覆盖 007，不能吞掉额外前置', () => {
     put(path, base + '、RFC-008');
     expect(invoke('lead', '006').status).toBe(1);
     put(path, base);
-    put(index, idx);
-    expect(invoke('lead', '006').status).toBe(1);
+    for (const bad of [
+      '',
+      row + row,
+      row.replace(decision, ''),
+      row.replace(decision, '待裁决'),
+      row.replace('RFC-004 + RFC-007', 'RFC-004 + RFC-008'),
+    ]) {
+      put(index, idx + heading + bad);
+      const rejected = invoke('lead', '006');
+      expect(rejected.status).toBe(1);
+      expect(rejected.stderr).toContain('Forward');
+    }
   } finally {
     rmSync(join(cwd, path));
   }

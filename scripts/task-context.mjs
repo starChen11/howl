@@ -169,6 +169,11 @@ function checkTitle(rows, id, kind) {
     kind + '标题',
   );
   // Parentheses can point to another milestone (RFC-029 cites RFC-027).
+  const isReview = /(?:\bREVIEW\b|评审|审查)/i.test(title.text);
+  assert(
+    kind === '评审' ? isReview && !rows.some((r) => /^\*\*Depends on\*\*/.test(r.text)) : !isReview,
+    kind + '标题与材料类型不符',
+  );
   const primary = title.text.split(/[（(]/, 1)[0];
   const ids = primary.match(/\bRFC-\d+\b/g) ?? [];
   assert(
@@ -177,6 +182,28 @@ function checkTitle(rows, id, kind) {
       ids.every((value) => value === 'RFC-' + id) &&
       rows.find((row) => row.text.trim()) === title,
     kind + '标题与目标不符',
+  );
+}
+
+// One recorded exception. If its text or schema changes, require a human check.
+function recordedOrder(index) {
+  const rows = index.filter((r) => /^\|\s*(?:\*\*)?C-40(?:\*\*)?\s*\|/.test(r.text.trim()));
+  if (rows.length !== 1) return false;
+  const row = rows[0];
+  const fields = row.text
+    .trim()
+    .split('|')
+    .map((field) => field.trim());
+  const above = index.slice(0, row.n - 1);
+  const start = above.findLastIndex((r) => !r.text.trim().startsWith('|')) + 1;
+  return (
+    fields.length === 6 &&
+    fields[2] &&
+    fields[4] &&
+    /^### 8\.12\s/.test(above.findLast((r) => /^#{1,3}\s/.test(r.text))?.text ?? '') &&
+    above[start]?.text.replace(/\s/g, '') === '|#|冲突|处理|状态与痕迹|' &&
+    fields[3] ===
+      '按用户裁决改顺序：**RFC-007 只依赖 RFC-005；RFC-006 依赖 RFC-004 + RFC-007**。同步改 `RFCS.md` §1 的依赖图与 §3 的依赖表'
   );
 }
 
@@ -201,12 +228,7 @@ function dependencies(index, spec, id, expected) {
         /^(\*\*Forward contract\*\*)[:：]/.test(forward[0].text) &&
         forward[0].text.includes('RFC-007') &&
         (forward[0].text.match(/\bRFC-\d+\b/g) ?? []).every((key) => key === 'RFC-007') &&
-        index.some(
-          (r) =>
-            /^\|\s*\*{0,2}C-40\b/.test(r.text) &&
-            r.text.includes('RFC-006') &&
-            r.text.includes('RFC-007'),
-        ),
+        recordedOrder(index),
       '需核实 Forward contract 裁决',
     );
     actual.push('007');
