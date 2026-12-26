@@ -220,7 +220,19 @@ it('006 的越号裁决只覆盖 007，不能吞掉额外前置', () => {
     put(path, base);
     put(index, idx + heading + row.replace('**C-40**', 'C-40'));
     expect(invoke('lead', '006').status).toBe(0);
+    const other = row.replace('RFC-004 + RFC-007', 'RFC-004 + RFC-008');
+    const unrelated = other
+      .replace('C-40', 'C-400 / C-41 ~ C-43')
+      .replace('的顺序', '的顺序（参照 C-40）');
+    put(index, idx + heading + row + unrelated);
+    expect(invoke('lead', '006').status).toBe(0);
     for (const bad of [
+      row + other.replace('C-40', 'C-41 / C-40'),
+      row + other.replace('C-40', 'C-41、C-40、C-42'),
+      row + other.replace('C-40', 'C-41 / C-40（顺序）').slice(2),
+      row + other.replace('C-40', 'C-38 ~ C-41'),
+      row + other.replace('C-40', 'C-44、C-41～C-39'),
+      row + other.replace('C-40', 'C-40 / C-41'),
       row.replace('C-40', 'C-40-1'),
       row.replace('C-40', 'C-40 / C-41'),
       row.replace('C-40', 'C-40（已撤销）'),

@@ -189,9 +189,22 @@ function checkTitle(rows, id, kind) {
 
 // One recorded exception. If its text or schema changes, require a human check.
 function recordedOrder(index) {
-  // Also count possible duplicates in Markdown tables without a leading pipe or with
-  // annotated IDs. Only the canonical row below can actually establish the exception.
-  const rows = index.filter((r) => /^\|?\s*(?:\*\*)?C-40\b.*\|/i.test(r.text.trim()));
+  // Search the whole ID cell, including grouped IDs and ranges. Mentions in other
+  // columns do not establish a second decision. Only the exact row below can grant it.
+  const rows = index.filter(({ text }) => {
+    const line = text.trim().replace(/^\|/, '').replaceAll('\\|', ' ');
+    const end = line.indexOf('|');
+    if (end < 0) return false;
+    const cell = line.slice(0, end).replace(/[*_]/g, '');
+    if (/\bC-40\b/i.test(cell)) return true;
+    const ranges = cell.matchAll(/\bC-(\d+)\s*(?:[~～–—至到-]|\.\.)\s*(?:C-)?(\d+)\b/gi);
+    for (const [, start, stop] of ranges) {
+      const a = Number(start);
+      const b = Number(stop);
+      if (Math.min(a, b) <= 40 && Math.max(a, b) >= 40) return true;
+    }
+    return false;
+  });
   if (rows.length !== 1) return false;
   const row = rows[0];
   const fields = row.text
