@@ -1,3 +1,4 @@
+import type { SpeechPayload } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 
 /** 语音播报的一条公开发言。 */
@@ -21,7 +22,8 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
       event.visibleTo !== 'public'
     )
       continue;
-    const { seat, text } = event.payload as { seat: number; text?: string };
+    const { seat, text, speechSource } = event.payload as SpeechPayload;
+    if (speechSource === 'system' || speechSource === 'uncertain') continue;
     if (seat === selfSeat || !text?.trim() || lines.has(event.seq)) continue;
     lines.set(event.seq, {
       seq: event.seq,

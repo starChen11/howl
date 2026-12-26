@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import type { SpeechLine } from '../app-helpers';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import {
   outsideList,
@@ -11,25 +12,12 @@ import {
 import { useHistoryOrigin } from '../use-history-origin';
 import { CharacterAvatar } from './CharacterAvatar';
 
-/**
- * 发言流 / 讨论记录（RFC-012 §2.1 / §4；RFC-022；RFC-033 升级带角色头像与防重复展示）。
- *
- * 滚动跟随只在用户已经在底部时启用；否则会把正在往上翻的人顶走。
- */
-export interface SpeechLine {
-  id: number;
-  seat: number;
-  text: string;
-  degraded?: boolean;
-  /** 阶段标签，例如「竞选发言」。普通白天发言不显示。 */
-  tag?: string;
-  /** 这条消息发生的第几天/第几夜。 */
-  when?: string;
-}
+export type { SpeechLine };
 
 type Tab = 'public' | 'wolf';
 export const MobileJournal = createContext<'open' | 'closed' | null>(null);
 
+/** 发言流与讨论记录。只在用户已经读到底部时跟随新发言。 */
 export function SpeechFeed({
   lines,
   wolfLines = [],
@@ -332,6 +320,12 @@ export function SpeechFeed({
             {shown.map((line) => {
               const character =
                 characters === undefined ? undefined : characterForSeat(characters, line.seat);
+              const author =
+                line.speechSource === 'system'
+                  ? '系统代发'
+                  : line.speechSource === 'uncertain' || line.degraded
+                    ? '来源存疑'
+                    : character?.name;
               return (
                 <li
                   key={line.id}
@@ -357,8 +351,8 @@ export function SpeechFeed({
                   ) : (
                     <span className="feed__seat">
                       {line.seat} 号
-                      {character === undefined ? null : (
-                        <span className="feed__nick"> · {character.name}</span>
+                      {author === undefined ? null : (
+                        <span className="feed__nick"> · {author}</span>
                       )}
                     </span>
                   )}

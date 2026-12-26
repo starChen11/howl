@@ -418,3 +418,34 @@ RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点�
 ### 8.23 CR-032 C1、C2 · 代发归属与连续降级（Spec changed）
 
 原评审第 14 轮覆盖旧版。AC-5、7 至 12 和新增 AC-13 至 15 要求生产编排从首次可见起标记代发，按实际原事件序号关联，替换同席同文回找。实时与重连均须隔离私密故障。调用重试、动作重选和最终降级分开核对，在原有截止内验证连续告警和恢复。本轮仅更新规格，返工前须核实 RFC-006 并另交实现计划。
+
+### 8.24 CR-032 实时写入与重连（2026-12-26）
+
+- `GameRegistry.submit` 在存储前标明来源。真人、脚本和模型的主动发言统一标作 `speaker`。系统短句从原事件起即带 `system`。后续公告用独立序号并附原发言的 `speechSeq`。不采信动作自带标签。旧版调用缺少证据时仍交由原有来源解析器核对。
+- `orchestrator`、`SseOutputChannel` 与 `stream/committed` 让实时和补发沿用同一来源，按观察者的可见范围计算连续降级。计入最终结果，排除取消、配音及中间失败。前两次失败后重新进入同一局，实测实时和补发都为 1、2、3、成功、1。旧记录没有计数依据时不补造。
+- `use-stream` 丢弃终稿后的迟到增量。`buildSpeechLines` 和 `SpeechFeed` 从首次显示就区分系统代发、来源存疑与本人原话，按原事件序号合并。语音入队跳过代发和存疑记录。回看上一句、舞台和复盘仍按各自规格继续验收。
+- `ai/decision-outcome` 按同一局的决策序号和席位核对实际请求、引擎拒绝、重选、最终动作和事件序号。缺失用量或结果保留未知。技术字段仅在服务端。回归见 `tests/server/{orchestrator-streaming,stream,decision-outcome,stream-source,degrade}.test.ts` 和 `tests/client/{use-stream,speech-lines,voice}.test.ts`、`tests/client/app.test.tsx`。
+
+使用相同的 7 组本地 SDK 响应与模拟时钟对照修改前后。两版每组都只提交一条发言，合计 12 次请求、3 次采纳、4 次最终补位，没有重复提交。旧版缺少可直接核对的首见来源。新版 3 条自主发言与 4 条代发都可按实际事件序号核对。新增两组竞选和并行上警的真实引擎拒绝用例，两次拒绝均只落一次补位。
+
+| 样本 | 请求次数 | 模拟耗时（毫秒） | 已知输入 / 输出 / 缓存命中 | 最终结果 |
+|---|---:|---:|---|---|
+| 正常 | 1 | 7 | 20 / 4 / 2 | 采纳 |
+| 首次服务错误，重试成功 | 2 | 14 | 20 / 4 / 2，首次未知 | 采纳 |
+| 两次空输出 | 2 | 14 | 40 / 8 / 4 | 代发 |
+| 两次解析失败 | 2 | 14 | 40 / 8 / 4 | 代发 |
+| 非法自曝后重选 | 2 | 14 | 40 / 8 / 4 | 采纳重选 |
+| 两次服务错误 | 2 | 14 | 未知 | 代发 |
+| 到达测试截止点 | 1 | 4000 | 未知 | 超时代发 |
+
+已知用量合计 160 / 32 / 16，有四次请求未返回用量。这里的 4000 毫秒为注入的测试预算。真实游戏的时限、推理模式和服务调用预算保持原值。未发起线上游戏模型或云配音请求。上述时间不用于真实模型 NFR-1 统计，真实首字和整局延迟仍未实测。
+
+同版 `pnpm verify` 退出 0，422.3 秒。643 项客户端、1,686 项单元和 90 项工程检查通过，引擎行覆盖 97.08%，分支覆盖 89.95%。3 项首屏及 Chrome 桌面、移动视口、语音与回退等 145 项通过。未跑其他浏览器。`HOWL_FAKE_AI=1` 下 `pnpm selfplay --games=10 --seed=42` 十局各有一次终局。前三局各 158、207、168 条事件，脚本无模型首字记录，不能用于真实延迟统计。
+
+工作分支 `codex/five-role-playtest-plan`。依照本轮已批准的来源和消费方联动范围，额外核对第一帧的署名、角色语音入队、遗言及旧 `speak` 测试入口。未改变游戏规则。还更新本文件和 `RFCS.md`。
+
+- `src/shared/channels.ts`、`src/shared/stream.ts`
+- `src/server/ai/agent.ts`、`src/server/ai/decision-outcome.ts`、`src/server/channels/sse.ts`、`src/server/llm/meta.ts`、`src/server/llm/speak.ts`、`src/server/orchestrator.ts`、`src/server/routes/stream.ts`、`src/server/store/game-registry.ts`、`src/server/stream/committed.ts`
+- `src/client/app-helpers.ts`、`src/client/components/SpeechFeed.tsx`、`src/client/use-stream.ts`、`src/client/voice.ts`
+- `tests/server/decision-outcome.test.ts`、`tests/server/degrade.test.ts`、`tests/server/last-words.test.ts`、`tests/server/orchestrator-streaming.test.ts`、`tests/server/speak.test.ts`、`tests/server/stream-source.test.ts`、`tests/server/stream.test.ts`
+- `tests/client/app.test.tsx`、`tests/client/speech-lines.test.ts`、`tests/client/use-stream.test.ts`、`tests/client/voice.test.ts`

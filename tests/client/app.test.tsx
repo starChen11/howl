@@ -171,6 +171,26 @@ function streamClient(ctx: ProjectedContext) {
 }
 
 describe('C-269 · 单次降级在 App 就有可见标注', () => {
+  it('终稿到达就显示系统代发，后续公告与草稿都不能让短句重复', async () => {
+    const { client, push } = streamClient(view());
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    act(() => {
+      push({ type: 'delta', id: 36, seat: 3, text: '未定稿' });
+      push({ type: 'done', id: 36, seat: 3, text: '我先过。', speechSource: 'system' });
+    });
+    const check = () => {
+      const row = screen.getByText('我先过。').closest('li');
+      expect(row?.textContent).toContain('系统代发');
+      expect(screen.queryByText('未定稿')).toBeNull();
+    };
+    check();
+    act(() => {
+      push({ type: 'degraded', id: 39, seat: 3, fallbackText: '我先过。', speechSeq: 36 });
+    });
+    check();
+  });
+
   it('单次 degraded SSE 的 fallbackText 带「模型降级」标注，不等第 3 次 warned', async () => {
     const ctx = view({
       publicEvents: [

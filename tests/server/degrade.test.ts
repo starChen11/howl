@@ -100,6 +100,19 @@ describe('AC-11 / 12 · 连续失败计数与「不许全跳过」', () => {
     expect(state.consecutive).toBe(0);
     expect(state.total).toBe(2);
   });
+
+  it('第三次降级才置告警，成功清零后告警与累计值保留，第四次从 1 重计', () => {
+    let state = initialDegradation();
+    state = recordDegradation(state);
+    state = recordDegradation(state);
+    expect(state).toMatchObject({ consecutive: 2, warned: false, total: 2 });
+    state = recordDegradation(state);
+    expect(state).toMatchObject({ consecutive: 3, warned: true, total: 3 });
+    state = recordSuccess(state);
+    expect(state).toMatchObject({ consecutive: 0, warned: true, total: 3 });
+    state = recordDegradation(state);
+    expect(state).toMatchObject({ consecutive: 1, warned: true, total: 4 });
+  });
 });
 
 describe('超时判定边界', () => {

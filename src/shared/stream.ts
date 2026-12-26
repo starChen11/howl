@@ -22,6 +22,8 @@ export const StreamMessageSchema = z.discriminatedUnion('type', [
     id: z.number().int(),
     seat: seatIdSchema,
     text: z.string(),
+    /** 服务端写入的可信来源；旧记录可缺省（RFC-010 §2.5）。 */
+    speechSource: z.enum(['speaker', 'system', 'uncertain']).optional(),
   }),
   z.object({
     type: z.literal('degraded'),
@@ -31,6 +33,8 @@ export const StreamMessageSchema = z.discriminatedUnion('type', [
     reason: z.string().optional(),
     phase: z.string().optional(),
     fallbackText: z.string().optional(),
+    /** 被替代的本局发言事件序号；与 `DEGRADED.speechSeq` 对齐。 */
+    speechSeq: z.number().int().positive().optional(),
     /** 本局连续降级次数；第 3 次后前端置 `warned`（AC-12）。 */
     consecutive: z.number().int().optional(),
   }),

@@ -2,7 +2,6 @@ import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/ev
 import type { ProjectedContext } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
 
-import type { SpeechLine } from './components/SpeechFeed';
 import { dateText, eventDate, openingWolfSeq, type EventDate } from './event-date';
 import { buildBoard, isSheriffElectionPhase } from './game-state';
 import type { StreamState } from './use-stream';
@@ -128,6 +127,18 @@ export function buildEventTimes(safeView: ProjectedContext | null): Map<number, 
   return times;
 }
 
+export interface SpeechLine {
+  id: number;
+  seat: number;
+  text: string;
+  degraded?: boolean;
+  speechSource?: GameEventMap['SPEECH']['speechSource'];
+  /** 竞选发言、遗言等阶段标签。 */
+  tag?: string;
+  /** 这条消息发生的第几天或第几夜。 */
+  when?: string;
+}
+
 /** 未提交的实时 SSE 流式发言在 SpeechFeed 中的临时行 ID（用于舞台去重）。 */
 export const LIVE_STREAM_LINE_ID = 1_000_000;
 
@@ -137,66 +148,72 @@ export function buildSpeechLines(
   stream: StreamState,
 ): SpeechLine[] {
   if (safeView === null) return [];
-  const degradedSeqs = new Set<number>();
-  safeView.publicEvents.forEach((event, index) => {
-    if (event.type !== 'DEGRADED') return;
-    const payload = event.payload as { seat?: number; fallbackText?: string };
-    if (payload.seat === undefined || payload.fallbackText === undefined) return;
-    for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
-      const candidate = safeView.publicEvents[earlier];
-      if (candidate === undefined || !isSpeechEvent(candidate)) continue;
-      const speech = candidate.payload as { seat?: number; text?: string };
-      if (speech.seat === payload.seat && speech.text === payload.fallbackText) {
-        degradedSeqs.add(candidate.seq);
-        break;
-      }
+  const committed: SpeechLine[] = [];
+  for (const event of safeView.publicEvents) {
+    const previous = committed.at(-1);
+    if (event.type === 'DEGRADED') {
+      // 旧版未关联的故障只能提示存疑，不能把同席同文认作系统代发。
+      const fault = event.payload as GameEventMap['DEGRADED'];
+      if (
+        fault.speechSeq === undefined &&
+        previous &&
+        previous.speechSource === undefined &&
+        previous.text === fault.fallbackText &&
+        previous.seat === fault.seat
+      )
+        previous.degraded = true;
+      continue;
     }
-  });
-  // 发言、归票和遗言可以逐字相同。按时间排好的日志只合并同一事件的重放。
-  const committed: SpeechLine[] = safeView.publicEvents
-    .filter(isSpeechEvent)
-    .filter((event, index, list) => list[index - 1]?.seq !== event.seq)
-    .map((event) => {
-      const payload = event.payload as { seat: number; text: string };
-      const when = eventTimes.get(event.seq);
-      return {
-        id: event.seq,
-        seat: payload.seat,
-        text: payload.text,
-        ...(when === undefined ? {} : { when }),
-        ...(event.type === 'SHERIFF_SPEECH'
-          ? { tag: '竞选发言' }
-          : event.type === 'LAST_WORDS'
-            ? { tag: '遗言' }
-            : {}),
-        ...(degradedSeqs.has(event.seq) ? { degraded: true } : {}),
-      };
+    if (!isSpeechEvent(event) || previous?.id === event.seq) continue;
+    const { seat, text, speechSource } = event.payload as GameEventMap['SPEECH'];
+    const when = eventTimes.get(event.seq);
+    committed.push({
+      id: event.seq,
+      seat,
+      text,
+      ...(when === undefined ? {} : { when }),
+      ...(event.type === 'SHERIFF_SPEECH'
+        ? { tag: '竞选发言' }
+        : event.type === 'LAST_WORDS'
+          ? { tag: '遗言' }
+          : {}),
+      ...(speechSource === undefined ? {} : { speechSource }),
+      ...(speechSource === 'system' ? { degraded: true } : {}),
     });
-  const liveText =
-    stream.phase === 'degraded'
-      ? stream.fallbackText
-      : stream.phase === 'speaking' || stream.phase === 'done'
-        ? stream.text
-        : null;
+  }
+  const notice = stream.phase === 'degraded';
+  const liveText = notice
+    ? stream.fallbackText
+    : stream.phase === 'speaking' || stream.phase === 'done'
+      ? stream.text
+      : null;
   if (!liveText?.trim()) return committed;
+  // 已有投影优先。新版公告按原发言序号折叠，不能把公告自身的序号当成发言序号。
+  const linked = notice ? stream.fallbackSpeechSeq : null;
+  const source = notice
+    ? linked === null
+      ? undefined
+      : 'system'
+    : (stream.speechSource ?? undefined);
+  const speechId = linked ?? stream.speechId;
+  const current =
+    speechId !== null
+      ? committed.find((line) => line.id === speechId)
+      : committed.filter((line) => stream.lastId === null || line.id < stream.lastId).at(-1);
+  if (current?.seat === stream.seat && (speechId !== null || current.text === liveText)) {
+    if (current.speechSource === undefined) {
+      if (source !== undefined) current.speechSource = source;
+      if (source === 'system' || (notice && source === undefined)) current.degraded = true;
+    }
+    return committed;
+  }
   const liveLine: SpeechLine = {
     id: LIVE_STREAM_LINE_ID,
     seat: stream.seat ?? 0,
     text: liveText,
-    ...(stream.phase === 'degraded' ? { degraded: true } : {}),
+    ...(source === undefined ? {} : { speechSource: source }),
+    ...(notice || source === 'system' ? { degraded: true } : {}),
   };
-  // 正文的流式片段与终稿共用序号。补位公告有自己的序号，和原话之间还可能有阶段变化。
-  const matchId = stream.phase !== 'degraded' && stream.speechId !== null;
-  for (let i = committed.length - 1; i >= 0; i -= 1) {
-    const line = committed[i];
-    if (line === undefined || line.seat !== liveLine.seat) continue;
-    // 投影尚未跟上新一句时保留临时行。重播旧公告时也不能标记它之后的同文发言。
-    if (stream.speechId !== null && line.id < stream.speechId) break;
-    if (stream.lastId !== null && line.id > stream.lastId) continue;
-    if (matchId ? line.id !== stream.speechId : line.text !== liveText) continue;
-    if (liveLine.degraded) line.degraded = true;
-    return committed;
-  }
   return [...committed, liveLine];
 }
 

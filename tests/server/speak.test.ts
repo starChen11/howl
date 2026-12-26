@@ -131,6 +131,15 @@ describe('AC-7 / 9 · 降级：DEGRADED + 短句落盘，bus 推 degraded', () =
 
     if (!result.ok) throw new Error(`发言被拒：${result.code}`);
     expect(result.degraded).toBe(true);
+    const original = result.record.events.find((event) => event.type === 'SPEECH');
+    expect(original?.payload).toMatchObject({ speechSource: 'system' });
+    expect(seen.find((message) => message.type === 'done')).toMatchObject({
+      id: original?.seq,
+      speechSource: 'system',
+    });
+    expect(seen.find((message) => message.type === 'degraded')).toMatchObject({
+      speechSeq: original?.seq,
+    });
     expect(result.text.length).toBeLessThanOrEqual(10);
     expect(seen.some((message) => message.type === 'degraded')).toBe(true);
     expect(result.record.events.some((event) => event.type === 'DEGRADED')).toBe(true);

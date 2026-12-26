@@ -172,3 +172,123 @@ describe('AC-12 · 连续 3 次降级 → warned（降级消息带 consecutive �
     expect(state.phase).toBe('degraded');
   });
 });
+
+describe('RFC-010 C1 · 失败草稿与迟到增量', () => {
+  it('done 的最终短句替换流式草稿，之后同 id 的迟到 delta 被丢弃', () => {
+    let state = streamReducer(initialStreamState, {
+      type: 'delta',
+      id: 15,
+      seat: 3,
+      text: '失败草稿',
+    });
+    expect(state.text).toBe('失败草稿');
+
+    state = streamReducer(state, { type: 'done', id: 15, seat: 3, text: '我先过。' });
+    expect(state.phase).toBe('done');
+    expect(state.text).toBe('我先过。');
+
+    state = streamReducer(state, { type: 'delta', id: 15, seat: 3, text: '迟到草稿' });
+    expect(state.phase).toBe('done');
+    expect(state.text).toBe('我先过。');
+    expect(state.speechId).toBe(15);
+  });
+
+  it('降级消息在短句终稿之后保留正文，并清空草稿残留', () => {
+    let state = streamReducer(initialStreamState, {
+      type: 'delta',
+      id: 15,
+      seat: 2,
+      text: '半句',
+    });
+    state = streamReducer(state, { type: 'done', id: 15, seat: 2, text: '我先过。' });
+    state = streamReducer(state, {
+      type: 'degraded',
+      id: 16,
+      seat: 2,
+      phase: 'DAY_SPEECH',
+      fallbackText: '我先过。',
+      consecutive: 1,
+    });
+    expect(state.text).toBe('我先过。');
+    expect(state.fallbackText).toBe('我先过。');
+    expect(state.phase).toBe('degraded');
+    expect(state.lastId).toBe(16);
+  });
+});
+
+describe('RFC-010 C1 · 连续三次最终补位后的恢复与重复回放', () => {
+  it('三次降级告警一次，成功后不清告警；重复回放同一批重连帧状态稳定', () => {
+    const frames = [
+      { type: 'done', id: 1, seat: 3, text: '我先过。', speechSource: 'system' },
+      {
+        type: 'degraded',
+        id: 2,
+        seat: 3,
+        phase: 'DAY_SPEECH',
+        fallbackText: '我先过。',
+        consecutive: 1,
+        speechSeq: 1,
+      },
+      { type: 'done', id: 3, seat: 4, text: '没什么好说的。', speechSource: 'system' },
+      {
+        type: 'degraded',
+        id: 4,
+        seat: 4,
+        phase: 'DAY_SPEECH',
+        fallbackText: '没什么好说的。',
+        consecutive: 2,
+        speechSeq: 3,
+      },
+      { type: 'done', id: 5, seat: 5, text: '我再看一轮。', speechSource: 'system' },
+      {
+        type: 'degraded',
+        id: 6,
+        seat: 5,
+        phase: 'DAY_SPEECH',
+        fallbackText: '我再看一轮。',
+        consecutive: 3,
+        speechSeq: 5,
+      },
+      { type: 'done', id: 7, seat: 6, text: '我认真说一句。', speechSource: 'speaker' },
+      { type: 'done', id: 9, seat: 7, text: '我先过。', speechSource: 'system' },
+      {
+        type: 'degraded',
+        id: 10,
+        seat: 7,
+        phase: 'DAY_SPEECH',
+        fallbackText: '我先过。',
+        consecutive: 1,
+        speechSeq: 9,
+      },
+    ] as unknown[];
+    let state = initialStreamState;
+    for (const message of frames) state = streamReducer(state, message as never, 1);
+    expect(state.warned).toBe(true);
+    expect(state.text).toBe('我先过。');
+    expect(state.phase).toBe('degraded');
+    expect(state.lastId).toBe(10);
+    expect(state.fallbackText).toBe('我先过。');
+
+    const stable = state;
+    for (const message of frames) state = streamReducer(state, message as never, 1);
+    expect(state).toEqual(stable);
+    expect(state.warned).toBe(true);
+  });
+
+  it('中途成功后连续计数从 1 重计，三次之前不误报，第三次才警告', () => {
+    const frames = [
+      { type: 'degraded', id: 1, seat: 2, consecutive: 1 },
+      { type: 'degraded', id: 2, seat: 2, consecutive: 2 },
+      { type: 'done', id: 3, seat: 3, text: '恢复发言。' },
+      { type: 'degraded', id: 4, seat: 4, consecutive: 1 },
+      { type: 'degraded', id: 5, seat: 4, consecutive: 2 },
+    ] as unknown[];
+    let state = initialStreamState;
+    for (const message of frames) state = streamReducer(state, message as never, 1);
+    expect(state.warned).toBe(false);
+    expect(state.phase).toBe('degraded');
+
+    state = streamReducer(state, { type: 'degraded', id: 6, seat: 4, consecutive: 3 }, 1);
+    expect(state.warned).toBe(true);
+  });
+});

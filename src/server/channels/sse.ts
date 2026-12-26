@@ -28,6 +28,7 @@ export class SseOutputChannel implements OutputChannel {
         id: chunk.id,
         seat: chunk.seat,
         text: chunk.text,
+        ...(chunk.speechSource === undefined ? {} : { speechSource: chunk.speechSource }),
       });
       return;
     }
@@ -48,6 +49,7 @@ export class SseOutputChannel implements OutputChannel {
       ...(detail.reason === undefined ? {} : { reason: detail.reason }),
       ...(detail.phase === undefined ? {} : { phase: detail.phase }),
       ...(detail.fallbackText === undefined ? {} : { fallbackText: detail.fallbackText }),
+      ...(detail.speechSeq === undefined ? {} : { speechSeq: detail.speechSeq }),
       ...(detail.consecutive === undefined ? {} : { consecutive: detail.consecutive }),
     });
   }

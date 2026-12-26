@@ -34,6 +34,8 @@ export interface SpeechChunk {
   id: number;
   text: string;
   final: boolean;
+  /** 终稿的可信来源；只有服务端写入的终稿会携带。 */
+  speechSource?: 'speaker' | 'system' | 'uncertain';
 }
 
 /** 一轮降级的可见细节（与 `DEGRADED` payload / `degraded` SSE 消息一致）。 */
@@ -41,6 +43,8 @@ export interface DegradedDetail {
   reason?: string;
   phase?: string;
   fallbackText?: string;
+  /** 被替代的原发言事件序号。 */
+  speechSeq?: number;
   /** 本局连续降级次数（AC-12 的「连续 3 次」提示）。 */
   consecutive?: number;
 }

@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { buildApp } from '@server/app';
+import { SseOutputChannel } from '@server/channels/sse';
+import { runGame } from '@server/orchestrator';
+import { committedMessages } from '@server/routes/stream';
 import { StreamBus } from '@server/stream/bus';
 import { currentSpeaker } from '@engine/phases/day';
 import { GameRegistry } from '@server/store/game-registry';
@@ -8,6 +11,7 @@ import { skipSheriffElectionInRegistry } from '../helpers/sheriff';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { IncrementalDecoder, consumeStream, parseSseLine } from '@server/llm/stream';
 import { encodeSseFrame, parseSseData } from '@shared/stream';
+import type { StreamMessage } from '@shared/stream';
 import type { SessionRecord } from '@server/store/game-registry';
 import type { GameRecord } from '@server/store/game-registry';
 
@@ -691,5 +695,530 @@ describe('C-271 · committedMessages 覆盖新发言类型（刷新 / 重连不�
       phase: 'DAY_SPEECH',
       fallbackText: '我先过。',
     });
+  });
+});
+
+type ExtendedStreamMessage = StreamMessage & {
+  speechSource?: 'speaker' | 'system' | 'uncertain';
+  speechSeq?: number;
+  consecutive?: number;
+};
+
+function extendedStream(message: StreamMessage | undefined): ExtendedStreamMessage {
+  if (message === undefined) throw new Error('缺少流消息');
+  return message as ExtendedStreamMessage;
+}
+
+function parsedFrames(body: string): StreamMessage[] {
+  return body
+    .split('\n')
+    .filter((line) => line.startsWith('data: '))
+    .map((line) => parseSseData(line.slice(6)))
+    .filter((message): message is StreamMessage => message !== undefined);
+}
+
+function idleChannel() {
+  return {
+    async read() {
+      return { kind: 'skip' as const };
+    },
+    close() {},
+  };
+}
+
+async function submitDirect(
+  registry: GameRegistry,
+  session: SessionRecord,
+  record: GameRecord,
+  action: Record<string, unknown>,
+): Promise<GameRecord> {
+  const state = registry.stateOf(record);
+  const result = await registry.submit(session, record, action as never, state.seq);
+  if (!result.ok) throw new Error(`提交失败：${result.code ?? 'UNKNOWN'}`);
+  return result.record;
+}
+
+async function daySpeechProduction(seed = 15, playerSeat = 2) {
+  const store = new InMemoryMetaStore();
+  const registry = new GameRegistry(store);
+  const session = await registry.createSession();
+  const created = await registry.createGame(session, {
+    mode: 'slaughter-side',
+    seed,
+    playerSeat: playerSeat as never,
+  });
+  const record = await advanceToDay(registry, session, created);
+  return { store, registry, session, record };
+}
+
+// 仅等到真实路由完成订阅。固定等待在慢机上可能先于订阅结束流。
+function observedStream(store: InMemoryMetaStore) {
+  let notify = () => {};
+  const ready = new Promise<void>((resolve) => {
+    notify = resolve;
+  });
+  class ObservedBus extends StreamBus {
+    override onEnd(gameId: string, listener: () => void) {
+      const unsubscribe = super.onEnd(gameId, listener);
+      notify();
+      return unsubscribe;
+    }
+  }
+  const bus = new ObservedBus();
+  const app = buildApp({ store, bus });
+  onTestFinished(async () => {
+    await app.close();
+  });
+  return { bus, app, ready };
+}
+async function collectFresh(
+  store: InMemoryMetaStore,
+  session: SessionRecord,
+  gameId: string,
+  headers: Record<string, string> = {},
+) {
+  const { bus, app, ready } = observedStream(store);
+  const pending = app.inject({
+    method: 'GET',
+    url: `/api/games/${gameId}/stream`,
+    headers: { cookie: `session=${session.id}`, ...headers },
+  });
+  await ready;
+  bus.end(gameId);
+  const response = await pending;
+  return { body: response.body, frames: parsedFrames(response.body), bus, app };
+}
+
+describe('RFC-010 C1 · SSE 契约保留 speechSource 与 speechSeq', () => {
+  it('parseSseData 保留 done.speechSource 与 degraded.speechSeq，非法来源/序号被拒绝', () => {
+    const done = parseSseData(
+      JSON.stringify({ type: 'done', id: 7, seat: 3, text: '我先过。', speechSource: 'system' }),
+    );
+    expect(done).toMatchObject({ type: 'done', id: 7, seat: 3, text: '我先过。' });
+    expect(extendedStream(done).speechSource).toBe('system');
+    const degraded = parseSseData(
+      JSON.stringify({
+        type: 'degraded',
+        id: 8,
+        seat: 3,
+        phase: 'DAY_SPEECH',
+        fallbackText: '我先过。',
+        speechSeq: 7,
+        consecutive: 1,
+      }),
+    );
+    expect(extendedStream(degraded).speechSeq).toBe(7);
+    expect(
+      parseSseData(
+        JSON.stringify({ type: 'done', id: 7, seat: 3, text: 'x', speechSource: 'human' }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseSseData(JSON.stringify({ type: 'degraded', id: 8, seat: 3, speechSeq: 0 })),
+    ).toBeUndefined();
+  });
+});
+
+describe('RFC-010 C1 · 夹转场重连与首次可读来源', () => {
+  async function transitionFixture() {
+    const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+    let record = day;
+    const stateOf = () => registry.stateOf(record);
+    for (let guard = 0; guard < 20; guard += 1) {
+      const state = stateOf();
+      if (state.phase !== 'DAY_SPEECH') break;
+      const alive = state.seats.filter((seat) => seat.alive).length;
+      const spoken = state.speech?.spoken.length ?? 0;
+      if (alive - spoken <= 1) break;
+      const seat = currentSpeaker(state);
+      if (seat === undefined) break;
+      record = await submitDirect(registry, session, record, {
+        type: 'SPEECH_SKIP',
+        ts: 1,
+        seat,
+      });
+    }
+    expect(stateOf().phase).toBe('DAY_SPEECH');
+    const speaker = currentSpeaker(stateOf());
+    if (speaker === undefined) throw new Error('没有最后一位发言人');
+    expect(speaker).not.toBe(2);
+    const bus = new StreamBus();
+    const seen: StreamMessage[] = [];
+    bus.subscribe(record.gameId, (message) => seen.push(message));
+    const output = new SseOutputChannel(bus, record.gameId);
+    const priorMax = record.events.at(-1)?.seq ?? 0;
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: idleChannel(),
+      output,
+      maxSteps: 1,
+      decide: async () => ({ action: undefined, degraded: true }),
+    });
+    const newEvents = result.record.events.filter((event) => event.seq > priorMax);
+    const speech = newEvents.find(
+      (event) => event.type === 'SPEECH' && (event.payload as { seat?: number }).seat === speaker,
+    );
+    const degraded = newEvents.find(
+      (event) => event.type === 'DEGRADED' && (event.payload as { seat?: number }).seat === speaker,
+    );
+    if (speech === undefined || degraded === undefined) throw new Error('缺少发言或降级事件');
+    return {
+      store,
+      registry,
+      session,
+      record: result.record,
+      speech,
+      degraded,
+      speaker,
+      seen,
+      bus,
+      output,
+    };
+  }
+
+  it('原发言已提交而降级未到时首读即有来源；夹 PHASE_CHANGED 重连按原 seq 补齐不重复', async () => {
+    const fixture = await transitionFixture();
+    const { store, registry, session, record, speech, degraded, speaker, seen } = fixture;
+    const speechPayload = speech.payload as { text?: string; speechSource?: string };
+    const fallbackText = speechPayload.text ?? '';
+    const speechIndex = record.events.findIndex((event) => event.seq === speech.seq);
+    const degradedIndex = record.events.findIndex((event) => event.seq === degraded.seq);
+    expect(degraded.seq).toBeGreaterThan(speech.seq + 1);
+    expect(
+      record.events
+        .slice(speechIndex + 1, degradedIndex)
+        .some((event) => event.type === 'PHASE_CHANGED'),
+    ).toBe(true);
+    expect(speech.payload).toMatchObject({
+      seat: speaker,
+      text: fallbackText,
+      speechSource: 'system',
+    });
+    expect(degraded.payload).toMatchObject({
+      seat: speaker,
+      phase: 'DAY_SPEECH',
+      fallbackText,
+      speechSeq: speech.seq,
+    });
+
+    const liveDone = seen.find((message) => message.type === 'done' && message.id === speech.seq);
+    const liveDegraded = seen.find((message) => message.type === 'degraded');
+    if (liveDone === undefined || liveDegraded === undefined) throw new Error('缺少实时流消息');
+    expect(liveDone).toMatchObject({
+      type: 'done',
+      id: speech.seq,
+      seat: speaker,
+      text: fallbackText,
+    });
+    expect(extendedStream(liveDone).speechSource).toBe('system');
+    expect(liveDegraded).toMatchObject({
+      type: 'degraded',
+      id: degraded.seq,
+      seat: speaker,
+      phase: 'DAY_SPEECH',
+      fallbackText,
+    });
+    expect(extendedStream(liveDegraded).speechSeq).toBe(speech.seq);
+    expect(seen.indexOf(liveDone)).toBeLessThan(seen.indexOf(liveDegraded));
+
+    const prefixRecord = {
+      ...record,
+      events: record.events.slice(0, degradedIndex),
+    };
+    const prefixMessages = committedMessages(prefixRecord, registry.stateOf(prefixRecord)).map(
+      (message) => extendedStream(message),
+    );
+    expect(prefixMessages).toHaveLength(1);
+    expect(prefixMessages[0]).toMatchObject({
+      type: 'done',
+      id: speech.seq,
+      seat: speaker,
+      text: fallbackText,
+    });
+    expect(prefixMessages[0]?.speechSource).toBe('system');
+    expect(prefixMessages[0]?.speechSeq).toBeUndefined();
+
+    const fullMessages = committedMessages(record, registry.stateOf(record)).map((message) =>
+      extendedStream(message),
+    );
+    expect(fullMessages.map((message) => message.type)).toEqual(['done', 'degraded']);
+    expect(fullMessages[0]).toMatchObject({ id: speech.seq, text: fallbackText });
+    expect(fullMessages[0]?.speechSource).toBe('system');
+    expect(fullMessages[1]).toMatchObject({
+      id: degraded.seq,
+      seat: speaker,
+      phase: 'DAY_SPEECH',
+      fallbackText,
+      speechSeq: speech.seq,
+    });
+
+    const beforeSpeech = await collectFresh(store, session, record.gameId, {
+      'last-event-id': String(speech.seq - 1),
+    });
+    expect(beforeSpeech.frames.map((message) => message.type)).toEqual(['done', 'degraded']);
+    expect(beforeSpeech.frames.map((message) => message.id)).toEqual([speech.seq, degraded.seq]);
+    expect(extendedStream(beforeSpeech.frames[0]).speechSource).toBe('system');
+    expect(extendedStream(beforeSpeech.frames[1]).speechSeq).toBe(speech.seq);
+    expect(beforeSpeech.body).not.toContain('PHASE_CHANGED');
+
+    const afterSpeech = await collectFresh(store, session, record.gameId, {
+      'last-event-id': String(speech.seq),
+    });
+    expect(afterSpeech.frames.map((message) => message.type)).toEqual(['degraded']);
+    expect(afterSpeech.frames.map((message) => message.id)).toEqual([degraded.seq]);
+    expect(extendedStream(afterSpeech.frames[0]).speechSeq).toBe(speech.seq);
+
+    const afterAll = await collectFresh(store, session, record.gameId, {
+      'last-event-id': String(degraded.seq),
+    });
+    expect(afterAll.body).toBe('');
+
+    const { initialStreamState, streamReducer } = await import('@client/use-stream');
+    let state = initialStreamState;
+    for (const message of beforeSpeech.frames) state = streamReducer(state, message, 1);
+    expect(state.text).toBe(fallbackText);
+    expect(state.phase).toBe('degraded');
+    expect(state.lastId).toBe(degraded.seq);
+    const stable = state;
+    for (const message of beforeSpeech.frames) state = streamReducer(state, message, 1);
+    expect(state).toEqual(stable);
+  });
+});
+
+describe('RFC-010 C1 · 私密故障对实时流、续传与刷新都按观察者核验', () => {
+  async function wolfFailureProduction(playerSeat: number) {
+    const store = new InMemoryMetaStore();
+    const registry = new GameRegistry(store);
+    const session = await registry.createSession();
+    const created = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 20_261_117,
+      playerSeat: playerSeat as never,
+    });
+    const { bus, app, ready } = observedStream(store);
+    const cookie = `session=${session.id}`;
+    const pending = app.inject({
+      method: 'GET',
+      url: `/api/games/${created.gameId}/stream`,
+      headers: { cookie },
+    });
+    await ready;
+    const output = new SseOutputChannel(bus, created.gameId);
+    const result = await runGame({
+      registry,
+      session,
+      gameId: created.gameId,
+      input: idleChannel(),
+      output,
+      maxSteps: 1,
+      wolfAiReady: 'model',
+      wolfChatMs: 5_000,
+      decide: async ({ phase }) =>
+        phase === 'NIGHT_WOLF_CHAT' ? { action: undefined, degraded: true } : { action: undefined },
+    });
+    bus.end(created.gameId);
+    const body = (await pending).body;
+    const degradedEvents = result.record.events.filter((event) => event.type === 'DEGRADED');
+    return { store, registry, session, record: result.record, body, degradedEvents };
+  }
+
+  it('狼聊失败写入私有范围；非狼实时流、刷新、续传与逐席投影均无座号/阶段/原因/计数可推知', async () => {
+    const fixture = await wolfFailureProduction(1);
+    const { store, registry, session, record, body, degradedEvents } = fixture;
+    expect(degradedEvents.length).toBeGreaterThan(0);
+    for (const event of degradedEvents) {
+      expect(event.visibleTo).toBe('wolves');
+      const payload = event.payload as {
+        seat?: number;
+        phase?: string;
+        speechSeq?: number;
+        chatSeenThrough?: number;
+      };
+      expect(payload.phase).toBe('NIGHT_WOLF_CHAT');
+      expect([2, 3, 8]).toContain(payload.seat);
+      expect(payload).not.toHaveProperty('speechSeq');
+    }
+
+    expect(parsedFrames(body).some((message) => message.type === 'degraded')).toBe(false);
+    expect(body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(body).not.toContain('chat-timeout-or-error');
+    for (const seat of [2, 3, 8]) expect(body).not.toContain(`"seat":${seat}`);
+
+    const refresh = await collectFresh(store, session, record.gameId);
+    expect(refresh.frames.some((message) => message.type === 'degraded')).toBe(false);
+    expect(refresh.body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(refresh.body).not.toContain('chat-timeout-or-error');
+
+    const state = registry.stateOf(record);
+    const { project } = await import('@server/project');
+    for (const seat of state.seats) {
+      const ctx = project({ state, events: record.events, observer: seat.seat, pending: null });
+      const faults = [...ctx.publicEvents, ...ctx.privateEvents].filter(
+        (event) => event.type === 'DEGRADED',
+      );
+      if (seat.role === 'wolf') {
+        expect(faults).toHaveLength(degradedEvents.length);
+        for (const fault of faults) {
+          expect(fault.payload).toMatchObject({ phase: 'NIGHT_WOLF_CHAT' });
+          expect(fault.visibleTo).toBe('wolves');
+        }
+      } else {
+        expect(faults).toEqual([]);
+        const serialized = JSON.stringify([...ctx.publicEvents, ...ctx.privateEvents]);
+        expect(serialized).not.toContain('NIGHT_WOLF_CHAT');
+        expect(serialized).not.toContain('chat-timeout-or-error');
+      }
+    }
+    const publicView = committedMessages(record, state);
+    expect(publicView.some((message) => message.type === 'degraded')).toBe(false);
+    const wolfView = committedMessages({ ...record, playerSeat: 2 as never }, state);
+    const wolfDegraded = wolfView.filter((message) => message.type === 'degraded');
+    expect(wolfDegraded.map((message) => message.id)).toEqual(
+      degradedEvents.map((event) => event.seq),
+    );
+    for (const message of wolfDegraded) {
+      expect(message).toMatchObject({ type: 'degraded', phase: 'NIGHT_WOLF_CHAT' });
+      expect((message as ExtendedStreamMessage).speechSeq).toBeUndefined();
+    }
+  });
+
+  it('授权狼玩家实时流与刷新会收到私有降级，无权玩家不收到也不误触公开告警', async () => {
+    const wolf = await wolfFailureProduction(2);
+    expect(wolf.degradedEvents.length).toBeGreaterThan(0);
+    const liveFrames = parsedFrames(wolf.body);
+    const liveDegraded = liveFrames.filter((message) => message.type === 'degraded');
+    expect(liveDegraded).toHaveLength(wolf.degradedEvents.length);
+    for (const frame of liveDegraded) {
+      expect(frame).toMatchObject({ type: 'degraded', phase: 'NIGHT_WOLF_CHAT' });
+      const event = wolf.degradedEvents.find((entry) => entry.seq === frame.id);
+      expect(event).toBeDefined();
+      expect((frame as { seat?: number }).seat).toBe(
+        (event?.payload as { seat?: number } | undefined)?.seat,
+      );
+      expect(extendedStream(frame).speechSeq).toBeUndefined();
+    }
+    const refresh = await collectFresh(wolf.store, wolf.session, wolf.record.gameId);
+    const refreshDegraded = refresh.frames.filter((message) => message.type === 'degraded');
+    expect(refreshDegraded).toHaveLength(wolf.degradedEvents.length);
+    expect(refreshDegraded.map((message) => message.id)).toEqual(
+      wolf.degradedEvents.map((event) => event.seq),
+    );
+
+    const nonWolf = await wolfFailureProduction(1);
+    expect(parsedFrames(nonWolf.body).some((message) => message.type === 'degraded')).toBe(false);
+    const nonWolfRefresh = await collectFresh(
+      nonWolf.store,
+      nonWolf.session,
+      nonWolf.record.gameId,
+    );
+    expect(nonWolfRefresh.frames.some((message) => message.type === 'degraded')).toBe(false);
+  });
+
+  it('旧局误标公开的狼聊降级仍按原阶段权限隐藏，且不把公开发言配成代发', async () => {
+    const fixture = await wolfFailureProduction(1);
+    const { store, registry, session, record } = fixture;
+    const legacy = {
+      ...record,
+      events: record.events.map((event) =>
+        event.type === 'DEGRADED' ? { ...event, visibleTo: 'public' as const } : event,
+      ),
+    } as GameRecord;
+    await store.set(`game:${record.gameId}`, legacy);
+    const state = registry.stateOf(legacy);
+    const publicView = committedMessages(legacy, state);
+    expect(publicView.some((message) => message.type === 'degraded')).toBe(false);
+    const refresh = await collectFresh(store, session, record.gameId);
+    expect(refresh.frames.some((message) => message.type === 'degraded')).toBe(false);
+    expect(refresh.body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(refresh.body).not.toContain('chat-timeout-or-error');
+    for (const seat of [2, 3, 8]) expect(refresh.body).not.toContain(`"seat":${seat}`);
+    const { project } = await import('@server/project');
+    const ctx = project({
+      state,
+      events: legacy.events,
+      observer: 1,
+      pending: null,
+    });
+    expect(
+      [...ctx.publicEvents, ...ctx.privateEvents].filter((event) => event.type === 'DEGRADED'),
+    ).toEqual([]);
+  });
+});
+
+describe('RFC-010 C1 · 连续三次最终补位后的恢复、刷新与重复回放', () => {
+  it('刷新帧保留连续计数 1,2,3,1；成功后告警不误报，重复回放同一批帧状态稳定', async () => {
+    const { store, registry, session, record: start } = await daySpeechProduction(15, 2);
+    const record = await submitDirect(registry, session, start, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    let calls = 0;
+    const result = await runGame({
+      registry,
+      session,
+      gameId: record.gameId,
+      input: idleChannel(),
+      output: new SseOutputChannel(new StreamBus(), record.gameId),
+      maxSteps: 5,
+      decide: async ({ seat }) => {
+        calls += 1;
+        if (calls === 4) {
+          return {
+            action: { type: 'SPEECH', ts: 1, seat: seat as never, text: '我认真说一句。' },
+          };
+        }
+        return { action: undefined, degraded: true };
+      },
+    });
+    expect(calls).toBe(5);
+    const events = result.record.events.filter(
+      (event) => event.seq > (record.events.at(-1)?.seq ?? 0),
+    );
+    const speeches = events.filter((event) => event.type === 'SPEECH');
+    const degradedEvents = events.filter((event) => event.type === 'DEGRADED');
+    expect(speeches).toHaveLength(5);
+    expect(degradedEvents).toHaveLength(4);
+
+    const refresh = await collectFresh(store, session, record.gameId);
+    const degradedFrames = refresh.frames
+      .filter((message) => message.type === 'degraded')
+      .map((message) => extendedStream(message));
+    expect(degradedFrames.map((message) => message.consecutive)).toEqual([1, 2, 3, 1]);
+    expect(degradedFrames.map((message) => message.id)).toEqual(
+      degradedEvents.map((event) => event.seq),
+    );
+    expect(degradedFrames.map((message) => message.speechSeq)).toEqual([
+      speeches[0]?.seq,
+      speeches[1]?.seq,
+      speeches[2]?.seq,
+      speeches[4]?.seq,
+    ]);
+    const doneFrames = refresh.frames
+      .filter((message) => message.type === 'done')
+      .map((message) => extendedStream(message));
+    expect(doneFrames.map((message) => message.id)).toEqual(speeches.map((event) => event.seq));
+    expect(doneFrames.map((message) => message.speechSource)).toEqual([
+      'system',
+      'system',
+      'system',
+      'speaker',
+      'system',
+    ]);
+    expect(doneFrames[3]).toMatchObject({ text: '我认真说一句。' });
+
+    const again = await collectFresh(store, session, record.gameId);
+    expect(again.body).toBe(refresh.body);
+    const { initialStreamState, streamReducer } = await import('@client/use-stream');
+    let state = initialStreamState;
+    for (const message of refresh.frames) state = streamReducer(state, message, 1);
+    expect(state.warned).toBe(true);
+    expect(state.text).toBe((speeches[4]?.payload as { text?: string } | undefined)?.text ?? '');
+    expect(state.lastId).toBe(degradedEvents[3]?.seq);
+    const stable = state;
+    for (const message of refresh.frames) state = streamReducer(state, message, 1);
+    expect(state).toEqual(stable);
   });
 });

@@ -57,6 +57,27 @@ const markers = (rows: ReturnType<typeof lines>) =>
   rows.filter((row) => row.degraded).map((row) => row.id);
 
 describe('C-406 · 用事件序号保留原话和补位位置', () => {
+  it('第一帧、刷新和迟到公告都只标记原序号，保留同席同文与来源存疑记录', () => {
+    const record = (seq: number, speechSource: 'system' | 'speaker' | 'uncertain') => ({
+      ...speech(seq),
+      payload: { seat: 4, text, speechSource },
+    });
+    const events = [record(63, 'system'), record(65, 'speaker'), record(66, 'uncertain')];
+    const notice = { ...warning(71), speechSeq: 63 } as const;
+    expect(markers(lines([], { ...done(63), speechSource: 'system' }))).toEqual([
+      LIVE_STREAM_LINE_ID,
+    ]);
+    for (const rows of [
+      lines(events),
+      lines(events, notice),
+      lines([...events, { ...marker(71), payload: notice }]),
+    ]) {
+      expect(rows.map((row) => row.id)).toEqual([63, 65, 66]);
+      expect(markers(rows)).toEqual([63]);
+      expect(rows[2]?.speechSource).toBe('uncertain');
+    }
+  });
+
   it.each([
     ['两次正常', false, false],
     ['只补普通发言', true, false],

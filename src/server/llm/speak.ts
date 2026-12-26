@@ -65,6 +65,7 @@ export async function speak(input: SpeakInput): Promise<SpeakResult> {
     input.record,
     { type: 'SPEECH', ts: now(), seat: input.seat, text: turn.text } as never,
     input.record.events.length,
+    { speechSource: turn.degraded ? 'system' : 'speaker' },
   );
 
   if (!submitted.ok) {
@@ -87,6 +88,7 @@ export async function speak(input: SpeakInput): Promise<SpeakResult> {
   let record = submitted.record;
 
   if (turn.degraded) {
+    const phase = input.registry.stateOf(input.record).phase;
     // 降级标记补在短句之后：`DEGRADED` 不改变局面，只供复盘统计。
     record = await input.registry.appendEvents(record, [
       {
@@ -95,7 +97,13 @@ export async function speak(input: SpeakInput): Promise<SpeakResult> {
         ts: now(),
         type: 'DEGRADED',
         visibleTo: 'public',
-        payload: { seat: input.seat, reason: 'model-error', fallbackText: turn.text },
+        payload: {
+          seat: input.seat,
+          reason: 'model-error',
+          phase,
+          fallbackText: turn.text,
+          speechSeq: nextSeq,
+        },
       },
     ]);
 
@@ -110,11 +118,15 @@ export async function speak(input: SpeakInput): Promise<SpeakResult> {
       id: nextSeq,
       seat: input.seat,
       text: turn.text,
+      speechSource: 'system',
     });
     input.bus.publish(record.gameId, {
       type: 'degraded',
       id: degradedSeq,
       seat: input.seat,
+      phase,
+      fallbackText: turn.text,
+      speechSeq: nextSeq,
     });
 
     return {
@@ -140,6 +152,7 @@ export async function speak(input: SpeakInput): Promise<SpeakResult> {
     id: nextSeq,
     seat: input.seat,
     text: turn.text,
+    speechSource: 'speaker',
   });
 
   return {

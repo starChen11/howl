@@ -196,7 +196,11 @@ describe('RFC-024 · 玩家与 AI 的遗言走同一套编排', () => {
     const words = result.record.events.find((event) => event.type === 'LAST_WORDS');
     expect(words).toBeDefined();
     expect(words?.visibleTo).toBe('public');
-    expect(words?.payload).toEqual({ seat: 1, text: '我的遗言：小心 3 号' });
+    expect(words?.payload).toEqual({
+      seat: 1,
+      text: '我的遗言：小心 3 号',
+      speechSource: 'speaker',
+    });
 
     const snapshot = buildReplaySnapshot(registry.stateOf(result.record), result.record.events, {
       gameId: result.record.gameId,

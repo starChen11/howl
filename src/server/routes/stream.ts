@@ -2,14 +2,15 @@ import { PassThrough } from 'node:stream';
 
 import type { FastifyInstance } from 'fastify';
 
-import { isSpeechEvent } from '@shared/events';
-import { encodeSseFrame, type StreamMessage } from '@shared/stream';
+import { encodeSseFrame } from '@shared/stream';
 import { isVisibleTo } from '@shared/visibility';
 
 import { resolveSession } from '../session';
-import { resolveSpeechSources } from '../project/speech-source';
-import type { GameRegistry, GameRecord } from '../store/game-registry';
+import { committedMessages } from '../stream/committed';
+import type { GameRegistry } from '../store/game-registry';
 import type { StreamBus } from '../stream/bus';
+
+export { committedMessages } from '../stream/committed';
 
 /**
  * SSE 端点（RFC-010 §2.2）。
@@ -26,49 +27,6 @@ export interface StreamRoutesOptions {
   registry: GameRegistry;
   bus: StreamBus;
   production: boolean;
-}
-
-/**
- * 把已提交事件转成流消息。
- *
- * **按类型映射，不能一律 `done`**：`DEGRADED` 要变成 `degraded`（前端据此显示提示），
- * 而阶段切换、投票这类没有正文的事件根本不属于发言流——它们会给客户端塞一条空
- * `done`，把上一段的正文抹掉，还会把 `lastId` 推高、让后续实时消息被丢弃（C-86）。
- */
-export function committedMessages(
-  record: GameRecord,
-  state: ReturnType<GameRegistry['stateOf']>,
-): StreamMessage[] {
-  const messages: StreamMessage[] = [];
-
-  for (const event of resolveSpeechSources(record.events)) {
-    if (!isVisibleTo(event, record.playerSeat, state)) continue;
-    const payload = event.payload as {
-      seat?: number;
-      text?: string;
-      reason?: string;
-      phase?: string;
-      fallbackText?: string;
-    };
-    const seat = (payload.seat ?? record.playerSeat) as never;
-
-    // 发言终稿的名单与编排层共用（`isSpeechEvent`）：RFC-022 的 `SHERIFF_SPEECH` 与
-    // RFC-024 的 `LAST_WORDS` 也要映射成 `done`，否则刷新 / 重连会漏掉这两类发言（C-271）。
-    if (isSpeechEvent(event)) {
-      messages.push({ type: 'done', id: event.seq, seat, text: payload.text ?? '' });
-    } else if (event.type === 'DEGRADED') {
-      messages.push({
-        type: 'degraded',
-        id: event.seq,
-        seat,
-        ...(payload.reason === undefined ? {} : { reason: payload.reason }),
-        ...(payload.phase === undefined ? {} : { phase: payload.phase }),
-        ...(payload.fallbackText === undefined ? {} : { fallbackText: payload.fallbackText }),
-      });
-    }
-  }
-
-  return messages;
 }
 
 export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutesOptions): void {
@@ -105,14 +63,21 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
       return reply.send(stream);
     }
 
+    const state = registry.stateOf(record);
     // 已提交的事件与总线里的增量**按 id 合并排序**：分两批写会出现
     // 「done 15 → thinking 15 → delta 15」这种顺序，客户端会退回 speaking。
     // 同一段发言的多个增量共享一个 id，**不能按 id 去重**（那会把 delta 丢掉）。
     // 以总线顺序为主干；已提交事件只在「该 id 还没有总线消息」时插入，保证
     // 「刷新看到历史、实时看到增量」两路不重复、且整体按 id 递增。
-    const fromBus = [...replayable];
+    const fromBus = [...replayable].filter((message) => {
+      if (message.type !== 'degraded') return true;
+      const fault = record.events.find(
+        (event) => event.seq === message.id && event.type === 'DEGRADED',
+      );
+      return fault === undefined || isVisibleTo(fault, record.playerSeat, state);
+    });
     const busIds = new Set(fromBus.map((message) => message.id));
-    const committed = committedMessages(record, registry.stateOf(record)).filter(
+    const committed = committedMessages(record, state).filter(
       (message) => message.id > lastEventId,
     );
 

@@ -26,6 +26,10 @@ export interface StreamState {
   sawThinking: boolean;
   /** 最近一条 `degraded` 消息带来的短句；没有 `fallbackText` 时为 null。 */
   fallbackText: string | null;
+  /** 最近一条终稿的可信来源（只用于展示系统代发，不含任何诊断）。 */
+  speechSource: 'speaker' | 'system' | 'uncertain' | null;
+  /** 最近一条降级公告关联的原发言事件序号。 */
+  fallbackSpeechSeq: number | null;
 }
 
 export const initialStreamState: StreamState = {
@@ -38,14 +42,16 @@ export const initialStreamState: StreamState = {
   warned: false,
   sawThinking: false,
   fallbackText: null,
+  speechSource: null,
+  fallbackSpeechSeq: null,
 };
 
 export function streamReducer(state: StreamState, message: StreamMessage, now = 0): StreamState {
   // 乱序 / 重放：`id` 变小就丢掉。**同一条发言的增量共享同一个 `id`**（它是那条事件的
   // `seq`），所以只有终结类消息才按 `<=` 判重——否则第二个 delta 会被自己挡掉。
   if (state.lastId !== null && message.id < state.lastId) return state;
-  // 同一条 `done` 重放（重连补偿）是幂等的，但不能让它把正文改回旧值。
-  if (state.lastId === message.id && state.phase === 'done' && message.type === 'done') {
+  // 终稿一旦到达，重发的草稿和思考信号都不能再覆盖终稿。
+  if (state.lastId === message.id && (state.phase === 'done' || state.phase === 'degraded')) {
     return state;
   }
   // 不再因为 phase 已经 done 就吞掉后续消息：下一段发言的 done 必须能进来。
@@ -54,7 +60,15 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
   // per-speech 的首字延迟也会一直停在上一段（C-89）。
   const startsNewSpeech = message.type === 'thinking';
   const base = startsNewSpeech
-    ? { ...state, text: '', firstDeltaAt: null, sawThinking: false, fallbackText: null }
+    ? {
+        ...state,
+        text: '',
+        firstDeltaAt: null,
+        sawThinking: false,
+        fallbackText: null,
+        speechSource: null,
+        fallbackSpeechSeq: null,
+      }
     : state;
 
   switch (message.type) {
@@ -80,6 +94,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
         lastId: message.id,
         speechId: message.id,
         fallbackText: null,
+        ...(sameSpeech ? {} : { speechSource: null, fallbackSpeechSeq: null }),
       };
     }
     case 'done': {
@@ -95,6 +110,8 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
         lastId: message.id,
         speechId: message.id,
         fallbackText: null,
+        speechSource: message.speechSource ?? null,
+        fallbackSpeechSeq: null,
       };
     }
     case 'degraded':
@@ -107,6 +124,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
             seat: message.seat,
             lastId: message.id,
             fallbackText: message.fallbackText ?? null,
+            fallbackSpeechSeq: message.speechSeq ?? null,
           }
         : markUnstable(
             {
@@ -115,6 +133,7 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
               seat: message.seat,
               lastId: message.id,
               fallbackText: message.fallbackText ?? null,
+              fallbackSpeechSeq: message.speechSeq ?? null,
             },
             message.consecutive,
           );

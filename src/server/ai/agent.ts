@@ -268,7 +268,7 @@ export function createLlmAgent(input: {
     selections: SeatDecisions,
     metaLog: CallMetaSink,
   ): Promise<AgentDecision> {
-    if (signal?.aborted) return { action: undefined };
+    if (signal?.aborted) return { action: undefined, cancelled: true };
     const seq = decisionWindow?.seq ?? input.seq?.();
     if (seq === undefined) throw new Error('模型决策缺少本轮序号');
     if (wolfChat) wolfChat.sent = false;
@@ -283,12 +283,19 @@ export function createLlmAgent(input: {
     const runDecide = input.decideFn ?? decide;
 
     let lastFeedback = feedback;
+    let mappingRejected = false;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (active.aborted) return { action: undefined };
+      if (active.aborted) return { action: undefined, cancelled: true };
       if (Date.now() >= turn.deadlineAt)
         return wolfChat?.sent === false
           ? { action: undefined }
-          : { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt };
+          : {
+              action: undefined,
+              degraded: true,
+              timedOut: true,
+              deadlineAt: turn.deadlineAt,
+              ...(mappingRejected ? { mappingRejected: true } : {}),
+            };
       try {
         const outcome = await runDecide(
           { config, metaLog },
@@ -317,7 +324,7 @@ export function createLlmAgent(input: {
           },
         );
 
-        if (active.aborted) return { action: undefined };
+        if (active.aborted) return { action: undefined, cancelled: true };
         if (Date.now() >= turn.deadlineAt)
           return { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt };
         if ('duplicate' in outcome) return { action: undefined };
@@ -350,11 +357,17 @@ export function createLlmAgent(input: {
             action: translated.action,
             reason: outcome.decision.reason,
           });
-          return { action: translated.action, thought, deadlineAt: turn.deadlineAt };
+          return {
+            action: translated.action,
+            thought,
+            deadlineAt: turn.deadlineAt,
+            ...(mappingRejected ? { mappingRejected: true } : {}),
+          };
         }
+        mappingRejected = true;
         lastFeedback = translated.reject;
       } catch (error) {
-        if (active.aborted) return { action: undefined };
+        if (active.aborted) return { action: undefined, cancelled: true };
         const timedOut = error instanceof LlmError && error.failure === 'TIMEOUT';
         if (wolfChat?.sent === false && timedOut) return { action: undefined };
         console.warn('[llm] 模型调用失败，标记降级', {
@@ -365,14 +378,24 @@ export function createLlmAgent(input: {
         // 不在这里替模型选目标。返回无动作 + degraded，让编排层按该阶段的合法默认值收尾；
         // 脚本替身有自己的偏好，不能冒充这个模型最终作下的决定。
         return timedOut
-          ? { action: undefined, degraded: true, timedOut: true, deadlineAt: turn.deadlineAt }
-          : { action: undefined, degraded: true };
+          ? {
+              action: undefined,
+              degraded: true,
+              timedOut: true,
+              deadlineAt: turn.deadlineAt,
+              ...(mappingRejected ? { mappingRejected: true } : {}),
+            }
+          : {
+              action: undefined,
+              degraded: true,
+              ...(mappingRejected ? { mappingRejected: true } : {}),
+            };
       }
     }
 
     // 两次都被拒：不替它选目标，交给编排层做可见降级；否则嘴上说刀 4、系统却悄悄投 8。
     console.warn('[llm] 动作连续被拒，标记降级', { seat, phase });
-    return { action: undefined, degraded: true };
+    return { action: undefined, degraded: true, mappingRejected };
   }
 }
 

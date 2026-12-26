@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 
 import type { Action } from '@shared/actions';
 import type { WinMode, SeatId } from '@shared/domain';
-import type { EventEnvelope } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope, type SpeechPayload } from '@shared/events';
 import type { CreateGameBody, GameSummary } from '@shared/api';
 import type { AiMode } from '@shared/api';
 
@@ -18,6 +18,7 @@ import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
 
 import { pendingBatch, pendingWolfReply, settleBatch, type MetaStore } from './meta-store';
+import { withDecisionOutcome, type DecisionOutcomeEntry } from '../ai/decision-outcome';
 
 /**
  * 基于 `MetaStore` 的门面（RFC-008 §2.4）：**不自建存储**。
@@ -43,6 +44,13 @@ export interface GameRecord {
   snapshot?: unknown;
   /** 已应用过的动作，用于区分「重试」与「旧版本冲突」（§2.3）。 */
   applied: { version: number; type: string; seat: number }[];
+  /** 服务端决策结果账本（RFC-010 §2.6）；旧记录可缺省。 */
+  decisionOutcomes?: DecisionOutcomeEntry[];
+}
+
+export interface SubmitOptions {
+  /** 服务端可信发言来源；玩家动作不提供来源（RFC-007 §2.9）。 */
+  speechSource?: NonNullable<SpeechPayload['speechSource']>;
 }
 
 export interface SessionRecord {
@@ -190,6 +198,7 @@ export class GameRegistry {
     record: GameRecord,
     action: Action,
     expectedVersion: number,
+    options?: SubmitOptions,
   ): Promise<
     | { ok: true; record: GameRecord; events: EventEnvelope[]; version: number }
     | { ok: false; code: 'ALREADY_APPLIED' | 'VERSION_MISMATCH'; version: number }
@@ -225,10 +234,21 @@ export class GameRegistry {
     }
 
     const result = engine.step(state, action);
+    // 来源只由服务端写入。真人输入、脚本与模型的主动发言统一标注，避免暴露玩家席位。
+    const events = result.events.map((event) => {
+      if (!isSpeechEvent(event)) return event;
+      const payload = event.payload as SpeechPayload;
+      // 旧调用方代其他席位提交且未声明来源时保留缺省，交给旧记录解析器核验。
+      const speechSource =
+        options?.speechSource ?? (payload.seat === record.playerSeat ? 'speaker' : undefined);
+      return speechSource === undefined
+        ? event
+        : { ...event, payload: { ...payload, speechSource } };
+    });
 
     const updated: GameRecord = {
       ...record,
-      events: [...record.events, ...result.events],
+      events: [...record.events, ...events],
       applied: [
         ...record.applied,
         { version: expectedVersion, type: action.type, seat: 'seat' in action ? action.seat : -1 },
@@ -251,15 +271,15 @@ export class GameRegistry {
     logGame(record.gameId, 'events', {
       phase: result.state.phase,
       version: result.state.seq,
-      events: result.events,
+      events,
     });
     await this.store.set(gameKey(record.gameId), updated);
     settleBatch(this.store, record.gameId, (batch) =>
-      batch.advance(currentVersion, result.state.seq, result.events, action, result.state),
+      batch.advance(currentVersion, result.state.seq, events, action, result.state),
     );
     if (updated.status === 'finished') await this.enforceRetention(session);
 
-    return { ok: true, record: updated, events: result.events, version: result.state.seq };
+    return { ok: true, record: updated, events, version: result.state.seq };
   }
 
   /**
@@ -290,11 +310,26 @@ export class GameRegistry {
     return updated;
   }
 
+  /**
+   * 记录一次 AI 最终决策结果（RFC-010 §2.4 / §2.6）。
+   * 先重读最新事件流，避免与并发玩家操作互相覆盖。
+   */
+  async recordDecisionOutcome(
+    record: GameRecord,
+    entry: DecisionOutcomeEntry,
+  ): Promise<GameRecord> {
+    const latest = (await this.store.get<GameRecord>(gameKey(record.gameId))) ?? record;
+    if (latest.events.length === 0) return latest;
+    const updated = withDecisionOutcome(latest, entry);
+    await this.store.set(gameKey(record.gameId), updated);
+    return updated;
+  }
+
   /** 释放：只保留最近 `KEEP_FULL_EVENTS` 局的完整事件流（§2.5）。 */
   async release(gameId: string): Promise<void> {
     const record = await this.store.get<GameRecord>(gameKey(gameId));
     if (record === undefined) return;
-    await this.store.set(gameKey(gameId), { ...record, events: [] });
+    await this.store.set(gameKey(gameId), { ...record, events: [], decisionOutcomes: [] });
     settleBatch(this.store, gameId);
     resetUsage(gameId);
   }

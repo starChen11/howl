@@ -93,6 +93,42 @@ function snapshot(meta: CallMeta): CallMeta {
   return entry;
 }
 
+export interface DecisionAttemptReport {
+  selection: number;
+  attempt: number;
+  ok: boolean;
+  failure?: string;
+  errorCode?: string;
+  model?: string;
+  thinking?: boolean;
+  latencyMs?: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedTokens: number | null;
+}
+
+/** 已按 snapshot 白名单保存的请求。只导出按次核对所需的字段。 */
+export function attemptReport(call: CallMeta): DecisionAttemptReport {
+  const meta = snapshot(call);
+  const report: DecisionAttemptReport = {
+    selection: meta.selection ?? 1,
+    attempt: Math.max(1, tokenCount(meta.attempt) ?? 1),
+    ok: meta.ok === true,
+    inputTokens: meta.inputTokens,
+    outputTokens: meta.outputTokens,
+    cachedTokens: meta.cachedTokens,
+  };
+  if (typeof meta.model === 'string' && meta.model.length > 0 && meta.model.length <= 80)
+    report.model = meta.model;
+  if (typeof meta.thinking === 'boolean') report.thinking = meta.thinking;
+  if (Number.isFinite(meta.latencyMs) && meta.latencyMs >= 0) report.latencyMs = meta.latencyMs;
+  if (!meta.ok) {
+    report.failure = safeFailure(meta.failure ?? meta.errorCode);
+    report.errorCode = meta.errorCode ?? callErrorCode(report.failure);
+  }
+  return report;
+}
+
 /** 仅在服务端内存保存脱敏记录，写入和读取均与调用方对象隔离。 */
 export class CallMetaLog implements CallMetaSink {
   private readonly entries: CallMeta[] = [];

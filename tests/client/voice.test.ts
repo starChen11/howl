@@ -57,6 +57,22 @@ const base = {
 } as unknown as ProjectedContext;
 
 describe('语音播报', () => {
+  it.each(['SPEECH', 'SHERIFF_SPEECH', 'LAST_WORDS'] as const)(
+    '%s 只把真实原话加入播报队列，同文代发和存疑记录不创建等待',
+    (type) => {
+      const publicEvents = (['system', 'speaker', 'uncertain'] as const).map((speechSource, i) => ({
+        gameId: 'g',
+        seq: i + 11,
+        ts: 0,
+        type,
+        visibleTo: 'public' as const,
+        payload: { seat: 2, text: '我先过。', speechSource },
+      }));
+      const queue = announcementsFrom({ ...base, publicEvents, privateEvents: [] }, 1);
+      expect(queue.map(({ seq }) => seq)).toEqual([12]);
+    },
+  );
+
   it('只播公开的 AI/死者发言，不重复播玩家自己的输入', () => {
     expect(announcementsFrom(base, 1)).toEqual([
       { seq: 3, seat: 2, text: '今晚刀 5 号', kind: 'wolf-chat' },
