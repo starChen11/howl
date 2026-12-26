@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyEvent } from '@engine/apply';
 import { createEmptyState } from '@engine/init';
 import { currentSpeaker } from '@engine/phases/day';
+import { pendingSignups, pendingWithdrawals } from '@engine/phases/sheriff';
 import { pendingVoters } from '@engine/phases/vote';
 import type { Action } from '@shared/actions';
 import type { SeatId } from '@shared/domain';
@@ -443,17 +444,22 @@ async function createRealEngineTable(playerSeat: SeatId) {
 
   const stateOf = () => registry.stateOf(record);
 
-  async function act(action: Action) {
-    const result = await registry.submit(session, record, action, stateOf().seq);
+  async function act(
+    action: Action,
+    options?: { speechSource?: 'speaker' | 'system' | 'uncertain' },
+  ) {
+    const result = await registry.submit(session, record, action, stateOf().seq, options);
     if (!result.ok) throw new Error(`提交失败：${result.code}`);
     expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
     record = result.record;
+    return result.events;
   }
 
   async function appendDegraded(
     seat: SeatId,
     phase: string,
     visibleTo: EventEnvelope['visibleTo'],
+    extra: { fallbackText?: string; speechSeq?: number; reason?: string } = {},
   ) {
     record = await registry.appendEvents(record, [
       {
@@ -462,7 +468,7 @@ async function createRealEngineTable(playerSeat: SeatId) {
         ts: ts++,
         type: 'DEGRADED',
         visibleTo,
-        payload: { seat, phase, reason: 'timeout' },
+        payload: { seat, phase, reason: extra.reason ?? 'timeout', ...extra },
       },
     ]);
   }
@@ -713,5 +719,310 @@ describe('C-447 · 真相视图按真实引擎换日校准日期与狼票', () =
       night: true,
       cause: 'shoot',
     });
+  });
+});
+
+describe('CR-032 · 遗言转夜补位原日次与真相系统记录署名', () => {
+  const phrase = '我先过。';
+  const seatActions = (truth: ReturnType<typeof buildTruth>, seatId: SeatId) =>
+    truth.seats.find((seat) => seat.seat === seatId)?.actions;
+
+  async function runToDay1ExileLastWords(playerSeat: SeatId = 6, firstNightText = phrase) {
+    const game = await createRealEngineTable(playerSeat);
+    for (const seat of [2, 3, 8] as const) {
+      await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    }
+    for (const seat of [2, 3, 8] as const) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 6, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 2, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+    await game.skipElection(false);
+    expect(game.stateOf().phase).toBe('DAY_LAST_WORDS');
+    // 6 号首夜真实遗言（同文或带伪系统标签）保留为本人原话
+    await game.act(
+      { type: 'SPEECH', seat: 6, text: firstNightText, ts: game.nextTs() },
+      { speechSource: 'speaker' },
+    );
+    expect(game.stateOf().phase).toBe('DAY_SPEECH');
+    for (let guard = 0; guard < 20 && game.stateOf().phase === 'DAY_SPEECH'; guard += 1) {
+      const speaker = currentSpeaker(game.stateOf());
+      if (speaker === undefined) break;
+      await game.act({ type: 'SPEECH_SKIP', seat: speaker, ts: game.nextTs() });
+    }
+    expect(game.stateOf().phase).toBe('DAY_VOTE');
+    for (let guard = 0; guard < 20 && game.stateOf().phase === 'DAY_VOTE'; guard += 1) {
+      const voter = pendingVoters(game.stateOf())[0];
+      if (voter === undefined) break;
+      await game.act({
+        type: 'VOTE',
+        seat: voter,
+        target: voter === 7 ? 'abstain' : 7,
+        ts: game.nextTs(),
+      });
+    }
+    expect(game.stateOf().phase).toBe('DAY_LAST_WORDS');
+    expect(game.stateOf().day).toBe(1);
+    return game;
+  }
+
+  it.each(['explicit', 'legacy'] as const)(
+    '放逐遗言转夜后补位按已核实原序号回到第 1 天，不署玩家名，且保持原权限与原事件不变（%s）',
+    async (mode) => {
+      const game = await runToDay1ExileLastWords(6, `【系统代发】${phrase}`);
+      const exileEvents = await game.act(
+        { type: 'SPEECH', seat: 7, text: phrase, ts: game.nextTs() },
+        mode === 'explicit' ? { speechSource: 'system' } : undefined,
+      );
+      const exileSeq = exileEvents.find((event) => event.type === 'LAST_WORDS')?.seq;
+      expect(exileSeq).toBeDefined();
+      expect(game.stateOf().phase).toBe('NIGHT_WOLF_CHAT');
+      expect(game.stateOf().day).toBe(2);
+
+      // 放逐遗言在转入第 2 夜后追加 DEGRADED；再追加一条真正的第 2 夜狼聊补位作对照。
+      await game.appendDegraded(7, 'DAY_LAST_WORDS', 'public', {
+        fallbackText: phrase,
+        ...(mode === 'explicit' && exileSeq !== undefined ? { speechSeq: exileSeq } : {}),
+      });
+      await game.appendDegraded(8, 'NIGHT_WOLF_CHAT', 'wolves');
+
+      const record = game.recordOf();
+      const beforeEvents = JSON.stringify(record.events);
+      const truth = TruthViewSchema.parse(buildTruth(game.stateOf(), record.events));
+      expect(JSON.stringify(record.events)).toBe(beforeEvents);
+
+      expect(truth.degraded).toEqual([
+        { seat: 7, day: 1 },
+        { seat: 8, day: 2 },
+      ]);
+      expect(seatActions(truth, 6)).toContain(`遗言：【系统代发】${phrase}`);
+      expect(seatActions(truth, 7)).not.toContain(`遗言：${phrase}`);
+      expect(truth.speechRecords).toEqual([
+        {
+          seq: exileSeq,
+          seat: 7,
+          day: 1,
+          kind: 'last-words',
+          source: 'system',
+          text: phrase,
+        },
+      ]);
+
+      // 已出局的 6 号通过 HTTP 拿到一致真相，存活玩家仍 403 TRUTH_LOCKED
+      const app = buildApp({ store: game.store, bus: new StreamBus() });
+      try {
+        const res = await app.inject({
+          method: 'GET',
+          url: `/api/games/${record.gameId}/truth`,
+          headers: { cookie: `session=${game.session.id}` },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual(truth);
+      } finally {
+        await app.close();
+      }
+
+      const aliveGame = await runToDay1ExileLastWords(9);
+      await aliveGame.act(
+        { type: 'SPEECH', seat: 7, text: phrase, ts: aliveGame.nextTs() },
+        { speechSource: 'system' },
+      );
+      expect(canSeeTruth(aliveGame.stateOf(), 9)).toBe(false);
+    },
+  );
+
+  it('缺失或冲突的遗言补位不误回第 1 天，旧记录标存疑且不署玩家名；明确原话不受错引影响', async () => {
+    // 1. 旧式遗言 + 冲突文本 DEGRADED → 遗言标存疑、不入席位动作，DEGRADED 因未核实不回第 1 天
+    const conflict = await runToDay1ExileLastWords(6);
+    const conflictEvents = await conflict.act({
+      type: 'SPEECH',
+      seat: 7,
+      text: phrase,
+      ts: conflict.nextTs(),
+    });
+    const conflictSeq = conflictEvents.find((event) => event.type === 'LAST_WORDS')?.seq;
+    expect(conflict.stateOf().day).toBe(2);
+    await conflict.appendDegraded(7, 'DAY_LAST_WORDS', 'public', { fallbackText: '冲突短句' });
+
+    const conflictTruth = TruthViewSchema.parse(
+      buildTruth(conflict.stateOf(), conflict.recordOf().events),
+    );
+    expect(conflictTruth.degraded).toEqual([{ seat: 7, day: 2 }]);
+    expect(seatActions(conflictTruth, 7)).not.toContain(`遗言：${phrase}`);
+    expect(conflictTruth.speechRecords).toEqual([
+      {
+        seq: conflictSeq,
+        seat: 7,
+        day: 1,
+        kind: 'last-words',
+        source: 'uncertain',
+        text: phrase,
+      },
+    ]);
+
+    // 2. 明确 speaker 原话 + 冲突 DEGRADED 错指该序号 → 原话保留在席位动作，补位不回第 1 天
+    const speakerGame = await runToDay1ExileLastWords(6);
+    const realEvents = await speakerGame.act(
+      { type: 'SPEECH', seat: 7, text: phrase, ts: speakerGame.nextTs() },
+      { speechSource: 'speaker' },
+    );
+    const realSeq = realEvents.find((event) => event.type === 'LAST_WORDS')?.seq;
+    await speakerGame.appendDegraded(7, 'DAY_LAST_WORDS', 'public', {
+      fallbackText: phrase,
+      ...(realSeq === undefined ? {} : { speechSeq: realSeq }),
+    });
+    const speakerTruth = TruthViewSchema.parse(
+      buildTruth(speakerGame.stateOf(), speakerGame.recordOf().events),
+    );
+    expect(speakerTruth.degraded).toEqual([{ seat: 7, day: 2 }]);
+    expect(seatActions(speakerTruth, 7)).toContain(`遗言：${phrase}`);
+    expect(speakerTruth.speechRecords).toBeUndefined();
+  });
+
+  it('跨轮对照：第 1 天真实遗言保留，第 2 天放逐遗言转第 3 夜后按原序号回第 2 天', async () => {
+    const game = await runToDay1ExileLastWords(6);
+    // 第 1 天 7 号真实遗言（同文）进入第 2 夜
+    await game.act(
+      { type: 'SPEECH', seat: 7, text: phrase, ts: game.nextTs() },
+      { speechSource: 'speaker' },
+    );
+    expect(game.stateOf().phase).toBe('NIGHT_WOLF_CHAT');
+    expect(game.stateOf().day).toBe(2);
+
+    // 第 2 夜刀 1 号预言家（避免清空村民提前终局）
+    for (const seat of [2, 3, 8] as const) {
+      await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    }
+    for (const seat of [2, 3, 8] as const) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 1, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 3, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('DAY_SPEECH');
+    expect(game.stateOf().day).toBe(2);
+
+    // 第 2 天放逐 4 号女巫，4 号遗言系统代发后进入第 3 夜
+    for (let guard = 0; guard < 20 && game.stateOf().phase === 'DAY_SPEECH'; guard += 1) {
+      const speaker = currentSpeaker(game.stateOf());
+      if (speaker === undefined) break;
+      await game.act({ type: 'SPEECH_SKIP', seat: speaker, ts: game.nextTs() });
+    }
+    for (let guard = 0; guard < 20 && game.stateOf().phase === 'DAY_VOTE'; guard += 1) {
+      const voter = pendingVoters(game.stateOf())[0];
+      if (voter === undefined) break;
+      await game.act({
+        type: 'VOTE',
+        seat: voter,
+        target: voter === 4 ? 'abstain' : 4,
+        ts: game.nextTs(),
+      });
+    }
+    expect(game.stateOf().phase).toBe('DAY_LAST_WORDS');
+    const day2Events = await game.act(
+      { type: 'SPEECH', seat: 4, text: phrase, ts: game.nextTs() },
+      { speechSource: 'system' },
+    );
+    const day2Seq = day2Events.find((event) => event.type === 'LAST_WORDS')?.seq;
+    expect(game.stateOf().phase).toBe('NIGHT_WOLF_CHAT');
+    expect(game.stateOf().day).toBe(3);
+
+    await game.appendDegraded(4, 'DAY_LAST_WORDS', 'public', {
+      fallbackText: phrase,
+      ...(day2Seq === undefined ? {} : { speechSeq: day2Seq }),
+    });
+
+    const truth = TruthViewSchema.parse(buildTruth(game.stateOf(), game.recordOf().events));
+    expect(truth.degraded).toEqual([{ seat: 4, day: 2 }]);
+    expect(seatActions(truth, 6)).toContain(`遗言：${phrase}`);
+    expect(seatActions(truth, 7)).toContain(`遗言：${phrase}`);
+    expect(seatActions(truth, 4)).not.toContain(`遗言：${phrase}`);
+    expect(truth.speechRecords).toEqual([
+      {
+        seq: day2Seq,
+        seat: 4,
+        day: 2,
+        kind: 'last-words',
+        source: 'system',
+        text: phrase,
+      },
+    ]);
+  });
+
+  it('竞选发言对照：原话、脚本、主动跳过、系统代发与存疑各归其位', async () => {
+    const game = await createRealEngineTable(6);
+    for (const seat of [2, 3, 8] as const) {
+      await game.act({ type: 'WOLF_READY', seat, ts: game.nextTs() });
+    }
+    for (const seat of [2, 3, 8] as const) {
+      await game.act({ type: 'WOLF_VOTE', seat, target: 6, ts: game.nextTs() });
+    }
+    await game.act({ type: 'SEER_CHECK', seat: 1, target: 2, ts: game.nextTs() });
+    await game.act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: game.nextTs() });
+    expect(game.stateOf().phase).toBe('DAY_SHERIFF_SIGNUP');
+
+    const runners = new Set<SeatId>([2, 3, 4, 5, 7]);
+    for (let guard = 0; guard < 12 && game.stateOf().phase === 'DAY_SHERIFF_SIGNUP'; guard += 1) {
+      const seat = pendingSignups(game.stateOf())[0];
+      if (seat === undefined) break;
+      await game.act({ type: 'SHERIFF_SIGNUP', seat, run: runners.has(seat), ts: game.nextTs() });
+    }
+    expect(game.stateOf().phase).toBe('DAY_SHERIFF_SPEECH');
+
+    // 2 号明确原话，3 号脚本/无显式来源，4 号主动跳过，5 号系统代发，7 号冲突存疑
+    await game.act(
+      { type: 'SPEECH', seat: 2, text: phrase, ts: game.nextTs() },
+      { speechSource: 'speaker' },
+    );
+    await game.act({ type: 'SPEECH', seat: 3, text: phrase, ts: game.nextTs() });
+    await game.act({ type: 'SPEECH_SKIP', seat: 4, ts: game.nextTs() });
+    const sysEvents = await game.act(
+      { type: 'SPEECH', seat: 5, text: phrase, ts: game.nextTs() },
+      { speechSource: 'system' },
+    );
+    const sysSeq = sysEvents.find((event) => event.type === 'SHERIFF_SPEECH')?.seq;
+    await game.appendDegraded(5, 'DAY_SHERIFF_SPEECH', 'public', {
+      fallbackText: phrase,
+      ...(sysSeq === undefined ? {} : { speechSeq: sysSeq }),
+    });
+    const uncEvents = await game.act({ type: 'SPEECH', seat: 7, text: phrase, ts: game.nextTs() });
+    const uncSeq = uncEvents.find((event) => event.type === 'SHERIFF_SPEECH')?.seq;
+    expect(game.stateOf().phase).toBe('DAY_SHERIFF_WITHDRAW');
+    await game.appendDegraded(7, 'DAY_SHERIFF_SPEECH', 'public', { fallbackText: '不匹配文本' });
+
+    // 全部退水以结束竞选、落地首夜死讯，验证 6 号已出局可看真相
+    for (let guard = 0; guard < 10 && game.stateOf().phase === 'DAY_SHERIFF_WITHDRAW'; guard += 1) {
+      const seat = pendingWithdrawals(game.stateOf())[0];
+      if (seat === undefined) break;
+      await game.act({ type: 'SHERIFF_WITHDRAW', seat, withdraw: true, ts: game.nextTs() });
+    }
+
+    const truth = TruthViewSchema.parse(buildTruth(game.stateOf(), game.recordOf().events));
+    expect(seatActions(truth, 2)).toContain(`竞选发言：${phrase}`);
+    expect(seatActions(truth, 3)).toContain(`竞选发言：${phrase}`);
+    expect(seatActions(truth, 4)).toContain('跳过竞选发言');
+    expect(seatActions(truth, 5)).not.toContain(`竞选发言：${phrase}`);
+    expect(seatActions(truth, 7)).not.toContain(`竞选发言：${phrase}`);
+    expect(truth.speechRecords).toEqual([
+      {
+        seq: sysSeq,
+        seat: 5,
+        day: 1,
+        kind: 'sheriff-speech',
+        source: 'system',
+        text: phrase,
+      },
+      {
+        seq: uncSeq,
+        seat: 7,
+        day: 1,
+        kind: 'sheriff-speech',
+        source: 'uncertain',
+        text: phrase,
+      },
+    ]);
+    expect(truth.degraded).toEqual([
+      { seat: 5, day: 1 },
+      { seat: 7, day: 1 },
+    ]);
   });
 });

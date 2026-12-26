@@ -94,7 +94,7 @@ describe('RFC-037 · 依据实际动作和审计边界配对', () => {
     ['穿过下一人的选择', [['SPEECH_SKIPPED', { seat: 4 }], sayWhy(3)]],
     ['计入下一天', [['DAY_STARTED', { day: 2, diedLastNight: [] }], sayWhy(3)]],
     ['跨轮', [change('DAY_VOTE'), change('DAY_PK_SPEECH'), sayWhy(4)]],
-    ['存在降级', [['DEGRADED', { seat: 5, phase: 'DAY_SPEECH' }], sayWhy(2)]],
+    ['存在降级', [['DEGRADED', { seat: 6, phase: 'DAY_SPEECH' }], sayWhy(2)]],
     ['同一决定重复审计', [sayWhy(2), sayWhy(2)]],
     ['没有结构化理由', [sayWhy(2, { reason: ' ', detail: '自由文本' })]],
   ])('拒绝不确定的原话动机 · %s', (name, tail) => {
@@ -203,8 +203,60 @@ it('公开记录区分模型无法发言和无法投票，未记录阶段时不�
     ['DEGRADED', { seat: 2, phase: 'DAY_SPEECH', fallbackText: '我先听' }],
   ]);
   expect(s.timeline[0]?.text).toContain('3 号投票降级');
+  expect(s.timeline[0]?.text).toContain('原因未知');
   expect(s.timeline[1]?.text).not.toContain('发言降级');
+  expect(s.timeline[1]?.text).not.toMatch(/补票|投票/);
+  expect(s.timeline[1]?.text).toContain('动作未知');
+  expect(s.timeline[1]?.text).toContain('原因未知');
   expect(s.timeline[2]?.text).toContain('2 号发言降级');
+  expect(s.timeline[2]?.text).toContain('来源存疑');
+});
+
+it('系统代发与来源存疑的发言不生成本人原话证据，也不关联个人动机', () => {
+  const s = snapshot([
+    change('DAY_SPEECH'),
+    ['SPEECH', { seat: 5, text: '我先过。', speechSource: 'system' }],
+    sayWhy(2),
+    ['SPEECH', { seat: 6, text: '我先过。', speechSource: 'uncertain' }],
+    sayWhy(4, { seat: 6 }),
+    ['SPEECH', { seat: 7, text: '我先过。', speechSource: 'speaker' }],
+    sayWhy(6, { seat: 7 }),
+    ['SPEECH', { seat: 8, text: '我先过。' }],
+    ['DEGRADED', { seat: 8, phase: 'DAY_SPEECH' }],
+    sayWhy(8, { seat: 8 }),
+  ]);
+  expect(s.timeline.find((e) => e.seq === 2)?.evidence).toBeUndefined();
+  expect(s.timeline.find((e) => e.seq === 4)?.evidence).toBeUndefined();
+  expect(s.timeline.find((e) => e.seq === 6)?.evidence).toEqual({
+    kind: 'speech',
+    seat: 7,
+    text: '我先过。',
+    thoughtSeq: 7,
+  });
+  expect(s.timeline.find((e) => e.seq === 8)?.speechSource).toBe('uncertain');
+  expect(s.timeline.find((e) => e.seq === 8)?.evidence).toBeUndefined();
+});
+
+it('同轮同席投票降级不关联个人动机，且保留原票权与其他席位的动机', () => {
+  const s = snapshot([
+    change('DAY_VOTE'),
+    ['VOTE_CAST', { seat: 2, target: 3 }],
+    voteWhy(2, 2, 3),
+    ['VOTE_CAST', { seat: 4, target: 9 }],
+    voteWhy(4, 4, 9),
+    ['DEGRADED', { seat: 4, phase: 'DAY_VOTE', reason: 'timeout' }],
+    ballot(),
+  ]);
+  expect(s.timeline.at(-1)?.evidence).toEqual({
+    kind: 'ballot',
+    sheriffSeat: 4,
+    votes: [
+      { seat: 2, target: 3, halfVotes: 2, thoughtSeq: 3 },
+      { seat: 9, target: 3, halfVotes: 2 },
+      { seat: 4, target: 9, halfVotes: 3 },
+      { seat: 5, target: 'abstain', halfVotes: 2 },
+    ],
+  });
 });
 
 describe('RFC-037 · 原始唱票保留顺序，折算和动机分别核实', () => {

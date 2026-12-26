@@ -1,12 +1,31 @@
 import type { Phase } from './domain';
 import type { Claim } from './events';
 import type { AiMode } from './api';
+import type { DegradationAction, DegradationReason, SpeechSource } from './degradation';
 
 /**
  * 复盘快照的共享契约（RFC-014 §2.1）。
  *
  * 服务端生成、客户端渲染；同一个类型，避免两边字段错位。
  */
+
+/** 复盘时间线上的结构化降级说明（RFC-010 AC-11 / RFC-026 AC-6）。不含技术诊断字段。 */
+export interface ReplayDegradation {
+  seat: number;
+  action: DegradationAction;
+  reason: DegradationReason;
+  reasonLabel: string;
+  /** 仅发言代发或记录存在矛盾、缺失时提供。 */
+  source?: Extract<SpeechSource, 'system' | 'uncertain'>;
+  /** 经同局原事件核实的原发言事件序号；未核实或非发言动作不填。 */
+  speechSeq?: number;
+  /** 经记录的替代短句；非短句代发不填。 */
+  fallbackText?: string;
+  /** 已知的原动作阶段；缺省或非法阶段不填。 */
+  phase?: Phase;
+  /** 与时间线正文一致的面向玩家白话展开说明。 */
+  detail: string;
+}
 
 /** 仅用于终局回看的原始事件证据。旧快照没有这些引用。 */
 export interface ReplayVote {
@@ -27,6 +46,12 @@ export interface TimelineEntry {
   day: number;
   phase: string;
   text: string;
+  /** 发言条目的可信来源；旧快照可缺省。 */
+  speechSource?: SpeechSource;
+  /** 系统代发原发言关联到的本局降级记录序号（可选）。 */
+  degradedSeq?: number;
+  /** 降级条目的结构化归因与展开说明；旧快照可缺省。 */
+  degradation?: ReplayDegradation;
   evidence?: ReplayEvidence;
 }
 

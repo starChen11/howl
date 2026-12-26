@@ -84,7 +84,7 @@ describe('RFC-037 · 事件的实际日期', () => {
   });
 });
 
-it('RFC-037 · 仅有席位的早期降级事件使用通用原因，默认动作不写成替代台词', () => {
+it('RFC-037 / CR-032 · 仅有席位的早期降级明示动作未知与原因未知，默认投票不写成替代台词', () => {
   const rows = buildTimeline({ seats: [] } as unknown as GameState, [
     { gameId: 'g', seq: 1, ts: 1, type: 'DEGRADED', visibleTo: 'public', payload: { seat: 3 } },
     {
@@ -96,10 +96,77 @@ it('RFC-037 · 仅有席位的早期降级事件使用通用原因，默认动�
       payload: { seat: 2, phase: 'DAY_VOTE', reason: 'timeout' },
     },
   ]);
-  for (const row of rows) {
-    expect(row.evidence).toBeUndefined();
-    expect(row.text).toContain('模型超时或调用失败');
-    expect(row.text).toContain('默认动作');
-    expect(row.text).not.toMatch(/替代发言|短句替代/);
-  }
+  expect(rows[0]?.evidence).toBeUndefined();
+  expect(rows[0]?.text).toContain('动作未知');
+  expect(rows[0]?.text).toContain('原因未知');
+  expect(rows[0]?.text).not.toMatch(/补票|替代发言|短句替代/);
+
+  expect(rows[1]?.evidence).toBeUndefined();
+  expect(rows[1]?.phase).toBe('DAY_VOTE');
+  expect(rows[1]?.text).toContain('等待超时');
+  expect(rows[1]?.text).toContain('默认动作');
+  expect(rows[1]?.text).not.toMatch(/替代发言|短句替代/);
+});
+
+it('RFC-010 AC-13 · 遗言系统代发后进入次夜，后置降级仍归属原遗言日次与阶段', () => {
+  const rows = buildTimeline({ seats: [] } as unknown as GameState, [
+    {
+      gameId: 'g',
+      seq: 1,
+      ts: 1,
+      type: 'DAY_STARTED',
+      visibleTo: 'public',
+      payload: { day: 1, diedLastNight: [5], speechStartSeat: 6 },
+    },
+    {
+      gameId: 'g',
+      seq: 2,
+      ts: 2,
+      type: 'PHASE_CHANGED',
+      visibleTo: 'public',
+      payload: { from: 'DAY_ANNOUNCE', to: 'DAY_LAST_WORDS' },
+    },
+    {
+      gameId: 'g',
+      seq: 3,
+      ts: 3,
+      type: 'LAST_WORDS',
+      visibleTo: 'public',
+      payload: { seat: 5, text: '我先过。', speechSource: 'system' },
+    },
+    {
+      gameId: 'g',
+      seq: 4,
+      ts: 4,
+      type: 'NIGHT_STARTED',
+      visibleTo: 'public',
+      payload: {},
+    },
+    {
+      gameId: 'g',
+      seq: 5,
+      ts: 5,
+      type: 'PHASE_CHANGED',
+      visibleTo: 'public',
+      payload: { from: 'DAY_LAST_WORDS', to: 'NIGHT_WOLF_CHAT' },
+    },
+    {
+      gameId: 'g',
+      seq: 6,
+      ts: 6,
+      type: 'DEGRADED',
+      visibleTo: 'public',
+      payload: {
+        seat: 5,
+        phase: 'DAY_LAST_WORDS',
+        reason: 'timeout',
+        fallbackText: '我先过。',
+        speechSeq: 3,
+      },
+    },
+  ]);
+  const speech = rows.find((entry) => entry.seq === 3);
+  const degraded = rows.find((entry) => entry.seq === 6);
+  expect([speech?.day, speech?.phase]).toEqual([1, 'DAY_LAST_WORDS']);
+  expect([degraded?.day, degraded?.phase]).toEqual([1, 'DAY_LAST_WORDS']);
 });

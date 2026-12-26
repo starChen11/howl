@@ -348,3 +348,53 @@ describe('RFC-010 §2.4 · 刷新与重进使用同一份连续降级计数', ()
     });
   });
 });
+
+describe('同局原事件序号与可信来源边界 · 过麦/同文/跨阶段/跨局隔离', () => {
+  it('同席位主动发言、主动过麦、系统代发、来源存疑与阶段跳转严格分开，不靠文本或位置猜作者', () => {
+    const events: EventEnvelope[] = [
+      event(1, 'PHASE_CHANGED', { from: 'DAY_ANNOUNCE', to: 'DAY_SPEECH' }),
+      event(2, 'SPEECH', { seat: wolf, text: '我先过。', speechSource: 'speaker' }),
+      event(3, 'SPEECH_SKIPPED', { seat: villager }),
+      event(4, 'PHASE_CHANGED', { from: 'DAY_SPEECH', to: 'DAY_VOTE' }),
+      event(5, 'PHASE_CHANGED', { from: 'DAY_VOTE', to: 'DAY_LAST_WORDS' }),
+      event(6, 'LAST_WORDS', { seat: wolf, text: '我先过。', speechSource: 'system' }),
+      event(7, 'PHASE_CHANGED', { from: 'DAY_LAST_WORDS', to: 'NIGHT_WOLF_CHAT' }),
+      event(8, 'DEGRADED', {
+        seat: wolf,
+        phase: 'DAY_LAST_WORDS',
+        fallbackText: '我先过。',
+        speechSeq: 6,
+        reason: 'timeout',
+      }),
+      event(9, 'PHASE_CHANGED', { from: 'NIGHT_WOLF_CHAT', to: 'DAY_SPEECH' }),
+      event(10, 'SPEECH', { seat: wolf, text: '我先过。', speechSource: 'uncertain' }),
+      event(11, 'LAST_WORDS_SKIPPED', { seat: villager }),
+      // 跨局事件必须被忽略，不混入本局流消息。
+      {
+        gameId: 'foreign-game',
+        seq: 12,
+        ts: 1,
+        type: 'SPEECH',
+        visibleTo: 'public',
+        payload: { seat: wolf, text: '越权他局', speechSource: 'speaker' },
+      } as EventEnvelope,
+    ];
+
+    const messages = committedMessages(recordWith(events), started);
+    expect(messages).toEqual([
+      { type: 'done', id: 2, seat: wolf, text: '我先过。', speechSource: 'speaker' },
+      { type: 'done', id: 6, seat: wolf, text: '我先过。', speechSource: 'system' },
+      {
+        type: 'degraded',
+        id: 8,
+        seat: wolf,
+        reason: 'timeout',
+        phase: 'DAY_LAST_WORDS',
+        fallbackText: '我先过。',
+        speechSeq: 6,
+      },
+      { type: 'done', id: 10, seat: wolf, text: '我先过。', speechSource: 'uncertain' },
+    ]);
+    expect(JSON.stringify(messages)).not.toContain('越权他局');
+  });
+});

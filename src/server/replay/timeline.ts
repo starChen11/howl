@@ -3,17 +3,9 @@ import type { EventEnvelope, VoteRevealedPayload } from '@shared/events';
 import { causeLabel, conditionLabel, phaseLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes, tallyCountedVotes } from '@shared/votes';
-import { SPEECH_EXITS, type TimelineEntry } from '@shared/replay';
-import { replayCalendar } from './calendar';
+import type { TimelineEntry } from '@shared/replay';
 import { replayEvidence, verifiedWeights } from './evidence';
-
-function degradedAction(phase: unknown, replaced: boolean) {
-  if (replaced) return '发言';
-  if (typeof phase !== 'string') return '操作';
-  if (Object.hasOwn(SPEECH_EXITS, phase) || phase === 'NIGHT_WOLF_CHAT') return '发言';
-  if (phase.endsWith('_VOTE') || phase.endsWith('_RUNOFF')) return '投票';
-  return '操作';
-}
+import { analyzeReplayFallbacks } from './fallback';
 
 /** 时间线：按 seq 升序，每条一句话说清「谁做了什么」。 */
 export function buildTimeline(
@@ -22,10 +14,15 @@ export function buildTimeline(
   playerSeat?: number,
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
-  const calendar = replayCalendar();
+  const { resolved, moments, formatSpeechEntry, formatDegradedEntry } =
+    analyzeReplayFallbacks(events);
 
-  for (const event of events) {
-    const { day, phase } = calendar(event);
+  for (let index = 0; index < resolved.length; index += 1) {
+    const event = resolved[index];
+    const raw = events[index];
+    const moment = moments[index];
+    if (event === undefined || raw === undefined || moment === undefined) continue;
+    const { day, phase } = moment;
     const payload = event.payload as Record<string, unknown>;
 
     switch (event.type) {
@@ -145,12 +142,7 @@ export function buildTimeline(
         });
         break;
       case 'SPEECH':
-        entries.push({
-          seq: event.seq,
-          day,
-          phase,
-          text: `${String(payload['seat'])} 号发言：${String(payload['text'])}`,
-        });
+        entries.push(formatSpeechEntry(event, moment));
         break;
       case 'SPEECH_SKIPPED':
         entries.push({ seq: event.seq, day, phase, text: `${String(payload['seat'])} 号弃权发言` });
@@ -206,12 +198,7 @@ export function buildTimeline(
         break;
       }
       case 'LAST_WORDS':
-        entries.push({
-          seq: event.seq,
-          day,
-          phase,
-          text: `${String(payload['seat'])} 号遗言：${String(payload['text'])}`,
-        });
+        entries.push(formatSpeechEntry(event, moment));
         break;
       case 'LAST_WORDS_SKIPPED':
         entries.push({
@@ -248,12 +235,7 @@ export function buildTimeline(
         break;
       }
       case 'SHERIFF_SPEECH':
-        entries.push({
-          seq: event.seq,
-          day,
-          phase,
-          text: `${String(payload['seat'])} 号竞选发言：${String(payload['text'])}`,
-        });
+        entries.push(formatSpeechEntry(event, moment));
         break;
       case 'SHERIFF_SPEECH_SKIPPED':
         entries.push({
@@ -352,23 +334,9 @@ export function buildTimeline(
           }发言`,
         });
         break;
-      case 'DEGRADED': {
-        const fallbackText = payload['fallbackText'];
-        const replaced = typeof fallbackText === 'string' && fallbackText !== '';
-        const action = degradedAction(payload['phase'], replaced);
-        entries.push({
-          seq: event.seq,
-          day,
-          phase,
-          // 只有真的写了短句才说「已用短句替代」；票 / 行动类的降级是合法默认动作。
-          text: `${String(payload['seat'])} 号${action}降级：模型超时或调用失败，${
-            replaced
-              ? `系统已用短句替代（替代发言：${fallbackText}）`
-              : '系统已按该阶段合法默认动作补齐'
-          }`,
-        });
+      case 'DEGRADED':
+        entries.push(formatDegradedEntry(raw, event, index));
         break;
-      }
       case 'GAME_ENDED':
         entries.push({
           seq: event.seq,

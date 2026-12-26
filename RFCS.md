@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.407 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-23
+> 版本 v2.409 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-26
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Spec changed |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -165,7 +165,7 @@
 | 交接 | 012、026、032 返工，随后 035 | 阻塞时不会误交动作，播完可投，旧记录与私密结果可找回 |
 | 观星室 | 036 | 先验两端发言转投票，再验入座与夜间行动 |
 | 复盘定位 | 037 | 校准日期和署名，从关键票回查原话、票权和可核实的动机 |
-| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）已 Reviewed；013 待修 C-446/C-447，其余 7 份待排期；交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
+| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）已 Reviewed。010、013、026 已实现待独立评审。014、023、035、036、037 尚待实施。最新评审见 §8.215，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
 
 **建议实测节点**：M5 结束时实测「全部思考模式」下的单局墙钟时长与单轮延迟，据此更新 PRD 的 SM-5 与 OQ-9。此前 20 分钟只是假设。
 
@@ -2739,10 +2739,29 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 |---|---|
 | C-465 | 关闭。正向验证 `commit-deadline-batch.test.ts`（11/11）、`R16-STACK-408-SIGNUP`/`WOLVES`（命中 `atCommit`）、`R16-STALL-AT-PREFETCH-400`/`408`、`R16-STALL-408-MODEL-CUTOFF`、`STRICT_ETIMEDOUT_prefetchVotes`/`atCommit`、`R16-MIX-REAL-TIMEOUT-400`、`R16-REAL-408-AT-MODEL-DEADLINE-DRIFT` 与 `R16-EXPIRED-DELIVERY-DEADLINE` 全部符合契约；反向变异 `P1`（回退 `settledAt`）2 failed、`P3`（移除 `expiredDeadline`）6 failed、`P6`/`P7`/`P9`/`P10`/`P11`/`P13`/`P14`/`P15` 全部按预期变红 |
 
+### 8.215 RFC-010 Round 15 与 RFC-013 Round 6 独立评审（2026-12-26）
+
+待审 `6a946ca`，两份均置 `Changes requested`。同版两次完整验证通过，六条变异均按预期打红并还原。补充行为用例确认下述阻塞。真实模型 NFR-1 两项尚无授权采样。TEST-STRATEGY §010 的无头三局无法代替 PRD 要求的单局至少 30 次连续浏览器渲染计时。见 [010 第十五轮](reviews/REVIEW-RFC-010.md#round-15----2026-12-26) 与 [013 第六轮](reviews/REVIEW-RFC-013.md#round-6----2026-12-26)。
+
+依 PRD > FEATURES > RULES > RFC > 计划，按 FR-35、FR-56、D68、D69、F18/19、F25/28/31 和 UI-5/8 判断已可读的署名、原事件关联与实际动作。013 的基础三类沿用 D35 和 022、024 的公开扩展。010 §8.24 提到后续界面继续验收，仍须满足当下 AC-11 的复盘数据和 AC-13 的首次可读要求。既有评审与手工取样约定不能替代本次验证。
+
+| 编号 | 本轮结论与依据 |
+|---|---|
+| C-446、C-447 | 关闭。原局公开枪杀、自曝、放弃开枪、终局、重投与跨日均正确。M1、M2 单独撤回旧修复分别 4、3 项按原行为失败，恢复后通过 |
+| C-466 | 010 阻塞。失败或拒绝后过麦仍有草稿，重选的流式序号与终稿错位。AC-5/13 |
+| C-467 | 010 阻塞。超窗后的新连接和续传反复要求快照，快照成功后仍未恢复实时订阅。AC-5/12 |
+| C-468 | 010 阻塞。公开上警默认动作首次无提示，第三次被说成短句。AC-9/12 |
+| C-469 | 010 阻塞。并行上警单纯取消被记作采纳，连续告警被清零。AC-12/15 |
+| C-470 | 010 阻塞。复盘数据丢原事件关联与代发来源，旧记录无证仍断言原因和默认动作。AC-11/13 |
+| C-471 | 013 阻塞，关联 010 AC-13。公开遗言与真相中的遗言、竞选发言把代发记作本人表态。D68、UI-5/8 |
+| C-472 | 013 阻塞。换夜后追加的补位公告使首日代发遗言的补位记录被算到次日。UI-8、AC-9 相邻记录 |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-26 | v2.409 | 五身份试玩首轮按批准方案 D 完成 010、013、026 的过麦清稿、断线恢复、取消计数、补位说明与归属。C-466 至 C-472 和 026 AC-6/7 待独立评审。见 010 §8.25、013 §8.12、026 §4。 |
+| 2026-12-26 | v2.408 | 独立评审 010 第十五轮、013 第六轮。关闭 C-446、C-447，新增 C-466 至 C-472，均置 `Changes requested`。见 §8.215。 |
 | 2026-12-23 | v2.407 | 更新 §4 五身份试玩首轮进度摘要并在 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) 补充 RFC-006 收尾后的跨会话交接清单；不改任何 RFC 状态或评审结论。 |
 | 2026-12-23 | v2.406 | RFC-006 第十六轮独立复核关闭 C-465（`settledAt` 已移除、改用逐席 `budgetExpiredAt` 与 `expiredDeadline`），置 `Reviewed`。见 §8.214。 |
 | 2026-12-23 | v2.405 | RFC-006 取消并行批次 `settledAt` 启发式、改用逐席实测 `budgetExpiredAt`（关闭 C-465 早期 HTTP 408 绕过），置 `Implemented` 待独立复核。见 RFC-006 §8.25。 |

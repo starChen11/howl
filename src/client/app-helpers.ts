@@ -181,6 +181,18 @@ export function buildSpeechLines(
       ...(speechSource === 'system' ? { degraded: true } : {}),
     });
   }
+  // 过麦没有 done 帧。投影可能先于订阅状态更新一帧，已落盘的跳过优先。
+  if (
+    stream.phase === 'speaking' &&
+    safeView.publicEvents.some(
+      (event) =>
+        event.seq === stream.speechId &&
+        (event.type === 'LAST_WORDS_SKIPPED' ||
+          event.type === 'SHERIFF_SPEECH_SKIPPED' ||
+          event.type === 'SPEECH_SKIPPED'),
+    )
+  )
+    return committed;
   const notice = stream.phase === 'degraded';
   const liveText = notice
     ? stream.fallbackText

@@ -1,4 +1,4 @@
-import { isSpeechEvent } from '@shared/events';
+import { isSpeechEvent, type LastWordsPayload } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/votes';
 
@@ -174,13 +174,20 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
     }
 
     if (event.type === 'LAST_WORDS') {
-      const payload = event.payload as { seat: number; text: string };
+      const { seat, text, speechSource } = event.payload as LastWordsPayload;
+      const authored = speechSource === undefined || speechSource === 'speaker';
+      const prefix =
+        speechSource === 'system'
+          ? `系统代发（${seat} 号遗言轮次）`
+          : speechSource === 'uncertain'
+            ? `来源存疑（${seat} 号遗言轮次）`
+            : `${seat} 号遗言`;
       entries.push({
         seq: event.seq,
         ...date,
         kind: 'last-words',
-        text: `${payload.seat} 号遗言：${payload.text}`,
-        stageSummary: `${payload.seat} 号遗言（正在播报）`,
+        text: `${prefix}：${text}`,
+        ...(authored ? { stageSummary: `${seat} 号遗言（正在播报）` } : {}),
         anchor: event.seq,
       });
       continue;

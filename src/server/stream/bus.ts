@@ -19,6 +19,14 @@ interface GameChannel {
   history: StreamMessage[];
   emitter: EventEmitter;
   ended: boolean;
+  /** 是否曾因超过 `BUS_HISTORY` 挤出过旧消息。 */
+  evicted: boolean;
+  /** 被挤出窗口的历史消息中的最大 `id`。 */
+  evictedMaxId: number;
+}
+
+function isDraftMessage(message: StreamMessage): boolean {
+  return message.type === 'thinking' || message.type === 'delta';
 }
 
 export class StreamBus {
@@ -28,7 +36,13 @@ export class StreamBus {
     const existing = this.games.get(gameId);
     if (existing !== undefined) return existing;
 
-    const created: GameChannel = { history: [], emitter: new EventEmitter(), ended: false };
+    const created: GameChannel = {
+      history: [],
+      emitter: new EventEmitter(),
+      ended: false,
+      evicted: false,
+      evictedMaxId: 0,
+    };
     // 每个连接都挂一个 listener；上限调高，免得 10 个观众就触发泄漏告警。
     created.emitter.setMaxListeners(64);
     this.games.set(gameId, created);
@@ -40,8 +54,35 @@ export class StreamBus {
     if (channel.ended) return;
 
     channel.history.push(message);
-    if (channel.history.length > BUS_HISTORY) channel.history.shift();
+    if (channel.history.length > BUS_HISTORY) {
+      const dropped = channel.history.shift();
+      if (dropped !== undefined) {
+        channel.evicted = true;
+        if (dropped.id > channel.evictedMaxId) channel.evictedMaxId = dropped.id;
+      }
+    }
     channel.emitter.emit('message', message);
+  }
+
+  /** 是否已经发生过超过 200 帧窗口的驱逐。 */
+  hasEvicted(gameId: string): boolean {
+    return this.games.get(gameId)?.evicted ?? false;
+  }
+
+  /** 当前补偿窗口内最早一条消息的 `id`；窗口为空返回 0。 */
+  oldestId(gameId: string): number {
+    return this.games.get(gameId)?.history[0]?.id ?? 0;
+  }
+
+  /** 在当前窗口内找出对调用方可见的最大流序号，用于超窗恢复交接，不泄露隐藏消息。 */
+  latestVisibleId(gameId: string, isVisible: (message: StreamMessage) => boolean): number {
+    const channel = this.games.get(gameId);
+    if (channel === undefined) return 0;
+    let latest = 0;
+    for (const message of channel.history) {
+      if (message.id > latest && isVisible(message)) latest = message.id;
+    }
+    return latest;
   }
 
   /**
@@ -55,23 +96,49 @@ export class StreamBus {
     if (channel.history.length === 0) return [];
 
     const oldest = channel.history[0]?.id ?? 0;
-    if (channel.history.length >= BUS_HISTORY && lastEventId < oldest) return undefined;
+    if (channel.evicted && lastEventId < oldest) return undefined;
 
-    // C-96：同一条发言的多个 `delta` 共享 `id = seq`。如果断线发生在**发言中途**，
-    // `id > lastEventId` 会把这条发言剩下的增量全过滤掉，客户端就永远等不到 done。
-    // 所以把「id 等于断点、且还没结束的那段发言」的增量一并重放，从头补齐。
-    // 断点处还能找到同 id 的消息 → 把**这一整段发言**从头重放（thinking → deltas → done）。
-    // 客户端看到同 id 的 `thinking` 会重置正文，所以重放不会产生重复内容；
-    // 而只补 delta 会让「断线期间发言已完成」的客户端永远收不到 done。
-    const hasSpeechAt = channel.history.some((message) => message.id === lastEventId);
-    if (hasSpeechAt) {
-      return [
-        ...channel.history.filter((message) => message.id === lastEventId),
-        ...channel.history.filter((message) => message.id > lastEventId),
-      ];
+    const atBreakpoint = channel.history.filter((message) => message.id === lastEventId);
+    const afterBreakpoint = channel.history.filter((message) => message.id > lastEventId);
+
+    // 若断点恰好落在窗口头部且该段头部已被挤出、窗口里又既没有开头也没有终稿，
+    // 说明中间增量已经缺失，仍按超窗要求快照恢复。
+    if (
+      channel.evicted &&
+      lastEventId === oldest &&
+      channel.evictedMaxId >= lastEventId &&
+      atBreakpoint.length > 0 &&
+      !atBreakpoint.some((message) => message.type === 'thinking' || message.type === 'done')
+    ) {
+      return undefined;
     }
 
-    return channel.history.filter((message) => message.id > lastEventId);
+    // C-96：同一条发言的多个 `delta` 共享 `id = seq`。只有断点处确实存在流式增量
+    // （`thinking` / `delta`）时，才把这一整段发言从头重放；单独的 `done` / `degraded`
+    // 已是单帧终态，带同 id 重连无需重复推送。
+    const hasStreamingSpeechAt = atBreakpoint.some(isDraftMessage);
+    if (hasStreamingSpeechAt) {
+      return [...atBreakpoint, ...afterBreakpoint];
+    }
+
+    return afterBreakpoint;
+  }
+
+  /**
+   * 冷开或已同步权威快照后的续接：只返回 `id > afterId` 且未因驱逐丢头的消息，
+   * 不再因旧历史超过 200 帧而触发循环 `SNAPSHOT_REQUIRED`。
+   */
+  replayFromSnapshot(gameId: string, afterId: number): StreamMessage[] {
+    const channel = this.channelOf(gameId);
+    if (channel.history.length === 0) return [];
+
+    return channel.history.filter((message) => {
+      if (message.id <= afterId) return false;
+      if (channel.evicted && message.id <= channel.evictedMaxId && isDraftMessage(message)) {
+        return false;
+      }
+      return true;
+    });
   }
 
   subscribe(gameId: string, listener: (message: StreamMessage) => void): () => void {
@@ -82,7 +149,7 @@ export class StreamBus {
 
   end(gameId: string): void {
     const channel = this.games.get(gameId);
-    if (channel === undefined) return;
+    if (channel === undefined || channel.ended) return;
     channel.ended = true;
     channel.emitter.emit('end');
   }

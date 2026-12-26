@@ -7,8 +7,10 @@ import { ApiClient, type GameViewResponse } from './api';
 import { TableReads, type Ballot } from './ballot';
 import { isSeat } from './ballot-receipt';
 import { canSelfExpose } from './app-helpers';
-import { initialStreamState, streamReducer, type StreamState } from './use-stream';
+import { NOOP_STREAM_HOOKS, useStreamSession, type StreamHooks } from './stream-recovery';
 import { WolfTurns, type WolfTurn } from './wolf-turn';
+
+type SessionError = { message: string; at: number; checking: string | undefined };
 
 /**
  * 对局会话 hook（RFC-032 按 STYLE-6 从 App.tsx 拆出）。
@@ -34,23 +36,17 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     };
   }, []);
   const [view, setView] = useState<GameViewResponse | null>(null);
-  const [stream, setStream] = useState<StreamState>(initialStreamState);
   const [remaining, setRemaining] = useState<number | null>(null);
-  const [error, setError] = useState<{
-    message: string;
-    at: number;
-    checking: string | undefined;
-  } | null>(null);
+  const [error, setError] = useState<SessionError | null>(null);
   const [replay, setReplay] = useState<ReplaySnapshot | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [settlementSlow, setSettlementSlow] = useState(false);
   const [retryNote, setRetryNote] = useState<string | null>(null);
-
+  const streamHooksRef = useRef<StreamHooks>(NOOP_STREAM_HOOKS);
   const timerPhase = useRef<string | null>(null);
   const reportError = useCallback((message: string, checking?: string) => {
     setError({ message, at: Date.now(), checking });
   }, []);
-
   const finished = useRef<string | null>(null);
   const readingReplay = useRef<string | null>(null);
 
@@ -76,6 +72,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
 
   const release = useCallback(() => {
     reads.released = true;
+    streamHooksRef.current.closeStream();
     setReleased(true);
     setView(null);
     setBallot(null);
@@ -83,17 +80,24 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     reportError('本局已结束，正在读取复盘。');
   }, [reads, reportError]);
 
-  const refresh = useCallback(async () => {
-    if (!mounted.current || finished.current === gameId || readingReplay.current === gameId) return;
+  const refreshVersion = useCallback(async (): Promise<number | null> => {
+    if (!mounted.current || finished.current === gameId || readingReplay.current === gameId)
+      return null;
     if (reads.released) {
       await loadReplay();
-      return;
+      return null;
     }
     const id = reads.begin();
     try {
       const next = await api.game(gameId);
-      if (!mounted.current || finished.current === gameId || !reads.receive(id, next)) return;
+      if (!mounted.current || finished.current === gameId) return null;
+      if (!reads.receive(id, next)) {
+        return !reads.released && reads.stale(id)
+          ? streamHooksRef.current.latestVersion(gameId)
+          : null;
+      }
       setView(next);
+      streamHooksRef.current.observeVersion(next.version);
       setBallot(reads.ballot);
       const wolf = wolves.receive(next);
       setWolfTurn(wolf);
@@ -119,8 +123,9 @@ export function useGameSession(gameId: string, client?: ApiClient) {
         return Math.min(current, server);
       });
       if (next.view.phase === 'FINISHED' && !(await loadReplay())) reportError('读取复盘失败');
+      return next.version;
     } catch (cause) {
-      if (!mounted.current || reads.stale(id) || finished.current === gameId) return;
+      if (!mounted.current || reads.stale(id) || finished.current === gameId) return null;
       // 旧版客户端只给出完整的 410 文案。其他读取错误不能推断牌桌已释放。
       const gone =
         cause instanceof Error &&
@@ -133,27 +138,25 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       } else if (reads.ballot?.stage === 'checking' || reads.ballot?.stage === 'sending') {
         reportError('尚未核实是否收票，请稍后重新核对。', reads.ballot.key);
       } else if (wolves.turn?.stage === 'checking' || wolves.turn?.stage === 'sending') {
-        // 狼队仍在计时。偶发的读取失败不能让复盘请求占住下一次核对。
         reportError('尚未核实狼队进度，请重新核对。', wolves.turn.key);
       } else reportError(cause instanceof Error ? cause.message : '读取对局失败');
+      return null;
     }
   }, [api, gameId, loadReplay, reads, release, reportError, wolves]);
+
+  const refresh = useCallback(async () => void (await refreshVersion()), [refreshVersion]);
 
   // 快照已接管页面。终局不再轮询局内视图，避免已释放的对局反复读取整份记录。
   const replayReady =
     replay?.gameId === gameId && (view === null || view.view.phase === 'FINISHED');
-  useEffect(() => {
-    if (replayReady) return;
-    void refresh();
-    const close = api.openStream(gameId, (message) =>
-      setStream((previous) => streamReducer(previous, message, Date.now())),
-    );
-    const timer = setInterval(() => void refresh(), 150);
-    return () => {
-      close();
-      clearInterval(timer);
-    };
-  }, [api, gameId, refresh, replayReady]);
+  const streamSession = useStreamSession({
+    api,
+    gameId,
+    replayReady,
+    loadSnapshot: refreshVersion,
+  });
+  streamHooksRef.current = streamSession;
+  const { stream } = streamSession;
 
   useEffect(() => {
     if (remaining !== 0 || view === null || view.view.phase === 'FINISHED') {
@@ -166,12 +169,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     return () => clearTimeout(timer);
   }, [remaining, view?.version, view?.view.phase]);
 
-  const syncDraft = useCallback(
-    (text: string) => {
-      void api.draft(gameId, text);
-    },
-    [api, gameId],
-  );
+  const syncDraft = useCallback((text: string) => void api.draft(gameId, text), [api, gameId]);
 
   const postmortem = useCallback(
     (body: PostmortemRequest) => api.postmortem(gameId, body),

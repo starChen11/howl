@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@client/App';
 import type { ApiClient } from '@client/api';
 import { Notepad, notepadKey } from '@client/components/Notepad';
+import { TruthViewPanel } from '@client/components/TruthViewPanel';
+import type { TruthView } from '@shared/truth';
 import { spectatorView as view, spectatorClient as fakeClient } from '../fixtures/player-views';
 
 /**
@@ -397,4 +399,79 @@ describe('矩阵：五种角色出局后（无待决定）都能观战与看真�
       expect(screen.getByRole('button', { name: '打开真相视图' })).toBeTruthy();
     });
   }
+});
+
+describe('CR-032 · 真相抽屉分开展示系统代发、存疑记录与玩家动作', () => {
+  it('系统代发与存疑不署在席位动作下，独立展示原日次与补位轮次', () => {
+    const truthData: TruthView = {
+      seats: [
+        { seat: 2, role: 'wolf', roleLabel: '狼人', alive: true, actions: ['竞选发言：我先过。'] },
+        { seat: 3, role: 'villager', roleLabel: '村民', alive: false, actions: ['放弃遗言'] },
+        { seat: 4, role: 'seer', roleLabel: '预言家', alive: true, actions: ['上警'] },
+        { seat: 5, role: 'villager', roleLabel: '村民', alive: false, actions: [] },
+        { seat: 6, role: 'villager', roleLabel: '村民', alive: false, actions: [] },
+      ],
+      wolfVotes: [{ day: 1, votes: [{ seat: 2, target: 3 }] }],
+      deaths: [
+        { seat: 3, day: 1, cause: 'wolf' },
+        { seat: 5, day: 1, cause: 'lynch' },
+      ],
+      speechRecords: [
+        {
+          seq: 12,
+          seat: 4,
+          day: 1,
+          kind: 'sheriff-speech',
+          source: 'system',
+          text: '我先过。',
+        },
+        {
+          seq: 40,
+          seat: 5,
+          day: 1,
+          kind: 'last-words',
+          source: 'system',
+          text: '我先过。',
+        },
+        {
+          seq: 42,
+          seat: 6,
+          day: 1,
+          kind: 'last-words',
+          source: 'uncertain',
+          text: '我先过。',
+        },
+      ],
+      degraded: [{ seat: 5, day: 1 }],
+    };
+
+    const { container } = render(<TruthViewPanel truthData={truthData} />);
+    const seatLines = Array.from(container.querySelectorAll('.truth__seat-line')).map(
+      (node) => node.textContent ?? '',
+    );
+    expect(seatLines.some((line) => line.includes('2 号：狼人：竞选发言：我先过。'))).toBe(true);
+    expect(seatLines.some((line) => line.includes('3 号：村民（已出局）：放弃遗言'))).toBe(true);
+    for (const seat of [4, 5, 6]) {
+      const line = seatLines.find((text) => text.startsWith(`${seat} 号：`));
+      expect(line).toBeDefined();
+      expect(line).not.toContain('我先过。');
+      expect(line).not.toContain('遗言：');
+      expect(line).not.toContain('竞选发言：');
+    }
+
+    expect(screen.getByRole('heading', { name: '系统代发与存疑记录' })).toBeTruthy();
+    expect(screen.getByText('系统代发（4 号，第 1 天，竞选发言轮次）：我先过。')).toBeTruthy();
+    expect(screen.getByText('系统代发（5 号，第 1 天，遗言轮次）：我先过。')).toBeTruthy();
+    expect(screen.getByText('来源存疑（6 号，第 1 天，遗言轮次）：我先过。')).toBeTruthy();
+    expect(
+      screen.getByText('5 号（第 1 天）：本轮模型未给出可用结果，已用系统默认动作补齐'),
+    ).toBeTruthy();
+
+    // 旧快照没有 speechRecords 时不渲染该区块
+    cleanup();
+    const { speechRecords: _, ...legacyTruth } = truthData;
+    void _;
+    render(<TruthViewPanel truthData={legacyTruth} />);
+    expect(screen.queryByRole('heading', { name: '系统代发与存疑记录' })).toBeNull();
+  });
 });

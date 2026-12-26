@@ -223,9 +223,87 @@ describe('C-269 · 单次降级在 App 就有可见标注', () => {
     });
 
     expect(screen.getByText(/模型降级/)).toBeTruthy();
-    expect(screen.queryByText(/连续 3 次/)).toBeNull();
+    expect(screen.queryByText(/模型不稳定/)).toBeNull();
   });
 
+  it('首个上警超时直接说明实际默认动作，重放和后续恢复不重复警告', async () => {
+    const { client, push } = streamClient(view());
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    const header = screen.getByRole('banner', { name: '对局状态' });
+    const fault = {
+      type: 'degraded',
+      seat: 2,
+      reason: 'timeout',
+      phase: 'DAY_SHERIFF_SIGNUP',
+    } as const;
+    for (const [id, consecutive] of [
+      [37, 1],
+      [38, 2],
+      [39, 3],
+      [39, 3],
+      [42, 1],
+    ] as const) {
+      act(() => push({ ...fault, id, consecutive }));
+      expect(header.querySelector('summary')?.textContent).toMatch(/2 号.*超时.*不上警/);
+      expect(header.textContent).not.toMatch(/短句|代发|投票/);
+      expect(header.querySelectorAll('[role="status"]')).toHaveLength(id >= 39 ? 1 : 0);
+    }
+    expect(header.textContent?.match(/模型不稳定，系统已按规则补位/g)).toHaveLength(1);
+    expect(header.querySelectorAll('li')).toHaveLength(1);
+    expect(header.querySelector('button[aria-label="菜单（ESC）"]')).toBeTruthy();
+  });
+
+  it('仅靠投影刷新也能查回第 1 天的代发遗言，未知原因脱敏，详情可用键盘收起', async () => {
+    const common = { gameId: 'g', ts: 1, visibleTo: 'public' } as const;
+    const ctx = view({
+      publicEvents: [
+        {
+          ...common,
+          seq: 1,
+          type: 'DAY_STARTED',
+          payload: { day: 1, diedLastNight: [], speechStartSeat: 1 },
+        },
+        {
+          ...common,
+          seq: 2,
+          type: 'LAST_WORDS',
+          payload: { seat: 3, text: '再看一轮。', speechSource: 'system' },
+        },
+        { ...common, seq: 3, type: 'NIGHT_STARTED', payload: { day: 2 } },
+        {
+          ...common,
+          seq: 4,
+          type: 'DEGRADED',
+          payload: {
+            seat: 3,
+            phase: 'DAY_LAST_WORDS',
+            reason: 'RAW_STACK',
+            speechSeq: 2,
+            fallbackText: '再看一轮。',
+          },
+        },
+      ] as ProjectedContext['publicEvents'],
+    });
+    const { client } = streamClient(ctx);
+    render(<App gameId="g" client={client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+    const header = screen.getByRole('banner', { name: '对局状态' });
+    const summary = header.querySelector('summary');
+    if (!summary) throw new Error('缺少补位说明');
+    expect(summary.textContent).toMatch(/3 号.*系统代发/);
+    const user = userEvent.setup();
+    const intro = screen.queryByRole('button', { name: '知道了' });
+    if (intro) await user.click(intro);
+    await user.click(summary);
+    expect(header.querySelector('details')?.open).toBe(true);
+    expect(header.querySelector('li')?.textContent).toMatch(/第 1 天.*遗言.*原因未知.*再看一轮/);
+    expect(document.body.textContent).not.toContain('RAW_STACK');
+    await user.keyboard('{Escape}');
+    expect(header.querySelector('details')?.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+    expect(screen.queryByRole('dialog', { name: '游戏菜单' })).toBeNull();
+  });
   it('前三次连续降级仅在第三次出现全局补位说明', async () => {
     const { client, push } = streamClient(view());
     render(<App gameId="g" client={client} />);
@@ -242,7 +320,7 @@ describe('C-269 · 单次降级在 App 就有可见标注', () => {
           consecutive,
         });
       });
-      const notice = screen.queryByText(/连续 3 次.*短句补位/);
+      const notice = screen.queryByText(/模型不稳定，系统已按规则补位/);
       if (consecutive < 3) expect(notice).toBeNull();
       else expect(notice?.getAttribute('role')).toBe('status');
     }

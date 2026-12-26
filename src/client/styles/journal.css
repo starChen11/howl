@@ -338,3 +338,50 @@
     width: 52px;
   }
 }
+
+/* 局内补位明细按需展开，保留手牌与输入区的位置。 */
+.observatory .status__warning {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0 0.65em;
+  flex-wrap: wrap;
+  color: var(--ink);
+}
+.status__fallback summary {
+  cursor: pointer;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.status__fallback ol {
+  position: absolute;
+  inset: 100% 0 auto;
+  max-height: min(38dvh, 15rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0 auto;
+  padding: 0.6rem 1rem 0.6rem 2.6rem;
+  max-width: 34rem;
+  line-height: 1.55;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--trim);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.status__fallback li + li {
+  margin-top: 0.5rem;
+}
+
+/* 矮屏同时有补位、双频道和同步提示时，优先保留一整行原话。 */
+@media (height <= 360px) and (width < 480px) {
+  .observatory .status__warning {
+    padding-block: 0;
+  }
+  .observatory[data-fallback] .journal__sheet {
+    padding-block: 2px 4px;
+  }
+}

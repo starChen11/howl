@@ -78,6 +78,18 @@ describe('C-406 · 用事件序号保留原话和补位位置', () => {
     }
   });
 
+  it.each(['SPEECH_SKIPPED', 'SHERIFF_SPEECH_SKIPPED', 'LAST_WORDS_SKIPPED'] as const)(
+    '%s 投影已过麦，不再显示同序号的残稿',
+    (type) => {
+      const event: EventEnvelope = { ...base, seq: 66, type, payload: { seat: 4 } };
+      const partial = { type: 'delta', seat: 4, id: 66, text: '输入中' } as const;
+      expect(lines([speech(63), event], partial).map((row) => row.id)).toEqual([63]);
+      expect(lines([speech(63), event], { ...partial, id: 67 }).map((row) => row.id)).toEqual([
+        63,
+        LIVE_STREAM_LINE_ID,
+      ]);
+    },
+  );
   it.each([
     ['两次正常', false, false],
     ['只补普通发言', true, false],

@@ -1076,3 +1076,126 @@ panel 死亡条目 #30 5 号出局，#53 7 号出局
 | 可维护性 | NEEDS WORK | 真相多处独立算日次，建议复用同一演进逻辑。C-152 仍有测试位置漂移，计划写 notepad.test.tsx，实际为 spectator 和 notepad-isolation。C-144 的稳定顺序依赖单调 seq，保留同一公告多人出局的对照 |
 
 除 C-446、C-447 外无其他确认阻塞。建议补一个从真实事件流进入公开面板、再进入真相抽屉的跨日集成测试，避免只用人工组装的公开枪杀和单夜票型。
+
+## Round 6 -- 2026-12-26
+
+**Changes requested，风险 Medium。** 按上轮第 5 轮的真实路径验证并分别撤回修复，原 C-446、C-447 均关闭。扩大检查发现代发遗言与竞选发言在观战入口仍会被当作玩家所说，另有遗言对应的补位被记到次日。新增阻塞 C-471、C-472。未发现借此次改动绕过真相许可的路径。
+
+### 原阻塞项双向验证
+
+用原报告同一组合，P 临时在 `tests/server/truth.test.ts` 追加两例，按下文命令加 `-t '^RC-'`。`204cf458645d → efb2c019bb61 → 204cf458645d`。真实引擎、内存 GameRegistry、种子 20261117、屠边，玩家 5 号猎人。2、3、8 准备后均刀 5，1 验 2，4 不用药，无人上警，5 跳过遗言。此刻同会话 GET 真相返回 403。5 开枪带走 2，3 自曝，8 单狼准备后刀 7，1 验 8，4 不用药。取 `GET /api/games/:id` 的 view 给 `buildPanelEntries`，取 `/truth` 给 `TruthViewPanel` React 静态渲染。
+
+**RC-013 通过。** 第 2 天 DAY_SPEECH，truthAvailable 为 true，读前后原事件字节一致。公开面板依序为 #30 首日“5 号出局”、#36 首日“2 号被开枪带走”、#40 首日“3 号自曝出局”、#53 次日“7 号出局”。这一路无人发言，四项的 anchor 都为 null。真相实际渲染为“狼队票型第 1 夜：2→5、3→5、8→5第 2 夜：8→7出局5 号（第 1 夜，被狼刀）2 号（第 1 天，被枪杀）3 号（第 1 天，自曝出局）7 号（第 2 夜，被狼刀）”。两个用例合跑退出 1，`1 failed | 1 passed | 14 skipped`，仅下文 RC-date 失败。
+
+逐项临时用 `git show 439304a4586c05f057670dff6b5df69dabdbeb2d:<路径>` 旧字节替换一个实现文件，保留当前测试。表内只跑所列文件，前后各在 303 项定向中实跑面板 22、真相 14，全部通过。M3–M6 检查同轮 010 的来源、流式权限、语音和连续次数，见其第十五轮。
+
+| 阻塞 | 注入、还原摘要 | 行为退化时的实际结果 |
+|---|---|---|
+| C-446 关闭，M1 | `src/client/components/EventPanel.tsx`，`1b6ebddc3898 → 09a85ec0cacc → 1b6ebddc3898` | event-panel 退出 1，`4 failed, 18 passed`。:523 期望 6 出局、3 自曝、9 被开枪带走，实际只见 6。:567、622、686 分别漏首日枪杀和自曝、放弃开枪后的自曝、未天亮即终局的开枪目标。白天放逐后带人及次夜天亮合报的对照保持通过 |
+| C-447 关闭，M2 | `src/server/view/truth.ts`，`dff7c0ce2bb8 → b6ee1068368f → dff7c0ce2bb8` | truth 退出 1，`3 failed, 11 passed`。:553、624 首日开枪或不打后日期再次漂移，:690 三夜四轮狼票由 `[1,2,2,3]` 错为 `[1,1,1,2]`。正常夜晚死亡对照通过 |
+
+### 新阻塞项
+
+**C-471 · 代发遗言和竞选发言在面板或真相里变成玩家主动发言。** PRD FR-35、D68、RULES UI-5/8，涉及 AC-1、9。P 在 `tests/server/orchestrator-streaming.test.ts` 追加 RC-source 等合成用例（`53668fe0afa1 → 1c69ca47f2ea → 53668fe0afa1`，`9 failed, 2 passed`，退出 1，其他观察详见 010 第十五轮）。依次取六个 `phaseFixture`，`runGame` 运行一步，令决策失败。遗言 #33 已有 system 来源，发言区也保留 system，公开面板却写“1 号遗言：我先过。”，真相动作只写“遗言：我先过。”。竞选 #27、竞选 PK #42 在真相中均只写“竞选发言：我先过。”。下条 #60 同样可见问题。普通发言在该面板没有额外条目，不能据此判作署名通过。
+
+`src/client/components/EventPanel.tsx:176–185` 直接拼接座号与遗言，`src/server/view/truth.ts:103–112` 把两类文本装进该席动作，`src/client/components/TruthViewPanel.tsx:50–55` 原样列出。后续另一处笼统的补位说明无法证明具体是哪一条。建议按可信源与原序号逐条给出系统标识，旧局无凭据标存疑。补“同一席同一句，真话和系统短句各一次”及旧记录对照，仍可定位本人原话，且不把系统短句描述成角色播报。
+
+**C-472 · 放逐后的代发遗言算到下一天。** AC-9 相邻真相记录、UI-8、D68。RC-date 从上述首夜同局重开，5 号放弃开枪，白天全过，放逐时一致投 6。DAY_LAST_WORDS 轮到 6 时令 `runGame` 的一次决定返回 `{action:undefined,degraded:true}`。账本决策 #59 明确是首日。实际次序为 `#60 LAST_WORDS → #61 NIGHT_STARTED → #62 PHASE_CHANGED → #63 DEGRADED(speechSeq=60)`。面板 #60 正确为首日，真相 HTTP 200 却返回 `degraded:[{seat:6,day:2}]`，断言期望 1 实得 2。公告在次夜才追加可以成立，但“系统补位”指向的是首日遗言。与旧 C-447 的首日射击相位误换日、重投错夜不同。
+
+`src/server/view/truth.ts:168–185` 给补位直接使用公告日次，`src/client/components/TruthViewPanel.tsx:102–109` 固定显示第 N 天。建议分开保留公告时间和实际默认动作的时间，从已核实关联的原事件取昼夜与阶段，不靠相邻、文案或当前日推断。另测普通换夜、无短句、旧记录缺证和拒绝重选，保留已有狼票与射击对照。
+
+### 复核范围
+
+核对 RFCS §2、§3，013 为 Implemented，直接前置 011 已 Reviewed。按 §8.11 的 Files changed 逐项比对 `7f32a87`。从 Round 5 待审 `439304a4586c05f057670dff6b5df69dabdbeb2d` 到本轮共 89 个文件。除面板、真相数据和渲染，006、010 也改动了决策、事件、投影输入与流式展示。因此保留窄复核的 C-446、C-447 原路径和双向验证，并扩大到共用的事件写入、授权、晚到的代发记录与原话归属。未改引擎、`project/index.ts`、`routes/games.ts`、`use-truth-view.ts` 的权限实现，按 C-445、PRD D35 和 §9 继续检查本人未交完的决定。§8.2 D-1 至 D-4 沿用，D-5 早期相位方案已由后续的公开放逐事件校准。按 022/024 扩展保留警长和遗言，§10 依 033 使用真相浮层。
+
+### 逐项验收
+
+缩写取 `tests/client`、`tests/server` 内同名测试。每项列出本轮实跑中退化会打红的具体条件。D68、UI-8 同时约束扩展条目的署名与事件时间。
+
+| AC | 结论和证据 |
+|---|---|
+| 1 | 原漏项通过，扩展遗言署名失败，见 C-471。 `event-panel:263–321,511–810` 按公开序号核对天亮合报、放逐、开枪、自曝、票型和人数，不漏不重。M1 |
+| 2 | 通过。面板 `:130,530,671` 排除角色、刀毒细节与未公开死者，未开枪无目标 |
+| 3 | 通过。面板 `:29,65,165,190,511,671` 固定原序号和昼夜，残片未知，普通自曝次夜终局仍归次夜。真相日期另见 AC-9 |
+| 4 | 通过。面板 `:215–262,304,530–608` 对照最近原话、首条回退与无锚点禁用，`spectator:95` 点后检查 data-seq、高亮和滚动 |
+| 5 | 通过。`spectator:156,247` 验后续发言、公开面板和终局仍可读。署名问题另列 |
+| 6 | 通过。`spectator:33` 验出局提示且没有普通发言和投票框，`truth-gate:75` 保留未履行遗言 |
+| 7 | 通过。`spectator:247` 核对 FINISHED，`truth-guard:107` 从开枪直达终局，Chrome 验整局 |
+| 8 | 通过。`spectator:20,45` 默认没有角色真相，`truth-gate:146` 撤回后重获许可不自动开 |
+| 9 | 角色、夜间动作及原日期问题通过，扩展的动作归属、补位日次失败，见 C-471/C-472。 `truth:146,179–302,503–末尾` 核对九席、刀验药枪、死狼、首日枪后自曝、三夜重投，`spectator:283` 验动作、票型与出局渲染。M2 |
+| 10 | 通过。`spectator:45` 关闭后隐藏身份，`truth-gate:146–末尾` 拒绝、失权、取消及旧响应不能重开 |
+| 11 | 通过。`truth:210–228` 读前后事件深相等，`spectator:45` 只读无提交，无草稿，另有原路径 HTTP 复验 |
+| 12 | 通过。`truth:121` 活人 403，`spectator:20` 无入口，`truth-guard:82–末尾`、`truth-gate:74–末尾` 核对遗言、开枪、兼警长、交徽或撕徽前后的双向授权 |
+| 13 | 通过。`spectator:69,190` 本机写入无提交，`notepad-isolation:18,41` 搜投影及服务端存储，无笔记字段及标志文本 |
+| 14 | 通过。`spectator:190` 发言提交体与笔记分离，`notepad-isolation:18` 断言模型实际输入不含标志文本 |
+| 15 | 通过。`spectator:69` 以 gameId 为键，卸载再挂载后笔记保留 |
+
+### 待审输入和实跑
+
+全新上下文，未参与实现。Windows 原仓库 `C:\Users\10713\OneDrive\Desktop\antigravity-project\howl`， `codex/five-role-playtest-plan`，待审 `6a946ca208e9f3e9d21e4ab6e4435e801da727e7`。开工时 `git status --short --untracked-files=all` 空，无补丁。以下均为本轮亲自实跑，与同一版本的 010 Round 15 依 WORKFLOW §6 共用。PRD 定义为游戏与网页，检查真实引擎、投影、服务、桌面和移动视口。原生应用、持续渲染帧率、数据库查询和多用户压测不适用于本轮回合制单局改动。
+
+临时根 `C:\Users\10713\AppData\Local\Temp\hr6a946ca_mrr08a`。从原仓库对根路径**追加**后缀 `v` 和 `p` 得到两个同级工作树 V、P，分别执行 `git worktree add --detach <目录> 6a946ca…` 和 `pnpm install --frozen-lockfile`，均退出 0，复用 281 个包。V 做干净全量，P 做定向、探针与还原后全量。三处均为同一 HEAD，受控 870 个文件，`git ls-files -s -z` SHA-256 前缀 `c38d3548eebf`，按 Git 顺序拼接路径与各文件 SHA-256 原始字节的摘要 `44166d51d83b3296`，锁文件 `69C467B75540`。Node 22.24.0、pnpm 10.33.0、Vitest 5.1.0、Playwright 1.65.1。TEMP/TMP 分指根下 tempV、tempP，依赖目录、输出、游戏各自独立，同机串行跑全量，不并发占用 Chrome 和端口。
+
+- V 初跑 `pnpm verify` 退出 1。客户端 643 通过，单元 `1 failed | 1685 passed`。C-188（`tests/server/selfplay.test.ts:234`）5078ms，`Error: Test timed out in 5000ms.`。未调整时限，独占 `pnpm exec vitest run --project unit tests/server/selfplay.test.ts -t C-188 --reporter verbose` 退出 0，`1 passed | 18 skipped`，3288ms。第二次全量该测试已通过，构建通过，工程检查 `7 failed | 83 passed`，六条 `spawnSync py ENOENT`、一条 `ffmpeg failed: undefined`，退出 1。按 README 仅在验证进程配置 HOWL_PYTHON 为本机 Python 3.12.16，PATH 加入同套 FFmpeg/ffprobe 9.0.2。无付费请求。
+- V `node scripts/verify-skills.mjs` 与 `node scripts/trace-check.mjs .` 均 0，`21 个固化技能与 lock 一致`、`0 failure(s), 15 warning(s)`。在新目录以 `HOWL_FAKE_AI=1` 运行 `pnpm selfplay --games=10 --seed=42 --out=<根>\games` 退出 0，`成 10 / 败 0`，逐个文件各一个 GAME_ENDED，前三局事件数 158、207、168，脚本对局不提供模型首字样本。
+V 第三次 `pnpm verify` 和 P 恢复后的 `pnpm verify` 均退出 0。两次完整命令均未传过滤参数。第一轮出现过计时异常，按 SUBAGENT-REVIEW §3 未采用省略第二次全量的例外。
+
+```text
+V / P 两次共有的输出
+All matched files use Prettier code style!
+Test Files  63 passed (63)
+     Tests  643 passed (643)
+Test Files  155 passed (155)
+     Tests  1686 passed (1686)
+Statements   : 96.15% ( 1250/1300 )
+Branches     : 89.95% ( 896/996 )
+Functions    : 98.97% ( 289/292 )
+Lines        : 97.08% ( 1131/1165 )
+[meta] dist sha256 42ba96fbde1c373bb0c0c98c0ad784ccb5c1e8860e0656942b892585be5daae6
+Test Files  12 passed (12)
+     Tests  90 passed (90)
+
+V
+[meta] lint 退出码 0，用时 12536ms
+[meta] format:check 退出码 0，用时 16503ms
+[meta] typecheck 退出码 0，用时 32811ms
+[meta] unit 退出码 0，用时 42836ms
+[meta] build 退出码 0，用时 2130ms
+[verify] pnpm test · 181.4s · 0
+3 passed (6.7s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 8.2s · 0
+145 passed (3.8m)
+[verify] pnpm test:e2e · 230.3s · 0
+
+P
+[meta] lint 退出码 0，用时 14489ms
+[meta] format:check 退出码 0，用时 16880ms
+[meta] typecheck 退出码 0，用时 30821ms
+[meta] unit 退出码 0，用时 46331ms
+[meta] build 退出码 0，用时 2301ms
+[verify] pnpm test · 188.4s · 0
+3 passed (6.8s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 8.6s · 0
+145 passed (3.9m)
+[verify] pnpm test:e2e · 238.2s · 0
+```
+
+V、P 的完整检查均包含类型、ESLint、Prettier、构建前清空、产物扫描和服务启动检查。覆盖率行 1131/1165、分支 896/996，达到 TEST-2。Chrome 按 D67 测桌面和手机视口、语音与回退，其他浏览器未实测。首屏预算与模型生成延迟分别判断。追踪警告为 14 个跨 RFC 功能与已列明的 F45 未分配。
+
+P 运行 `node node_modules/vitest/vitest.mjs run --project unit --project client <文件> --reporter verbose`，定向基线、六条变异逐项还原后和补充探针还原后均退出 0，`19 passed (19)`、`303 passed (303)`。文件为 `tests/server/{truth,orchestrator-streaming,stream,decision-outcome,stream-source,truth-guard,notepad-isolation,degrade,replay,llm/commit-deadline-batch,llm/commit-deadline,llm/request}.test.ts`，`tests/client/{event-panel,app,spectator,truth-gate}.test.tsx` 和 `tests/client/{voice,use-stream,speech-lines}.test.ts`。定向变异使用同一命令只传表内文件，没有 -t。补充行为探针仅对单个文件加 `-t '^RC-'`，其余跳过，不计入全量。每次读取当前文件字节另存，写后校验 SHA-256 改变且 `git diff --name-only` 唯一命中，执行后按备份恢复并校验摘要、版本与干净状态。表中摘要为 SHA-256 前 12 位。
+
+P 的 `trace-check`、`verify-skills` 和同参数脚本对局（HOWL_DIAGNOSTICS=0，输出到根下 gamesP）也各退出 0。0 failure(s)、15 warning(s)，21 个技能，10/10 成功，每局一个 GAME_ENDED。两次 10 局的事件数均为 158、207、168、161、152、197、109、153、167、153。
+
+**收尾。** 原件、V、P 的版本、索引、受控文件字节、工具与锁文件摘要再核一致。另有同轮 010 对照树 B（临时根追加 b，`7f32a870a8f91ae33babe5a03300ce21523a9e79`，866 文件，受控摘要 `e56922f27afdaed1`），也已校验还原。三树 `git status --porcelain --untracked-files=all` 都空。加 `--ignored -z` 核对产物清单后，V、P、B 清单摘要依次为 `1bfe5270113efd57`、`3d930adcbfac63a3`、`02fee8a78e9dd8f7`。除依赖外，V、P 各有覆盖率文件 1、dist 108、测试输出 81。V 另有本次十局诊断文件，逐一以脚本局 ID 核对，无额外文件。三次 `git worktree remove` 均为 0。Git 解除登记后，每树只剩 node_modules 下 354 个目录、675 个指向本树的目录联接、0 文件。逐树不跟随链接复查，连同已核对的临时根移入回收站，核实原位置、登记撤下与原仓库干净状态。
+
+### 五维判断和未验证项
+
+| 维度 | 判断 | 依据与建议 |
+|---|---|---|
+| RFC 符合度 | FAIL | C-446、C-447 两向通过。C-471、C-472 表明把实际遗言和后补公告拆在不同阶段后，面板与真相仍无法正确说明该轮发生了什么。按真实事件链回归 |
+| 规则 | FAIL | D68、UI-5/8 见两项新阻塞。未见绕过 ARCH-1、ARCH-11 或新增对 §6 未决动作的默认裁决。保留可见死亡合并和不能确定时的未知值 |
+| 安全 | PASS（已核范围） | SEC-5/6、FR-9、D35 的守卫和笔记隔离有正反断言，公开行不带未公布夜死细节。合成请求与产物扫描未见密钥、模型原响应或新 HTML 注入入口。修补署名时仍须保留原授权边界 |
+| 性能 | PASS（本范围） | 首屏与 Chrome 检查通过。真相按需显式读取，事件归档不逐席发请求。建议用本次遍历中按序号保存的日期核对补位，避免逐条回扫 |
+| 可维护性 | NEEDS WORK | C-472 说明共用换日逻辑仍需同时保留原动作与公告时间。建议把上轮真实事件到 HTTP、面板与真相的跨日组合固化。C-152 的计划文件名与实际测试位置仍有出入，面板、真相测试文件已超过 STYLE-6 的 400 行，可按场景拆分 |
+
+C-471、C-472 的附加组合实跑到投影、组件数据和 HTTP，其中 RC-013 还做了 React 静态渲染。未在实体手机手动重放这两组，现有桌面与手机视口用例实跑见上。无付费模型、真实配音与网络环境延迟结论。013 无须承接 010 的 NFR-1 手工取样。权威与范围见 RFCS §8.215，FEATURES 当前无状态列。

@@ -206,13 +206,27 @@ it('引擎实际降级后的独立理由不能被损坏的旧引用挂回到替�
   const t = s.thoughts.find((t) => t.reason === '实际降级的动机');
   if (!t) throw new Error('缺少原始审计');
   const source = s.timeline.find((e) => e.seq === t.seq - 2);
-  if (source?.evidence?.kind !== 'speech') throw new Error('缺少替代原文');
+  if (!source) throw new Error('缺少替代原文');
   expect(s.degraded).toContain(t.seq - 1);
-  expect(source.evidence.thoughtSeq).toBeUndefined();
-  source.evidence.thoughtSeq = t.seq;
+  expect(source.speechSource).toBe('system');
+  expect(source.degradedSeq).toBe(t.seq - 1);
+  expect(source.evidence).toBeUndefined();
+  const marker = s.timeline.find((e) => e.seq === source.degradedSeq)?.degradation;
+  expect(marker?.speechSeq).toBe(source.seq);
+  if (!marker?.fallbackText) throw new Error('代发短句丢失');
+  expect(source.text).toContain(marker.fallbackText);
+  // 模拟旧快照把审计里的动机误挂到系统代发。必须同时保留原记录并移除伪造的引用。
+  source.evidence = {
+    kind: 'speech',
+    seat: marker.seat,
+    text: marker.fallbackText,
+    thoughtSeq: t.seq,
+  };
   const parsed = ReplaySnapshotSchema.parse(s) as ReplaySnapshot;
   const copied = parsed.timeline.find((e) => e.seq === source.seq);
   if (!copied) throw new Error('快照丢失了原话');
+  expect(copied.evidence).toBeUndefined();
+  expect(copied.text).toBe(source.text);
   expect(recordedThought(parsed, copied, t.seq)).toBeNull();
   expect(parsed.thoughts).toContainEqual(t);
 });

@@ -1,6 +1,7 @@
 import type { EventEnvelope, GameEvent } from '@shared/events';
 import { SPEECH_EXITS } from '@shared/replay';
 import type { Phase } from '@shared/domain';
+import { resolveReplayEvents } from './fallback';
 
 type Choice = Extract<
   GameEvent,
@@ -63,10 +64,59 @@ function validTail(choice: Choice, phase: Phase, tail: GameEvent[]): boolean {
   }
 }
 
-/** 只给唯一的、落在动作版本之后的同席审计建立引用。真人、降级和旧数据照常保留原文。 */
+/** 同轮同席投票存在降级标记时，该票为规则补票，不得关联个人投票动机。 */
+function hasVoteDegradation(
+  log: readonly GameEvent[],
+  voteIndex: number,
+  seat: number,
+  phase: Phase,
+): boolean {
+  let seenReveal = false;
+  let seenTransition = false;
+  for (let index = voteIndex + 1; index < log.length; index += 1) {
+    const event = log[index];
+    if (event === undefined) break;
+    if (event.type === 'DEGRADED') {
+      if (event.payload.seat === seat && event.payload.phase === phase) return true;
+      continue;
+    }
+    if (event.type === 'AI_THOUGHT' || event.type === 'REJECTED') continue;
+    if (!seenReveal) {
+      if (event.type === 'VOTE_CAST') {
+        if (event.payload.seat === seat) break;
+        continue;
+      }
+      if (event.type === 'VOTE_REVEALED') {
+        seenReveal = true;
+        continue;
+      }
+      break;
+    }
+    if (event.type === 'NIGHT_STARTED' && !seenTransition) continue;
+    if (event.type === 'PHASE_CHANGED') {
+      if (!seenTransition && (!event.payload.from || event.payload.from === phase)) {
+        seenTransition = true;
+        continue;
+      }
+      if (seenTransition && event.payload.to === 'DAY_LAST_WORDS') continue;
+      break;
+    }
+    if (
+      (event.type === 'PLAYER_DIED' && event.payload.cause === 'lynch') ||
+      event.type === 'LAST_WORDS_STARTED' ||
+      event.type === 'GAME_ENDED'
+    ) {
+      continue;
+    }
+    break;
+  }
+  return false;
+}
+
+/** 只给唯一的、落在动作版本之后的同席审计建立引用。真人、代发、存疑、降级和旧数据不虚构动机。 */
 export function decisionRefs(events: readonly EventEnvelope[], playerSeat: number | undefined) {
   const refs: Partial<Record<number, number>> = {};
-  const log = events as readonly GameEvent[];
+  const log = resolveReplayEvents(events) as readonly GameEvent[];
   const counts: Partial<Record<number, number>> = {};
   const phases: (Phase | undefined)[] = [];
   let current: Phase | undefined;
@@ -107,9 +157,18 @@ export function decisionRefs(events: readonly EventEnvelope[], playerSeat: numbe
         action.type === 'SHERIFF_SPEECH' ||
         action.type === 'LAST_WORDS'
       ) {
+        if (
+          action.type !== 'VOTE_CAST' &&
+          (action.payload.speechSource === 'system' || action.payload.speechSource === 'uncertain')
+        ) {
+          break;
+        }
         const matches =
           action.type === 'VOTE_CAST'
-            ? decisionAction === 'VOTE' && target !== undefined && target === action.payload.target
+            ? decisionAction === 'VOTE' &&
+              target !== undefined &&
+              target === action.payload.target &&
+              !hasVoteDegradation(log, i, seat, phase)
             : decisionAction === 'SPEECH' && target === undefined;
         if (
           matches &&

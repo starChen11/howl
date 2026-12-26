@@ -119,6 +119,8 @@ export async function decideInWindow(
     const finishedAt = now();
     // 同步解析等工作可能阻塞定时器。即使回包先跑到微任务队列，也按绝对截止点判定。
     if (finishedAt >= cutoff) return expire(finishedAt, cutoff);
+    // 取消不采纳在途结果或理由。到期引起的中断已在上面按时限处理。
+    if (result.cancelled) return { action: undefined, cancelled: true };
     return result.action !== undefined &&
       !result.degraded &&
       !result.timedOut &&
@@ -128,6 +130,9 @@ export async function decideInWindow(
   } catch (error) {
     const at = now();
     if (signal.aborted || at >= decisionWindow.deadlineAt) return expire(at);
+    if (error instanceof Error && error.name === 'AbortError') {
+      return { action: undefined, cancelled: true };
+    }
     throw error;
   } finally {
     clearTimeout(timer);

@@ -261,7 +261,8 @@ describe('RFC-033 AC-7 / AC-8 · Galgame 立绘舞台与快进/静音/语义合�
 
     let pushStream: ((message: StreamMessage) => void) | undefined;
     const client = {
-      game: async () => ({ version: 10, seed: 13, view: baseCtx }),
+      // 只提交了 #1，待播报的 #2 仍是草稿。版本达到 #2 后旧帧不得复活。
+      game: async () => ({ version: 1, seed: 13, view: baseCtx }),
       openStream: (_gameId: string, onMessage: (message: StreamMessage) => void) => {
         pushStream = onMessage;
         return () => undefined;
@@ -279,6 +280,10 @@ describe('RFC-033 AC-7 / AC-8 · Galgame 立绘舞台与快进/静音/语义合�
     await user.click(screen.getByRole('button', { name: '知道了' }));
 
     // 1. 思考态：舞台展示 2 号思考云朵
+    act(() => {
+      pushStream?.({ type: 'thinking', id: 1, seat: 2 });
+    });
+    expect(screen.queryByRole('region', { name: '当前思考' })).toBeNull();
     act(() => {
       pushStream?.({ type: 'thinking', id: 2, seat: 2 });
     });

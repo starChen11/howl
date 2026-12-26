@@ -46,6 +46,15 @@ export const TruthSheriffSchema = z.object({
   transfers: z.array(z.object({ from: z.number().int(), to: z.number().int() })),
 });
 
+export const TruthSpeechRecordSchema = z.object({
+  seq: z.number().int().min(1),
+  seat: z.number().int().min(1).max(9),
+  day: z.number().int().min(1),
+  kind: z.enum(['sheriff-speech', 'last-words']),
+  source: z.enum(['system', 'uncertain']),
+  text: z.string(),
+});
+
 export const TruthViewSchema = z.object({
   seats: z.array(TruthSeatSchema),
   /** 每一夜的狼队票型（RUL-13）。 */
@@ -70,6 +79,8 @@ export const TruthViewSchema = z.object({
       night: z.boolean().optional(),
     }),
   ),
+  /** 竞选与遗言中的系统代发或来源存疑记录，不归入席位本人主动表态。 */
+  speechRecords: z.array(TruthSpeechRecordSchema).optional(),
   /** 被合法默认动作兜底的轮次（模型失败 / 超时 / 连续被拒），只来自事件流。 */
   degraded: z
     .array(
@@ -84,4 +95,5 @@ export const TruthViewSchema = z.object({
 });
 
 export type TruthSeat = z.infer<typeof TruthSeatSchema>;
+export type TruthSpeechRecord = z.infer<typeof TruthSpeechRecordSchema>;
 export type TruthView = z.infer<typeof TruthViewSchema>;

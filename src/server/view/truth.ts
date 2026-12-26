@@ -1,9 +1,10 @@
 import { hunterShotPendingOf } from '@engine/phases/last-words';
 import type { GameState } from '@shared/domain';
-import type { EventEnvelope } from '@shared/events';
+import { isSpeechEvent, type EventEnvelope } from '@shared/events';
 import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
+import { resolveSpeechSources } from '../project/speech-source';
 import { replayCalendar } from '../replay/calendar';
 
 /**
@@ -101,14 +102,20 @@ function actionsBySeat(state: GameState, events: readonly EventEnvelope[]): Map<
       push(payload['seat'] as number, payload['run'] === true ? '上警' : '不上警');
     }
     if (event.type === 'SHERIFF_SPEECH' && typeof payload['seat'] === 'number') {
-      push(payload['seat'] as number, `竞选发言：${String(payload['text'])}`);
+      const source = payload['speechSource'];
+      if (source === undefined || source === 'speaker') {
+        push(payload['seat'] as number, `竞选发言：${String(payload['text'])}`);
+      }
     }
     if (event.type === 'SHERIFF_SPEECH_SKIPPED' && typeof payload['seat'] === 'number') {
       push(payload['seat'] as number, '跳过竞选发言');
     }
     /* ---- RFC-024 · 遗言 ---- */
     if (event.type === 'LAST_WORDS' && typeof payload['seat'] === 'number') {
-      push(payload['seat'] as number, `遗言：${String(payload['text'])}`);
+      const source = payload['speechSource'];
+      if (source === undefined || source === 'speaker') {
+        push(payload['seat'] as number, `遗言：${String(payload['text'])}`);
+      }
     }
     if (event.type === 'LAST_WORDS_SKIPPED' && typeof payload['seat'] === 'number') {
       push(payload['seat'] as number, '放弃遗言');
@@ -153,9 +160,18 @@ function actionsBySeat(state: GameState, events: readonly EventEnvelope[]): Map<
 
 export function buildTruth(state: GameState, events: readonly EventEnvelope[]): TruthView {
   // 死亡、补位、狼票与警长定序统一按真实引擎换日口径归档（replayCalendar，RFC-013 C-447）。
+  // 复用共享来源解析（resolveSpeechSources），不修改原事件流，按已核实原序号归属补位日次与署名。
+  const resolved = resolveSpeechSources(events);
   const calendar = replayCalendar();
+  const dated = resolved.map((event) => ({ event, ...calendar(event) }));
+  const speechDays = new Map<number, number>();
+  for (const { event, day } of dated) {
+    if (isSpeechEvent(event)) speechDays.set(event.seq, day);
+  }
+
   const deaths: TruthView['deaths'] = [];
   const degraded: NonNullable<TruthView['degraded']> = [];
+  const speechRecords: NonNullable<TruthView['speechRecords']> = [];
   const wolfVotes: TruthView['wolfVotes'] = [];
 
   // 警长竞选的真相摘要（RFC-022 AC-15）：每一轮票、每次定序、每次移交都不丢。
@@ -165,8 +181,7 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
   const sheriffOrders: NonNullable<TruthView['sheriff']>['orders'] = [];
   const transfers: NonNullable<TruthView['sheriff']>['transfers'] = [];
 
-  for (const event of events) {
-    const { day, phase } = calendar(event);
+  for (const { event, day, phase } of dated) {
     const payload = event.payload as Record<string, unknown>;
 
     if (event.type === 'PLAYER_DIED') {
@@ -180,9 +195,29 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
       continue;
     }
 
+    if (
+      (event.type === 'SHERIFF_SPEECH' || event.type === 'LAST_WORDS') &&
+      typeof payload['seat'] === 'number' &&
+      typeof payload['text'] === 'string' &&
+      (payload['speechSource'] === 'system' || payload['speechSource'] === 'uncertain')
+    ) {
+      speechRecords.push({
+        seq: event.seq,
+        seat: payload['seat'],
+        day,
+        kind: event.type === 'SHERIFF_SPEECH' ? 'sheriff-speech' : 'last-words',
+        source: payload['speechSource'],
+        text: payload['text'],
+      });
+      continue;
+    }
+
     // 哪些轮次是系统用合法默认值兜底的：只认事件流里的 DEGRADED，不猜测模型语气。
+    // 已核实原序号的公开发言补位（含放逐遗言转夜后写入的 DEGRADED）按原发言日次归档。
     if (event.type === 'DEGRADED') {
-      degraded.push({ seat: (event.payload as { seat: number }).seat, day });
+      const speechSeq = payload['speechSeq'];
+      const originDay = typeof speechSeq === 'number' ? (speechDays.get(speechSeq) ?? day) : day;
+      degraded.push({ seat: (event.payload as { seat: number }).seat, day: originDay });
       continue;
     }
 
@@ -236,7 +271,7 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
     }
   }
 
-  const actions = actionsBySeat(state, events);
+  const actions = actionsBySeat(state, resolved);
 
   return {
     wolfVotes,
@@ -256,5 +291,6 @@ export function buildTruth(state: GameState, events: readonly EventEnvelope[]): 
     })),
     deaths,
     degraded,
+    ...(speechRecords.length === 0 ? {} : { speechRecords }),
   };
 }

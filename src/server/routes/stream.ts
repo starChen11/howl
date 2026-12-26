@@ -2,12 +2,14 @@ import { PassThrough } from 'node:stream';
 
 import type { FastifyInstance } from 'fastify';
 
-import { encodeSseFrame } from '@shared/stream';
+import { isSpeechEvent, type EventEnvelope } from '@shared/events';
+import { encodeSseFrame, SNAPSHOT_REQUIRED, type StreamMessage } from '@shared/stream';
 import { isVisibleTo } from '@shared/visibility';
 
+import { degradationStateFor } from '../ai/decision-outcome';
 import { resolveSession } from '../session';
-import { committedMessages } from '../stream/committed';
-import type { GameRegistry } from '../store/game-registry';
+import { committedMessages, isStreamMessageVisible } from '../stream/committed';
+import type { GameRecord, GameRegistry } from '../store/game-registry';
 import type { StreamBus } from '../stream/bus';
 
 export { committedMessages } from '../stream/committed';
@@ -15,12 +17,12 @@ export { committedMessages } from '../stream/committed';
 /**
  * SSE 端点（RFC-010 §2.2）。
  *
- * 两条协议要求：
+ * 协议要求：
  * - 每条消息的 `id` 等于对应事件的 `seq`（API-2）；
- * - 断线重连带 `Last-Event-ID` 后**从下一个 `seq` 继续**，不重复、不丢失（AC-5）。
- *
- * 增量的来源是 `StreamBus`（`delta` 不写事件流），已提交的事件则从仓库补一次
- * `done`——两者合起来才能让「刷新页面」与「实时观看」看到同一段对话。
+ * - 断线重连带 `Last-Event-ID` 后从下一个 `seq` 继续，不重复、不丢失（AC-5）；
+ * - 已落盘为非发言事件（直跳、被拒或阶段推进）或错席事件的旧草稿不得重放；
+ * - 超过 200 帧窗口时，旧游标重连显式返回 `SNAPSHOT_REQUIRED` 并附可信 `resumeAfter`；
+ *   冷开与已同步最新快照的恢复连接不再陷入循环要求快照。
  */
 
 export interface StreamRoutesOptions {
@@ -29,88 +31,195 @@ export interface StreamRoutesOptions {
   production: boolean;
 }
 
+interface StreamQuery {
+  after?: string;
+  version?: string;
+  snapshot?: string;
+}
+
+function parseSeq(raw: unknown): number | undefined {
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return undefined;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+function isDraftMessage(
+  message: StreamMessage,
+): message is Extract<StreamMessage, { type: 'thinking' | 'delta' }> {
+  return message.type === 'thinking' || message.type === 'delta';
+}
+
+function indexEventsBySeq(
+  events: readonly EventEnvelope[],
+): Readonly<Record<number, EventEnvelope>> {
+  const index: Record<number, EventEnvelope> = {};
+  for (const event of events) index[event.seq] = event;
+  return index;
+}
+
+function filterBusMessages(
+  messages: readonly StreamMessage[],
+  record: GameRecord,
+  state: ReturnType<GameRegistry['stateOf']>,
+  eventsBySeq: Readonly<Record<number, EventEnvelope>>,
+): StreamMessage[] {
+  return messages.filter((message) => {
+    if (!isStreamMessageVisible(message, record, state, eventsBySeq)) return false;
+    if (!isDraftMessage(message) || message.id > state.seq) return true;
+    // 已提交版本覆盖到的序号：只有同局、同席且可见的真实发言才允许保留草稿（后面紧跟 done）；
+    // 直跳、被拒改选跳过、阶段跳转或被他人占号的旧草稿一律丢弃，绝不残留。
+    const committed = eventsBySeq[message.id];
+    if (committed === undefined || committed.gameId !== record.gameId) return false;
+    if (!isSpeechEvent(committed)) return false;
+    if (!isVisibleTo(committed, record.playerSeat, state)) return false;
+    const seat = (committed.payload as { seat?: number }).seat;
+    return seat === message.seat;
+  });
+}
+
+function mergeOrdered(
+  fromBus: readonly StreamMessage[],
+  committed: readonly StreamMessage[],
+): StreamMessage[] {
+  const busIds = new Set(fromBus.map((message) => message.id));
+  // 同一段发言可能「总线只有部分增量、committed 已有完结的 done」。
+  // 这时不能把 committed 整条丢掉，否则客户端停在 speaking 半句。
+  const extras = committed.filter((message) => {
+    if (!busIds.has(message.id)) return true;
+    return (
+      message.type === 'done' &&
+      !fromBus.some((busMessage) => busMessage.id === message.id && busMessage.type === 'done')
+    );
+  });
+  // 同 id 时总线的增量在前、committed 的 done 在后：反过来会出现
+  // `done → thinking → delta`，客户端最终停在 speaking 半句（C-86）。
+  return [...fromBus, ...extras].sort((a, b) => a.id - b.id);
+}
+
 export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutesOptions): void {
   const { registry, bus, production } = options;
 
-  app.get<{ Params: { id: string } }>('/api/games/:id/stream', async (request, reply) => {
-    const { session } = await resolveSession(registry, request, reply, production);
-    const record = await registry.getGame(request.params.id);
+  app.get<{ Params: { id: string }; Querystring: StreamQuery }>(
+    '/api/games/:id/stream',
+    async (request, reply) => {
+      const { session } = await resolveSession(registry, request, reply, production);
+      const record = await registry.getGame(request.params.id);
 
-    if (record === undefined || !session.gameIds.includes(record.gameId)) {
-      return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
-    }
-    if (record.events.length === 0) {
-      return reply.code(410).send({ error: 'GAME_EXPIRED', message: '对局已释放' });
-    }
+      if (record === undefined || !session.gameIds.includes(record.gameId)) {
+        return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
+      }
+      if (record.events.length === 0) {
+        return reply.code(410).send({ error: 'GAME_EXPIRED', message: '对局已释放' });
+      }
 
-    const lastEventIdRaw = request.headers['last-event-id'];
-    const lastEventId =
-      typeof lastEventIdRaw === 'string' && /^\d+$/.test(lastEventIdRaw)
-        ? Number(lastEventIdRaw)
-        : 0;
+      // 浏览器原生 EventSource 自动重连时会带 Last-Event-ID header，必须优先于 URL 查询参数。
+      const headerId = parseSeq(request.headers['last-event-id']);
+      const queryAfter = headerId === undefined ? parseSeq(request.query.after) : undefined;
+      const snapshotVersion = headerId === undefined ? parseSeq(request.query.version) : undefined;
+      const snapshotRecovery = headerId === undefined && request.query.snapshot === '1';
+      const cursor = headerId ?? queryAfter;
+      const hasCursor = cursor !== undefined;
 
-    reply
-      .header('content-type', 'text/event-stream; charset=utf-8')
-      .header('cache-control', 'no-cache')
-      .header('connection', 'keep-alive');
+      reply
+        .header('content-type', 'text/event-stream; charset=utf-8')
+        .header('cache-control', 'no-cache')
+        .header('connection', 'keep-alive');
 
-    const stream = new PassThrough();
+      const stream = new PassThrough();
+      const state = registry.stateOf(record);
+      const eventsBySeq = indexEventsBySeq(record.events);
+      const isVisible = (message: StreamMessage) =>
+        isStreamMessageVisible(message, record, state, eventsBySeq);
 
-    // 超窗：断线位置早于补偿窗口起点 → 要求重拉快照，而不是静默只发窗口内那一段。
-    const replayable = bus.replay(record.gameId, lastEventId);
-    if (replayable === undefined) {
-      stream.end(encodeSseFrame({ type: 'error', id: lastEventId, message: 'SNAPSHOT_REQUIRED' }));
+      const sendSnapshotRequired = (atId: number) => {
+        const resumeAfter = Math.max(state.seq, bus.latestVisibleId(record.gameId, isVisible));
+        stream.end(
+          encodeSseFrame({
+            type: 'error',
+            id: atId,
+            message: SNAPSHOT_REQUIRED,
+            resumeAfter,
+            ...(degradationStateFor(record, record.playerSeat, state).warned
+              ? { warned: true as const }
+              : {}),
+          }),
+        );
+        return reply.send(stream);
+      };
+
+      let fromBus: StreamMessage[];
+      let committed: StreamMessage[];
+
+      if (!hasCursor) {
+        // 冷开（无游标）：超过 200 帧时直接以完整已提交事件 + 未丢头的新增量建流，不再循环要求快照。
+        committed = committedMessages(record, state);
+        if (bus.hasEvicted(record.gameId)) {
+          fromBus = filterBusMessages(
+            bus.replayFromSnapshot(record.gameId, state.seq),
+            record,
+            state,
+            eventsBySeq,
+          );
+        } else {
+          const replayable = bus.replay(record.gameId, 0) ?? [];
+          fromBus = filterBusMessages(replayable, record, state, eventsBySeq);
+        }
+      } else if (snapshotRecovery) {
+        const baseVersion = snapshotVersion ?? cursor;
+        const stillBehindWindow =
+          bus.hasEvicted(record.gameId) &&
+          cursor < bus.oldestId(record.gameId) &&
+          baseVersion < state.seq;
+        if (stillBehindWindow) return sendSnapshotRequired(cursor);
+
+        committed = committedMessages(record, state).filter((message) => message.id > baseVersion);
+        fromBus = filterBusMessages(
+          bus.replayFromSnapshot(record.gameId, Math.max(cursor, state.seq)),
+          record,
+          state,
+          eventsBySeq,
+        );
+      } else {
+        // 断线重连（Last-Event-ID 或普通游标）：早于窗口起点明确返回 SNAPSHOT_REQUIRED。
+        const replayable = bus.replay(record.gameId, cursor);
+        if (replayable === undefined) return sendSnapshotRequired(cursor);
+
+        fromBus = filterBusMessages(replayable, record, state, eventsBySeq);
+        const hasSameIdDraft = fromBus.some(
+          (message) => message.id === cursor && isDraftMessage(message),
+        );
+        committed = committedMessages(record, state).filter(
+          (message) =>
+            message.id > cursor ||
+            (hasSameIdDraft && message.id === cursor && message.type === 'done'),
+        );
+      }
+
+      const ordered = mergeOrdered(fromBus, committed);
+      for (const message of ordered) stream.write(encodeSseFrame(message));
+
+      if (bus.isEnded(record.gameId)) {
+        stream.end();
+        return reply.send(stream);
+      }
+
+      const unsubscribe = bus.subscribe(record.gameId, (message) => {
+        if (!isStreamMessageVisible(message, record, state)) return;
+        stream.write(encodeSseFrame(message));
+      });
+      const endSubscription = bus.onEnd(record.gameId, () => {
+        unsubscribe();
+        endSubscription();
+        stream.end();
+      });
+
+      // 客户端断开时清理订阅，避免对局结束后还挂着 listener。
+      request.raw.on('close', () => {
+        unsubscribe();
+        endSubscription();
+      });
+
       return reply.send(stream);
-    }
-
-    const state = registry.stateOf(record);
-    // 已提交的事件与总线里的增量**按 id 合并排序**：分两批写会出现
-    // 「done 15 → thinking 15 → delta 15」这种顺序，客户端会退回 speaking。
-    // 同一段发言的多个增量共享一个 id，**不能按 id 去重**（那会把 delta 丢掉）。
-    // 以总线顺序为主干；已提交事件只在「该 id 还没有总线消息」时插入，保证
-    // 「刷新看到历史、实时看到增量」两路不重复、且整体按 id 递增。
-    const fromBus = [...replayable].filter((message) => {
-      if (message.type !== 'degraded') return true;
-      const fault = record.events.find(
-        (event) => event.seq === message.id && event.type === 'DEGRADED',
-      );
-      return fault === undefined || isVisibleTo(fault, record.playerSeat, state);
-    });
-    const busIds = new Set(fromBus.map((message) => message.id));
-    const committed = committedMessages(record, state).filter(
-      (message) => message.id > lastEventId,
-    );
-
-    // 同一段发言可能「总线只有部分增量、committed 已有完结的 done」。
-    // 这时不能把 committed 整条丢掉，否则客户端停在 speaking 半句。
-    const extras = committed.filter((message) => {
-      if (!busIds.has(message.id)) return true;
-      return (
-        message.type === 'done' &&
-        !fromBus.some((bus) => bus.id === message.id && bus.type === 'done')
-      );
-    });
-
-    // 同 id 时**总线的增量在前、committed 的 done 在后**：反过来会出现
-    // `done → thinking → delta`，客户端最终停在 speaking 半句（C-86）。
-    const ordered = [...fromBus, ...extras].sort((a, b) => a.id - b.id);
-    for (const message of ordered) stream.write(encodeSseFrame(message));
-
-    const unsubscribe = bus.subscribe(record.gameId, (message) => {
-      stream.write(encodeSseFrame(message));
-    });
-    const endSubscription = bus.onEnd(record.gameId, () => {
-      unsubscribe();
-      endSubscription();
-      stream.end();
-    });
-
-    // 客户端断开时清理订阅，避免对局结束后还挂着 listener。
-    request.raw.on('close', () => {
-      unsubscribe();
-      endSubscription();
-    });
-
-    return reply.send(stream);
-  });
+    },
+  );
 }

@@ -692,6 +692,14 @@ function resolveAiCommit(
   };
 }
 
+// 只在本次尝试的序号下显示临时文字。拒绝已经占用旧序号，重选要重新起一段。
+function beginSpeech(output: OutputChannel, seat: number, id: number) {
+  output.thinking?.(seat as never, id);
+  return {
+    onSpeechDelta: (text: string) => output.emit({ seat: seat as never, id, text, final: false }),
+  };
+}
+
 /** 用包含拒绝原因的新投影征询一次。仍是第一次决策，不能用 REJECTED 的序号重新计时。 */
 async function retryRejectedDecision(
   deps: OrchestratorDeps,
@@ -718,6 +726,7 @@ async function retryRejectedDecision(
         phase: state.phase,
         engineRetry: true,
         feedback,
+        ...(speechFallback ? beginSpeech(deps.output, seat, state.seq + 1) : {}),
       },
       record,
     );
@@ -782,6 +791,7 @@ async function retryRejectedDecision(
   if (result.events.some((event) => event.type === 'REJECTED')) {
     throw new Error(`默认动作被拒绝：${state.phase} ${action.type}`);
   }
+  if (simultaneous && retry.cancelled) return { result, decision: { action, cancelled: true } };
   return { result, decision: { action, degraded: true, timedOut: retry.timedOut === true } };
 }
 
@@ -907,12 +917,23 @@ async function appendDecisionAudit(
       { gameId: next.gameId, phase, seat, anchorSeq },
       stateAfter,
     );
+    // 并发上警和退水必须结算。引擎接受了规则默认值，不能证明模型作出了选择。
+    // 保留实际事件引用，取消和未知都不打断正在累计的连续失败。
+    const status = input.degraded
+      ? 'degraded'
+      : decision.cancelled
+        ? 'cancelled'
+        : decision.action === undefined
+          ? 'unknown'
+          : 'adopted';
+    const flags = new Set(input.flags);
+    if (status === 'cancelled' || status === 'unknown') flags.add(status);
     outcome = {
       decisionSeq: input.outcomeDecisionSeq ?? decisionSeq,
       seat,
       day: input.day ?? stateAfter.day,
       phase,
-      status: input.degraded ? 'degraded' : 'adopted',
+      status,
       visibleTo,
       anchorSeq,
       ...(action === undefined ? {} : { actionType: action }),
@@ -920,7 +941,7 @@ async function appendDecisionAudit(
       ...(degradedSeq === undefined ? {} : { degradedSeq }),
       ...(input.speechSeq === undefined ? {} : { speechSeq: input.speechSeq }),
       ...(input.degraded ? { reason } : {}),
-      ...(input.flags === undefined || input.flags.length === 0 ? {} : { flags: input.flags }),
+      ...(flags.size === 0 ? {} : { flags: [...flags] }),
     };
     next = await registry.recordDecisionOutcome(next, outcome);
     if (degradedSeq !== undefined) {
@@ -1178,9 +1199,7 @@ async function advanceGame(
     const isAi = seat !== record.playerSeat;
     const speechPhase = isSpeechPhase(state.phase);
     const speechFallback = (): Action => degradedSpeechAction(seat, degradationState.total);
-    if (isAi && speechPhase) {
-      deps.output.thinking?.(seat as never, (record.events?.length ?? 0) + 1);
-    }
+    const speechStream = isAi && speechPhase ? beginSpeech(deps.output, seat, state.seq + 1) : {};
     let degraded = false;
     let timedOut = false;
     let mappingRejected = false;
@@ -1216,17 +1235,7 @@ async function advanceGame(
               seat,
               ctx: ctxFor(seat),
               phase: state.phase,
-              ...(speechPhase
-                ? {
-                    onSpeechDelta: (text: string) =>
-                      deps.output.emit({
-                        seat: seat as never,
-                        id: (record.events?.length ?? 0) + 1,
-                        text,
-                        final: false,
-                      }),
-                  }
-                : {}),
+              ...speechStream,
             },
             record,
           ));

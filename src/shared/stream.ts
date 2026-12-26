@@ -9,6 +9,9 @@ import { seatIdSchema } from './schemas';
  * `id` 恒等于对应事件的 `seq`（API-2）——断线重连靠它对齐。
  */
 
+/** 超窗错误文案：客户端收到后需重拉权威快照再从可信位置恢复订阅。 */
+export const SNAPSHOT_REQUIRED = 'SNAPSHOT_REQUIRED';
+
 export const StreamMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('thinking'), id: z.number().int(), seat: seatIdSchema }),
   z.object({
@@ -38,7 +41,15 @@ export const StreamMessageSchema = z.discriminatedUnion('type', [
     /** 本局连续降级次数；第 3 次后前端置 `warned`（AC-12）。 */
     consecutive: z.number().int().optional(),
   }),
-  z.object({ type: z.literal('error'), id: z.number().int(), message: z.string() }),
+  z.object({
+    type: z.literal('error'),
+    id: z.number().int(),
+    message: z.string(),
+    /** 超窗时服务端交接的可信流序号起点（可选，兼容旧协议）。 */
+    resumeAfter: z.number().int().min(0).optional(),
+    /** 只续接该观察者有权看到的已触发警告，不发送计数或私密阶段。 */
+    warned: z.literal(true).optional(),
+  }),
 ]);
 
 export type StreamMessage = z.infer<typeof StreamMessageSchema>;

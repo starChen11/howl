@@ -1,12 +1,44 @@
 import { describe, expect, it } from 'vitest';
 
-import { initialStreamState, markUnstable, streamReducer } from '@client/use-stream';
+import {
+  initialStreamState,
+  markStreamSynced,
+  markUnstable,
+  reconcileStreamWithVersion,
+  streamReducer,
+} from '@client/use-stream';
 
 /**
  * RFC-010 §5 AC-1 / 2 / 4 / 5（客户端侧）：纯状态机。
  *
  * 不依赖 DOM：`useStream` 的实现是 reducer，界面只负责渲染它的字段。
  */
+
+it('首次补位保留本轮原因与阶段，超窗同步不丢失获准的警告', () => {
+  const signup = {
+    type: 'degraded',
+    id: 12,
+    seat: 2,
+    phase: 'DAY_SHERIFF_SIGNUP',
+    reason: 'timeout',
+    consecutive: 1,
+  } as const;
+  const first = streamReducer(initialStreamState, signup);
+  expect(first.warned).toBe(false);
+  expect(first.latestFallback).toEqual(signup);
+  const gap = streamReducer(first, {
+    type: 'error',
+    id: 12,
+    message: 'SNAPSHOT_REQUIRED',
+    warned: true,
+  });
+  const synced = markStreamSynced(gap, { version: 30, streamSeq: 31 });
+  expect(synced.warned).toBe(true);
+  expect(streamReducer(synced, signup)).toBe(synced);
+  expect(streamReducer(first, { type: 'error', id: 12, message: 'SNAPSHOT_REQUIRED' }).warned).toBe(
+    false,
+  );
+});
 
 describe('AC-4 · thinking 与 speaking 可区分', () => {
   it('thinking 之后 phase=thinking，首个 delta 之后变成 speaking', () => {
@@ -289,6 +321,119 @@ describe('RFC-010 C1 · 连续三次最终补位后的恢复与重复回放', ()
     expect(state.phase).toBe('degraded');
 
     state = streamReducer(state, { type: 'degraded', id: 6, seat: 4, consecutive: 3 }, 1);
+    expect(state.warned).toBe(true);
+  });
+});
+
+describe('过麦清稿与版本交接 · reconcileStreamWithVersion / markStreamSynced', () => {
+  it('半句草稿后直跳：已提交版本覆盖草稿序号时立即清空草稿，迟到 delta 不复活', () => {
+    let state = streamReducer(initialStreamState, { type: 'thinking', id: 36, seat: 3 });
+    state = streamReducer(state, { type: 'delta', id: 36, seat: 3, text: '我觉得 2 号' }, 100);
+    state = markUnstable(state, 3);
+
+    // 仍在流式发言（version=35 < 36）时，正常逐字草稿不得被清掉。
+    state = reconcileStreamWithVersion(state, 35);
+    expect(state.phase).toBe('speaking');
+    expect(state.text).toBe('我觉得 2 号');
+
+    // 引擎提交 SPEECH_SKIPPED(36) → 投影 version=36 到达 → 清空草稿并保留 warned/lastId。
+    state = reconcileStreamWithVersion(state, 36);
+    expect(state.phase).toBe('idle');
+    expect(state.seat).toBeNull();
+    expect(state.text).toBe('');
+    expect(state.speechId).toBeNull();
+    expect(state.warned).toBe(true);
+    expect(state.lastId).toBe(36);
+    expect(state.committedVersion).toBe(36);
+
+    // 迟到的同序号草稿和思考信号被 committedVersion 拦截。
+    state = streamReducer(state, { type: 'delta', id: 36, seat: 3, text: '迟到半句' }, 200);
+    expect(state.phase).toBe('idle');
+    expect(state.text).toBe('');
+
+    // 下一位发言（id=37 > 36）正常逐字。
+    state = streamReducer(state, { type: 'thinking', id: 37, seat: 4 });
+    state = streamReducer(state, { type: 'delta', id: 37, seat: 4, text: '轮到我' }, 300);
+    expect(state.phase).toBe('speaking');
+    expect(state.seat).toBe(4);
+    expect(state.text).toBe('轮到我');
+  });
+
+  it('过期轮询的旧版本不得倒退 committedVersion，也不得清除更新的草稿', () => {
+    let state = reconcileStreamWithVersion(initialStreamState, 36);
+    state = streamReducer(state, { type: 'delta', id: 37, seat: 4, text: '新草稿' }, 100);
+
+    state = reconcileStreamWithVersion(state, 30);
+    expect(state.committedVersion).toBe(36);
+    expect(state.phase).toBe('speaking');
+    expect(state.text).toBe('新草稿');
+
+    // 旧草稿（35 <= 36）仍被拦截。
+    state = streamReducer(state, { type: 'delta', id: 35, seat: 2, text: '旧草稿' }, 120);
+    expect(state.text).toBe('新草稿');
+  });
+
+  it('已提交版本不抹掉已定稿的 done / degraded，也不拦截紧随而来的终稿与降级公告', () => {
+    let state = streamReducer(initialStreamState, { type: 'delta', id: 36, seat: 3, text: '半句' });
+    state = reconcileStreamWithVersion(state, 36);
+    expect(state.phase).toBe('idle');
+
+    // 真实发言的 done(36) 与跨转场后的 degraded(38) 晚于轮询到达，仍能完整接收。
+    state = streamReducer(state, {
+      type: 'done',
+      id: 36,
+      seat: 3,
+      text: '我先过。',
+      speechSource: 'system',
+    });
+    expect(state.phase).toBe('done');
+    expect(state.speechSource).toBe('system');
+
+    state = streamReducer(state, {
+      type: 'degraded',
+      id: 38,
+      seat: 3,
+      fallbackText: '我先过。',
+      speechSeq: 36,
+      consecutive: 3,
+    });
+    expect(state.phase).toBe('degraded');
+    expect(state.warned).toBe(true);
+
+    // 后续版本推进不会抹掉 degraded / warned。
+    state = reconcileStreamWithVersion(state, 40);
+    expect(state.phase).toBe('degraded');
+    expect(state.warned).toBe(true);
+    expect(state.fallbackText).toBe('我先过。');
+  });
+
+  it('超窗 error 即使 id 小于当前 lastId 也能显式进入 error 态且不倒退 lastId，同步后恢复', () => {
+    let state = streamReducer(initialStreamState, {
+      type: 'done',
+      id: 36,
+      seat: 3,
+      text: '已收发言',
+      speechSource: 'speaker',
+    });
+    state = markUnstable(state, 3);
+
+    state = streamReducer(state, {
+      type: 'error',
+      id: 1,
+      message: 'SNAPSHOT_REQUIRED',
+      resumeAfter: 250,
+    });
+    expect(state.phase).toBe('error');
+    expect(state.lastId).toBe(36);
+    expect(state.errorMessage).toBe('SNAPSHOT_REQUIRED');
+    expect(state.resumeAfter).toBe(250);
+
+    state = markStreamSynced(state, { version: 45, streamSeq: 250 });
+    expect(state.phase).toBe('idle');
+    expect(state.errorMessage).toBeNull();
+    expect(state.resumeAfter).toBeNull();
+    expect(state.committedVersion).toBe(45);
+    expect(state.lastId).toBe(250);
     expect(state.warned).toBe(true);
   });
 });

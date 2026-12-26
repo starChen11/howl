@@ -449,3 +449,26 @@ RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点�
 - `src/client/app-helpers.ts`、`src/client/components/SpeechFeed.tsx`、`src/client/use-stream.ts`、`src/client/voice.ts`
 - `tests/server/decision-outcome.test.ts`、`tests/server/degrade.test.ts`、`tests/server/last-words.test.ts`、`tests/server/orchestrator-streaming.test.ts`、`tests/server/speak.test.ts`、`tests/server/stream-source.test.ts`、`tests/server/stream.test.ts`
 - `tests/client/app.test.tsx`、`tests/client/speech-lines.test.ts`、`tests/client/use-stream.test.ts`、`tests/client/voice.test.ts`
+
+### 8.25 过麦、恢复订阅及补位来源（2026-12-26，C-466 至 C-470）
+
+负责人选择并批准 Star 方案 D。基线 `6a946ca`，工作分支 `codex/five-role-playtest-plan`。对照 CR-032 的 D68、D69 和索引 §8.215。保留阶段截止、AI 调用次数、200 帧补偿窗口和投影权限。
+
+- **过麦与重选（AC-2、4、5、7、8、13）**。引擎拒绝一次后，重选使用下一条真实序号及原截止。已提交的投影覆盖草稿序号时撤下思考与半句，迟到增量无效。无须编造终稿。测试分别观察直跳、重试后跳过、被拒后改选、本人同文与后续正常发言。
+- **断线（AC-5、6、12、14）**。冷启动合并可见终稿与完整增量。按投影对应的本局状态，在来源配对前隔离其他局的事件。旧断点超窗仍明确要求快照，客户端关闭旧连接，交接业务版本和流位置，连续恢复最多三次。换局与关闭后旧回调失效。连续告警只取服务端对该观察者的判定，快照补回已触发的告警。
+- **并发决定（AC-7 至 10、12、15）**。上警与退水分别记录引擎结果和模型是否被采纳。单纯取消不计成功或新增故障，连续失败两次、取消、再失败得到 1、2、3。有效采纳后下一次从 1 开始。检查被拒重选、规则默认动作、原截止与投票。
+- **复盘数据（AC-9、11、13）**。用同局序号和核实过的来源保留原发言与后置公告。六种发言阶段的代发或存疑正文仍可读，不生成本人证据，不能挂回动机。原因和动作缺证据时明确未知。局内首次说明、连续告警和展开详情见 RFC-026 本轮记录，真相及语音入口见 RFC-013 §8.12。
+
+**整合差异**。方案分工列出的文件之外，主管同步四处旧测试，均属已批准验收。复盘测试先确认代发正文仍在，再伪造旧引用，确认反序列化后正文与独立审计仍在、本人证据被剔除。舞台测试将只提交第 1 条的快照版本从 10 校正到 1，增加旧帧不复活的反例，保留第 2 条实时增量、静音和去重检查。浏览器模拟流从刚收到的对局版本取下一条事件序号，避免把座号当作断点。浏览器文案和小屏阅读见 RFC-026。没有变更玩法或减少用例。
+
+**本轮文件**（同批还维护本节、索引和前次独立评审记录，界面关联文件分别见 013 和 026）
+
+- `src/client/api.ts`、`src/client/app-helpers.ts`、`src/client/stream-recovery.ts`、`src/client/use-game-session.ts`、`src/client/use-stream.ts`、`src/server/ai/orchestrator-deadline.ts`、`src/server/orchestrator.ts`、`src/server/replay/decisions.ts`、`src/server/replay/evidence.ts`、`src/server/replay/fallback.ts`、`src/server/replay/timeline.ts`、`src/server/routes/stream.ts`、`src/server/stream/bus.ts`、`src/server/stream/committed.ts`、`src/shared/degradation.ts`、`src/shared/replay-schema.ts`、`src/shared/replay.ts`、`src/shared/stream.ts`
+- `tests/client/api.test.ts`、`tests/client/galgame-stage.test.tsx`、`tests/e2e/mobile-reading.ts`、`tests/client/speech-lines.test.ts`、`tests/client/stream-recovery.test.tsx`、`tests/client/use-stream.test.ts`、`tests/server/batch-cancel.test.ts`、`tests/server/replay-chronology.test.ts`、`tests/server/replay-evidence.test.ts`、`tests/server/replay-sources.test.ts`、`tests/server/replay-thoughts.test.ts`、`tests/server/replay.test.ts`、`tests/server/stream-source.test.ts`、`tests/server/stream.test.ts`
+
+**同版实跑记录**（010、013、026 共用，独立评审另跑）
+
+- 合并初验 19 个文件 332 过、1 败。旧测试要求代发拥有本人证据。保留损坏引用反例并改按 D68 断言。初次全量 663 过、1 败，暴露舞台夹具用版本 10 接收草稿 2。第二次全量单元 1733 过、1 败，按本局投影状态在来源解析前隔离他局记录。定向复验 `21 passed (21)`、`360 passed (360)`。
+- 首次完整 Chrome 141 过、4 败。三项夹具错误地用座号当流序号，另有 360×320 下首行被裁切。修正后矮屏样例通过，样式兼容检查仍拦截了不兼容选择器。改用页面属性后，重新核验组件及兼容性 `29 passed (29)`、原四项与超时相邻路径 `5 passed (29.0s)`。
+- 最终 `pnpm verify` 退出 0。客户端 `664 passed (664)`，单元 `1734 passed (1734)`，工程检查 `90 passed (90)`。类型、静态、格式、生产构建与产物检查通过。引擎语句 96.55%，分支 89.71%，函数 100%，行 96.88%。本机 Chrome 首屏 `3 passed`，完整端到端 `145 passed (3.9m)`，含短屏按键与语音专项。单独用本地合成记录在 360×640、568×320、1440×900 查看首次上警超时及三次警告，菜单可点，无横向溢出。
+- `HOWL_FAKE_AI=1` 下 `pnpm selfplay --games=10 --seed=42` 使用独立输出目录，10 局完成，失败 0。真实模型和云配音未调用。010 AC-1、3 的真实 p95 仍为 `unverified`，需另获真实调用授权后按 M-2 在同局连续至少 30 次发言采样。未实测其他浏览器或物理手机。

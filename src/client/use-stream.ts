@@ -22,6 +22,8 @@ export interface StreamState {
   speechId: number | null;
   /** 是否已提示「模型不稳定」。 */
   warned: boolean;
+  /** 尚未追上投影的已授权公告，不能靠上一条发言猜阶段。 */
+  latestFallback: Extract<StreamMessage, { type: 'degraded' }> | null;
   /** `phase` 变成 `speaking` 之前是否经历过 `thinking`。 */
   sawThinking: boolean;
   /** 最近一条 `degraded` 消息带来的短句；没有 `fallbackText` 时为 null。 */
@@ -30,6 +32,12 @@ export interface StreamState {
   speechSource: 'speaker' | 'system' | 'uncertain' | null;
   /** 最近一条降级公告关联的原发言事件序号。 */
   fallbackSpeechSeq: number | null;
+  /** 已从服务端权威投影确认提交的最高业务版本，用于清理并拦截过期草稿。 */
+  committedVersion: number;
+  /** 最近一次 `error` 消息原因（如 `SNAPSHOT_REQUIRED`），恢复后清空。 */
+  errorMessage: string | null;
+  /** 超窗时服务端交接的可信流恢复位置（可选）。 */
+  resumeAfter: number | null;
 }
 
 export const initialStreamState: StreamState = {
@@ -40,36 +48,84 @@ export const initialStreamState: StreamState = {
   lastId: null,
   speechId: null,
   warned: false,
+  latestFallback: null,
   sawThinking: false,
   fallbackText: null,
   speechSource: null,
   fallbackSpeechSeq: null,
+  committedVersion: 0,
+  errorMessage: null,
+  resumeAfter: null,
 };
 
+function clearDraftFields(state: StreamState): StreamState {
+  return {
+    ...state,
+    phase: 'idle',
+    seat: null,
+    text: '',
+    firstDeltaAt: null,
+    speechId: null,
+    sawThinking: false,
+    fallbackText: null,
+    speechSource: null,
+    fallbackSpeechSeq: null,
+  };
+}
+
 export function streamReducer(state: StreamState, message: StreamMessage, now = 0): StreamState {
+  // 超窗等 error 帧由服务端回显请求游标（可能小于当前 lastId），不得被乱序守卫吞掉，
+  // 且绝不倒退已记录的 lastId。
+  if (message.type === 'error') {
+    const isDraft = state.phase === 'thinking' || state.phase === 'speaking';
+    const base = isDraft ? clearDraftFields(state) : state;
+    return {
+      ...base,
+      phase: 'error',
+      lastId: state.lastId === null ? message.id : Math.max(state.lastId, message.id),
+      errorMessage: message.message,
+      warned: state.warned || (message.message === 'SNAPSHOT_REQUIRED' && message.warned === true),
+      resumeAfter: message.resumeAfter ?? null,
+    };
+  }
+
   // 乱序 / 重放：`id` 变小就丢掉。**同一条发言的增量共享同一个 `id`**（它是那条事件的
   // `seq`），所以只有终结类消息才按 `<=` 判重——否则第二个 delta 会被自己挡掉。
   if (state.lastId !== null && message.id < state.lastId) return state;
+
+  // 已被权威投影版本覆盖的未定稿草稿（直跳、改选后跳过、阶段推进）一律丢弃，绝不复活；
+  // `done` / `degraded` 属已定稿记录，不在此拦截，避免晚到来源或告警丢失。
+  if (
+    (message.type === 'thinking' || message.type === 'delta') &&
+    message.id <= state.committedVersion
+  ) {
+    return state;
+  }
+
   // 终稿一旦到达，重发的草稿和思考信号都不能再覆盖终稿。
   if (state.lastId === message.id && (state.phase === 'done' || state.phase === 'degraded')) {
     return state;
   }
-  // 不再因为 phase 已经 done 就吞掉后续消息：下一段发言的 done 必须能进来。
+
+  const clearedError =
+    state.errorMessage !== null || state.resumeAfter !== null
+      ? { ...state, errorMessage: null, resumeAfter: null }
+      : state;
 
   // 新一段发言：`text` / `firstDeltaAt` 必须重置，否则第二段会把第一段的正文接上去，
   // per-speech 的首字延迟也会一直停在上一段（C-89）。
-  const startsNewSpeech = message.type === 'thinking';
-  const base = startsNewSpeech
-    ? {
-        ...state,
-        text: '',
-        firstDeltaAt: null,
-        sawThinking: false,
-        fallbackText: null,
-        speechSource: null,
-        fallbackSpeechSeq: null,
-      }
-    : state;
+  const base =
+    message.type === 'thinking'
+      ? {
+          ...clearedError,
+          text: '',
+          firstDeltaAt: null,
+          sawThinking: false,
+          fallbackText: null,
+          speechSource: null,
+          fallbackSpeechSeq: null,
+        }
+      : clearedError;
 
   switch (message.type) {
     case 'thinking':
@@ -83,14 +139,14 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
       };
     case 'delta': {
       // 没有 thinking 的流（例如缓存命中）：第一条 delta 也算新一段发言。
-      const sameSpeech = state.speechId === message.id;
+      const sameSpeech = base.speechId === message.id;
       return {
-        ...state,
+        ...base,
         phase: 'speaking',
-        sawThinking: sameSpeech ? state.sawThinking : false,
+        sawThinking: sameSpeech ? base.sawThinking : false,
         seat: message.seat,
-        text: (sameSpeech ? state.text : '') + message.text,
-        firstDeltaAt: sameSpeech ? (state.firstDeltaAt ?? now) : now,
+        text: (sameSpeech ? base.text : '') + message.text,
+        firstDeltaAt: sameSpeech ? (base.firstDeltaAt ?? now) : now,
         lastId: message.id,
         speechId: message.id,
         fallbackText: null,
@@ -98,15 +154,15 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
       };
     }
     case 'done': {
-      const sameSpeech = state.speechId === message.id;
+      const sameSpeech = base.speechId === message.id;
       return {
-        ...state,
+        ...base,
         phase: 'done',
         seat: message.seat,
         // 空文本的 `done` 是「跳过发言」或没有正文的事件，不能把已经逐字收到的正文抹掉。
-        text: message.text.length > 0 ? message.text : sameSpeech ? state.text : '',
-        firstDeltaAt: sameSpeech ? state.firstDeltaAt : null,
-        sawThinking: sameSpeech ? state.sawThinking : false,
+        text: message.text.length > 0 ? message.text : sameSpeech ? base.text : '',
+        firstDeltaAt: sameSpeech ? base.firstDeltaAt : null,
+        sawThinking: sameSpeech ? base.sawThinking : false,
         lastId: message.id,
         speechId: message.id,
         fallbackText: null,
@@ -115,31 +171,75 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
       };
     }
     case 'degraded':
-      // 降级只是「这一轮质量不够」的提示，**正文要保留**（就是那句短句）。
-      // 清空会让刷新后看到一片空白（C-98）。
-      return message.consecutive === undefined
-        ? {
-            ...state,
-            phase: 'degraded',
-            seat: message.seat,
-            lastId: message.id,
-            fallbackText: message.fallbackText ?? null,
-            fallbackSpeechSeq: message.speechSeq ?? null,
-          }
-        : markUnstable(
-            {
-              ...state,
-              phase: 'degraded',
-              seat: message.seat,
-              lastId: message.id,
-              fallbackText: message.fallbackText ?? null,
-              fallbackSpeechSeq: message.speechSeq ?? null,
-            },
-            message.consecutive,
-          );
-    case 'error':
-      return { ...state, phase: 'error', lastId: message.id };
+      return markUnstable(
+        {
+          ...base,
+          phase: 'degraded',
+          seat: message.seat,
+          lastId: message.id,
+          latestFallback: message,
+          fallbackText: message.fallbackText ?? null,
+          fallbackSpeechSeq: message.speechSeq ?? null,
+        },
+        message.consecutive ?? 0,
+      );
   }
+}
+
+/**
+ * 按服务端已提交的权威投影版本清理过期草稿（过麦直跳、改选跳过、阶段推进）。
+ *
+ * - `committedVersion` 严格单调不减，过期轮询不会倒退版本或误清更新的草稿；
+ * - 只清理 `thinking` / `speaking` 未定稿草稿，保留 `done` / `degraded` / `warned` / `lastId`。
+ */
+export function reconcileStreamWithVersion(state: StreamState, version: number): StreamState {
+  if (!Number.isSafeInteger(version) || version < 0) return state;
+  const committedVersion = Math.max(state.committedVersion, version);
+  const isDraft = state.phase === 'thinking' || state.phase === 'speaking';
+  const draftId = state.speechId ?? state.lastId;
+  const expiredDraft = isDraft && draftId !== null && draftId <= committedVersion;
+  if (!expiredDraft) {
+    return committedVersion === state.committedVersion ? state : { ...state, committedVersion };
+  }
+  return {
+    ...clearDraftFields(state),
+    committedVersion,
+  };
+}
+
+/**
+ * 快照恢复并重新订阅就绪后，交接业务版本与流序号，清除 `error` 提示并保留 `warned`。
+ */
+export function markStreamSynced(
+  state: StreamState,
+  cursor: { version: number; streamSeq: number },
+): StreamState {
+  let next = reconcileStreamWithVersion(state, cursor.version);
+  const validSeq =
+    Number.isSafeInteger(cursor.streamSeq) && cursor.streamSeq >= 0 ? cursor.streamSeq : null;
+  const lastId =
+    validSeq === null
+      ? next.lastId
+      : next.lastId === null
+        ? validSeq
+        : Math.max(next.lastId, validSeq);
+  if (next.phase === 'error') {
+    next = {
+      ...next,
+      phase: 'idle',
+      errorMessage: null,
+      resumeAfter: null,
+      lastId,
+    };
+  } else if (lastId !== next.lastId || next.errorMessage !== null || next.resumeAfter !== null) {
+    next = {
+      ...next,
+      errorMessage: null,
+      resumeAfter: null,
+      lastId,
+    };
+  }
+  return next;
 }
 
 /** 连续降级的提示：第 3 次之后置位，只提示一次（AC-12 的 UI 侧）。 */

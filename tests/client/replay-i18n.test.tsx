@@ -44,20 +44,31 @@ describe('RFC-026 · 复盘玩家语言', () => {
       <Timeline
         entries={[
           {
-            seq: 1,
+            seq: 9,
             day: 2,
             phase: 'DAY_SPEECH',
-            text: '5 号发言降级：模型超时或调用失败，系统已用短句替代',
+            text: '5 号发言降级，等待超时，系统代发',
+            degradation: {
+              seat: 5,
+              reason: 'timeout',
+              reasonLabel: '等待超时',
+              phase: 'DAY_SPEECH',
+              action: 'speech',
+              speechSeq: 8,
+              source: 'system',
+              fallbackText: '先听。',
+              detail: '等待超时，系统代发，不构成本人原话。替代发言为先听。',
+            },
           },
         ]}
-        degraded={[1]}
+        degraded={[9]}
       />,
     );
-    expect(screen.getAllByText(/模型超时或调用失败/).length).toBeGreaterThan(0);
+    expect(screen.getByText('5 号发言降级，等待超时，系统代发')).toBeTruthy();
     const summary = screen.getByText('为什么降级？');
     await userEvent.setup().click(summary);
     expect(summary.closest('details')?.open).toBe(true);
-    expect(screen.getByText(/系统用一句短话补位/)).toBeTruthy();
+    expect(summary.closest('details')?.textContent).toMatch(/等待超时.*系统.*先听/);
   });
 });
 
@@ -87,11 +98,13 @@ it('RFC-037 · 操作降级的展开说明不捏造替代发言，旧记录保�
     await user.click(summary);
     const details = summary.closest('details');
     expect(details?.open).toBe(true);
-    expect(details?.textContent).toContain('模型超时或调用失败');
+    expect(details?.textContent).toContain('原因未知');
+    expect(details?.textContent).not.toMatch(/超时|调用失败|补票/);
     expect(details?.textContent).not.toContain('用一句短话补位');
     await user.click(summary);
     expect(details?.open).toBe(false);
   }
-  expect(summaries[0]?.closest('details')?.textContent).toContain('默认动作');
+  expect(screen.getByText(raw)).toBeTruthy();
+  expect(summaries[0]?.closest('details')?.textContent).toContain('动作未知');
   expect(summaries[1]?.closest('details')?.textContent).toContain('按原记录');
 });

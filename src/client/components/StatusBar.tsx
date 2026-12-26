@@ -2,6 +2,7 @@ import type { SheriffBadgeState } from '@shared/domain';
 import type { AiMode } from '@shared/api';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
 
+import type { FallbackNotice } from '../degradation';
 import { countdownText, isSheriffElectionPhase } from '../game-state';
 
 /**
@@ -21,6 +22,7 @@ export function StatusBar({
   sheriffSeat,
   badge,
   warned,
+  fallbacks,
   aiMode,
   aiModel,
   roleLabel,
@@ -44,6 +46,7 @@ export function StatusBar({
   sheriffSeat?: number | null | undefined;
   badge?: SheriffBadgeState | undefined;
   warned?: boolean;
+  fallbacks?: FallbackNotice[];
   aiMode?: AiMode | undefined;
   aiModel?: string | null | undefined;
   /** 当前玩家身份展示标签（仅用于移动端顶栏快捷徽章，源自 ROLE_LABELS）。 */
@@ -54,16 +57,44 @@ export function StatusBar({
   idCardOpen?: boolean | undefined;
   onToggleIdCard?: ((button: HTMLButtonElement) => void) | undefined;
 }) {
+  const latest = fallbacks?.[0];
   return (
-    <header className={warned ? 'status status--warning' : 'status'} aria-label="对局状态">
+    <header
+      className={warned || latest ? 'status status--warning' : 'status'}
+      aria-label="对局状态"
+    >
       <h1 className="status__title">
         <img alt="" width="43" height="43" src="/observatory/howl.svg" />
         Howl<sup aria-hidden="true">✦</sup>
       </h1>
-      {warned ? (
-        <p className="status__warning" role="status">
-          模型连续 3 次回复无效，系统用短句补位。
-        </p>
+      {warned || latest ? (
+        <div className="status__warning">
+          {warned ? <span role="status">模型不稳定，系统已按规则补位</span> : null}
+          {latest ? (
+            <details
+              className="status__fallback"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape' || !e.currentTarget.open) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector('summary')?.focus();
+              }}
+            >
+              <summary onClick={(event) => event.currentTarget.focus({ preventScroll: true })}>
+                {warned && latest.speech ? '补位详情' : latest.summary}
+              </summary>
+              <ol aria-label="补位记录" tabIndex={0}>
+                {fallbacks?.map((row) => (
+                  <li key={row.seq}>{row.detail}</li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
+        </div>
       ) : null}
       <dl className="status__facts">
         <div className="status__day">

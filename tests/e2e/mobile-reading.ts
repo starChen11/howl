@@ -46,6 +46,15 @@ export async function checkMobileIdentity(page: Page) {
 }
 
 export async function installStream(page: Page, seat: number) {
+  // 新发言占用已提交版本的下一个序号。座号在每轮重复，不能拿来当流断点。
+  let version = 0;
+  page.on('response', async (response) => {
+    if (!response.ok() || !/^\/api\/games\/[^/]+$/.test(new URL(response.url()).pathname)) return;
+    const data: unknown = await response.json().catch(() => null);
+    if (data && typeof data === 'object' && 'version' in data && typeof data.version === 'number') {
+      version = Math.max(version, data.version);
+    }
+  });
   await page.addInitScript(() => {
     class Source {
       onmessage: ((event: MessageEvent) => void) | null = null;
@@ -62,13 +71,13 @@ export async function installStream(page: Page, seat: number) {
   });
   return async (state: 'thinking' | 'error' | 'done') => {
     await page.evaluate(
-      ({ type, seat }) =>
+      ({ type, seat, id }) =>
         window.dispatchEvent(
           new CustomEvent('test-stream', {
-            detail: JSON.stringify({ type, seat, id: seat, message: '连接中断', text: '' }),
+            detail: JSON.stringify({ type, seat, id, message: '连接中断', text: '' }),
           }),
         ),
-      { type: state, seat },
+      { type: state, seat, id: version + 1 },
     );
     await paint(page);
   };

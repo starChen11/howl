@@ -95,22 +95,68 @@ describe('AC-7 · degraded 与事件一一对应', () => {
     ).toEqual([4, 9]);
   });
 
-  it('RFC-026：降级时间线写明白话原因并可带替代发言', () => {
-    const timeline = buildTimeline(
+  it('RFC-026：降级时间线按白名单原因写白话，区分已核实代发、来源存疑与未知动作', () => {
+    const base = { gameId: 'g', visibleTo: 'public' } as const;
+    const verified = buildTimeline(
       { seats: [] } as never,
       [
+        { ...base, seq: 1, ts: 0, type: 'PHASE_CHANGED', payload: { to: 'DAY_SPEECH' } },
         {
-          gameId: 'g',
-          seq: 1,
-          ts: 0,
+          ...base,
+          seq: 2,
+          ts: 1,
+          type: 'SPEECH',
+          payload: { seat: 5, text: '我先过。', speechSource: 'system' },
+        },
+        {
+          ...base,
+          seq: 3,
+          ts: 2,
           type: 'DEGRADED',
-          visibleTo: 'public',
-          payload: { seat: 5, reason: 'timeout', fallbackText: '我先过。' },
+          payload: {
+            seat: 5,
+            phase: 'DAY_SPEECH',
+            reason: 'timeout',
+            fallbackText: '我先过。',
+            speechSeq: 2,
+          },
         },
       ] as never,
     );
-    expect(timeline[0]?.text).toContain('模型超时或调用失败');
-    expect(timeline[0]?.text).toContain('替代发言：我先过。');
+    expect(verified[1]?.speechSource).toBe('system');
+    expect(verified[1]?.evidence).toBeUndefined();
+    expect(verified[2]?.text).toContain('等待超时');
+    expect(verified[2]?.text).toContain('系统代发');
+    expect(verified[2]?.text).toContain('替代发言：我先过。');
+    expect(verified[2]?.degradation).toMatchObject({
+      seat: 5,
+      action: 'speech',
+      source: 'system',
+      speechSeq: 2,
+      reason: 'timeout',
+      reasonLabel: '等待超时',
+      fallbackText: '我先过。',
+    });
+
+    const unlinked = buildTimeline(
+      { seats: [] } as never,
+      [
+        {
+          ...base,
+          seq: 1,
+          ts: 0,
+          type: 'DEGRADED',
+          payload: { seat: 5, reason: 'timeout', fallbackText: '我先过。' },
+        },
+        { ...base, seq: 2, ts: 1, type: 'DEGRADED', payload: { seat: 2 } },
+      ] as never,
+    );
+    expect(unlinked[0]?.text).toMatch(/等待超时.*动作未知|动作未知.*等待超时/);
+    expect(unlinked[0]?.text).toContain('来源存疑');
+    expect(unlinked[0]?.text).toContain('替代发言：我先过。');
+    expect(unlinked[1]?.text).toContain('动作未知');
+    expect(unlinked[1]?.text).toContain('原因未知');
+    expect(unlinked[1]?.text).not.toMatch(/补票|替代发言/);
   });
 });
 

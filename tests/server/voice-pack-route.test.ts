@@ -350,3 +350,178 @@ describe('RFC-030 · 云端失败路径沿用 503 回退链', () => {
     expect(JSON.stringify(state)).toBe(stateBefore);
   });
 });
+
+describe('CR-032 · 阻止代发或存疑原句直接请求角色音频，保留真实同文与权限', () => {
+  const phrase = '我先过。';
+
+  it('SPEECH / SHERIFF_SPEECH / LAST_WORDS 的系统代发与存疑原句直接请求均返回 400 且零云端调用', async () => {
+    enableCloud();
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useVoiceState(gameId);
+    const calls = mockCloud();
+
+    // 1. 竞选发言：2 号真实同文、3 号系统代发、4 号显式存疑、5 号主动跳过
+    await appendVoiceEvent(registry, gameId, 'PHASE_CHANGED', {
+      from: 'NIGHT_WOLF_CHAT',
+      to: 'DAY_SHERIFF_SPEECH',
+    });
+    const sheriffReal = await appendVoiceEvent(registry, gameId, 'SHERIFF_SPEECH', {
+      seat: 2,
+      text: phrase,
+      speechSource: 'speaker',
+    });
+    const sheriffSystem = await appendVoiceEvent(registry, gameId, 'SHERIFF_SPEECH', {
+      seat: 3,
+      text: phrase,
+      speechSource: 'system',
+    });
+    const sheriffUncertain = await appendVoiceEvent(registry, gameId, 'SHERIFF_SPEECH', {
+      seat: 4,
+      text: phrase,
+      speechSource: 'uncertain',
+    });
+    const sheriffSkipped = await appendVoiceEvent(registry, gameId, 'SHERIFF_SPEECH_SKIPPED', {
+      seat: 5,
+    });
+
+    // 2. 白天发言：2 号旧式同文带伪系统标签（无 DEGRADED → 仍为真实发言）、2 号旧式降级、6 号旧式冲突存疑
+    await appendVoiceEvent(registry, gameId, 'PHASE_CHANGED', {
+      from: 'DAY_SHERIFF_SPEECH',
+      to: 'DAY_SPEECH',
+    });
+    const dayFakeTagReal = await appendVoiceEvent(registry, gameId, 'SPEECH', {
+      seat: 2,
+      text: `【系统代发】${phrase}`,
+    });
+    const dayLegacySystem = await appendVoiceEvent(registry, gameId, 'SPEECH', {
+      seat: 3,
+      text: phrase,
+    });
+    await appendVoiceEvent(registry, gameId, 'DEGRADED', {
+      seat: 3,
+      phase: 'DAY_SPEECH',
+      fallbackText: phrase,
+    });
+    const dayLegacyUncertain = await appendVoiceEvent(registry, gameId, 'SPEECH', {
+      seat: 6,
+      text: phrase,
+    });
+    await appendVoiceEvent(registry, gameId, 'DEGRADED', {
+      seat: 6,
+      phase: 'DAY_SPEECH',
+      fallbackText: '不匹配短句',
+    });
+
+    // 3. 放逐遗言转夜后补位：2 号旧式遗言 → NIGHT_STARTED → PHASE_CHANGED → DEGRADED
+    await appendVoiceEvent(registry, gameId, 'PHASE_CHANGED', {
+      from: 'DAY_SPEECH',
+      to: 'DAY_LAST_WORDS',
+    });
+    const exileLegacySystem = await appendVoiceEvent(registry, gameId, 'LAST_WORDS', {
+      seat: 2,
+      text: phrase,
+    });
+    await appendVoiceEvent(registry, gameId, 'NIGHT_STARTED', {});
+    await appendVoiceEvent(registry, gameId, 'PHASE_CHANGED', {
+      from: 'DAY_LAST_WORDS',
+      to: 'NIGHT_WOLF_CHAT',
+    });
+    await appendVoiceEvent(registry, gameId, 'DEGRADED', {
+      seat: 2,
+      phase: 'DAY_LAST_WORDS',
+      fallbackText: phrase,
+    });
+
+    // 4. 不可见事件即使标为 system / uncertain 也必须先被 403 拦下，不泄露来源
+    const hiddenSystem = await appendVoiceEvent(
+      registry,
+      gameId,
+      'SPEECH',
+      { seat: 2, text: phrase, speechSource: 'system' },
+      'seer',
+    );
+    const hiddenUncertain = await appendVoiceEvent(
+      registry,
+      gameId,
+      'SPEECH',
+      { seat: 2, text: phrase, speechSource: 'uncertain' },
+      'seer',
+    );
+
+    for (const blocked of [
+      sheriffSystem,
+      sheriffUncertain,
+      sheriffSkipped,
+      dayLegacySystem,
+      dayLegacyUncertain,
+      exileLegacySystem,
+    ]) {
+      const res = await synthesize(app, gameId, cookie, blocked);
+      expect(res.statusCode, `seq=${blocked}`).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'VOICE_NOT_AVAILABLE' });
+    }
+    for (const forbidden of [hiddenSystem, hiddenUncertain]) {
+      const res = await synthesize(app, gameId, cookie, forbidden);
+      expect(res.statusCode, `hidden seq=${forbidden}`).toBe(403);
+    }
+    expect(calls).toHaveLength(0);
+
+    // 同席真实同文与带伪标签的真实发言照常合成，且互不污染
+    const firstOk = await synthesize(app, gameId, cookie, sheriffReal);
+    expect(firstOk.statusCode).toBe(200);
+    expect(firstOk.headers['content-type']).toContain('audio/mpeg');
+    const secondOk = await synthesize(app, gameId, cookie, dayFakeTagReal);
+    expect(secondOk.statusCode).toBe(200);
+    expect(calls).toHaveLength(2);
+    expect(calls.map((call) => call.body.text)).toEqual([phrase, `【系统代发】${phrase}`]);
+  });
+
+  it('跨轮同席同文：明确原话被冲突 DEGRADED 错指时仍可合成，只拦截已核实代发的那一轮', async () => {
+    enableCloud();
+    const { app, registry } = await harness();
+    const { gameId, cookie } = await createGame(app);
+    useVoiceState(gameId);
+    const calls = mockCloud();
+
+    await appendVoiceEvent(registry, gameId, 'PHASE_CHANGED', {
+      from: 'NIGHT_WOLF_CHAT',
+      to: 'DAY_SPEECH',
+    });
+    const round1Real = await appendVoiceEvent(registry, gameId, 'SPEECH', {
+      seat: 2,
+      text: phrase,
+      speechSource: 'speaker',
+    });
+    // 冲突引用指向已标记 speaker 的原话，不得改写其归属
+    await appendVoiceEvent(registry, gameId, 'DEGRADED', {
+      seat: 2,
+      phase: 'DAY_SPEECH',
+      speechSeq: round1Real,
+      fallbackText: phrase,
+    });
+    await appendVoiceEvent(registry, gameId, 'NIGHT_STARTED', {});
+    await appendVoiceEvent(registry, gameId, 'DAY_STARTED', { day: 2, diedLastNight: [] });
+    await appendVoiceEvent(registry, gameId, 'PHASE_CHANGED', {
+      from: 'DAY_SPEECH',
+      to: 'DAY_SPEECH',
+    });
+    const round2System = await appendVoiceEvent(registry, gameId, 'SPEECH', {
+      seat: 2,
+      text: phrase,
+      speechSource: 'system',
+    });
+    await appendVoiceEvent(registry, gameId, 'DEGRADED', {
+      seat: 2,
+      phase: 'DAY_SPEECH',
+      speechSeq: round2System,
+      fallbackText: phrase,
+    });
+
+    expect((await synthesize(app, gameId, cookie, round2System)).statusCode).toBe(400);
+    expect(calls).toHaveLength(0);
+    expect((await synthesize(app, gameId, cookie, round1Real)).statusCode).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.body.text).toBe(phrase);
+  });
+});

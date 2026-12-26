@@ -1,3 +1,4 @@
+import { degradationDetailText } from '@shared/degradation';
 import { dayLabel } from '@shared/phase-labels';
 import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
 
@@ -78,12 +79,9 @@ export function Timeline({
                   <details className="replay-timeline__explain">
                     <summary>为什么降级？</summary>
                     <p>
-                      模型超时或调用失败。
-                      {entry.text.includes('系统已用短句替代')
-                        ? '系统用一句短话补位，这段话不能当作该角色的决策理由。'
-                        : entry.text.includes('默认动作')
-                          ? '系统按本阶段允许的默认动作继续对局。'
-                          : '具体处理按原记录显示，缺少的细节无法核实。'}
+                      {entry.degradation
+                        ? degradationDetailText(entry.degradation)
+                        : '原因未知，动作未知，来源存疑。具体内容按原记录显示。'}
                     </p>
                   </details>
                 ) : null}

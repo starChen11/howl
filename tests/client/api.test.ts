@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiClient } from '@client/api';
 
@@ -279,5 +279,75 @@ describe.each(['VOTE', 'SHERIFF_VOTE'] as const)('RFC-035 · %s 只认本次收�
       version: 12,
       error: { error },
     });
+  });
+});
+
+describe('ApiClient.openStream · 续传参数、事件回调与关闭清理', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('无恢复参数保持原 URL；带恢复参数拼装 query，关闭后旧连接不再触发回调', () => {
+    const created: {
+      url: string;
+      closed: boolean;
+      onopen: (() => void) | null;
+      onmessage: ((event: MessageEvent<string>) => void) | null;
+      onerror: (() => void) | null;
+      close: () => void;
+    }[] = [];
+
+    class FakeEventSource {
+      url: string;
+      closed = false;
+      onopen: (() => void) | null = null;
+      onmessage: ((event: MessageEvent<string>) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(url: string) {
+        this.url = url;
+        created.push(this);
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const client = new ApiClient({ baseUrl: '' });
+
+    const seen: unknown[] = [];
+    const closeCold = client.openStream('g1', (message) => seen.push(message));
+    expect(created[0]?.url).toBe('/api/games/g1/stream');
+    closeCold();
+    expect(created[0]?.closed).toBe(true);
+
+    let opened = 0;
+    let errored = 0;
+    const closeRecovered = client.openStream('g1', (message) => seen.push(message), {
+      after: 250,
+      snapshotVersion: 45,
+      snapshotRecovery: true,
+      onOpen: () => {
+        opened += 1;
+      },
+      onError: () => {
+        errored += 1;
+      },
+    });
+    expect(created[1]?.url).toBe('/api/games/g1/stream?after=250&version=45&snapshot=1');
+
+    created[1]?.onopen?.();
+    created[1]?.onmessage?.({
+      data: JSON.stringify({ type: 'delta', id: 251, seat: 3, text: '你好' }),
+    } as MessageEvent<string>);
+    created[1]?.onmessage?.({ data: 'not-json' } as MessageEvent<string>);
+    created[1]?.onerror?.();
+    expect(opened).toBe(1);
+    expect(errored).toBe(1);
+    expect(seen).toEqual([{ type: 'delta', id: 251, seat: 3, text: '你好' }]);
+
+    closeRecovered();
+    expect(created[1]?.closed).toBe(true);
+    expect(created[1]?.onopen).toBeNull();
+    expect(created[1]?.onmessage).toBeNull();
+    expect(created[1]?.onerror).toBeNull();
   });
 });

@@ -115,7 +115,8 @@ async function openTable(page: Page, count: 2 | 3) {
   });
   await page.goto('/?game=' + id);
   await page.getByRole('button', { name: '知道了' }).click();
-  const warning = page.getByText(/连续 3 次.*短句补位/);
+  const warning = page.getByText('模型不稳定，系统已按规则补位', { exact: true });
+  await expect(page.getByText(/连续 3 次.*短句补位/)).toHaveCount(0);
   await expect(warning).toHaveCount(count === 3 ? 1 : 0);
   await expect(page.locator('.feed__degraded')).toHaveCount(count);
   await expect(page.locator('.seat-card__badge--sheriff')).toHaveText(/1.5 票/);

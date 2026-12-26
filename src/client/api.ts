@@ -30,6 +30,40 @@ export interface ApiClientOptions {
   fetchImpl?: typeof fetch;
 }
 
+export interface OpenStreamOptions {
+  /** 从可信流序号之后续传（查询参数 `after`，兼容 EventSource 无法设置自定义头）。 */
+  after?: number;
+  /** 建流前已同步的权威投影业务版本（查询参数 `version`）。 */
+  snapshotVersion?: number;
+  /** 本次重连由超窗快照恢复触发（查询参数 `snapshot=1`）。 */
+  snapshotRecovery?: boolean;
+  /** SSE 连接建立完成回调。 */
+  onOpen?: () => void;
+  /** SSE 连接异常回调。 */
+  onError?: () => void;
+}
+
+function streamUrl(baseUrl: string, gameId: string, options?: OpenStreamOptions): string {
+  const base = `${baseUrl}/api/games/${gameId}/stream`;
+  if (options === undefined) return base;
+  const params = new URLSearchParams();
+  if (options.after !== undefined && Number.isSafeInteger(options.after) && options.after >= 0) {
+    params.set('after', String(options.after));
+  }
+  if (
+    options.snapshotVersion !== undefined &&
+    Number.isSafeInteger(options.snapshotVersion) &&
+    options.snapshotVersion >= 0
+  ) {
+    params.set('version', String(options.snapshotVersion));
+  }
+  if (options.snapshotRecovery === true) {
+    params.set('snapshot', '1');
+  }
+  const query = params.toString();
+  return query.length === 0 ? base : `${base}?${query}`;
+}
+
 export interface GameViewResponse {
   version: number;
   /** 本局确定性视觉洗牌种子（RFC-033；旧客户端/测试夹具缺省时按 gameId 确定性派生）。 */
@@ -311,15 +345,30 @@ export class ApiClient {
     });
   }
 
-  /** 订阅流；`onMessage` 逐条回调。返回断开函数。 */
-  openStream(gameId: string, onMessage: (message: StreamMessage) => void): () => void {
-    const source = new EventSource(`${this.baseUrl}/api/games/${gameId}/stream`);
+  /** 订阅流；`onMessage` 逐条回调，支持可选续传参数与生命周期回调。返回断开函数。 */
+  openStream(
+    gameId: string,
+    onMessage: (message: StreamMessage) => void,
+    options?: OpenStreamOptions,
+  ): () => void {
+    const source = new EventSource(streamUrl(this.baseUrl, gameId, options));
 
+    source.onopen = () => {
+      options?.onOpen?.();
+    };
     source.onmessage = (event: MessageEvent<string>) => {
       const message = parseSseData(event.data);
       if (message !== undefined) onMessage(message);
     };
+    source.onerror = () => {
+      options?.onError?.();
+    };
 
-    return () => source.close();
+    return () => {
+      source.onopen = null;
+      source.onmessage = null;
+      source.onerror = null;
+      source.close();
+    };
   }
 }

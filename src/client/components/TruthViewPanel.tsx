@@ -99,6 +99,23 @@ export function TruthViewPanel({
         </div>
       </div>
 
+      {(truthData.speechRecords ?? []).length === 0 ? null : (
+        <div className="truth__block">
+          <h3>系统代发与存疑记录</h3>
+          <ul>
+            {(truthData.speechRecords ?? []).map((record) => {
+              const source = record.source === 'system' ? '系统代发' : '来源存疑';
+              const kind = record.kind === 'sheriff-speech' ? '竞选发言轮次' : '遗言轮次';
+              return (
+                <li key={`${record.seq}-${record.source}`}>
+                  {`${source}（${record.seat} 号，第 ${record.day} 天，${kind}）：${record.text}`}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       {(truthData.degraded ?? []).length === 0 ? null : (
         <div className="truth__block">
           <h3>系统补位</h3>

@@ -813,3 +813,161 @@ describe('RFC-013 C-446 · 真实投影下的公开出局记录', () => {
     ]);
   });
 });
+
+describe('CR-032 · 遗言转夜与来源署名：公开面板不给系统记录署玩家名', () => {
+  const phrase = '我先过。';
+
+  function exileTurnNight(mode: 'explicit' | 'legacy' | 'conflict') {
+    const lobby = lobbyState({ seed: 20_261_117, playerSeat: 6 });
+    const started = step(lobby, startActionOf(lobby));
+    let state: GameState = started.state;
+    const events: GameEvent[] = [...started.events];
+    let ts = 3_000;
+    const act = (action: Action, speechSource?: 'speaker' | 'system' | 'uncertain') => {
+      const result = step(state, action);
+      expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
+      state = result.state;
+      events.push(
+        ...result.events.map((event) =>
+          speechSource !== undefined && event.type === 'LAST_WORDS'
+            ? ({ ...event, payload: { ...event.payload, speechSource } } as GameEvent)
+            : event,
+        ),
+      );
+      return result.events;
+    };
+
+    for (const seat of [2, 3, 8] as const) act({ type: 'WOLF_READY', seat, ts: ts++ });
+    for (const seat of [2, 3, 8] as const) act({ type: 'WOLF_VOTE', seat, target: 6, ts: ts++ });
+    act({ type: 'SEER_CHECK', seat: 1, target: 2, ts: ts++ });
+    act({ type: 'WITCH_ACT', seat: 4, potion: 'none', ts: ts++ });
+    for (let guard = 0; guard < 12 && state.phase === 'DAY_SHERIFF_SIGNUP'; guard += 1) {
+      const seat = pendingSignups(state)[0];
+      if (seat === undefined) break;
+      act({ type: 'SHERIFF_SIGNUP', seat, run: false, ts: ts++ });
+    }
+    // 6 号真实遗言故意带伪系统标签，验证不凭中文匹配猜作者。
+    const realEvents = act(
+      { type: 'SPEECH', seat: 6, text: `【系统代发】${phrase}`, ts: ts++ },
+      'speaker',
+    );
+    const realSeq = realEvents.find((event) => event.type === 'LAST_WORDS')?.seq ?? -1;
+    for (let guard = 0; guard < 12 && state.phase === 'DAY_SPEECH'; guard += 1) {
+      const seat = currentSpeaker(state);
+      if (seat === undefined) break;
+      act({ type: 'SPEECH_SKIP', seat, ts: ts++ });
+    }
+    for (let guard = 0; guard < 12 && state.phase === 'DAY_VOTE'; guard += 1) {
+      const seat = pendingVoters(state)[0];
+      if (seat === undefined) break;
+      act({ type: 'VOTE', seat, target: seat === 7 ? 'abstain' : 7, ts: ts++ });
+    }
+    expect(state.phase).toBe('DAY_LAST_WORDS');
+    const exileEvents = act(
+      { type: 'SPEECH', seat: 7, text: phrase, ts: ts++ },
+      mode === 'explicit' ? 'system' : undefined,
+    );
+    const exileSeq = exileEvents.find((event) => event.type === 'LAST_WORDS')?.seq ?? -1;
+    expect(state.phase).toBe('NIGHT_WOLF_CHAT');
+    expect(state.day).toBe(2);
+
+    events.push({
+      gameId: state.gameId,
+      seq: state.seq + 1,
+      ts: ts++,
+      type: 'DEGRADED',
+      visibleTo: 'public',
+      payload:
+        mode === 'explicit'
+          ? { seat: 7, phase: 'DAY_LAST_WORDS', fallbackText: phrase, speechSeq: exileSeq }
+          : mode === 'legacy'
+            ? { seat: 7, phase: 'DAY_LAST_WORDS', fallbackText: phrase }
+            : { seat: 7, phase: 'DAY_LAST_WORDS', fallbackText: '冲突短句' },
+    } as GameEvent);
+
+    const projected = project({ state, events, observer: 6, pending: null });
+    return { projected, realSeq, exileSeq };
+  }
+
+  it('放逐遗言转夜后，新旧系统代发与存疑记录保留第 1 天且不署玩家名，真实同文与伪标签仍署玩家名', () => {
+    const explicit = exileTurnNight('explicit');
+    const explicitEntries = buildPanelEntries(explicit.projected);
+    expect(explicitEntries.find((entry) => entry.seq === explicit.realSeq)).toEqual({
+      seq: explicit.realSeq,
+      day: 1,
+      night: false,
+      kind: 'last-words',
+      text: `6 号遗言：【系统代发】${phrase}`,
+      stageSummary: '6 号遗言（正在播报）',
+      anchor: explicit.realSeq,
+    });
+    expect(explicitEntries.find((entry) => entry.seq === explicit.exileSeq)).toEqual({
+      seq: explicit.exileSeq,
+      day: 1,
+      night: false,
+      kind: 'last-words',
+      text: `系统代发（7 号遗言轮次）：${phrase}`,
+      anchor: explicit.exileSeq,
+    });
+
+    // 舞台播报序号即使撞上代发序号，也不能渲染成「7 号遗言（正在播报）」。
+    render(<EventPanel entries={explicitEntries} stageSeq={explicit.exileSeq} />);
+    expect(screen.getByText(`系统代发（7 号遗言轮次）：${phrase}`)).toBeTruthy();
+    expect(screen.queryByText('7 号遗言（正在播报）')).toBeNull();
+    expect(screen.queryByText(`7 号遗言：${phrase}`)).toBeNull();
+    cleanup();
+
+    const legacy = exileTurnNight('legacy');
+    const legacyEntry = buildPanelEntries(legacy.projected).find((e) => e.seq === legacy.exileSeq);
+    expect(legacyEntry).toEqual({
+      seq: legacy.exileSeq,
+      day: 1,
+      night: false,
+      kind: 'last-words',
+      text: `系统代发（7 号遗言轮次）：${phrase}`,
+      anchor: legacy.exileSeq,
+    });
+
+    const conflict = exileTurnNight('conflict');
+    const conflictEntry = buildPanelEntries(conflict.projected).find(
+      (e) => e.seq === conflict.exileSeq,
+    );
+    expect(conflictEntry).toEqual({
+      seq: conflict.exileSeq,
+      day: 1,
+      night: false,
+      kind: 'last-words',
+      text: `来源存疑（7 号遗言轮次）：${phrase}`,
+      anchor: conflict.exileSeq,
+    });
+  });
+
+  it('同席原话、脚本、主动放弃、系统代发与存疑在面板中清晰分开', () => {
+    const lw = (seq: number, payload: unknown) => ({
+      ...dayStarted,
+      seq,
+      type: 'LAST_WORDS',
+      payload,
+    });
+    const events = [
+      {
+        ...dayStarted,
+        seq: 1,
+        payload: { day: 1, diedLastNight: [2, 3, 4, 5], speechStartSeat: 6 },
+      },
+      lw(2, { seat: 2, text: phrase, speechSource: 'speaker' }),
+      lw(3, { seat: 3, text: phrase }),
+      { ...dayStarted, seq: 4, type: 'LAST_WORDS_SKIPPED', payload: { seat: 4 } },
+      lw(5, { seat: 5, text: phrase, speechSource: 'system' }),
+      lw(6, { seat: 6, text: phrase, speechSource: 'uncertain' }),
+    ];
+    const entries = buildPanelEntries(ctx(events)).filter((entry) => entry.kind === 'last-words');
+    expect(entries.map((entry) => [entry.seq, entry.text, entry.stageSummary])).toEqual([
+      [2, `2 号遗言：${phrase}`, '2 号遗言（正在播报）'],
+      [3, `3 号遗言：${phrase}`, '3 号遗言（正在播报）'],
+      [4, '4 号放弃遗言', undefined],
+      [5, `系统代发（5 号遗言轮次）：${phrase}`, undefined],
+      [6, `来源存疑（6 号遗言轮次）：${phrase}`, undefined],
+    ]);
+  });
+});

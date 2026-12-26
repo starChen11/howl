@@ -2,6 +2,7 @@ import type { EventEnvelope, GameEvent, VoteRevealedPayload } from '@shared/even
 import type { ReplayEvidence, ReplayVote } from '@shared/replay';
 import { halfVotesForVoter, type CountedVote } from '@shared/votes';
 import { decisionRefs } from './decisions';
+import { hasValidOrder, resolveReplayEvents } from './fallback';
 
 type BallotEvidence = Extract<ReplayEvidence, { kind: 'ballot' }>;
 type Cast = Extract<GameEvent, { type: 'VOTE_CAST' }>;
@@ -61,21 +62,12 @@ function proofOfBallot(
   return proof;
 }
 
-/** 唱票的后继只认相同轮次中直接发生的转场和放逐。审计不改变牌局。 */
+/** 唱票的后继只认相同轮次中直接发生的转场和放逐。代发与存疑不生成本人原话证据。 */
 export function replayEvidence(events: readonly EventEnvelope[], playerSeat?: number) {
   const proof: Partial<Record<number, ReplayEvidence>> = {};
-  const log = events as readonly GameEvent[];
   // 损坏的历史不能把不同局或同一序号的证据拼接起来。
-  if (
-    log.some(
-      (e, i) =>
-        e.gameId !== log[0]?.gameId ||
-        !Number.isInteger(e.seq) ||
-        e.seq < 1 ||
-        e.seq <= (log[i - 1]?.seq ?? 0),
-    )
-  )
-    return proof;
+  if (!hasValidOrder(events)) return proof;
+  const log = resolveReplayEvents(events) as readonly GameEvent[];
   const start = log.find((e) => e.type === 'GAME_STARTED');
   const refs = decisionRefs(log, playerSeat ?? start?.payload.playerSeat);
   let phase: string | undefined;
@@ -117,7 +109,8 @@ export function replayEvidence(events: readonly EventEnvelope[], playerSeat?: nu
     }
     casts = [];
     if (event.type === 'SPEECH' || event.type === 'LAST_WORDS' || event.type === 'SHERIFF_SPEECH') {
-      const { seat, text } = event.payload;
+      const { seat, text, speechSource } = event.payload;
+      if (speechSource === 'system' || speechSource === 'uncertain') continue;
       if (!isSeat(seat) || typeof text !== 'string' || !text.trim()) continue;
       const thoughtSeq = refs[seq];
       proof[seq] = {

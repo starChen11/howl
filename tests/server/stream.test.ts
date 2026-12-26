@@ -1187,6 +1187,22 @@ describe('RFC-010 C1 · 连续三次最终补位后的恢复、刷新与重复�
       .filter((message) => message.type === 'degraded')
       .map((message) => extendedStream(message));
     expect(degradedFrames.map((message) => message.consecutive)).toEqual([1, 2, 3, 1]);
+    const gapBus = new StreamBus();
+    const app = buildApp({ store, bus: gapBus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const next = registry.stateOf(result.record).seq + 1;
+    for (let i = 0; i < 210; i++)
+      gapBus.publish(record.gameId, { type: 'delta', seat: 2, id: next, text: '字' });
+    const gap = await app.inject({
+      method: 'GET',
+      url: '/api/games/' + record.gameId + '/stream',
+      headers: { cookie: 'session=' + session.id, 'last-event-id': '1' },
+    });
+    expect(parsedFrames(gap.body)).toEqual([
+      expect.objectContaining({ type: 'error', message: 'SNAPSHOT_REQUIRED', warned: true }),
+    ]);
     expect(degradedFrames.map((message) => message.id)).toEqual(
       degradedEvents.map((event) => event.seq),
     );
@@ -1220,5 +1236,405 @@ describe('RFC-010 C1 · 连续三次最终补位后的恢复、刷新与重复�
     const stable = state;
     for (const message of refresh.frames) state = streamReducer(state, message, 1);
     expect(state).toEqual(stable);
+  });
+});
+
+describe('过麦清稿与断线恢复 · 服务端 SSE 边界', () => {
+  it('parseSseData 保留可选 error.resumeAfter，兼容旧协议并拒绝非法值', () => {
+    expect(
+      parseSseData(JSON.stringify({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED' })),
+    ).toEqual({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED' });
+    expect(
+      parseSseData(
+        JSON.stringify({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED', resumeAfter: 250 }),
+      ),
+    ).toEqual({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED', resumeAfter: 250 });
+    expect(
+      parseSseData(
+        JSON.stringify({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED', resumeAfter: -1 }),
+      ),
+    ).toBeUndefined();
+    expect(
+      parseSseData(
+        JSON.stringify({ type: 'error', id: 1, message: 'SNAPSHOT_REQUIRED', resumeAfter: 1.5 }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('半句草稿后直跳（SPEECH_SKIP）：冷开与断在同一序号重连均不残留草稿，下一句正常逐字', async () => {
+    const { store, registry, session, record: start } = await daySpeechProduction(15, 2);
+    const stateBefore = registry.stateOf(start);
+    const speaker = currentSpeaker(stateBefore);
+    if (speaker === undefined) throw new Error('没有发言人');
+    const draftSeq = stateBefore.seq + 1;
+
+    const bus = new StreamBus();
+    bus.publish(start.gameId, { type: 'thinking', id: draftSeq, seat: speaker });
+    bus.publish(start.gameId, { type: 'delta', id: draftSeq, seat: speaker, text: '半句草稿' });
+
+    const skipped = await submitDirect(registry, session, start, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: speaker,
+    });
+    expect(registry.stateOf(skipped).seq).toBeGreaterThanOrEqual(draftSeq);
+
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const cookie = `session=${session.id}`;
+
+    const coldPending = app.inject({
+      method: 'GET',
+      url: `/api/games/${skipped.gameId}/stream`,
+      headers: { cookie },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const nextSpeaker = currentSpeaker(registry.stateOf(skipped));
+    if (nextSpeaker === undefined) throw new Error('没有下一位发言人');
+    const nextSeq = registry.stateOf(skipped).seq + 1;
+    bus.publish(skipped.gameId, { type: 'thinking', id: nextSeq, seat: nextSpeaker });
+    bus.publish(skipped.gameId, { type: 'delta', id: nextSeq, seat: nextSpeaker, text: '下一句' });
+    bus.publish(skipped.gameId, {
+      type: 'done',
+      id: nextSeq,
+      seat: nextSpeaker,
+      text: '下一句正常。',
+      speechSource: 'speaker',
+    });
+    bus.end(skipped.gameId);
+
+    const coldFrames = parsedFrames((await coldPending).body);
+    expect(coldFrames.some((message) => message.id === draftSeq)).toBe(false);
+    expect(
+      coldFrames.some((message) => message.type === 'delta' && message.text === '半句草稿'),
+    ).toBe(false);
+    expect(coldFrames.filter((message) => message.id === nextSeq).map((m) => m.type)).toEqual([
+      'thinking',
+      'delta',
+      'done',
+    ]);
+
+    const sameSeqBus = new StreamBus();
+    sameSeqBus.publish(skipped.gameId, { type: 'thinking', id: draftSeq, seat: speaker });
+    sameSeqBus.publish(skipped.gameId, {
+      type: 'delta',
+      id: draftSeq,
+      seat: speaker,
+      text: '半句草稿',
+    });
+    const app2 = buildApp({ store, bus: sameSeqBus });
+    onTestFinished(async () => {
+      await app2.close();
+    });
+    const reconnectPending = app2.inject({
+      method: 'GET',
+      url: `/api/games/${skipped.gameId}/stream`,
+      headers: { cookie, 'last-event-id': String(draftSeq) },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    sameSeqBus.end(skipped.gameId);
+    expect(parsedFrames((await reconnectPending).body)).toEqual([]);
+  });
+
+  it('重试或改选后跳过：被拒事件与后续跳过均清掉半句草稿，且已提交同文归属不变', async () => {
+    const { store, registry, session, record: start } = await daySpeechProduction(15, 2);
+    const firstSpeaker = currentSpeaker(registry.stateOf(start));
+    if (firstSpeaker === undefined) throw new Error('没有首发言人');
+    const spoken = await submitDirect(registry, session, start, {
+      type: 'SPEECH',
+      ts: 1,
+      seat: firstSpeaker,
+      text: '我先过。',
+    });
+    const stateBefore = registry.stateOf(spoken);
+    const secondSpeaker = currentSpeaker(stateBefore);
+    if (secondSpeaker === undefined) throw new Error('没有第二发言人');
+    const draftSeq = stateBefore.seq + 1;
+
+    // 模拟第一次尝试被引擎拒绝（写 REJECTED），改选后提交 SPEECH_SKIP。
+    const withReject = await registry.appendEvents(spoken, [
+      {
+        gameId: spoken.gameId,
+        seq: draftSeq,
+        ts: 2,
+        type: 'REJECTED',
+        visibleTo: `self:${secondSpeaker}` as never,
+        payload: { actionType: 'SPEECH', code: 'INVALID', message: '无效' },
+      },
+    ]);
+    const afterSkip = await submitDirect(registry, session, withReject, {
+      type: 'SPEECH_SKIP',
+      ts: 3,
+      seat: secondSpeaker,
+    });
+
+    const bus = new StreamBus();
+    bus.publish(afterSkip.gameId, { type: 'thinking', id: draftSeq, seat: secondSpeaker });
+    bus.publish(afterSkip.gameId, {
+      type: 'delta',
+      id: draftSeq,
+      seat: secondSpeaker,
+      text: '改选前草稿',
+    });
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const pending = app.inject({
+      method: 'GET',
+      url: `/api/games/${afterSkip.gameId}/stream`,
+      headers: { cookie: `session=${session.id}` },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    bus.end(afterSkip.gameId);
+
+    const frames = parsedFrames((await pending).body);
+    expect(frames.some((message) => message.id === draftSeq)).toBe(false);
+    expect(frames.filter((message) => message.type === 'done')).toMatchObject([
+      { seat: firstSpeaker, text: '我先过。' },
+    ]);
+  });
+
+  it('断在同一序号：总线已有半句且仓库已提交 done 时补齐终稿；已收到 degraded 不重复发', async () => {
+    const { store, registry, session, record } = await setup();
+    const speech = record.events.find((event) => event.type === 'SPEECH');
+    if (speech === undefined) throw new Error('没有 SPEECH');
+    const speaker = (speech.payload as { seat: number }).seat;
+
+    const bus = new StreamBus();
+    bus.publish(record.gameId, { type: 'thinking', id: speech.seq, seat: speaker as never });
+    bus.publish(record.gameId, {
+      type: 'delta',
+      id: speech.seq,
+      seat: speaker as never,
+      text: '我先',
+    });
+
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const pending = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie: `session=${session.id}`, 'last-event-id': String(speech.seq) },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    bus.end(record.gameId);
+
+    const frames = parsedFrames((await pending).body);
+    expect(frames.map((message) => message.type)).toEqual(['thinking', 'delta', 'done']);
+    expect(frames.at(-1)).toMatchObject({ id: speech.seq, type: 'done', text: '我先说一句' });
+
+    const degradedSeq = registry.stateOf(record).seq + 1;
+    const withDegraded = await registry.appendEvents(record, [
+      {
+        gameId: record.gameId,
+        seq: degradedSeq,
+        ts: 2,
+        type: 'DEGRADED',
+        visibleTo: 'public',
+        payload: { seat: speaker as never, phase: 'DAY_SPEECH', reason: 'timeout' },
+      },
+    ]);
+    const bus2 = new StreamBus();
+    bus2.publish(withDegraded.gameId, {
+      type: 'degraded',
+      id: degradedSeq,
+      seat: speaker as never,
+      phase: 'DAY_SPEECH',
+      reason: 'timeout',
+    });
+    const app2 = buildApp({ store, bus: bus2 });
+    onTestFinished(async () => {
+      await app2.close();
+    });
+    const afterDegraded = app2.inject({
+      method: 'GET',
+      url: `/api/games/${withDegraded.gameId}/stream`,
+      headers: { cookie: `session=${session.id}`, 'last-event-id': String(degradedSeq) },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    bus2.end(withDegraded.gameId);
+    expect(parsedFrames((await afterDegraded).body)).toEqual([]);
+  });
+
+  it('超过 200 帧冷开：不循环要求快照，补全已提交记录且下一句正常逐字到达', async () => {
+    const { app, bus, session, record } = await setup();
+    const cookie = `session=${session.id}`;
+    const committedSeq = record.events.at(-1)?.seq ?? 0;
+
+    // 灌入 220 帧旧历史增量（超过 BUS_HISTORY=200）。
+    for (let index = 0; index < 220; index += 1) {
+      bus.publish(record.gameId, {
+        type: 'delta',
+        id: Math.max(1, committedSeq - 1),
+        seat: 3,
+        text: '字',
+      });
+    }
+
+    const pending = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const nextSeq = committedSeq + 1;
+    bus.publish(record.gameId, { type: 'thinking', id: nextSeq, seat: 4 });
+    bus.publish(record.gameId, { type: 'delta', id: nextSeq, seat: 4, text: '冷开' });
+    bus.publish(record.gameId, { type: 'delta', id: nextSeq, seat: 4, text: '恢复' });
+    bus.publish(record.gameId, {
+      type: 'done',
+      id: nextSeq,
+      seat: 4,
+      text: '冷开恢复',
+      speechSource: 'speaker',
+    });
+    bus.end(record.gameId);
+
+    const response = await pending;
+    const frames = parsedFrames(response.body);
+    expect(response.body).not.toContain('SNAPSHOT_REQUIRED');
+    expect(frames.filter((message) => message.id === nextSeq).map((m) => m.type)).toEqual([
+      'thinking',
+      'delta',
+      'delta',
+      'done',
+    ]);
+    expect(frames.some((message) => message.type === 'done' && message.text === '我先说一句')).toBe(
+      true,
+    );
+  });
+
+  it('超过 200 帧重连：旧游标返回 SNAPSHOT_REQUIRED 与可信 resumeAfter；快照恢复续接后下一句正常', async () => {
+    const { app, bus, registry, session, record } = await setup();
+    const cookie = `session=${session.id}`;
+    const stateSeq = registry.stateOf(record).seq;
+
+    // 模拟正在进行的一段超长发言独自挤满 200 帧窗口（oldest === stateSeq + 1）。
+    const longSpeechId = stateSeq + 1;
+    bus.publish(record.gameId, { type: 'thinking', id: longSpeechId, seat: 3 });
+    for (let index = 0; index < 210; index += 1) {
+      bus.publish(record.gameId, { type: 'delta', id: longSpeechId, seat: 3, text: '长' });
+    }
+
+    // 1. 旧协议带 Last-Event-ID=1 超窗 → 明确返回 SNAPSHOT_REQUIRED 与可信 resumeAfter。
+    const gap = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie, 'last-event-id': '1' },
+    });
+    expect(gap.headers['content-type']).toContain('text/event-stream');
+    const gapFrames = parsedFrames(gap.body);
+    expect(gapFrames).toEqual([
+      {
+        type: 'error',
+        id: 1,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: longSpeechId,
+      },
+    ]);
+
+    // 2. 快照恢复（即使只传快照业务版本 stateSeq，也因已追平最新已提交版本而不死循环）。
+    const resumed = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream?after=${stateSeq}&version=${stateSeq}&snapshot=1`,
+      headers: { cookie },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const nextSeq = longSpeechId + 1;
+    bus.publish(record.gameId, { type: 'thinking', id: nextSeq, seat: 4 });
+    bus.publish(record.gameId, { type: 'delta', id: nextSeq, seat: 4, text: '续接' });
+    bus.publish(record.gameId, {
+      type: 'done',
+      id: nextSeq,
+      seat: 4,
+      text: '续接成功',
+      speechSource: 'speaker',
+    });
+    bus.end(record.gameId);
+
+    const resumedBody = (await resumed).body;
+    expect(resumedBody).not.toContain('SNAPSHOT_REQUIRED');
+    const resumedFrames = parsedFrames(resumedBody);
+    expect(resumedFrames.filter((message) => message.id === nextSeq).map((m) => m.type)).toEqual([
+      'thinking',
+      'delta',
+      'done',
+    ]);
+
+    // 3. Last-Event-ID header 优先于 query snapshot 参数，防止原生重连绕过超窗检测。
+    const headerPrecedence = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream?after=${longSpeechId}&version=${stateSeq}&snapshot=1`,
+      headers: { cookie, 'last-event-id': '1' },
+    });
+    expect(headerPrecedence.body).toContain('SNAPSHOT_REQUIRED');
+  });
+
+  it('超过 200 帧超窗与实时订阅不泄露私密降级及私密序号给无权观察者', async () => {
+    const store = new InMemoryMetaStore();
+    const registry = new GameRegistry(store);
+    const session = await registry.createSession();
+    // seed 20_261_117 中 1 号是好人，2/3/8 是狼。
+    const record = await registry.createGame(session, {
+      mode: 'slaughter-side',
+      seed: 20_261_117,
+      playerSeat: 1 as never,
+    });
+    const bus = new StreamBus();
+    const stateSeq = registry.stateOf(record).seq;
+    for (let index = 0; index < 205; index += 1) {
+      bus.publish(record.gameId, { type: 'thinking', id: 100 + index, seat: 4 });
+    }
+    // 紧接着推一条比公开序号更大的私密狼聊降级。
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: 999,
+      seat: 2,
+      phase: 'NIGHT_WOLF_CHAT',
+      reason: 'chat-timeout-or-error',
+    });
+
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const cookie = `session=${session.id}`;
+
+    const gap = await app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream`,
+      headers: { cookie, 'last-event-id': '1' },
+    });
+    const gapFrame = parsedFrames(gap.body)[0] as
+      { type: 'error'; resumeAfter?: number } | undefined;
+    expect(gapFrame?.type).toBe('error');
+    expect(gapFrame?.resumeAfter).toBe(304);
+    expect(gap.body).not.toContain('999');
+    expect(gap.body).not.toContain('NIGHT_WOLF_CHAT');
+
+    const live = app.inject({
+      method: 'GET',
+      url: `/api/games/${record.gameId}/stream?after=304&version=${stateSeq}&snapshot=1`,
+      headers: { cookie },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    bus.publish(record.gameId, {
+      type: 'degraded',
+      id: 1_000,
+      seat: 2,
+      phase: 'NIGHT_WOLF_CHAT',
+      reason: 'chat-timeout-or-error',
+    });
+    bus.end(record.gameId);
+
+    const liveBody = (await live).body;
+    expect(liveBody).not.toContain('NIGHT_WOLF_CHAT');
+    expect(liveBody).not.toContain('1000');
   });
 });

@@ -33,6 +33,7 @@ import {
   isSheriffElectionPhase,
   maskDeathsDuringElection,
 } from './game-state';
+import { fallbackNotices } from './degradation';
 import { useDialogInput } from './use-dialog-input';
 import { useMobileIdentity } from './use-mobile-identity';
 import { useKeyResult } from './use-key-result';
@@ -172,6 +173,10 @@ function GameTable({ gameId, client }: GameProps) {
   useEffect(() => setAnnouncement(notice), [notice]);
 
   const eventTimes = useMemo(() => buildEventTimes(safeView), [safeView]);
+  const fallbacks = useMemo(
+    () => fallbackNotices(safeView, eventTimes, stream.latestFallback),
+    [safeView, eventTimes, stream.latestFallback],
+  );
   const lines = useMemo(
     () => buildSpeechLines(safeView, eventTimes, stream),
     [eventTimes, safeView, stream],
@@ -230,7 +235,12 @@ function GameTable({ gameId, client }: GameProps) {
       : null;
 
   return (
-    <div className="app observatory" data-theme={theme} inert={blockingOpen}>
+    <div
+      className="app observatory"
+      data-theme={theme}
+      data-fallback={fallbacks.length > 0 ? '' : undefined}
+      inert={blockingOpen}
+    >
       <div className="app__top">
         <StatusBar
           day={board.day}
@@ -243,6 +253,7 @@ function GameTable({ gameId, client }: GameProps) {
           electionFailed={display.publicEvents.some((e) => e.type === 'SHERIFF_ELECTION_FAILED')}
           badge={badge}
           warned={stream.warned}
+          fallbacks={fallbacks}
           aiMode={view.ai?.mode}
           aiModel={view.ai?.model}
           roleLabel={ROLE_LABELS[display.self.role] ?? display.self.role}
