@@ -6,8 +6,9 @@ context: fork
 agent: general-purpose
 metadata:
   source: "https://github.com/nurettincoban/ai-prd-workflow"
-  version: "3.1.0"
-  checksum: "sha256:1dd0e77d205b6671ff362d694e4046619cb5224559756ed1d317bb7ed8e5550c"
+  version: "3.1.0-howl.1"
+  upstream-version: "3.1.0"
+  upstream-checksum: "sha256:1dd0e77d205b6671ff362d694e4046619cb5224559756ed1d317bb7ed8e5550c"
 ---
 
 Target RFC ID: "$ARGUMENTS" -- if that still reads as a literal placeholder, use the RFC ID from my message instead. Substitute it for [ID] everywhere below. If no ID was given, ask which RFC to work on before doing anything else.
@@ -33,7 +34,7 @@ Order of authority: PRD.md > FEATURES.md > RULES.md > RFCs > generated plans. Wh
 
 ## STEP 0: RUN IT
 
-Before assessing anything, run the project's build, typecheck, and test suite. Paste the actual output. Then verify each acceptance criterion has a test that would FAIL if the behavior regressed -- a passing suite is not evidence that the criteria are covered. Reading code cannot distinguish "this test asserts the right thing" from "this test passes."
+Follow the product review levels in docs/process/SUBAGENT-REVIEW.md. Personally exercise all affected paths, adjacent cases and previous blockers, including reverse probes. For level C only, independently verify the trusted original record of a full run on the identical clean revision and environment before citing its build, typecheck, static checks or unaffected tests. List direct runs separately from citations with their actual output. For level D, missing or unreliable evidence, or unclear impact, run the complete applicable suite, build and typecheck yourself. Never substitute another person's judgement for your own. Then verify each acceptance criterion has a test that would FAIL if the behavior regressed -- a passing suite is not evidence that the criteria are covered. Reading code cannot distinguish "this test asserts the right thing" from "this test passes."
 
 If you cannot execute commands in this environment, say so explicitly and mark every verdict below as unverified rather than assessing by reading alone.
 
