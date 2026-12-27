@@ -113,13 +113,13 @@ Get-Content logs/games/<gameId>.jsonl -Tail 20
 | “如果换一种平票规则会怎样？先别改。” | 只说明影响和取舍 |
 | “按刚才定的方案做，先别合并。” | 直接完成并验证，停在工作分支 |
 | “独立看看关闭菜单会不会把遗言发出去。” | 全新上下文只查这个风险，直接返回结果 |
-| “对 RFC-012 做正式阶段 8 评审。” | 按指定阶段逐项验收，追加正式报告和状态 |
+| “对 RFC-012 做正式阶段 8 评审。” | 先查状态。只有 `Implemented` 才能进入阶段 8，若已是 `Reviewed` 就说明现状，不重复写报告 |
 
 [AGENTS.md](AGENTS.md) 是日常入口。[开发流程](docs/process/WORKFLOW.md)说明如何选择验证、复核与正式工作。项目配置关闭 Codex 记忆，已打开的对话仍保留历史。换会话按需核对当前文件、授权与差异。
 
 实质成果验证后，主会话会[提交并同步工作分支](docs/process/WORKFLOW.md#7-分支与提交)，任务完成后自动合入远端默认分支 `main`、核实并收回本次临时分支。讨论、草稿和纯排版不会触发。可指定“先不提交”“只本地提交”“先别合并”或“保留分支”。
 
-仅做正式规划、状态调查或验收时才需对应技能，可用 [`$howl-workflow`](.agents/skills/howl-workflow/SKILL.md) 定位。各运行时共用[固化技能](docs/process/SKILLS.lock.json)，见[技能治理](docs/process/WORKFLOW.md#9-技能治理)。
+明确指定正式阶段或查询全局 RFC 进度时，可用 [`$howl-workflow`](.agents/skills/howl-workflow/SKILL.md) 定位对应技能。各运行时共用[固化技能](docs/process/SKILLS.lock.json)，见[技能治理](docs/process/WORKFLOW.md#9-技能治理)。
 
 ### 换电脑接手
 
