@@ -81,13 +81,22 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
     const target = entry.degradation?.speechSeq;
     if (target !== undefined) pointers[target] = pointers[target] === undefined ? entry.seq : null;
   }
+  // 旧事件可能先记故障、后写短句。中间只允许有其他席位的故障，
+  // 不能越过一次跳过或别的操作，也不能凭缺失的序号猜测。
+  function oneDecision(seq: number, issue: number, seat: number) {
+    if (seq < issue) return true;
+    if (seq - issue > faults.size) return false;
+    for (let n = issue + 1; n < seq; n++) {
+      const row = rows[n];
+      if (!faults.has(n) || !row?.degradation || row.degradation.seat === seat) return false;
+    }
+    return true;
+  }
   function matches(seq: number, issue: number) {
     const row = rows[seq];
     const info = rows[issue];
     const problem = info?.degradation;
     return (
-      // 旧版同刻先记降级，紧接着写短句。投影已核准时，双向引用仍须通过同轮检查。
-      (seq < issue || seq === issue + 1) &&
       faults.has(issue) &&
       !faults.has(seq) &&
       row?.speechSource === 'system' &&
@@ -95,6 +104,7 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
       pointers[seq] === issue &&
       problem?.action === 'speech' &&
       problem.source === 'system' &&
+      oneDecision(seq, issue, problem.seat) &&
       problem.speechSeq === seq &&
       info !== null &&
       info !== undefined &&

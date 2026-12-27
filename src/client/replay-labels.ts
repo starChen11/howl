@@ -156,10 +156,10 @@ export function formatPerspectiveEvent(event: {
       const rawSpeechSeq = payload['speechSeq'];
       const hasSpeechSeq =
         typeof rawSpeechSeq === 'number' &&
-        Number.isInteger(rawSpeechSeq) &&
+        Number.isSafeInteger(rawSpeechSeq) &&
         rawSpeechSeq > 0 &&
-        // 来自服务端投影的已核实关联可能是旧版先报错、紧跟一条代发。
-        (rawSpeechSeq < event.seq || rawSpeechSeq === event.seq + 1);
+        // 投影只给已核实的序号。旧局可能先记故障，间隔的私密事件不可见。
+        rawSpeechSeq !== event.seq;
       const rawFallback =
         typeof payload['fallbackText'] === 'string' && payload['fallbackText'].trim() !== ''
           ? payload['fallbackText']

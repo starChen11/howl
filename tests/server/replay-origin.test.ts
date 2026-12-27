@@ -113,54 +113,66 @@ it('已释放快照的故障说明依白名单重建，不把技术原文发给�
   expect(JSON.stringify(res)).not.toContain('私有诊断片段');
 });
 
-it('历史先写故障再写短句，经原始事件核实后读取与释放保留同一关联', async () => {
-  const { read, save, record, registry, speech, problem } = await archive();
-  const { formatPerspectiveEvent } = await import('@client/replay-labels');
-  const { project } = await import('@server/project');
-  const events = structuredClone(record.events);
-  const i = events.findIndex((e) => e.seq === speech.seq);
-  const original = events[i],
-    fault = events[i + 1];
-  const d = problem.degradation;
-  if (
-    !original ||
-    original.type !== 'SPEECH' ||
-    !fault ||
-    fault.type !== 'DEGRADED' ||
-    !d?.fallbackText
-  )
-    throw new Error('缺同一轮发言与补位');
-  const seat = d.seat;
-  const text = d.fallbackText;
-  events[i] = {
-    ...fault,
-    seq: original.seq,
-    ts: original.ts,
-    payload: { seat, reason: 'model-error', fallbackText: text },
-  };
-  events[i + 1] = { ...original, seq: fault.seq, payload: { seat, text } };
-  const state = registry.stateOf({ ...record, events });
-  const view = project({ state, events, observer: 1, pending: null });
-  const notice = view.publicEvents.find((e) => e.seq === original.seq);
-  if (!notice) throw new Error('缺少公开提示');
-  expect(notice.payload).toMatchObject({ speechSeq: fault.seq });
-  expect(formatPerspectiveEvent(notice)).toContain('系统代发');
-  await save(events);
-  for (const release of [false, true]) {
-    if (release) await registry.release(record.gameId);
-    const snapshot = await read();
-    expect(snapshot.timeline.find((e) => e.seq === fault.seq)).toMatchObject({
-      speechSource: 'system',
-      degradedSeq: original.seq,
-    });
-    expect(snapshot.timeline.find((e) => e.seq === original.seq)?.degradation).toMatchObject({
-      seat,
-      speechSeq: fault.seq,
-      source: 'system',
-      fallbackText: text,
-    });
-  }
-});
+it.each([0, 1, 2])(
+  '历史先写故障再写短句，夹 %i 条其他席位的隐藏故障，读取与释放保留关联',
+  async (gap) => {
+    const { read, save, record, registry, speech, problem } = await archive();
+    const { formatPerspectiveEvent } = await import('@client/replay-labels');
+    const { project } = await import('@server/project');
+    const events = structuredClone(record.events);
+    const i = events.findIndex((e) => e.seq === speech.seq);
+    const original = events[i],
+      fault = events[i + 1];
+    const d = problem.degradation;
+    if (
+      !original ||
+      original.type !== 'SPEECH' ||
+      !fault ||
+      fault.type !== 'DEGRADED' ||
+      !d?.fallbackText
+    )
+      throw new Error('缺同一轮发言与补位');
+    const seat = d.seat;
+    const text = d.fallbackText;
+    events[i] = {
+      ...fault,
+      seq: original.seq,
+      ts: original.ts,
+      payload: { seat, reason: 'model-error', fallbackText: text },
+    };
+    events[i + 1] = { ...original, seq: fault.seq, payload: { seat, text } };
+    const extras = Array.from({ length: gap }, (_, n) => ({
+      ...fault,
+      ts: original.ts,
+      payload: { seat: ((seat + n) % 9) + 1, reason: 'model-error', fallbackText: '私密故障' },
+    }));
+    events.splice(i + 1, 0, ...extras);
+    for (const [index, event] of events.entries()) event.seq = index + 1;
+    const speechSeq = original.seq + gap + 1;
+    const state = registry.stateOf({ ...record, events });
+    const view = project({ state, events, observer: 1, pending: null });
+    const notice = view.publicEvents.find((e) => e.seq === original.seq);
+    if (!notice) throw new Error('缺少公开提示');
+    expect(notice.payload).toMatchObject({ speechSeq });
+    expect(JSON.stringify(view.publicEvents)).not.toContain('私密故障');
+    expect(formatPerspectiveEvent(notice)).toContain('系统代发');
+    await save(events);
+    for (const release of [false, true]) {
+      if (release) await registry.release(record.gameId);
+      const snapshot = await read();
+      expect(snapshot.timeline.find((e) => e.seq === speechSeq)).toMatchObject({
+        speechSource: 'system',
+        degradedSeq: original.seq,
+      });
+      expect(snapshot.timeline.find((e) => e.seq === original.seq)?.degradation).toMatchObject({
+        seat,
+        speechSeq,
+        source: 'system',
+        fallbackText: text,
+      });
+    }
+  },
+);
 
 it.each(['发言', '竞选发言', '遗言'])(
   '已释放的旧版%s没有来源字段，不能丢原短句或推断为本人',
