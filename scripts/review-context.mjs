@@ -256,6 +256,7 @@ function reviewer(id, head, previous) {
 function batch(base, head) {
   const history = git([
     'log',
+    '--full-history',
     '--no-merges',
     '--no-ext-diff',
     '--no-textconv',

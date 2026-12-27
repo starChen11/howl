@@ -115,9 +115,45 @@ it('恢复原样仍有历史，改名两端均计入，单次改动不误报', (
   expect(out).toContain(regression);
   expect(out).toContain('tests/meta/renamed.test.ts');
   expect(invoke('--batch', '--base', previous).stdout).toContain('重复源码路径 0');
-  commit({});
+  const beforeDeletion = commit({});
+  const clean = invoke('--batch', '--base', beforeDeletion);
+  expect(clean.status, clean.stderr).toBe(0);
+  expect(clean.stdout).toContain('测试路径 0');
+  expect(clean.stdout).not.toContain('tests/meta/renamed.test.ts');
   rmSync(join(cwd, 'tests/meta/renamed.test.ts'));
   expect(success('--batch')).toContain('tests/meta/renamed.test.ts');
+  const deleted = invoke('--batch', '--base', beforeDeletion);
+  expect(deleted.status, deleted.stderr).toBe(0);
+  expect(deleted.stdout).toContain('测试路径 1');
+  expect(deleted.stdout).toContain('tests/meta/renamed.test.ts');
+});
+
+it('合入前已撤回的侧支改动也逐提交计次，不重复计算合并', () => {
+  const extra = 'tests/side.test.ts';
+  commit({ [layout]: 'temporary\n', [extra]: 'private\n' });
+  rmSync(join(cwd, extra));
+  const side = commit({ [layout]: 'body {}\n' });
+  git('switch', '--detach', '-q', base);
+  commit({ [guide]: '正文\n' });
+  git(
+    '-c',
+    'user.name=Howl',
+    '-c',
+    'user.email=test@example.invalid',
+    '-c',
+    'commit.gpgSign=false',
+    'merge',
+    '--no-ff',
+    '-qm',
+    'merge fixture',
+    side,
+  );
+  const out = success('--batch');
+  expect(out).toContain('2 次 "' + layout + '"');
+  expect(out).toContain('测试路径 1');
+  expect(out).toContain(extra);
+  expect(out).not.toMatch(/private|fixture/);
+  expect(invoke('--base', side, '--batch').stdout).toContain('测试路径 0');
 });
 
 it('批次线索不能带评审参数或绕过版本校验', () => {
