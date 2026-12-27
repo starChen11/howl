@@ -10,6 +10,7 @@ import {
   postmortemAnswerNote,
   postmortemAnswerPrompt,
   postmortemBlamePool,
+  postmortemContextText,
   postmortemQuestionsPrompt,
   postmortemSpeechPrompt,
   postmortemSystemPrompt,
@@ -130,6 +131,7 @@ export async function answerPostmortem(
       config,
       [
         { role: 'system', content: postmortemSystemPrompt(snapshot, seat, extra) },
+        { role: 'user', content: postmortemContextText(snapshot) },
         { role: 'user', content: prompt },
       ],
       contextFor(seat),

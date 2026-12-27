@@ -185,6 +185,25 @@ function ballotText(
   return '放逐票型 ' + parts.join('，');
 }
 
+/** 行动失败的公告可能晚于结算。只核对这一天、这一阶段与对应席位。 */
+function defaultAction(row: TimelineEntry, timeline: readonly TimelineEntry[]) {
+  const bySeat = /^([1-9]) 号(?:选择不上警|上警|退水|留在警上|把警徽移交给|撕毁警徽)/.exec(
+    row.text,
+  );
+  const single =
+    row.text.startsWith(ROLE_LABELS.hunter) || /^(?:查验 |解药 → |毒药 → )/.test(row.text);
+  if (!bySeat && !single) return false;
+  return timeline.some((e) => {
+    const fault = e.degradation;
+    return (
+      fault?.action === 'action' &&
+      e.day === row.day &&
+      (fault.phase ?? e.phase) === row.phase &&
+      (!bySeat || fault.seat === Number(bySeat[1]))
+    );
+  });
+}
+
 export function postmortemFacts(snapshot: ReplaySnapshot) {
   const timeline = [...snapshot.timeline].sort((a, b) => a.seq - b.seq);
   const entries = uniqueBySeq(timeline);
@@ -219,7 +238,7 @@ export function postmortemFacts(snapshot: ReplaySnapshot) {
       continue;
     }
     if (!facts.some((re) => re.test(row.text))) continue;
-    let extra = '';
+    let extra = defaultAction(row, timeline) ? '（系统默认操作，不代表本人选择）' : '';
     if (/^(?:狼队|警长)票型：/.test(row.text)) {
       const seats = timeline.flatMap((t) =>
         t.day === row.day &&
