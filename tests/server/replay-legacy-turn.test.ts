@@ -8,7 +8,7 @@ import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import type { ReplaySnapshot } from '@shared/replay';
 
-async function replayWithTimeout(seed: number, phase: string) {
+async function replayWithTimeout(seed: number, phase: string, adjacent?: string) {
   const registry = new GameRegistry(new InMemoryMetaStore());
   const session = await registry.createSession();
   const { gameId } = await registry.createGame(session, {
@@ -29,7 +29,9 @@ async function replayWithTimeout(seed: number, phase: string) {
     output: { emit() {}, async flush() {} },
     maxSteps: 400,
     decide: async (input) =>
-      input.phase === phase ? { action: undefined, timedOut: true } : scriptedAgent(input),
+      input.phase === phase || input.phase === adjacent
+        ? { action: undefined, timedOut: true }
+        : scriptedAgent(input),
   });
   const game = await registry.getGame(gameId);
   if (game?.status !== 'finished') throw new Error('缺少终局');
@@ -53,7 +55,12 @@ async function replayWithTimeout(seed: number, phase: string) {
       if (!fault) return row;
       const time = times.get(row.seq);
       if (!time) throw new Error('找不到故障时点');
-      const title = fault.action === 'vote' ? '投票' : '操作';
+      const title =
+        row.phase === 'NIGHT_WOLF_CHAT'
+          ? '发言'
+          : fault.action === 'vote' && row.phase !== 'NIGHT_WOLVES'
+            ? '投票'
+            : '操作';
       return {
         seq: row.seq,
         ...time,
@@ -95,6 +102,79 @@ it.each([
   },
 );
 
+it.each([
+  ['DAY_SHERIFF_ORDER', 1, 'DAY_SPEECH'],
+  ['NIGHT_WITCH', 1, 'DAY_SHERIFF_SIGNUP'],
+  ['NIGHT_WITCH', 20261117, 'NIGHT_HUNTER_SHOOT'],
+] as const)(
+  '旧版 %s 在种子 %i 转入 %s 才记超时，按原动作归档且不影响后续主动操作',
+  async (phase, seed, after) => {
+    const { archive, full, old, released, read } = await replayWithTimeout(seed, phase);
+    const issues = archive.timeline.filter((row) => archive.degraded.includes(row.seq));
+    const hit = issues.find((row) => row.phase === after);
+    if (!hit || !released) throw new Error('未触发预期转场');
+    if (after === 'NIGHT_HUNTER_SHOOT') expect(hit.day).toBe(2);
+    for (const issue of issues) {
+      const original = full.timeline.find((t) => t.seq === issue.seq);
+      expect(original).toMatchObject({ phase, degradation: { action: 'action' } });
+      const restored = old.timeline.find((t) => t.seq === issue.seq);
+      expect(restored).toMatchObject({
+        day: original?.day,
+        phase,
+        degradation: { action: 'action', seat: original?.degradation?.seat, reason: 'unknown' },
+      });
+      expect(restored?.text).toContain('默认动作');
+      expect(restored?.degradation?.detail).not.toContain('原发言');
+    }
+    expect(postmortemFacts(old)).toBe(postmortemFacts(released));
+    // 原席位与身份或最近一次警徽归属矛盾时，不能拿隔壁的操作作证。
+    const changeSeat = read({
+      ...archive,
+      timeline: archive.timeline.map((row) =>
+        row.seq === hit.seq ? { ...row, text: '1' + row.text.slice(1) } : row,
+      ),
+    });
+    expect(changeSeat.timeline.find((t) => t.seq === hit.seq)?.degradation?.action).toBe('unknown');
+    const gap = read({
+      ...archive,
+      timeline: archive.timeline.filter((row) => row.seq !== hit.seq - 2),
+    });
+    expect(gap.timeline.find((t) => t.seq === hit.seq)?.degradation?.action).toBe('unknown');
+  },
+);
+
+it('旧狼聊标题虽写发言，首夜及再次入夜的默认操作不当作代发或前一天的票', async () => {
+  const { archive, old, full } = await replayWithTimeout(9, 'NIGHT_WOLF_CHAT');
+  const faults = full.timeline.filter((row) => row.degradation);
+  expect(new Set(faults.map((r) => r.day)).size).toBeGreaterThan(1);
+  for (const fault of faults) {
+    expect(archive.timeline.find((r) => r.seq === fault.seq)?.text).toContain('号发言降级');
+    const row = old.timeline.find((r) => r.seq === fault.seq);
+    expect(row).toMatchObject({
+      day: fault.day,
+      phase: 'NIGHT_WOLF_CHAT',
+      degradation: { action: 'action', seat: fault.degradation?.seat, reason: 'unknown' },
+    });
+    expect(row?.text).toContain('默认动作');
+    expect(row?.degradation?.speechSeq).toBeUndefined();
+  }
+  expect(postmortemFacts(old)).toBe(postmortemFacts(full));
+});
+it('查验与不用药连续超时，各自的补位不借用相邻操作', async () => {
+  const { archive, old, full } = await replayWithTimeout(1, 'NIGHT_SEER', 'NIGHT_WITCH');
+  const list = full.timeline.filter((t) => t.day === 1 && t.degradation);
+  expect(list.map((t) => t.phase)).toEqual(['NIGHT_SEER', 'NIGHT_WITCH']);
+  for (const t of list) {
+    const row = old.timeline.find((r) => r.seq === t.seq);
+    expect(row).toMatchObject({
+      day: 1,
+      phase: t.phase,
+      degradation: { action: 'action', seat: t.degradation?.seat, reason: 'unknown' },
+    });
+  }
+  expect(archive.timeline.find((t) => t.seq === list[0]?.seq)?.phase).toBe('NIGHT_WITCH');
+  expect(postmortemFacts(old)).toBe(postmortemFacts(full));
+});
 it('首夜遗言后未开枪，定序前写入的补位随原动作归白天，旧结构化存档同样可读', async () => {
   const { full, released, old, read } = await replayWithTimeout(1, 'NIGHT_HUNTER_SHOOT');
   const shot = full.timeline.find((r) => r.text.endsWith('没有开枪'));
