@@ -8,14 +8,19 @@ import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import type { ReplaySnapshot } from '@shared/replay';
 
-async function replayWithTimeout(seed: number, phase: string, adjacent?: string) {
+async function replayWithTimeout(
+  seed: number,
+  phase: string,
+  adjacent?: string,
+  withReasons = false,
+) {
   const registry = new GameRegistry(new InMemoryMetaStore());
   const session = await registry.createSession();
   const { gameId } = await registry.createGame(session, {
     mode: 'slaughter-side',
     seed,
     playerSeat: 1,
-    aiMode: 'scripted',
+    aiMode: withReasons ? 'model' : 'scripted',
   });
   await runGame({
     registry,
@@ -28,10 +33,14 @@ async function replayWithTimeout(seed: number, phase: string, adjacent?: string)
     },
     output: { emit() {}, async flush() {} },
     maxSteps: 400,
-    decide: async (input) =>
-      input.phase === phase || input.phase === adjacent
-        ? { action: undefined, timedOut: true }
-        : scriptedAgent(input),
+    decide: async (input) => {
+      if (input.phase === phase || input.phase === adjacent)
+        return { action: undefined, timedOut: true };
+      const result = await scriptedAgent(input);
+      return withReasons && result.action
+        ? { ...result, thought: { reason: '上一席的合成理由' } }
+        : result;
+    },
   });
   const game = await registry.getGame(gameId);
   if (game?.status !== 'finished') throw new Error('缺少终局');
@@ -175,6 +184,54 @@ it('查验与不用药连续超时，各自的补位不借用相邻操作', asyn
   expect(archive.timeline.find((t) => t.seq === list[0]?.seq)?.phase).toBe('NIGHT_WITCH');
   expect(postmortemFacts(old)).toBe(postmortemFacts(full));
 });
+it.each([
+  [1, 1, 'NIGHT_SEER'],
+  [8, 2, 'NIGHT_WOLF_RUNOFF'],
+  [8, 3, 'NIGHT_WOLVES'],
+] as const)(
+  '种子 %i 第 %i 夜 %s 理由单独存档，不改变随后不用药的默认归属',
+  async (seed, day, prior) => {
+    const { archive, read, old, full } = await replayWithTimeout(
+      seed,
+      'NIGHT_WITCH',
+      undefined,
+      true,
+    );
+    const entry = archive.timeline.find(
+      (r) => r.day === day && r.phase === 'NIGHT_WITCH' && r.text === '进入用药',
+    );
+    if (!entry) throw new Error('缺少用药时点');
+    expect(archive.timeline.find((r) => r.seq === entry.seq - 1)?.phase).toBe(prior);
+    const reason = archive.thoughts.find((t) => t.seq === entry.seq + 1);
+    if (!reason) throw new Error('缺少相邻理由');
+    expect(archive.timeline.find((r) => r.seq === reason.seq)).toBeUndefined();
+    expect(archive.timeline.find((r) => r.seq === reason.seq + 1)?.phase).toBe('NIGHT_RESOLVE');
+    const seq = full.timeline.find(
+      (r) => r.day === day && r.degradation?.phase === 'NIGHT_WITCH',
+    )?.seq;
+    if (!seq) throw new Error('缺少默认操作');
+    const row = (s: ReplaySnapshot) => s.timeline.find((t) => t.seq === seq);
+    expect(row(old)).toMatchObject({
+      day,
+      phase: 'NIGHT_WITCH',
+      degradation: { action: 'action', reason: 'unknown' },
+    });
+    expect(row(old)?.text).not.toContain(reason.reason);
+    expect(old.thoughts).toEqual(full.thoughts);
+    expect(postmortemFacts(old)).toEqual(postmortemFacts(full));
+    for (const invalid of [
+      { ...reason, kind: 'speech' as const },
+      { ...reason, chose: '选择 0 号' },
+      { ...reason, seat: archive.playerSeat ?? 1 },
+    ]) {
+      const bad = read({
+        ...archive,
+        thoughts: archive.thoughts.map((t) => (t.seq === reason.seq ? invalid : t)),
+      });
+      expect(row(bad)?.degradation?.action).toBe('unknown');
+    }
+  },
+);
 it('首夜遗言后未开枪，定序前写入的补位随原动作归白天，旧结构化存档同样可读', async () => {
   const { full, released, old, read } = await replayWithTimeout(1, 'NIGHT_HUNTER_SHOOT');
   const shot = full.timeline.find((r) => r.text.endsWith('没有开枪'));

@@ -10,6 +10,7 @@ import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import { ROLE_LABELS } from '@shared/terms';
 import type { GameRecord } from '../store/game-registry';
 import { hasValidOrder } from './fallback';
+import { previousNightReason } from './legacy-default';
 import { timelineFromEvents } from './timeline';
 import { buildThoughts } from './snapshot';
 
@@ -40,7 +41,8 @@ function sheriffAt(timeline: TimelineEntry[], index: number) {
 
 // 旧日志的最后一席可能在唱票、公布结果甚至入夜后才写故障。
 // 仅穿过连续的结算或转场，核实同一席位的原动作。转场后的普通选择不回填。
-function priorDefault({ timeline, seats, degraded }: ReplaySnapshot, index: number, seat: number) {
+function priorDefault(snapshot: ReplaySnapshot, index: number, seat: number) {
+  const { timeline, seats, degraded } = snapshot;
   const issue = timeline[index],
     previous = timeline[index - 1];
   if (
@@ -55,7 +57,8 @@ function priorDefault({ timeline, seats, degraded }: ReplaySnapshot, index: numb
       next = timeline[i + 1];
     if (!row || !next || row.seq >= next.seq || row.speechSource || row.degradation) return;
     const night = next.phase === 'NIGHT_WOLF_CHAT' && next.day === row.day + 1;
-    if ((next.day !== row.day && !night) || next.seq !== row.seq + (night ? 2 : 1)) return;
+    if (next.day !== row.day && !night) return;
+    if (next.seq !== row.seq + (night ? 2 : 1) && !previousNightReason(snapshot, i, seat)) return;
     // 不用药不会写用药结果。先确认已进入结算，否则当前故障可能属于上一阶段。
     if (
       row.phase === 'NIGHT_WITCH' &&
