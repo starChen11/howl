@@ -56,6 +56,17 @@ export async function decideInWindow(
   const now = deps.now ?? Date.now;
   const started = now();
   const remaining = decisionWindow.deadlineAt - started;
+  // 只有结果已确定且还未提交代发时才能复用。过期的有效动作仍按原时限作废。
+  if (record && !input.wolfChat) {
+    const prior = deps.registry.decisionProgress(
+      record.gameId,
+      record.events.at(-1)?.seq ?? 0,
+      input.phase,
+      input.ctx.day,
+      input.seat,
+    );
+    if (prior?.failure) return prior.failure;
+  }
   // 构建投影也可能用完最后的余量。狼聊未开始的决定无需向队友报告故障。
   if (remaining <= 0) {
     return input.wolfChat

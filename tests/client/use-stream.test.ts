@@ -512,4 +512,77 @@ describe('过麦清稿与版本交接 · reconcileStreamWithVersion / markStream
     expect(crossSeat.text).toBe('新席');
     expect(crossSeat.firstDeltaAt).toBe(20);
   });
+
+  it('CR-032 · 断点 37 半句与完整客户端：补回「我不同意」或快照恢复后无缝续播 38 且保留首字时序', () => {
+    const done37 = {
+      type: 'done',
+      id: 37,
+      seat: 3,
+      text: '我不同意',
+      speechSource: 'speaker',
+    } as const;
+    const done38 = {
+      type: 'done',
+      id: 38,
+      seat: 4,
+      text: '首嗯',
+      speechSource: 'speaker',
+    } as const;
+    const half37 = streamReducer(
+      streamReducer(initialStreamState, { type: 'thinking', id: 37, seat: 3 }),
+      { type: 'delta', id: 37, seat: 3, text: '我' },
+      100,
+    );
+    const full37 = streamReducer(half37, done37, 150);
+
+    // 路径 A：补回 37 终稿后再播 38，半句补全且完整客户端幂等跳过 37。
+    const halfDone = streamReducer(half37, done37, 200);
+    expect(halfDone).toMatchObject({
+      phase: 'done',
+      speechId: 37,
+      text: '我不同意',
+      firstDeltaAt: 100,
+    });
+    expect(streamReducer(full37, done37, 200)).toBe(full37);
+
+    // 路径 B：37 被 38 的 199 增量挤出后收到 SNAPSHOT_REQUIRED(resumeAfter=38)，快照恢复后续播 38。
+    const gap = {
+      type: 'error',
+      id: 37,
+      message: 'SNAPSHOT_REQUIRED',
+      resumeAfter: 38,
+    } as const;
+    for (const start of [half37, full37]) {
+      let state = streamReducer(start, gap, 210);
+      state = markStreamSynced(state, { version: 37, streamSeq: 38 });
+      expect(state).toMatchObject({
+        phase: 'idle',
+        committedVersion: 37,
+        lastId: 38,
+        errorMessage: null,
+      });
+      // 迟到 37 终稿或草稿均被拦截，不回退也不污染 38。
+      expect(streamReducer(state, done37, 220)).toBe(state);
+      state = streamReducer(state, { type: 'thinking', id: 38, seat: 4 }, 230);
+      state = streamReducer(state, { type: 'delta', id: 38, seat: 4, text: '首' }, 240);
+      state = streamReducer(state, { type: 'delta', id: 38, seat: 4, text: '嗯' }, 260);
+      expect(state).toMatchObject({
+        phase: 'speaking',
+        seat: 4,
+        speechId: 38,
+        text: '首嗯',
+        firstDeltaAt: 240,
+      });
+      state = streamReducer(state, done38, 300);
+      expect(state).toMatchObject({
+        phase: 'done',
+        seat: 4,
+        speechId: 38,
+        text: '首嗯',
+        firstDeltaAt: 240,
+      });
+      // 终稿去重。
+      expect(streamReducer(state, done38, 320)).toBe(state);
+    }
+  });
 });

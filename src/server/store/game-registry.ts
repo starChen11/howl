@@ -17,8 +17,19 @@ import { buildReplaySnapshot } from '../replay/snapshot';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
 
-import { pendingBatch, pendingWolfReply, settleBatch, type MetaStore } from './meta-store';
-import { withDecisionOutcome, type DecisionOutcomeEntry } from '../ai/decision-outcome';
+import {
+  decisionProgress,
+  pendingBatch,
+  pendingReadyFault,
+  pendingWolfReply,
+  settleBatch,
+  type MetaStore,
+} from './meta-store';
+import {
+  decisionVisibility,
+  withDecisionOutcome,
+  type DecisionOutcomeEntry,
+} from '../ai/decision-outcome';
 
 /**
  * 基于 `MetaStore` 的门面（RFC-008 §2.4）：**不自建存储**。
@@ -51,6 +62,8 @@ export interface GameRecord {
 export interface SubmitOptions {
   /** 服务端可信发言来源；玩家动作不提供来源（RFC-007 §2.9）。 */
   speechSource?: NonNullable<SpeechPayload['speechSource']>;
+  /** 只由编排层传入，不从玩家请求体取值。 */
+  wolfDecision?: { seq: number; mappingRejected: boolean };
 }
 
 export interface SessionRecord {
@@ -165,6 +178,10 @@ export class GameRegistry {
     return pendingBatch(this.store, gameId, version, phase, day);
   }
 
+  decisionProgress(gameId: string, version: number, phase: string, day: number, seat: number) {
+    return decisionProgress(this.store, gameId, version, phase, day, seat);
+  }
+
   pendingWolfReply(gameId: string, version: number, day: number, now: () => number) {
     return pendingWolfReply(this.store, gameId, version, day, now);
   }
@@ -246,7 +263,7 @@ export class GameRegistry {
         : { ...event, payload: { ...payload, speechSource } };
     });
 
-    const updated: GameRecord = {
+    let updated: GameRecord = {
       ...record,
       events: [...record.events, ...events],
       applied: [
@@ -254,6 +271,66 @@ export class GameRegistry {
         { version: expectedVersion, type: action.type, seat: 'seat' in action ? action.seat : -1 },
       ],
     };
+
+    // 狼聊的有效动作与请求序号同时落盘。即使随后未及记录理由，重进也能查到原结果。
+    const wolf = options?.wolfDecision;
+    if (
+      wolf &&
+      state.phase === 'NIGHT_WOLF_CHAT' &&
+      (action.type === 'WOLF_CHAT' || action.type === 'WOLF_READY') &&
+      action.seat !== record.playerSeat
+    ) {
+      const expected = action.type === 'WOLF_CHAT' ? 'WOLF_CHAT_POSTED' : 'WOLF_READY_MARKED';
+      const seq = events.find((event) => event.type === expected)?.seq;
+      if (seq !== undefined) {
+        updated = withDecisionOutcome(updated, {
+          decisionSeq: wolf.seq,
+          seat: action.seat,
+          day: state.day,
+          phase: state.phase,
+          status: 'adopted',
+          visibleTo: decisionVisibility(
+            { gameId: record.gameId, phase: state.phase, seat: action.seat, anchorSeq: seq },
+            result.state,
+          ),
+          anchorSeq: seq,
+          actionType: action.type,
+          eventSeq: seq,
+          ...(wolf.mappingRejected ? { flags: ['mapping-rejected'] } : {}),
+        });
+      }
+    }
+
+    if (
+      !wolf &&
+      action.type === 'WOLF_READY' &&
+      state.phase === 'NIGHT_WOLF_CHAT' &&
+      action.seat !== record.playerSeat
+    ) {
+      const fault = pendingReadyFault(
+        this.store,
+        record.gameId,
+        currentVersion,
+        state.day,
+        action.seat,
+      );
+      const entry =
+        fault === undefined
+          ? undefined
+          : record.decisionOutcomes?.find(
+              (item) =>
+                item.seat === action.seat &&
+                item.degradedSeq === fault &&
+                item.status === 'degraded',
+            );
+      const ready = events.find((event) => event.type === 'WOLF_READY_MARKED');
+      if (entry && ready)
+        updated = withDecisionOutcome(updated, {
+          ...entry,
+          actionType: 'WOLF_READY',
+          eventSeq: ready.seq,
+        });
+    }
 
     if (result.state.phase === 'FINISHED') {
       updated.status = 'finished';

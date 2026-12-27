@@ -894,4 +894,63 @@ describe('C-475 · 快照恢复期间的连续三次告警（四时点、重复�
     expect(screen.queryByText(/实时连接出现波动/)).toBeNull();
     expect(harness.connections).toHaveLength(2);
   });
+
+  it('CR-032 · 断点 37 仅留「我」后超窗：快照恢复展示已保存原话「我不同意」并续播 38，无循环刷新', async () => {
+    const harness = makeHarness({ version: 36, view: baseView('g-cr032') });
+    render(<App gameId="g-cr032" client={harness.client} />);
+    await screen.findByRole('heading', { name: '你的身份' });
+
+    act(() => {
+      harness.connections[0]?.push({ type: 'thinking', id: 37, seat: 3 });
+      harness.connections[0]?.push({ type: 'delta', id: 37, seat: 3, text: '我' });
+    });
+    expect(screen.getByText('我')).toBeTruthy();
+
+    // 37 已写入快照（version=37），推送 done 前断开，38 已发 199 增量挤出 37 → 服务端要求快照。
+    harness.setResponse({
+      version: 37,
+      view: baseView('g-cr032', {
+        publicEvents: [
+          ...baseView('g-cr032').publicEvents,
+          {
+            gameId: 'g-cr032',
+            seq: 37,
+            ts: 2,
+            type: 'SPEECH',
+            visibleTo: 'public',
+            payload: { seat: 3, text: '我不同意', speechSource: 'speaker' },
+          } as never,
+        ],
+      }),
+    });
+
+    act(() => {
+      harness.connections[0]?.push({
+        type: 'error',
+        id: 37,
+        message: 'SNAPSHOT_REQUIRED',
+        resumeAfter: 38,
+      });
+    });
+
+    await waitFor(() => expect(harness.connections).toHaveLength(2));
+    expect(harness.connections[0]?.closed).toBe(true);
+    expect(harness.connections[1]?.options).toMatchObject({
+      after: 38,
+      snapshotVersion: 37,
+      snapshotRecovery: true,
+    });
+
+    act(() => {
+      harness.connections[1]?.open();
+      harness.connections[1]?.push({ type: 'thinking', id: 38, seat: 4 });
+      harness.connections[1]?.push({ type: 'delta', id: 38, seat: 4, text: '首' });
+      harness.connections[1]?.push({ type: 'delta', id: 38, seat: 4, text: '续句' });
+    });
+
+    expect(screen.getAllByText('我不同意')).toHaveLength(1);
+    expect(screen.getByText('首续句')).toBeTruthy();
+    expect(screen.queryByText(/实时连接出现波动/)).toBeNull();
+    expect(harness.connections).toHaveLength(2);
+  });
 });

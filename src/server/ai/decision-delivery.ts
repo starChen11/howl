@@ -28,20 +28,46 @@ export class DecisionDelivery {
   private expiredDeadline: number | undefined;
   private mappingRejected = false;
   private closed = false;
+  private engineRejected = false;
+  private reselected = false;
 
   constructor(
     private readonly seat: number,
     private readonly window: DecisionWindow,
   ) {}
 
+  /** 已有终局故障时只需补交默认动作。不能把待提交的有效回答当作故障。 */
+  private knownFailure(): AgentDecision | undefined {
+    const result = this.result;
+    if (!result?.degraded || result.timedOut || result.cancelled || result.action !== undefined)
+      return;
+    return {
+      action: undefined,
+      degraded: true,
+      ...(result.failureReason ? { failureReason: result.failureReason } : {}),
+      ...(this.mappingRejected || result.mappingRejected ? { mappingRejected: true } : {}),
+    };
+  }
+
+  progress() {
+    return {
+      seq: this.window.seq,
+      engineRejected: this.engineRejected,
+      reselected: this.reselected,
+      mappingRejected: this.mappingRejected || this.result?.mappingRejected === true,
+      failure: this.knownFailure(),
+    };
+  }
+
   private expire() {
     // 定时器和重进都可能读到同一次到期，第二次读取不能再清空拒绝标记。
-    if (this.closed && this.result?.timedOut) return this.result;
+    if (this.closed && this.result) return this.result;
+    const failure = this.knownFailure();
     // 只留已经用过预算的标记，防止配置变长或重进 /play 后重新请求。
     this.expiredDeadline ??= this.deadlineAt();
     const rejected = this.mappingRejected;
     this.close();
-    this.result = {
+    this.result = failure ?? {
       action: undefined,
       timedOut: true,
       ...(rejected ? { mappingRejected: true } : {}),
@@ -66,6 +92,7 @@ export class DecisionDelivery {
   }
 
   private async select(choose: Choose) {
+    if (this.rejection !== undefined) this.reselected = true;
     const result = await choose(this.window, this.selections, this.rejection);
     if (result.mappingRejected === true) this.mappingRejected = true;
     const remaining = this.deadlineAt() - Date.now();
@@ -77,6 +104,7 @@ export class DecisionDelivery {
   }
 
   reject(feedback: string) {
+    this.engineRejected = true;
     clearTimeout(this.timer);
     if (this.rejection !== undefined) {
       this.result = {
@@ -104,6 +132,7 @@ export class DecisionDelivery {
 export class DecisionBatch {
   private readonly seats: Partial<Record<number, DecisionDelivery>> = {};
   private reply?: WolfReply;
+  private postedFinal?: { seat: number; degradedSeq?: number };
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -114,6 +143,10 @@ export class DecisionBatch {
 
   matches(version: number, phase: string, day: number) {
     return version === this.version && phase === this.phase && day === this.day;
+  }
+
+  progressFor(seat: number) {
+    return this.seats[seat]?.progress();
   }
 
   forSeat(seat: number, window: DecisionWindow) {
@@ -128,8 +161,20 @@ export class DecisionBatch {
     this.timer.unref?.();
   }
 
+  queueDefaultReady(seat: number, degradedSeq: number) {
+    if (this.phase === 'NIGHT_WOLF_CHAT' && this.version === degradedSeq)
+      this.postedFinal = { seat, degradedSeq };
+  }
+
+  readyFault(seat: number) {
+    if (this.postedFinal?.seat === seat) return this.postedFinal.degradedSeq;
+  }
+
   pendingReply(version: number, day: number, now: () => number) {
-    if (!this.matches(version, 'NIGHT_WOLF_CHAT', day) || !this.reply) return;
+    if (!this.matches(version, 'NIGHT_WOLF_CHAT', day)) return;
+    if (this.postedFinal !== undefined)
+      return { posted: true, final: true, seat: this.postedFinal.seat } as const;
+    if (!this.reply) return;
     if (now() >= this.reply.deadlineAt) this.expireReply();
     return this.reply;
   }
@@ -156,8 +201,27 @@ export class DecisionBatch {
     action?: Action,
     state?: GameState,
   ) {
-    // 狼聊中任何新消息都可能改变刀口，不能像同批暗投一样携带到新版本。
-    if (this.phase === 'NIGHT_WOLF_CHAT' || version !== this.version) return false;
+    if (version !== this.version) return false;
+    if (this.phase === 'NIGHT_WOLF_CHAT') {
+      // 本人最后一句已提交，只欠准备。只允许同一句的理由跟进，新的聊天或准备让标记失效。
+      if (
+        this.reply?.final &&
+        action?.type === 'WOLF_CHAT' &&
+        action.seat === this.reply.seat &&
+        events.some((event) => event.type === 'WOLF_CHAT_POSTED')
+      ) {
+        this.postedFinal = { seat: action.seat };
+        clearTimeout(this.timer);
+        delete this.reply;
+      } else if (
+        this.postedFinal === undefined ||
+        action ||
+        !events.every((e) => e.type === 'AI_THOUGHT')
+      )
+        return false;
+      this.version = next;
+      return true;
+    }
     if (state && (state.phase !== this.phase || state.day !== this.day)) return false;
     if (!action && events.some((e) => e.type !== 'AI_THOUGHT' && e.type !== 'DEGRADED'))
       return false;
@@ -180,6 +244,7 @@ export class DecisionBatch {
   close() {
     clearTimeout(this.timer);
     delete this.reply;
+    delete this.postedFinal;
     for (const entry of Object.values(this.seats)) entry?.close();
   }
 }

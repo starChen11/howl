@@ -2727,3 +2727,778 @@ it.each([197, 198, 199, 200, 201])(
     }
   },
 );
+
+describe('CR-032 · 原话已保存但终稿未发出时的断线重连与边界核对', () => {
+  function createMultiObservedApp(store: InMemoryMetaStore) {
+    let waiters: (() => void)[] = [];
+    class MultiObservedBus extends StreamBus {
+      override onEnd(gameId: string, listener: () => void) {
+        const unsubscribe = super.onEnd(gameId, listener);
+        const pending = waiters;
+        waiters = [];
+        for (const resolve of pending) resolve();
+        return unsubscribe;
+      }
+    }
+    const bus = new MultiObservedBus();
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    const waitSubscribed = () =>
+      new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+    return { bus, app, waitSubscribed };
+  }
+
+  function wrapInterruptAfterSpeechSubmit(registry: GameRegistry) {
+    const wrapped = Object.create(registry) as GameRegistry;
+    let interrupted = false;
+    wrapped.submit = async (session, record, action, expectedVersion, options) => {
+      const result = await registry.submit(session, record, action, expectedVersion, options);
+      if (
+        !interrupted &&
+        result.ok &&
+        action.type === 'SPEECH' &&
+        result.events.some((event) => event.type === 'SPEECH')
+      ) {
+        interrupted = true;
+        throw new Error('INTERRUPTED_BEFORE_DONE');
+      }
+      return result;
+    };
+    return wrapped;
+  }
+
+  async function setupCommittedWithoutDone(deltaCount: number, emitDoneOnBus = false) {
+    const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+    const afterPlayerSkip = await submitDirect(registry, session, day, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    const prevSeat = currentSpeaker(registry.stateOf(afterPlayerSkip));
+    if (prevSeat === undefined) throw new Error('缺少上一席发言人');
+
+    const { bus, app, waitSubscribed } = createMultiObservedApp(store);
+    const output = new SseOutputChannel(bus, afterPlayerSkip.gameId);
+    const fullText = '我不同意';
+
+    if (emitDoneOnBus) {
+      await runGame({
+        registry,
+        session,
+        gameId: afterPlayerSkip.gameId,
+        input: idleChannel(),
+        output,
+        maxSteps: 1,
+        decide: async ({ seat, onSpeechDelta }) => {
+          onSpeechDelta?.('我');
+          onSpeechDelta?.('不同意');
+          return { action: { type: 'SPEECH', ts: 2, seat: seat as never, text: fullText } };
+        },
+      });
+    } else {
+      const interruptingRegistry = wrapInterruptAfterSpeechSubmit(registry);
+      await expect(
+        runGame({
+          registry: interruptingRegistry,
+          session,
+          gameId: afterPlayerSkip.gameId,
+          input: idleChannel(),
+          output,
+          maxSteps: 1,
+          decide: async ({ seat, onSpeechDelta }) => {
+            onSpeechDelta?.('我');
+            return { action: { type: 'SPEECH', ts: 2, seat: seat as never, text: fullText } };
+          },
+        }),
+      ).rejects.toThrow('INTERRUPTED_BEFORE_DONE');
+    }
+
+    const saved = await registry.getGame(afterPlayerSkip.gameId);
+    if (saved === undefined) throw new Error('对局丢失');
+    const prevSeq = registry.stateOf(saved).seq;
+    const nextSeat = currentSpeaker(registry.stateOf(saved));
+    if (nextSeat === undefined) throw new Error('缺少下一席发言人');
+    const nextSeq = prevSeq + 1;
+
+    let deltasReady = () => {};
+    const readyPromise = new Promise<void>((resolve) => {
+      deltasReady = resolve;
+    });
+    let releaseNext = () => {};
+    const nextGate = new Promise<void>((resolve) => {
+      releaseNext = resolve;
+    });
+    onTestFinished(() => {
+      releaseNext();
+    });
+
+    const nextFirst = '首';
+    const nextFullText = `${nextFirst}${'嗯'.repeat(deltaCount - 1)}尾`;
+    const nextRun = runGame({
+      registry,
+      session,
+      gameId: saved.gameId,
+      input: idleChannel(),
+      output,
+      maxSteps: 1,
+      decide: async ({ seat, onSpeechDelta }) => {
+        onSpeechDelta?.(nextFirst);
+        for (let i = 1; i < deltaCount; i += 1) onSpeechDelta?.('嗯');
+        deltasReady();
+        await nextGate;
+        onSpeechDelta?.('尾');
+        return { action: { type: 'SPEECH', ts: 3, seat: seat as never, text: nextFullText } };
+      },
+    });
+    await readyPromise;
+
+    return {
+      store,
+      registry,
+      session,
+      gameId: saved.gameId,
+      cookie: `session=${session.id}`,
+      bus,
+      app,
+      waitSubscribed,
+      prevSeat,
+      prevSeq,
+      fullText,
+      nextSeat,
+      nextSeq,
+      nextFirst,
+      nextFullText,
+      releaseNext,
+      nextRun,
+    };
+  }
+
+  function deltaFramesOf(
+    frames: readonly StreamMessage[],
+    id: number,
+  ): Extract<StreamMessage, { type: 'delta' }>[] {
+    return frames.filter(
+      (frame): frame is Extract<StreamMessage, { type: 'delta' }> =>
+        frame.type === 'delta' && frame.id === id,
+    );
+  }
+
+  it.each([196, 197, 198, 199, 200, 201])(
+    '真实提交后推送 done 前中断，下一席发 %i 个增量：补回原话或要求快照，完整/半句客户端与快照恢复均去重',
+    async (deltaCount) => {
+      const fx = await setupCommittedWithoutDone(deltaCount, false);
+      const useStream = await import('@client/use-stream');
+      const { initialStreamState, markStreamSynced, streamReducer } = useStream;
+
+      // 客户端 1：断在上一席仅留「我」；客户端 2：已收到上一席完整终稿。
+      const halfStart = streamReducer(
+        streamReducer(initialStreamState, { type: 'thinking', id: fx.prevSeq, seat: fx.prevSeat }),
+        { type: 'delta', id: fx.prevSeq, seat: fx.prevSeat, text: '我' },
+        100,
+      );
+      const completeStart = streamReducer(
+        halfStart,
+        {
+          type: 'done',
+          id: fx.prevSeq,
+          seat: fx.prevSeat,
+          text: fx.fullText,
+          speechSource: 'speaker',
+        },
+        120,
+      );
+
+      const url = `/api/games/${fx.gameId}/stream`;
+      const headers = { cookie: fx.cookie, 'last-event-id': String(fx.prevSeq) };
+
+      if (deltaCount <= 197) {
+        const sub = fx.waitSubscribed();
+        const livePending = fx.app.inject({ method: 'GET', url, headers });
+        await sub;
+        fx.releaseNext();
+        await fx.nextRun;
+        fx.bus.end(fx.gameId);
+        const res = await livePending;
+        expect(res.body).not.toContain('SNAPSHOT_REQUIRED');
+        const reconnectFrames = parsedFrames(res.body);
+
+        const prevDone = reconnectFrames.filter(
+          (frame) => frame.id === fx.prevSeq && frame.type === 'done',
+        );
+        expect(prevDone).toMatchObject([
+          { id: fx.prevSeq, seat: fx.prevSeat, text: fx.fullText, speechSource: 'speaker' },
+        ]);
+        expect(
+          reconnectFrames.findIndex((frame) => frame.id === fx.prevSeq && frame.type === 'done'),
+        ).toBeLessThan(reconnectFrames.findIndex((frame) => frame.id === fx.nextSeq));
+
+        const nextDeltas = deltaFramesOf(reconnectFrames, fx.nextSeq);
+        expect(nextDeltas[0]).toMatchObject({ type: 'delta', text: fx.nextFirst });
+        expect(nextDeltas.filter((frame) => frame.text === fx.nextFirst)).toHaveLength(1);
+        expect(
+          reconnectFrames.filter((frame) => frame.id === fx.nextSeq && frame.type === 'done'),
+        ).toHaveLength(1);
+
+        let halfState = halfStart;
+        let sawPrevFull = false;
+        let completeState = completeStart;
+        let tick = 200;
+        for (const frame of reconnectFrames) {
+          halfState = streamReducer(halfState, frame, tick);
+          if (
+            halfState.phase === 'done' &&
+            halfState.speechId === fx.prevSeq &&
+            halfState.text === fx.fullText
+          ) {
+            sawPrevFull = true;
+          }
+          completeState = streamReducer(completeState, frame, tick);
+          tick += 10;
+        }
+        expect(sawPrevFull).toBe(true);
+        expect(halfState).toMatchObject({
+          phase: 'done',
+          speechId: fx.nextSeq,
+          text: fx.nextFullText,
+        });
+        expect(halfState.firstDeltaAt).not.toBeNull();
+        expect(completeState).toMatchObject({
+          phase: 'done',
+          speechId: fx.nextSeq,
+          text: fx.nextFullText,
+        });
+      } else {
+        // 198..201：上一席草稿已缺头或全被挤出且无总线 done → 必须明确要求快照，绝不发残稿。
+        const gapRes = await fx.app.inject({ method: 'GET', url, headers });
+        const gapFrames = parsedFrames(gapRes.body);
+        expect(gapFrames).toEqual([
+          {
+            type: 'error',
+            id: fx.prevSeq,
+            message: 'SNAPSHOT_REQUIRED',
+            resumeAfter: fx.nextSeq,
+          },
+        ]);
+
+        // 拉权威快照：已保存的原话「我不同意」完整可读。
+        const snapRes = await fx.app.inject({
+          method: 'GET',
+          url: `/api/games/${fx.gameId}`,
+          headers: { cookie: fx.cookie },
+        });
+        expect(snapRes.statusCode).toBe(200);
+        const snap = snapRes.json<{
+          version: number;
+          view: { publicEvents: { seq: number; type: string; payload: unknown }[] };
+        }>();
+        expect(snap.version).toBe(fx.prevSeq);
+        const savedSpeech = snap.view.publicEvents.find((event) => event.seq === fx.prevSeq);
+        expect(savedSpeech?.payload).toMatchObject({
+          seat: fx.prevSeat,
+          text: fx.fullText,
+          speechSource: 'speaker',
+        });
+
+        // 快照恢复连接：不循环要求快照，迟到 done(prevSeq) 去重，下一席按完整度续播。
+        const recoverReady = fx.waitSubscribed();
+        const recoverPending = fx.app.inject({
+          method: 'GET',
+          url: `${url}?after=${fx.nextSeq}&version=${snap.version}&snapshot=1`,
+          headers: { cookie: fx.cookie },
+        });
+        await recoverReady;
+        // 模拟迟到推送上一席 done：已被快照覆盖，绝不重复送出。
+        fx.bus.publish(fx.gameId, {
+          type: 'done',
+          id: fx.prevSeq,
+          seat: fx.prevSeat as never,
+          text: fx.fullText,
+          speechSource: 'speaker',
+        });
+        fx.releaseNext();
+        await fx.nextRun;
+        fx.bus.end(fx.gameId);
+
+        const recoverRes = await recoverPending;
+        expect(recoverRes.body).not.toContain('SNAPSHOT_REQUIRED');
+        const recoveredFrames = parsedFrames(recoverRes.body);
+        expect(recoveredFrames.some((frame) => frame.id === fx.prevSeq)).toBe(false);
+        expect(
+          recoveredFrames.filter((frame) => frame.id === fx.nextSeq && frame.type === 'done'),
+        ).toEqual([
+          {
+            type: 'done',
+            id: fx.nextSeq,
+            seat: fx.nextSeat,
+            text: fx.nextFullText,
+            speechSource: 'speaker',
+          },
+        ]);
+
+        let halfState = streamReducer(halfStart, gapFrames[0] as StreamMessage, 150);
+        halfState = markStreamSynced(halfState, { version: snap.version, streamSeq: fx.nextSeq });
+        let completeState = streamReducer(completeStart, gapFrames[0] as StreamMessage, 150);
+        completeState = markStreamSynced(completeState, {
+          version: snap.version,
+          streamSeq: fx.nextSeq,
+        });
+        let tick = 300;
+        let firstNextAt: number | null = null;
+        for (const frame of recoveredFrames) {
+          if (frame.type === 'delta' && frame.id === fx.nextSeq && firstNextAt === null) {
+            firstNextAt = tick;
+          }
+          halfState = streamReducer(halfState, frame, tick);
+          completeState = streamReducer(completeState, frame, tick);
+          tick += 10;
+        }
+
+        if (deltaCount <= 199) {
+          const nextDeltas = deltaFramesOf(recoveredFrames, fx.nextSeq);
+          expect(nextDeltas[0]).toMatchObject({ type: 'delta', text: fx.nextFirst });
+          expect(nextDeltas.filter((frame) => frame.text === fx.nextFirst)).toHaveLength(1);
+          expect(halfState.firstDeltaAt).toBe(firstNextAt);
+          expect(completeState.firstDeltaAt).toBe(firstNextAt);
+        } else {
+          // 200 / 201：下一席自身已缺头，不得推送残字，仅收单条终稿。
+          expect(deltaFramesOf(recoveredFrames, fx.nextSeq)).toHaveLength(0);
+        }
+        expect(halfState).toMatchObject({
+          phase: 'done',
+          speechId: fx.nextSeq,
+          text: fx.nextFullText,
+        });
+        expect(completeState).toMatchObject({
+          phase: 'done',
+          speechId: fx.nextSeq,
+          text: fx.nextFullText,
+        });
+      }
+    },
+  );
+
+  it.each([196, 198, 199, 200])(
+    '推送 done 后对照（下一席发 %i 个增量）：窗口含 done 时直接补终稿，挤出后要求快照',
+    async (deltaCount) => {
+      const fx = await setupCommittedWithoutDone(deltaCount, true);
+      const url = `/api/games/${fx.gameId}/stream`;
+      const headers = { cookie: fx.cookie, 'last-event-id': String(fx.prevSeq) };
+      if (deltaCount <= 198) {
+        const sub = fx.waitSubscribed();
+        const pending = fx.app.inject({ method: 'GET', url, headers });
+        await sub;
+        fx.releaseNext();
+        await fx.nextRun;
+        fx.bus.end(fx.gameId);
+        const res = await pending;
+        expect(res.body).not.toContain('SNAPSHOT_REQUIRED');
+        const frames = parsedFrames(res.body);
+        expect(frames.filter((frame) => frame.id === fx.prevSeq)).toEqual([
+          {
+            type: 'done',
+            id: fx.prevSeq,
+            seat: fx.prevSeat,
+            text: fx.fullText,
+            speechSource: 'speaker',
+          },
+        ]);
+        const nextDeltas = deltaFramesOf(frames, fx.nextSeq);
+        expect(nextDeltas[0]).toMatchObject({ text: fx.nextFirst });
+        expect(nextDeltas.filter((frame) => frame.text === fx.nextFirst)).toHaveLength(1);
+      } else {
+        const gapRes = await fx.app.inject({ method: 'GET', url, headers });
+        expect(parsedFrames(gapRes.body)).toEqual([
+          {
+            type: 'error',
+            id: fx.prevSeq,
+            message: 'SNAPSHOT_REQUIRED',
+            resumeAfter: fx.nextSeq,
+          },
+        ]);
+        fx.releaseNext();
+        await fx.nextRun;
+        fx.bus.end(fx.gameId);
+      }
+    },
+  );
+
+  it('StreamBus 断点 37、下一席 38 精确边界（含无总线终稿与草稿表裁剪）', () => {
+    const bus = new StreamBus();
+    const gameId = 'g-37-38';
+    bus.publish(gameId, { type: 'thinking', id: 37, seat: 3 });
+    bus.publish(gameId, { type: 'delta', id: 37, seat: 3, text: '我' });
+    bus.publish(gameId, { type: 'thinking', id: 38, seat: 4 });
+    for (let i = 0; i < 199; i += 1) {
+      bus.publish(gameId, { type: 'delta', id: 38, seat: 4, text: '嗯' });
+    }
+    expect(bus.replay(gameId, 37, { committedSeq: 37 })).toBeUndefined();
+
+    // 真实单帧终稿在 37 被 38 的 200 帧挤出时，不误报超窗且直接返回 38。
+    const singleBus = new StreamBus();
+    const singleId = 'g-37-single';
+    singleBus.publish(singleId, { type: 'done', id: 37, seat: 3, text: '我不同意' });
+    singleBus.publish(singleId, { type: 'thinking', id: 38, seat: 4 });
+    for (let i = 0; i < 199; i += 1) {
+      singleBus.publish(singleId, { type: 'delta', id: 38, seat: 4, text: '嗯' });
+    }
+    const replayed = singleBus.replay(singleId, 37, { committedSeq: 37 });
+    expect(replayed).toBeDefined();
+    expect(replayed?.[0]).toEqual({ type: 'thinking', id: 38, seat: 4 });
+    expect(replayed).toHaveLength(200);
+  });
+
+  it('提交与推送前后、同号冷开与终稿去重：未推 done 冷开补齐原话且迟到 done 不重复', async () => {
+    const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+    const afterSkip = await submitDirect(registry, session, day, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    const prevSeat = currentSpeaker(registry.stateOf(afterSkip));
+    if (prevSeat === undefined) throw new Error('缺少发言人');
+    const prevSeq = registry.stateOf(afterSkip).seq + 1;
+    const { bus, app, waitSubscribed } = createMultiObservedApp(store);
+    const cookie = `session=${session.id}`;
+    const url = `/api/games/${afterSkip.gameId}/stream`;
+
+    // 1. 提交前同号冷开：仅收到 thinking + 首帧，待提交并推 done 后仅一条终稿。
+    bus.publish(afterSkip.gameId, { type: 'thinking', id: prevSeq, seat: prevSeat as never });
+    bus.publish(afterSkip.gameId, {
+      type: 'delta',
+      id: prevSeq,
+      seat: prevSeat as never,
+      text: '我',
+    });
+    const beforeCommitReady = waitSubscribed();
+    const beforeCommitPending = app.inject({ method: 'GET', url, headers: { cookie } });
+    await beforeCommitReady;
+
+    // 2. 提交后、推送 done 前（无总线终稿）同号冷开：立即补齐「我不同意」，随后迟到 done 去重。
+    const committed = await submitDirect(registry, session, afterSkip, {
+      type: 'SPEECH',
+      ts: 2,
+      seat: prevSeat,
+      text: '我不同意',
+    });
+    expect(registry.stateOf(committed).seq).toBe(prevSeq);
+
+    const afterCommitBeforeDoneReady = waitSubscribed();
+    const afterCommitBeforeDonePending = app.inject({ method: 'GET', url, headers: { cookie } });
+    await afterCommitBeforeDoneReady;
+
+    const afterCommitBpReady = waitSubscribed();
+    const afterCommitBpPending = app.inject({
+      method: 'GET',
+      url,
+      headers: { cookie, 'last-event-id': String(prevSeq) },
+    });
+    await afterCommitBpReady;
+
+    bus.publish(afterSkip.gameId, {
+      type: 'done',
+      id: prevSeq,
+      seat: prevSeat as never,
+      text: '我不同意',
+      speechSource: 'speaker',
+    });
+    bus.end(afterSkip.gameId);
+
+    const pendings = [beforeCommitPending, afterCommitBeforeDonePending, afterCommitBpPending];
+    for (const pending of pendings) {
+      const res = await pending;
+      expect(res.body).not.toContain('SNAPSHOT_REQUIRED');
+      const frames = parsedFrames(res.body).filter((frame) => frame.id === prevSeq);
+      expect(frames.filter((frame) => frame.type === 'done')).toMatchObject([
+        { id: prevSeq, seat: prevSeat, text: '我不同意' },
+      ]);
+      const firstDeltas = deltaFramesOf(frames, prevSeq).filter((frame) => frame.text === '我');
+      expect(firstDeltas).toHaveLength(1);
+    }
+
+    // 3. 推送 done 前中断且下一席发 199 个增量挤出 37：同号冷开不循环要求快照、不发过期残稿、补齐原话与完整下一席。
+    const fx199 = await setupCommittedWithoutDone(199, false);
+    const coldReady = fx199.waitSubscribed();
+    const coldPending = fx199.app.inject({
+      method: 'GET',
+      url: `/api/games/${fx199.gameId}/stream`,
+      headers: { cookie: fx199.cookie },
+    });
+    await coldReady;
+    fx199.bus.publish(fx199.gameId, {
+      type: 'done',
+      id: fx199.prevSeq,
+      seat: fx199.prevSeat as never,
+      text: fx199.fullText,
+      speechSource: 'speaker',
+    });
+    fx199.releaseNext();
+    await fx199.nextRun;
+    fx199.bus.end(fx199.gameId);
+
+    const coldRes = await coldPending;
+    expect(coldRes.body).not.toContain('SNAPSHOT_REQUIRED');
+    const coldFrames = parsedFrames(coldRes.body);
+    expect(coldFrames.filter((frame) => frame.id === fx199.prevSeq)).toEqual([
+      {
+        type: 'done',
+        id: fx199.prevSeq,
+        seat: fx199.prevSeat,
+        text: fx199.fullText,
+        speechSource: 'speaker',
+      },
+    ]);
+    const coldNextDeltas = deltaFramesOf(coldFrames, fx199.nextSeq);
+    expect(coldNextDeltas[0]).toMatchObject({ text: fx199.nextFirst });
+    expect(coldNextDeltas.filter((frame) => frame.text === fx199.nextFirst)).toHaveLength(1);
+    expect(
+      coldFrames.filter((frame) => frame.id === fx199.nextSeq && frame.type === 'done'),
+    ).toHaveLength(1);
+  });
+
+  it.each([196, 197, 198, 199, 200, 201])(
+    '真实单帧终稿对照（无草稿，下一席 %i 个增量）：199 内不重复推终稿且不误报快照，200 起要求快照',
+    async (deltaCount) => {
+      const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+      const afterSkip = await submitDirect(registry, session, day, {
+        type: 'SPEECH_SKIP',
+        ts: 1,
+        seat: 2,
+      });
+      const prevSeat = currentSpeaker(registry.stateOf(afterSkip));
+      if (prevSeat === undefined) throw new Error('缺少发言人');
+      const committed = await submitDirect(registry, session, afterSkip, {
+        type: 'SPEECH',
+        ts: 2,
+        seat: prevSeat,
+        text: '我不同意',
+      });
+      const prevSeq = registry.stateOf(committed).seq;
+      const nextSeq = prevSeq + 1;
+      const nextSeat = currentSpeaker(registry.stateOf(committed));
+      if (nextSeat === undefined) throw new Error('缺少下一席发言人');
+
+      const bus = new StreamBus();
+      const app = buildApp({ store, bus });
+      onTestFinished(async () => {
+        await app.close();
+      });
+      // 真实单帧终稿：从未发过 thinking / delta，仅有单条 done。
+      bus.publish(committed.gameId, {
+        type: 'done',
+        id: prevSeq,
+        seat: prevSeat as never,
+        text: '我不同意',
+        speechSource: 'speaker',
+      });
+      bus.publish(committed.gameId, { type: 'thinking', id: nextSeq, seat: nextSeat as never });
+      bus.publish(committed.gameId, {
+        type: 'delta',
+        id: nextSeq,
+        seat: nextSeat as never,
+        text: '首',
+      });
+      for (let i = 1; i < deltaCount; i += 1) {
+        bus.publish(committed.gameId, {
+          type: 'delta',
+          id: nextSeq,
+          seat: nextSeat as never,
+          text: '嗯',
+        });
+      }
+      bus.end(committed.gameId);
+
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/games/${committed.gameId}/stream`,
+        headers: { cookie: `session=${session.id}`, 'last-event-id': String(prevSeq) },
+      });
+      const frames = parsedFrames(res.body);
+      if (deltaCount <= 199) {
+        expect(res.body).not.toContain('SNAPSHOT_REQUIRED');
+        expect(frames.some((frame) => frame.id === prevSeq)).toBe(false);
+        expect(frames[0]).toEqual({ type: 'thinking', id: nextSeq, seat: nextSeat });
+        expect(frames.filter((frame) => frame.type === 'delta')).toHaveLength(deltaCount);
+      } else {
+        expect(frames).toEqual([
+          { type: 'error', id: prevSeq, message: 'SNAPSHOT_REQUIRED', resumeAfter: nextSeq },
+        ]);
+      }
+    },
+  );
+
+  it.each([196, 199, 200])(
+    '拒绝废稿不复活（下一席 %i 个增量）：被拒废稿永不重放，199 内续播新尝试、200 要求快照',
+    async (deltaCount) => {
+      const { store, registry, session, record: day } = await daySpeechProduction(15, 2);
+      const afterSkip = await submitDirect(registry, session, day, {
+        type: 'SPEECH_SKIP',
+        ts: 1,
+        seat: 2,
+      });
+      const speaker = currentSpeaker(registry.stateOf(afterSkip));
+      if (speaker === undefined) throw new Error('缺少发言人');
+      const rejectedSeq = registry.stateOf(afterSkip).seq + 1;
+      const nextSeq = rejectedSeq + 1;
+
+      const withRejected = await registry.appendEvents(afterSkip, [
+        {
+          gameId: afterSkip.gameId,
+          seq: rejectedSeq,
+          ts: 2,
+          type: 'REJECTED',
+          visibleTo: `self:${speaker}` as never,
+          payload: { actionType: 'SPEECH', code: 'INVALID', message: '无效' },
+        },
+      ]);
+
+      const bus = new StreamBus();
+      const app = buildApp({ store, bus });
+      onTestFinished(async () => {
+        await app.close();
+      });
+      bus.publish(withRejected.gameId, {
+        type: 'thinking',
+        id: rejectedSeq,
+        seat: speaker as never,
+      });
+      bus.publish(withRejected.gameId, {
+        type: 'delta',
+        id: rejectedSeq,
+        seat: speaker as never,
+        text: '被拒废稿',
+      });
+      bus.publish(withRejected.gameId, { type: 'thinking', id: nextSeq, seat: speaker as never });
+      bus.publish(withRejected.gameId, {
+        type: 'delta',
+        id: nextSeq,
+        seat: speaker as never,
+        text: '新句',
+      });
+      for (let i = 1; i < deltaCount; i += 1) {
+        bus.publish(withRejected.gameId, {
+          type: 'delta',
+          id: nextSeq,
+          seat: speaker as never,
+          text: '嗯',
+        });
+      }
+      bus.end(withRejected.gameId);
+
+      const bpRes = await app.inject({
+        method: 'GET',
+        url: `/api/games/${withRejected.gameId}/stream`,
+        headers: { cookie: `session=${session.id}`, 'last-event-id': String(rejectedSeq) },
+      });
+      expect(bpRes.body).not.toContain('被拒废稿');
+      const bpFrames = parsedFrames(bpRes.body);
+      if (deltaCount <= 199) {
+        expect(bpRes.body).not.toContain('SNAPSHOT_REQUIRED');
+        expect(bpFrames.some((frame) => frame.id === rejectedSeq)).toBe(false);
+        expect(bpFrames[0]).toEqual({ type: 'thinking', id: nextSeq, seat: speaker });
+        expect(bpFrames[1]).toEqual({ type: 'delta', id: nextSeq, seat: speaker, text: '新句' });
+      } else {
+        expect(bpFrames).toEqual([
+          { type: 'error', id: rejectedSeq, message: 'SNAPSHOT_REQUIRED', resumeAfter: nextSeq },
+        ]);
+      }
+
+      const coldRes = await app.inject({
+        method: 'GET',
+        url: `/api/games/${withRejected.gameId}/stream`,
+        headers: { cookie: `session=${session.id}` },
+      });
+      expect(coldRes.body).not.toContain('被拒废稿');
+      expect(coldRes.body).not.toContain('SNAPSHOT_REQUIRED');
+    },
+  );
+
+  it('非狼无权：上一席已写未推 done 且下一席发 199 增量时，非狼重连与恢复均不泄露私密狼聊故障', async () => {
+    // seed 20_261_117：1 号为非狼好人，2/3/8 为狼。
+    const { store, registry, session, record: day } = await daySpeechProduction(20_261_117, 1);
+    const prevSeat = currentSpeaker(registry.stateOf(day));
+    if (prevSeat === undefined) throw new Error('缺少发言人');
+    const committed = await submitDirect(registry, session, day, {
+      type: 'SPEECH',
+      ts: 2,
+      seat: prevSeat,
+      text: '我不同意',
+    });
+    const prevSeq = registry.stateOf(committed).seq;
+    const nextSeq = prevSeq + 1;
+    const nextSeat = currentSpeaker(registry.stateOf(committed));
+    if (nextSeat === undefined) throw new Error('缺少下一席发言人');
+
+    const { bus, app, waitSubscribed } = createMultiObservedApp(store);
+    const cookie = `session=${session.id}`;
+    bus.publish(committed.gameId, { type: 'thinking', id: prevSeq, seat: prevSeat as never });
+    bus.publish(committed.gameId, {
+      type: 'delta',
+      id: prevSeq,
+      seat: prevSeat as never,
+      text: '我',
+    });
+    bus.publish(committed.gameId, { type: 'thinking', id: nextSeq, seat: nextSeat as never });
+    for (let i = 0; i < 199; i += 1) {
+      bus.publish(committed.gameId, {
+        type: 'delta',
+        id: nextSeq,
+        seat: nextSeat as never,
+        text: '嗯',
+      });
+    }
+    // 夹带更高序号的狼队私有故障：对非狼不可见，不得进入 resumeAfter 或流帧。
+    bus.publish(committed.gameId, {
+      type: 'degraded',
+      id: nextSeq + 50,
+      seat: 2,
+      phase: 'NIGHT_WOLF_CHAT',
+      reason: 'chat-timeout-or-error',
+      consecutive: 3,
+    });
+
+    const gapRes = await app.inject({
+      method: 'GET',
+      url: `/api/games/${committed.gameId}/stream`,
+      headers: { cookie, 'last-event-id': String(prevSeq) },
+    });
+    expect(gapRes.body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(gapRes.body).not.toContain('warned');
+    expect(parsedFrames(gapRes.body)).toEqual([
+      { type: 'error', id: prevSeq, message: 'SNAPSHOT_REQUIRED', resumeAfter: nextSeq },
+    ]);
+
+    const otherSession = await registry.createSession();
+    const forbidden = await app.inject({
+      method: 'GET',
+      url: `/api/games/${committed.gameId}/stream?after=${nextSeq}&version=${prevSeq}&snapshot=1`,
+      headers: { cookie: `session=${otherSession.id}` },
+    });
+    expect(forbidden.statusCode).toBe(404);
+    expect(forbidden.body).not.toContain('我不同意');
+
+    const ready = waitSubscribed();
+    const recovered = app.inject({
+      method: 'GET',
+      url: `/api/games/${committed.gameId}/stream?after=${nextSeq}&version=${prevSeq}&snapshot=1`,
+      headers: { cookie },
+    });
+    await ready;
+    bus.publish(committed.gameId, {
+      type: 'done',
+      id: nextSeq,
+      seat: nextSeat as never,
+      text: '下一句完成',
+      speechSource: 'speaker',
+    });
+    bus.end(committed.gameId);
+
+    const recoverRes = await recovered;
+    expect(recoverRes.body).not.toContain('SNAPSHOT_REQUIRED');
+    expect(recoverRes.body).not.toContain('NIGHT_WOLF_CHAT');
+    expect(parsedFrames(recoverRes.body).some((frame) => frame.id === nextSeq + 50)).toBe(false);
+  });
+});

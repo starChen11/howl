@@ -51,6 +51,10 @@ function isDraftMessage(
   return message.type === 'thinking' || message.type === 'delta';
 }
 
+function isCancelledThinking(message: StreamMessage): boolean {
+  return message.type === 'thinking' && message.cancelled === true;
+}
+
 function indexEventsBySeq(
   events: readonly EventEnvelope[],
 ): Readonly<Record<number, EventEnvelope>> {
@@ -169,6 +173,7 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
 
       let fromBus: StreamMessage[];
       let committed: StreamMessage[];
+      const sentDoneIds = new Set<number>();
 
       if (!hasCursor) {
         // 冷开（无游标）：超过 200 帧时直接以完整已提交事件 + 未丢头的新增量建流，不再循环要求快照。
@@ -182,7 +187,9 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
           );
         } else {
           const replayable = bus.replay(record.gameId, 0) ?? [];
-          fromBus = filterBusMessages(replayable, record, state, eventsBySeq);
+          fromBus = filterBusMessages(replayable, record, state, eventsBySeq).filter(
+            (message) => !isCancelledThinking(message),
+          );
         }
       } else if (snapshotRecovery) {
         const baseVersion = snapshotVersion ?? cursor;
@@ -193,6 +200,11 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
         if (stillBehindWindow) return sendSnapshotRequired(cursor);
 
         const allCommitted = committedMessages(record, state);
+        for (const message of allCommitted) {
+          if (message.type === 'done' && message.id <= baseVersion) {
+            sentDoneIds.add(message.id);
+          }
+        }
         committed = allCommitted.filter((message) => message.id > baseVersion);
         const resumeSeq = Math.max(cursor, state.seq);
         fromBus = filterBusMessages(
@@ -245,7 +257,13 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
         const hasSameIdDraft = fromBus.some(
           (message) => message.id === cursor && isDraftMessage(message),
         );
-        committed = committedMessages(record, state).filter(
+        const allCommitted = committedMessages(record, state);
+        for (const message of allCommitted) {
+          if (message.type === 'done' && message.id <= cursor) {
+            sentDoneIds.add(message.id);
+          }
+        }
+        committed = allCommitted.filter(
           (message) =>
             message.id > cursor ||
             (hasSameIdDraft && message.id === cursor && message.type === 'done'),
@@ -253,7 +271,6 @@ export function registerStreamRoutes(app: FastifyInstance, options: StreamRoutes
       }
 
       const ordered = mergeOrdered(fromBus, committed);
-      const sentDoneIds = new Set<number>();
       for (const message of ordered) {
         if (message.type === 'done') sentDoneIds.add(message.id);
         stream.write(encodeSseFrame(sanitizeOutboundMessage(message)));

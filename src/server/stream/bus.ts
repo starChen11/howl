@@ -41,6 +41,8 @@ interface GameChannel {
   evicted: boolean;
   /** 已被挤出且不可能再被当前尝试替代的最大 `id`（非草稿或已淘汰草稿）。 */
   evictedFloorMaxId: number;
+  /** 已被挤出且已从 `drafts` 清理的最大草稿 `id`（不涵盖从未发过草稿的单帧终稿）。 */
+  evictedDraftFloorMaxId: number;
   nextAttempt: number;
   drafts: Map<string, DraftAttempt>;
 }
@@ -72,6 +74,7 @@ export class StreamBus {
       ended: false,
       evicted: false,
       evictedFloorMaxId: 0,
+      evictedDraftFloorMaxId: 0,
       nextAttempt: 0,
       drafts: new Map(),
     };
@@ -96,8 +99,13 @@ export class StreamBus {
     }
     for (const [key, draft] of channel.drafts) {
       if (activeKeys.has(key)) continue;
-      if (draft.evicted && draft.id > channel.evictedFloorMaxId) {
-        channel.evictedFloorMaxId = draft.id;
+      if (draft.evicted) {
+        if (draft.id > channel.evictedFloorMaxId) {
+          channel.evictedFloorMaxId = draft.id;
+        }
+        if (draft.id > channel.evictedDraftFloorMaxId) {
+          channel.evictedDraftFloorMaxId = draft.id;
+        }
       }
       channel.drafts.delete(key);
     }
@@ -165,8 +173,13 @@ export class StreamBus {
           const current = channel.drafts.get(draftKey(dropped.message.id, dropped.message.seat));
           if (current !== undefined && current.attempt === dropped.attempt) {
             current.evicted = true;
-          } else if (dropped.message.id > channel.evictedFloorMaxId) {
-            channel.evictedFloorMaxId = dropped.message.id;
+          } else {
+            if (dropped.message.id > channel.evictedFloorMaxId) {
+              channel.evictedFloorMaxId = dropped.message.id;
+            }
+            if (dropped.message.id > channel.evictedDraftFloorMaxId) {
+              channel.evictedDraftFloorMaxId = dropped.message.id;
+            }
           }
         } else if (dropped.message.id > channel.evictedFloorMaxId) {
           channel.evictedFloorMaxId = dropped.message.id;
@@ -262,10 +275,25 @@ export class StreamBus {
       (entry) => isDraftMessage(entry.message) && !this.isIntactDraftEntry(channel, entry),
     );
     const hasDoneAt = atBreakpoint.some((entry) => entry.message.type === 'done');
-    // 草稿与终稿共用一个游标。即便后一句刚把全部增量挤出窗口，断点也可能还在半句。
-    const lostDraft = [...channel.drafts.values()].some(
-      (draft) => draft.id === lastEventId && draft.completed && draft.evicted,
-    );
+    const intactKeys = new Set<string>();
+    for (const entry of atBreakpoint) {
+      if (isDraftMessage(entry.message) && this.isIntactDraftEntry(channel, entry)) {
+        intactKeys.add(draftKey(entry.message.id, entry.message.seat));
+      }
+    }
+    // 草稿与终稿共用一个游标。无论终稿是否曾推到总线，只要该序号的草稿已被挤出窗口且窗口内已无终稿，
+    // 断点仍可能停在半句，必须要求快照恢复或补回已提交终稿，不能跳过该序号直接续播下一席。
+    // 0 代表从头订阅。尚未驱逐草稿时的初始序号不能让冷开误走快照分支。
+    let lostDraft =
+      lastEventId > 0 && intactKeys.size === 0 && channel.evictedDraftFloorMaxId === lastEventId;
+    if (!lostDraft) {
+      for (const [key, draft] of channel.drafts) {
+        if (draft.id === lastEventId && draft.evicted && !intactKeys.has(key)) {
+          lostDraft = true;
+          break;
+        }
+      }
+    }
     if (lostDraft && !hasDoneAt) return undefined;
     if (hasHeadlessDraftAt && !hasDoneAt) {
       return undefined;

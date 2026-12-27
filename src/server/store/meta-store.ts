@@ -40,6 +40,30 @@ export function pendingBatch(
   return batch;
 }
 
+/** 只查同局、同版本的交付进度，过时的读取不能替换正在交付的新批次。 */
+export function decisionProgress(
+  store: MetaStore,
+  gameId: string,
+  version: number,
+  phase: string,
+  day: number,
+  seat: number,
+) {
+  const batch = deliveries.get(store)?.get(gameId);
+  if (batch?.matches(version, phase, day)) return batch.progressFor(seat);
+}
+
+export function pendingReadyFault(
+  store: MetaStore,
+  gameId: string,
+  version: number,
+  day: number,
+  seat: number,
+) {
+  const batch = deliveries.get(store)?.get(gameId);
+  if (batch?.matches(version, 'NIGHT_WOLF_CHAT', day)) return batch.readyFault(seat);
+}
+
 export function pendingWolfReply(
   store: MetaStore,
   gameId: string,
