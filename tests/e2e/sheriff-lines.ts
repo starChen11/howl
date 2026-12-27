@@ -116,6 +116,15 @@ export async function findSheriffVote({ page }: { page: Page }) {
   }
   const history = page.locator('.feed__list');
   await history.focus();
+  // 直接回看仍能找到最后一条代发，唱票则要找之前同席同文的本人原话。
+  await page.keyboard.press('End');
+  await expect.poll(() => readableLine(page, 'last')).toBe(true);
+  const fallback = rows.last();
+  await expect(fallback).toHaveAttribute('data-seq', String(final));
+  await expect(async () => {
+    await reachable(fallback.locator('.feed__text'));
+    await reachable(fallback.locator('.feed__degraded'));
+  }).toPass({ timeout: 5000 });
   await page.keyboard.press('Home');
   await expect.poll(() => readableLine(page, 'first')).toBe(true);
   await expect.poll(() => readableLine(page, 'last')).toBe(false);
@@ -126,10 +135,12 @@ export async function findSheriffVote({ page }: { page: Page }) {
   await page.getByRole('button', { name: /1 号投 3 号/ }).click();
   await expect(page.getByRole('dialog', { name: '游戏菜单' })).toHaveCount(0);
   const target = page.locator('.feed__line--highlight');
-  await expect(target).toHaveAttribute('data-seq', String(final));
-  await expect.poll(() => readableLine(page, 'last')).toBe(true);
+  await expect(target).toHaveAttribute('data-seq', String(ids[1]));
+  await expect(target.locator('.feed__text')).toHaveText(text);
+  await expect(target.locator('.feed__degraded')).toHaveCount(0);
+  await expect(fallback.locator('.feed__degraded')).toHaveText('（模型降级）');
   await expect(async () => {
     await reachable(target.locator('.feed__text'));
-    await reachable(target.locator('.feed__degraded'));
+    await reachable(target);
   }).toPass({ timeout: 5000 });
 }

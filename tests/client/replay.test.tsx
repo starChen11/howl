@@ -22,8 +22,13 @@ afterEach(cleanup);
 
 describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs 内心 OS」（AI-5）', () => {
   it('不打开抽屉即可见全员身份、人格、存活状态与 reason 内心 OS，且绝不展示 reasoning_content', () => {
+    // 第 3 条在此作为确证的原话。与同序号降级记录矛盾的快照在 AC-7 单独验证。
     render(
-      <ReplayPage snapshot={snapshot} onRestart={() => undefined} initialCurtainOpen={false} />,
+      <ReplayPage
+        snapshot={{ ...snapshot, degraded: [] }}
+        onRestart={() => undefined}
+        initialCurtainOpen={false}
+      />,
     );
 
     // 首屏身份总览条（未开抽屉）
@@ -52,6 +57,7 @@ describe('AC-2 / RFC-034 AC-2 · 首屏直出身份总览与「嘴上发言 vs �
       day: 1,
       phase: 'DAY_SPEECH',
       text: '1 号发言：我站边真预言家。',
+      speechSource: 'speaker' as const,
       evidence: { kind: 'speech' as const, seat: 1, text: '我站边真预言家。', thoughtSeq: 11 },
     };
     const degradedSpeechEntry = {
@@ -296,6 +302,8 @@ describe('AC-7 / AC-8 / AC-14 / RFC-034 AC-6 · 降级、用量、再来一局�
 
     const timeline = screen.getByRole('region', { name: '复盘时间线' });
     expect(within(timeline).getAllByText('降级')).toHaveLength(1);
+    expect(timeline.querySelector('[data-replay-seq="3"]')?.textContent).toContain('来源存疑');
+    expect(screen.queryByRole('button', { name: /回看投票前原话/ })).toBeNull();
 
     expect(screen.getByRole('region', { name: '当前复盘台词' }).textContent).toContain('折算票');
     await user.click(screen.getByRole('button', { name: '上一条' }));

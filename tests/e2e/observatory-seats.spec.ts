@@ -4,7 +4,14 @@ import type { GameViewResponse } from '../../src/client/api';
 import type { EventEnvelope } from '../../src/shared/events';
 import { dismissResultModal } from './helpers';
 import { paint } from './mobile-reading';
-import { reachable } from './readable-history';
+import {
+  assertNoSystemStage,
+  buildSeatsSourceFixture,
+  button,
+  historyList,
+  mountMockGame,
+} from './observatory-source';
+import { closeJournal, openJournal, reachable } from './readable-history';
 import { installSpeech } from './speech-fixture';
 
 test.describe.configure({ mode: 'parallel' });
@@ -201,5 +208,72 @@ for (const [width, interaction] of [
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(resume).toHaveCount(0);
     expect(await fullSeats(list)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+}
+
+for (const [label, width] of [
+  ['手机 360', 360],
+  ['桌面 1366', 1366],
+] as const) {
+  test(`CR-032 · ${label} · 代发不上舞台、无表情与席位高亮`, async ({ page }) => {
+    const height = width < 1024 ? 720 : 768;
+    await page.setViewportSize({ width, height });
+    const fixture = await buildSeatsSourceFixture();
+    const { seqs } = fixture;
+    const table = await mountMockGame(page, fixture.gameId, fixture.initial);
+    const list = page.locator('.seat-roster__list');
+    const current = page.locator('.seat-card--speaking');
+    const stage = page.getByRole('region', { name: '当前发言' });
+
+    table.setFrame(fixture.mixedBatch);
+    await expect(stage).toBeVisible();
+    await expect(stage.locator('.voice-stage__speaker')).toContainText('6号');
+    await expect(stage.locator('.char-portrait')).toHaveAttribute('data-expression', 'neutral');
+    await expect(stage).toContainText('还有 1 条');
+    await expect(current).toHaveAttribute('data-seat', '6');
+    await expect(current).toHaveAttribute('data-cue', 'playing');
+    if (width < 1024) {
+      expect(await list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(72);
+      await expect.poll(() => fullSeats(list)).toContain(6);
+    }
+
+    await button(page, '下一条').click();
+    await expect(stage.locator('.voice-stage__speaker')).toContainText('9号');
+    await expect(stage).toContainText('还有 0 条');
+    await expect(current).toHaveAttribute('data-seat', '9');
+    if (width < 1024) await expect.poll(() => fullSeats(list)).toContain(9);
+
+    await button(page, '下一条').click();
+    await expect(stage).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: '你的发言' })).toBeVisible();
+
+    let savedScrollLeft = 0;
+    if (width < 1024) {
+      await list.focus();
+      await list.press('End');
+      await expect.poll(() => fullSeats(list)).toContain(9);
+      savedScrollLeft = await list.evaluate((el) => el.scrollLeft);
+    }
+
+    table.setFrame(fixture.voteAfterSystem);
+    await expect(page.locator(`.feed__line[data-seq="${seqs.finalSystem}"]`)).toBeAttached();
+    await expect(button(page, '弃权')).toBeEnabled();
+    await assertNoSystemStage(page);
+    if (width < 1024) {
+      await paint(page);
+      expect(await list.evaluate((el) => el.scrollLeft)).toBe(savedScrollLeft);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    }
+
+    await openJournal(page);
+    const feed = historyList(page);
+    const row = (seq: number) => feed.locator(`[data-seq="${seq}"]`);
+    await expect(row(seqs.seat7System)).toContainText('系统代发');
+    await expect(row(seqs.seat8Uncertain)).toContainText('来源存疑');
+    await expect(row(seqs.finalSystem)).toContainText('系统代发');
+    await closeJournal(page);
+    table.verifyClean();
   });
 }

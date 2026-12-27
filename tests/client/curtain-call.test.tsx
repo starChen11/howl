@@ -170,6 +170,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '2 号发言：我是普通平民。',
+      speechSource: 'speaker' as const,
       evidence: { kind: 'speech' as const, seat: 2, text: '我是普通平民。', thoughtSeq: 11 },
     };
     const emptySeerSpeech = {
@@ -177,6 +178,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '3 号发言：我是预言家但还没查。',
+      speechSource: 'speaker' as const,
       evidence: { kind: 'speech' as const, seat: 3, text: '我是预言家但还没查。', thoughtSeq: 15 },
     };
     const fakeVillagerSnap: ReplaySnapshot = {
@@ -230,6 +232,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '2 号发言：怀疑自己。',
+      speechSource: 'speaker' as const,
       evidence: { kind: 'speech' as const, seat: 2, text: '怀疑自己。', thoughtSeq: 21 },
     };
     const selfAccuseSnap: ReplaySnapshot = {
@@ -258,6 +261,7 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '2 号发言：3 号像狼。',
+      speechSource: 'speaker' as const,
       evidence: { kind: 'speech' as const, seat: 2, text: '3 号像狼。', thoughtSeq: 31 },
     };
     const teammateAccuseSnap: ReplaySnapshot = {
@@ -274,6 +278,9 @@ describe('RFC-034 AC-1 · 终局 9 人翻牌谢幕', () => {
         },
       ],
     };
+    const { speechSource, ...legacy } = teammateAccuseEntry;
+    expect(speechSource).toBe('speaker');
+    expect(detectMilestoneTag(legacy, { ...teammateAccuseSnap, timeline: [legacy] })).toBeNull();
     expect(detectMilestoneTag(teammateAccuseEntry, teammateAccuseSnap)).toEqual({
       label: '反水查杀',
       tone: 'wolf',

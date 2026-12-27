@@ -323,6 +323,7 @@ function GameTable({ gameId, client }: GameProps) {
           onAutoAdvanceChange={setAutoAdvance}
         >
           <GameFooter
+            gameId={gameId}
             ballot={ballot}
             onRecheck={refresh}
             settlement={

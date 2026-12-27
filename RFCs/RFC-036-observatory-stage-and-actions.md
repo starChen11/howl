@@ -147,3 +147,30 @@ WALL 213534 TOTAL 213534
 首次复现的 4 项客户端新用例均失败。Chrome 16 项中 8 项命中上述缺陷，另 1 项在本人发言时寻找只在播报时出现的静音按钮，已改走菜单开关。修正后 15 项通过，另 1 项核对主动弃权时遗漏现有请求的时间戳，已补查其数值类型。继续按 Tab 发现短屏在收起身份后仍可聚焦被裁掉的阶段说明，补了可见行高保护。含相邻身份和手账操作的 30 项定向 Chrome 检查通过。首次全量中 CSS 兼容测试拒绝 `:has()`，改用已有的具名容器查询，保留原检查。
 
 兼容修正后 `pnpm exec vitest run --project client tests/client/a11y.test.tsx` 和 7 项关联 Chrome 用例通过。最终 `pnpm verify` 退出 0，总计 230.637 秒。客户端 62 文件 619 项、单元 122 文件 1219 项、工程 12 文件 90 项全部通过。引擎行覆盖率 96.90%，分支 89.35%。类型、静态、格式、构建通过。性能 3 项通过，Chrome 2 workers、shuffle 42，145 项全部通过（144.7 秒）。相对上表仅 `observatory-journal.spec.ts` 增至 8 项、新增 `observatory-targets.spec.ts` 2 项和 `observatory-turn.spec.ts` 4 项，其余 15 个文件及语音专项数量不变。重新导出 80 张 Chrome 原图并逐张核对。真机键盘、真实麦克风、读屏听感与外部付费模型效果仍未验证。
+
+### CR-032 · 上一句与唱票回查（2026-12-27）
+
+按 §2.2 和 D68 覆盖 AC-3、4、5。`speech-anchor.ts` 复用同局可见的发言来源。`previous-speech.ts`、`GameFooter.tsx` 只读取本轮原话。`EventPanel.tsx` 对公开警长票、放逐票定位此前最近能核实的公开发言，缺少时说明并禁用。直接回看保留原始序号、代发与存疑正文。舞台、笔记和返回位置沿用原行为。
+
+`event-panel`、`previous-speech`、`observatory-turn`、`speech-anchor`、`observatory-source` 等客户端测试修复前 7 败 37 过，修复后新增模块一起 49 项通过，关联 9 文件 87 项通过。手机和桌面 Chrome 增加 11 项，原版 9 败 2 过。首次开手账聚焦发言记录，关闭再开保留笔记页和草稿，补充核对后 11 项通过。C-406 原警长同文场景在新规格下旧预期跳到代发 #50，实测到可信原话 #48。整合时在 `tests/e2e/sheriff-lines.ts` 保留直接回看最后一行和降级标记的可读性，票型单独断言定位之前同文原话，不得出现代发标记，按 `browsers.spec.ts` 的对应场景另验通过。
+
+独立合并副本通过 1220 项、三套类型检查与 12 项 Chrome 测试。夜间故障在原授权范围内展示，沿用本批 RFC-010、026 的权限投影与观战测试。完整结果见同轮 RFC-037。未实测其他浏览器和实体手机。
+
+本轮分支 `codex/five-role-playtest-plan` 的改动文件如下。
+
+- `src/client/App.tsx`
+- `src/client/components/EventPanel.tsx`
+- `src/client/components/GameFooter.tsx`
+- `src/client/previous-speech.ts`
+- `tests/client/event-panel.test.tsx`
+- `tests/client/observatory-turn.test.ts`
+- `tests/client/previous-speech.test.tsx`
+- `src/client/speech-anchor.ts`
+- `tests/client/observatory-source.test.tsx`
+- `tests/client/speech-anchor.test.tsx`
+- `tests/e2e/observatory-journal.spec.ts`
+- `tests/e2e/observatory-seats.spec.ts`
+- `tests/e2e/observatory-source.spec.ts`
+- `tests/e2e/observatory-source.ts`
+- `tests/e2e/sheriff-lines.ts`
+- `tests/e2e/browsers.spec.ts`

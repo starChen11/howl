@@ -1,6 +1,6 @@
 import type { ProjectedContext } from '@shared/project';
 import type { ThoughtEntry } from '@shared/replay';
-import { formatPerspectiveEvent, isTrustedSpeechEntry, whenLabel } from '../replay-helpers';
+import { formatPerspectiveEvent, whenLabel } from '../replay-helpers';
 import { entryLabel, focusOf, isSpeech, recordedThought, sourceFor } from '../replay-evidence';
 import { ReplayFocus, type ReplayFocusProps } from './ReplayFocus';
 import { PerspectiveFilter } from './PerspectiveFilter';
@@ -94,9 +94,7 @@ export function ReplayInspector({
               const seatInfo = snapshot.seats.find((item) => item.seat === thought.seat);
               const source = sourceFor(thought, snapshot.timeline);
               const linked =
-                source &&
-                isTrustedSpeechEntry(source) &&
-                recordedThought(snapshot, source, thought.seq) === thought
+                source && recordedThought(snapshot, source, thought.seq) === thought
                   ? source
                   : undefined;
               return (

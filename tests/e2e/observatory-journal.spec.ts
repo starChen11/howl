@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { GameViewResponse } from '../../src/client/api';
 import { dismissResultModal } from './helpers';
+import { verifyJournalSourceLookup } from './observatory-source';
 import { reachable, readableLine } from './readable-history';
 import { installSpeech } from './speech-fixture';
 
@@ -319,4 +320,8 @@ test.describe('手机手账', () => {
     }
     game.verify();
   });
+});
+
+test('手账 · 桌面 1024 · CR-032 投前代发直接回看与票型跳回本人同文', async ({ page }) => {
+  await verifyJournalSourceLookup(page, 1024);
 });

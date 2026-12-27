@@ -16,6 +16,7 @@ const line = (seq: number, phase: string, day = 1): TimelineEntry => ({
 });
 const quote = (seq: number, ref: number, phase = 'DAY_SPEECH'): TimelineEntry => ({
   ...line(seq, phase),
+  speechSource: 'speaker',
   text: '5 号发言：第一天的原话',
   evidence: { kind: 'speech', seat: 5, text: '第一天的原话', thoughtSeq: ref },
 });
@@ -170,6 +171,7 @@ it.each([true, false])(
     const user = userEvent.setup();
     const early = {
       ...line(37, 'DAY_SHERIFF_SPEECH'),
+      speechSource: 'speaker',
       text: '2 号竞选：请听我说',
       evidence: { kind: 'speech', seat: 2, text: '请听我说', thoughtSeq: 38 },
     };
@@ -222,6 +224,31 @@ it.each([true, false])(
     expect(detail.textContent).toContain('没有与这次发言对应');
   },
 );
+
+it('CR-032 · 无来源的旧 speech 即使有配对理由也仅能按原序号回看', async () => {
+  const user = userEvent.setup();
+  const legacy = quote(37, 38);
+  delete legacy.speechSource;
+  const s = ReplaySnapshotSchema.parse({
+    ...snapshot,
+    timeline: [legacy, vote(44, 42)],
+    thoughts: [speech(38)],
+    degraded: [],
+  }) as ReplaySnapshot;
+  render(<ReplayPage snapshot={s} initialCurtainOpen={false} onRestart={() => undefined} />);
+  const detail = screen.getByRole('region', { name: '节点详情' });
+  expect(detail.textContent).not.toMatch(/第一天的原话|这一条动机|回看投票前原话/);
+  const row = document.querySelector('[data-replay-seq="37"]');
+  expect(row?.textContent).toContain('来源存疑');
+  await user.click(screen.getByRole('button', { name: legacy.text }));
+  expect(detail.textContent).toContain(legacy.text);
+  expect(detail.textContent).toContain('来源存疑');
+  expect(detail.querySelector('.os-compare')).toBeNull();
+  expect(detail.textContent).not.toContain('这一条动机');
+  const rowSource = s.timeline[0];
+  if (!rowSource) throw new Error('缺少旧发言');
+  expect(recordedThought(s, rowSource, 38)).toBeNull();
+});
 
 it('选中的发言就是首个有效配对时，不把它标成另一条记录', () => {
   const s = ReplaySnapshotSchema.parse({

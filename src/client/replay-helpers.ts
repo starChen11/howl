@@ -76,11 +76,6 @@ function safeDegradationSource(
   return value === 'system' || value === 'uncertain' ? value : undefined;
 }
 
-/** 仅可信的自主发言允许进入原话署名与动机配对，绝不按文本或席位名判定来源。 */
-export function isTrustedSpeechEntry(entry: TimelineEntry): boolean {
-  return entry.speechSource !== 'system' && entry.speechSource !== 'uncertain';
-}
-
 /**
  * 依据结构化降级字段生成与主文一致的面向玩家白话展开说明（RFC-014 AC-7 / AC-20）。
  *
@@ -116,7 +111,7 @@ export function formatDegradationExplain(degradation: ReplayDegradation): string
 
 /** 复盘的文字可能是玩家引用的公告。仅已核实的自主发言提供署名。 */
 export function extractSpeechSpeaker(entry: TimelineEntry) {
-  if (!isTrustedSpeechEntry(entry) || !isSpeech(entry)) return null;
+  if (!isSpeech(entry)) return null;
   return { seat: entry.evidence.seat, speechText: entry.evidence.text };
 }
 
@@ -176,7 +171,7 @@ export function pairThoughtForEntry(
   thoughts: readonly ThoughtEntry[],
   timeline: readonly TimelineEntry[] = [entry],
 ): ThoughtEntry | null {
-  return isTrustedSpeechEntry(entry) && isSpeech(entry)
+  return isSpeech(entry)
     ? matchingThought(entry, entry.evidence.thoughtSeq, thoughts, timeline)
     : null;
 }
@@ -186,7 +181,7 @@ export function speechForThought(
   timeline: readonly TimelineEntry[],
 ): string | null {
   const source = sourceFor(thought, timeline);
-  return source && isTrustedSpeechEntry(source) && isSpeech(source) ? source.evidence.text : null;
+  return source && isSpeech(source) ? source.evidence.text : null;
 }
 
 /** 从复盘快照纯前端派生本局高光勋章（用于终局 9 人翻牌谢幕板）。 */

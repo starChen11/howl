@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { ReplaySnapshotSchema } from '../../src/shared/replay-schema';
 
 import { expectInFrame, inspectReplayFallback, releasedSpeech } from './replay-readability';
+import { inspectReplaySpeechSource } from './replay-source';
 import { finishGameByApi } from './helpers';
 import { realTime } from './scheduling';
 
@@ -264,4 +265,9 @@ test('RFC-037 · 释放局的长发言与动机同屏，错过终局仍能进入
 test(
   'RFC-014 AC-7/8/20/21 · 谢幕用量与代发说明在 360×720 与 1280×800 可读且键盘可用',
   inspectReplayFallback,
+);
+
+test(
+  'RFC-037 AC-9 · 首投回查跳过同文代发与无来源旧记录，重投仅过麦与代发无原话入口',
+  inspectReplaySpeechSource,
 );

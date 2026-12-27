@@ -314,3 +314,29 @@ node scripts/trace-check.mjs .   0 failure(s), 15 warning(s)   (In progress)
 ```
 
 原有三引擎 34 项的标题和相对顺序均保留，八项已提速用例合计 62.1 秒。未调用付费模型或生产云语音。未在实体手机、真实 Safari、系统读屏和真人听感环境验证。
+
+### CR-032 · 投票前的原话与个人动机（2026-12-27）
+
+AC-9 与 D68。首屏、独立回顾、手选、时间线和投前回查统一核实作者、阶段、来源和降级指针。只有明确的自主发言才会进入原话气泡。缺来源或有矛盾的旧记录仍能按原序号查看，标明存疑。离线原话缺理由仍有作者。实际补票保留票型与票权，同轮同席有系统补票时不能挂个人理由。保留原动机列表和切换视角的权限。
+
+`replay-integrity.test.tsx` 的旧快照与 `replay-evidence.test.ts` 的跨轮同文分别检查不可认领与可核实的记录。新增组件回归 9 项在旧实现全败，修复后全过。旧正例明确补上本人来源，保留无来源与同序号故障反例。谢幕测试同步核实有无来源时的高光。Chrome 在 1280×800 和 360×720 验首投回查 #6、重投无原话入口、逐条查阅与返回。旧版未能定位 5 号，修复后通过。隔离联合测试 1231 项、Chrome 10 项通过，以下为开发分支合并后的整套结果。
+
+`pnpm verify` 通过。客户端 725、单元 2008、工程 124、首屏 3、Chrome 164 全部通过。引擎行覆盖 97.16%，分支 90.06%。`pnpm selfplay --games=10 --seed=42` 离线十局各有且仅有一次 GAME_ENDED。技能和追踪检查另行核对。
+
+本轮分支 `codex/five-role-playtest-plan` 的改动文件如下。
+
+- `src/client/components/ReplayFocus.tsx`
+- `src/client/components/ReplayInspector.tsx`
+- `src/client/components/Timeline.tsx`
+- `src/client/replay-evidence.ts`
+- `src/client/replay-helpers.ts`
+- `tests/client/replay-evidence.test.tsx`
+- `tests/client/replay-integrity.test.tsx`
+- `tests/client/replay-ownership.test.tsx`
+- `tests/client/replay.test.tsx`
+- `tests/fixtures/replay-view.ts`
+- `tests/server/replay-evidence.test.ts`
+- `tests/client/replay-source.test.tsx`
+- `tests/e2e/replay.spec.ts`
+- `tests/e2e/replay-source.ts`
+- `tests/client/curtain-call.test.tsx`

@@ -4,6 +4,7 @@ import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/vo
 
 import { dateText, eventDate, type EventDate } from '../event-date';
 import { directionLabel, sheriffFailureReasonLabel } from '../game-state';
+import { isPublicPanelEvent, voteSpeechAnchor } from '../speech-anchor';
 import { isSameGameEvent, resolvedSpeechSource } from '../voice-source';
 
 /**
@@ -38,10 +39,6 @@ function ballotText(vote: { seat: number; target: number | 'abstain' }, weight?:
     : `${vote.seat} 号投 ${vote.target} 号${weightText}`;
 }
 
-function isPublicEvent(event: ProjectedContext['publicEvents'][number]): boolean {
-  return (event.visibleTo as string | undefined) === undefined || event.visibleTo === 'public';
-}
-
 /** 公开 `PLAYER_DIED` 只展示已公开的放逐、枪杀与自曝，绝不展开夜间死因。 */
 function playerDiedEntry(
   event: ProjectedContext['publicEvents'][number],
@@ -65,7 +62,7 @@ export function buildPanelEntries(ctx: ProjectedContext, gameId?: string): Panel
   const entries: PanelEntry[] = [];
   let date: EventDate = { day: null };
   const publicEvents = ctx.publicEvents.filter(
-    (event) => isPublicEvent(event) && isSameGameEvent(event, gameId),
+    (event) => isPublicPanelEvent(event) && isSameGameEvent(event, gameId),
   );
 
   // 先收齐天亮合报与公开死亡的席位，确保同一出局只记一次且以权威公告为准（C-446）。
@@ -234,7 +231,7 @@ export function buildPanelEntries(ctx: ProjectedContext, gameId?: string): Panel
         ...date,
         kind: 'vote',
         text,
-        anchor: previous,
+        anchor: voteSpeechAnchor(publicEvents, event.seq, gameId),
       });
       continue;
     }
@@ -285,7 +282,7 @@ export function buildPanelEntries(ctx: ProjectedContext, gameId?: string): Panel
         ...date,
         kind: 'sheriff',
         text: `警长投票（${round}）：${parts.join('，')}${tied}`,
-        anchor: previous,
+        anchor: voteSpeechAnchor(publicEvents, event.seq, gameId),
       });
       continue;
     }
@@ -380,11 +377,18 @@ export function EventPanel({
                   if (entry.anchor !== null) onJump?.(entry.anchor);
                 }}
                 disabled={entry.anchor === null}
-                aria-label={`${dateText(entry)}，${text}，跳到发言`}
+                aria-label={
+                  entry.anchor === null
+                    ? `${dateText(entry)}，${text}，没有可回查的公开发言`
+                    : `${dateText(entry)}，${text}，跳到发言`
+                }
               >
                 {dateText(entry)} · #{entry.seq}
               </button>
-              <span className="panel__text">{text}</span>
+              <span className="panel__text">
+                {text}
+                {entry.anchor === null ? ' · 没有可回查的公开发言' : ''}
+              </span>
             </li>
           );
         })}

@@ -195,3 +195,181 @@ describe('RFC-036 AC-5 · 本人接话', () => {
     expect(props.onSkip).not.toHaveBeenCalled();
   });
 });
+
+describe('CR-032 / RFC-036 AC-5 · 上一句只取可核实的同轮席位原话', () => {
+  const sameText = '我先过。';
+  const forgedText = '【系统代发】我先过。';
+
+  it('跳过系统代发、来源存疑、非法来源与关联降级，保留同文真实原话、伪造标签与合法旧记录', () => {
+    const publicEvents: EventEnvelope[] = [
+      ev(1, 'DAY_STARTED', { day: 1 }),
+      ev(2, 'SPEECH', { seat: 2, text: sameText, speechSource: 'speaker' }),
+      ev(3, 'SPEECH', { seat: 3, text: sameText, speechSource: 'system' }),
+      ev(4, 'SPEECH', { seat: 4, text: sameText, speechSource: 'uncertain' }),
+      ev(5, 'SPEECH', { seat: 5, text: sameText, speechSource: 'invalid-tag' }),
+      ev(6, 'SPEECH', { seat: 6, text: sameText }),
+      ev(7, 'DEGRADED', { seat: 6, phase: 'DAY_SPEECH', speechSeq: 6, fallbackText: sameText }),
+      ev(8, 'SPEECH', { seat: 7, text: '冲突原话' }),
+      ev(9, 'DEGRADED', { seat: 7, phase: 'DAY_SPEECH', speechSeq: 8, fallbackText: sameText }),
+      ev(10, 'SPEECH_SKIPPED', { seat: 8 }),
+    ];
+    expect(previousSpeech({ day: 1, phase: 'DAY_SPEECH', publicEvents }, 'g')).toEqual({
+      seq: 2,
+      seat: 2,
+      text: sameText,
+    });
+
+    // 伪造系统标签但 speechSource='speaker' 仍是本人可靠原话；归票沿用普通发言轮。
+    const withForged: EventEnvelope[] = [
+      ...publicEvents,
+      ev(11, 'SPEECH', { seat: 9, text: forgedText, speechSource: 'speaker' }),
+      ev(12, 'PHASE_CHANGED', { from: 'DAY_SPEECH', to: 'DAY_SHERIFF_FINAL_SPEECH' }),
+    ];
+    expect(
+      previousSpeech({ day: 1, phase: 'DAY_SHERIFF_FINAL_SPEECH', publicEvents: withForged }, 'g'),
+    ).toEqual({
+      seq: 11,
+      seat: 9,
+      text: forgedText,
+    });
+
+    // 兼容无标记旧记录：不同局、不同席位、早于发言或私密 DEGRADED 不得污染原话。
+    const legacyEvents: EventEnvelope[] = [
+      ev(1, 'DAY_STARTED', { day: 2 }),
+      ev(4, 'SPEECH', { seat: 3, text: sameText }),
+      { ...ev(5, 'DEGRADED', { seat: 3, speechSeq: 4, fallbackText: sameText }), gameId: 'other' },
+      ev(6, 'DEGRADED', { seat: 4, speechSeq: 4, fallbackText: sameText }),
+      ev(3, 'DEGRADED', { seat: 3, speechSeq: 4, fallbackText: sameText }),
+      {
+        ...ev(7, 'DEGRADED', { seat: 3, speechSeq: 4, fallbackText: sameText }),
+        visibleTo: 'wolves',
+      },
+    ];
+    expect(
+      previousSpeech({ day: 2, phase: 'DAY_SPEECH', publicEvents: legacyEvents }, 'g'),
+    ).toEqual({
+      seq: 4,
+      seat: 3,
+      text: sameText,
+    });
+  });
+
+  it('警上、警长 PK、普通/归票、放逐 PK 与遗言若只有代发或存疑则省略，不跨轮或跨日凑句', () => {
+    const sheriffEvents: EventEnvelope[] = [
+      ev(1, 'SHERIFF_ELECTION_STARTED', { day: 1 }),
+      ev(2, 'SHERIFF_CANDIDATES', { candidates: [2, 3, 4] }),
+      ev(3, 'SHERIFF_SPEECH', { seat: 2, text: sameText, speechSource: 'speaker' }),
+      ev(4, 'SHERIFF_SPEECH', { seat: 3, text: sameText, speechSource: 'system' }),
+      ev(5, 'SHERIFF_SPEECH_SKIPPED', { seat: 4 }),
+    ];
+    expect(
+      previousSpeech({ day: 1, phase: 'DAY_SHERIFF_SPEECH', publicEvents: sheriffEvents }, 'g'),
+    ).toEqual({ seq: 3, seat: 2, text: sameText });
+
+    const sheriffPkOnlyDegraded: EventEnvelope[] = [
+      ...sheriffEvents,
+      ev(6, 'SHERIFF_VOTE_REVEALED', { round: 'initial', votes: [], tied: [2, 3] }),
+      ev(7, 'PHASE_CHANGED', { from: 'DAY_SHERIFF_VOTE', to: 'DAY_SHERIFF_PK' }),
+      ev(8, 'SHERIFF_SPEECH', { seat: 2, text: sameText, speechSource: 'system' }),
+    ];
+    expect(
+      previousSpeech({ day: 1, phase: 'DAY_SHERIFF_PK', publicEvents: sheriffPkOnlyDegraded }, 'g'),
+    ).toBeNull();
+
+    const dayAndPk: EventEnvelope[] = [
+      ev(1, 'DAY_STARTED', { day: 1 }),
+      ev(2, 'SPEECH', { seat: 2, text: '第一天发言', speechSource: 'speaker' }),
+      ev(3, 'VOTE_REVEALED', { votes: [] }),
+      ev(4, 'PHASE_CHANGED', { from: 'DAY_VOTE', to: 'DAY_PK_SPEECH' }),
+      ev(5, 'SPEECH', { seat: 2, text: sameText, speechSource: 'uncertain' }),
+    ];
+    expect(
+      previousSpeech({ day: 1, phase: 'DAY_PK_SPEECH', publicEvents: dayAndPk }, 'g'),
+    ).toBeNull();
+
+    const day2OnlySystem: EventEnvelope[] = [
+      ...dayAndPk,
+      ev(6, 'NIGHT_STARTED', { day: 2 }),
+      ev(7, 'DAY_STARTED', { day: 2 }),
+      ev(8, 'SPEECH', { seat: 4, text: sameText, speechSource: 'system' }),
+      ev(9, 'PHASE_CHANGED', { from: 'DAY_SPEECH', to: 'DAY_SHERIFF_FINAL_SPEECH' }),
+    ];
+    expect(
+      previousSpeech(
+        { day: 2, phase: 'DAY_SPEECH', publicEvents: day2OnlySystem.slice(0, -1) },
+        'g',
+      ),
+    ).toBeNull();
+    expect(
+      previousSpeech(
+        { day: 2, phase: 'DAY_SHERIFF_FINAL_SPEECH', publicEvents: day2OnlySystem },
+        'g',
+      ),
+    ).toBeNull();
+
+    const lastWords: EventEnvelope[] = [
+      ev(1, 'DAY_STARTED', { day: 1 }),
+      ev(2, 'LAST_WORDS_STARTED', { day: 1, seats: [1, 2, 3], mode: 'first-night' }),
+      ev(3, 'LAST_WORDS', { seat: 1, text: '首夜真实遗言', speechSource: 'speaker' }),
+      ev(4, 'LAST_WORDS', { seat: 2, text: sameText, speechSource: 'system' }),
+    ];
+    expect(
+      previousSpeech({ day: 1, phase: 'DAY_LAST_WORDS', publicEvents: lastWords }, 'g'),
+    ).toEqual({ seq: 3, seat: 1, text: '首夜真实遗言' });
+
+    const exileOnlyDegraded: EventEnvelope[] = [
+      ...lastWords,
+      ev(5, 'LAST_WORDS_STARTED', { day: 1, seats: [6, 7], mode: 'exile' }),
+      ev(6, 'LAST_WORDS', { seat: 6, text: sameText, speechSource: 'system' }),
+    ];
+    expect(
+      previousSpeech({ day: 1, phase: 'DAY_LAST_WORDS', publicEvents: exileOnlyDegraded }, 'g'),
+    ).toBeNull();
+  });
+
+  it('在完整牌桌中，上一句跳过末尾代发与存疑，仅显示可靠原话或省略', async () => {
+    const baseView: ProjectedContext = {
+      self: { seat: 3, role: 'villager', alive: true, personaId: null },
+      phase: 'DAY_SPEECH',
+      day: 1,
+      aliveSeats: [1, 2, 3, 4, 5],
+      deadSeats: [],
+      publicEvents: [
+        ev(1, 'DAY_STARTED', { day: 1, diedLastNight: [], speechStartSeat: 1 }),
+        ev(2, 'SPEECH', { seat: 1, text: sameText, speechSource: 'speaker' }),
+        ev(3, 'SPEECH', { seat: 2, text: '代发内容不可引用', speechSource: 'system' }),
+      ],
+      privateEvents: [],
+      knowledge: {
+        teammates: [],
+        checks: [],
+        potions: { heal: 'used', poison: 'used' },
+        canShoot: false,
+        knownKillTarget: null,
+      },
+      legalTargets: [],
+      pending: 'speak',
+    };
+    const table = await tableAt('g', { seed: 1, version: 3, view: baseView });
+    const form = within(screen.getByRole('form', { name: '发言区' }));
+    const quote = form.getByLabelText('上一句');
+    expect(quote.textContent).toContain('1 号');
+    expect(quote.textContent).toContain(sameText);
+    expect(quote.textContent).not.toContain('代发内容不可引用');
+
+    // 若本轮此前只有代发和存疑，则完全省略上一句。
+    await table.update({
+      seed: 1,
+      version: 4,
+      view: {
+        ...baseView,
+        publicEvents: [
+          ev(1, 'DAY_STARTED', { day: 1, diedLastNight: [], speechStartSeat: 1 }),
+          ev(2, 'SPEECH', { seat: 1, text: sameText, speechSource: 'system' }),
+          ev(3, 'SPEECH', { seat: 2, text: sameText, speechSource: 'uncertain' }),
+        ],
+      },
+    });
+    expect(form.queryByLabelText('上一句')).toBeNull();
+  });
+});

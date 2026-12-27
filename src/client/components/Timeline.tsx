@@ -2,7 +2,7 @@ import { dayLabel } from '@shared/phase-labels';
 import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
 
 import type { CharacterAssignment } from '../characters/roster';
-import { isBallot, tallyOf } from '../replay-evidence';
+import { isBallot, speechStatus, tallyOf } from '../replay-evidence';
 import { detectMilestoneTag, formatDegradationExplain } from '../replay-helpers';
 import { VoteBarSummary } from './VoteBarSummary';
 
@@ -40,10 +40,11 @@ export function Timeline({
           const voteBars = characters && isBallot(entry) ? tallyOf(entry.evidence) : null;
           const isSelected = selectedSeq === entry.seq;
           const isHighlight = entry.seq === highlightSeq;
+          const status = speechStatus(entry, snapshot);
           const sourceBadge =
-            entry.speechSource === 'system'
+            status === 'system'
               ? { label: '系统代发', tone: 'danger' as const }
-              : entry.speechSource === 'uncertain'
+              : status === 'uncertain'
                 ? { label: '来源存疑', tone: 'gold' as const }
                 : null;
           const linkedDegradedSeq =
@@ -59,7 +60,7 @@ export function Timeline({
                 isHighlight ? ' replay-timeline__item--highlight' : ''
               }${isSelected ? ' replay-timeline__item--selected' : ''}`}
               data-replay-seq={entry.seq}
-              data-speech-source={entry.speechSource}
+              data-speech-source={status}
             >
               <div className="replay-timeline__row">
                 <span className="replay-timeline__day">

@@ -14,6 +14,7 @@ export const snapshot: ReplaySnapshot = {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '3 号发言：我是预言家',
+      speechSource: 'speaker',
       evidence: { kind: 'speech', seat: 3, text: '我是预言家' },
     },
     {

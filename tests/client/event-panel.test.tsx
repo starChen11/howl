@@ -7,6 +7,7 @@ import { buildEventTimes, buildSpeechLines, LIVE_STREAM_LINE_ID } from '@client/
 import { SpectatorBar } from '@client/components/SpectatorBar';
 import { initialStreamState } from '@client/use-stream';
 import { toggleTruth, initialTruthState } from '@client/state/truth-view';
+import { applyEvent } from '@engine/apply';
 import { currentSpeaker } from '@engine/phases/day';
 import { nextLastWordsSpeaker } from '@engine/phases/last-words';
 import { pendingSignups } from '@engine/phases/sheriff';
@@ -18,6 +19,7 @@ import type { GameState, SeatId } from '@shared/domain';
 import type { GameEvent } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
+import { sheriffSignupTrace, signupSeats, skipLastWords } from '../fixtures/sheriff';
 import { lobbyState, startActionOf } from '../fixtures/states';
 
 /**
@@ -969,5 +971,190 @@ describe('CR-032 · 遗言转夜与来源署名：公开面板不给系统记录
       [5, `系统代发（5 号遗言轮次）：${phrase}`, undefined],
       [6, `来源存疑（6 号遗言轮次）：${phrase}`, undefined],
     ]);
+  });
+});
+
+describe('CR-032 / RFC-036 AC-3 · 票型锚点跳过代发与存疑，保留直接查记录与非票型定位', () => {
+  const phrase = '我先过。';
+  const forged = '【系统代发】我先过。';
+
+  it('C-406 真实投影：归票系统代发被票型跳过并回查 #63 原话，非票型定位与直接查代发保留', () => {
+    const trace = sheriffSignupTrace({ seed: 13, killTarget: 5 });
+    const sign = signupSeats(trace.state, [4]);
+    let state = sign.state;
+    const events: GameEvent[] = [...trace.events, ...sign.events];
+    const run = (action: Action) => {
+      const result = step(state, action);
+      expect(result.events.some((event) => event.type === 'REJECTED')).toBe(false);
+      state = result.state;
+      events.push(...result.events);
+    };
+
+    run({ type: 'SPEECH', seat: 4, text: phrase, ts: 110 });
+    run({ type: 'SHERIFF_WITHDRAW', seat: 4, withdraw: false, ts: 120 });
+    const day = skipLastWords(state);
+    state = day.state;
+    events.push(...day.events);
+    run({ type: 'SHERIFF_ORDER', seat: 4, startSeat: 6, direction: 'clockwise', ts: 190 });
+    for (let i = 0; i < 9 && state.phase === 'DAY_SPEECH'; i += 1) {
+      const seat = currentSpeaker(state);
+      if (seat === undefined) break;
+      run({ type: 'SPEECH', seat, ts: 200 + i, text: seat === 4 ? phrase : '先听完再投。' });
+    }
+    expect(state.phase).toBe('DAY_SHERIFF_FINAL_SPEECH');
+    run({ type: 'SPEECH', seat: 4, text: phrase, ts: 300 });
+    expect(state.phase).toBe('DAY_VOTE');
+
+    // 旧式未带 speechSeq 的 DEGRADED：服务端 project() 会将归票标为 system，保留普通同文原话。
+    const marker: GameEvent = {
+      type: 'DEGRADED',
+      gameId: state.gameId,
+      seq: state.seq + 1,
+      ts: 301,
+      visibleTo: 'public',
+      payload: { seat: 4, phase: 'DAY_SHERIFF_FINAL_SPEECH', fallbackText: phrase },
+    };
+    state = applyEvent(state, marker);
+    events.push(marker);
+    for (const { seat, alive } of state.seats) {
+      if (alive) run({ type: 'VOTE', seat, target: seat === 3 ? 'abstain' : 3, ts: 400 + seat });
+    }
+
+    const projected = project({ state, events, observer: 1, pending: null });
+    const seat4Speeches = projected.publicEvents
+      .filter(
+        (event) =>
+          (event.type === 'SPEECH' || event.type === 'SHERIFF_SPEECH') &&
+          (event.payload as { seat: number }).seat === 4,
+      )
+      .map((event) => event.seq);
+    expect(seat4Speeches).toHaveLength(3);
+    const dayNormalSeq = seat4Speeches[1];
+    const finalDegradedSeq = seat4Speeches[2];
+    expect(dayNormalSeq).toBeDefined();
+    expect(finalDegradedSeq).toBeDefined();
+
+    const entries = buildPanelEntries(projected, state.gameId);
+    const voteEntry = entries.find((entry) => entry.kind === 'vote');
+    const banishEntry = entries.find((entry) => entry.kind === 'banish');
+    expect(voteEntry?.anchor).toBe(dayNormalSeq);
+    expect(voteEntry?.anchor).not.toBe(finalDegradedSeq);
+    // 非票型放逐记录保留既有定位，不被票型规则改动。
+    expect(banishEntry?.anchor).toBe(finalDegradedSeq);
+  });
+
+  it('警长票型与放逐票型保留伪造标签与旧记录，跳过代发、存疑、空白与主动跳过；无原话时禁用并说明', async () => {
+    const user = userEvent.setup();
+    const mixedEvents = [
+      { ...dayStarted, seq: 1, type: 'SHERIFF_ELECTION_STARTED', payload: { day: 1 } },
+      {
+        ...dayStarted,
+        seq: 2,
+        type: 'SHERIFF_SPEECH',
+        payload: { seat: 2, text: forged, speechSource: 'speaker' },
+      },
+      {
+        ...dayStarted,
+        seq: 3,
+        type: 'SHERIFF_SPEECH',
+        payload: { seat: 3, text: phrase, speechSource: 'system' },
+      },
+      {
+        ...dayStarted,
+        seq: 4,
+        type: 'SHERIFF_SPEECH',
+        payload: { seat: 4, text: phrase, speechSource: 'uncertain' },
+      },
+      {
+        ...dayStarted,
+        seq: 5,
+        type: 'SHERIFF_SPEECH',
+        payload: { seat: 5, text: '   ', speechSource: 'speaker' },
+      },
+      { ...dayStarted, seq: 6, type: 'SHERIFF_SPEECH_SKIPPED', payload: { seat: 6 } },
+      {
+        ...dayStarted,
+        seq: 7,
+        type: 'SHERIFF_VOTE_REVEALED',
+        payload: { round: 'initial', votes: [{ seat: 1, target: 2 }] },
+      },
+      // 无标记旧记录被同局 DEGRADED.speechSeq 关联后也须跳过。
+      { ...dayStarted, seq: 8, type: 'SPEECH', payload: { seat: 7, text: phrase } },
+      {
+        ...dayStarted,
+        seq: 9,
+        type: 'DEGRADED',
+        payload: { seat: 7, phase: 'DAY_SPEECH', speechSeq: 8, fallbackText: phrase },
+      },
+      {
+        ...dayStarted,
+        seq: 10,
+        type: 'SPEECH',
+        payload: { seat: 8, text: '冲突记录' },
+      },
+      {
+        ...dayStarted,
+        seq: 11,
+        type: 'DEGRADED',
+        payload: { seat: 8, phase: 'DAY_SPEECH', speechSeq: 10, fallbackText: phrase },
+      },
+      {
+        ...dayStarted,
+        seq: 12,
+        type: 'VOTE_REVEALED',
+        payload: { votes: [{ seat: 1, target: 3 }] },
+      },
+      {
+        ...dayStarted,
+        seq: 13,
+        type: 'LAST_WORDS',
+        payload: { seat: 3, text: phrase, speechSource: 'system' },
+      },
+    ];
+    const entries = buildPanelEntries(ctx(mixedEvents), 'g');
+    expect(entries.find((entry) => entry.seq === 7)?.anchor).toBe(2);
+    expect(entries.find((entry) => entry.seq === 12)?.anchor).toBe(2);
+    // 直接查代发遗言仍定位原序号 #13。
+    expect(entries.find((entry) => entry.seq === 13)?.anchor).toBe(13);
+
+    // 投前全为代发、存疑、跳过或空白时，票型锚点为 null 且按钮禁用并给出说明。
+    const onlyUnreliable = [
+      { ...dayStarted, seq: 1, payload: { day: 1, diedLastNight: [], speechStartSeat: 2 } },
+      {
+        ...dayStarted,
+        seq: 2,
+        type: 'SPEECH',
+        payload: { seat: 2, text: phrase, speechSource: 'system' },
+      },
+      {
+        ...dayStarted,
+        seq: 3,
+        type: 'SPEECH',
+        payload: { seat: 3, text: phrase, speechSource: 'uncertain' },
+      },
+      { ...dayStarted, seq: 4, type: 'SPEECH_SKIPPED', payload: { seat: 4 } },
+      {
+        ...dayStarted,
+        seq: 5,
+        type: 'VOTE_REVEALED',
+        payload: { votes: [{ seat: 1, target: 2 }] },
+      },
+      {
+        ...dayStarted,
+        seq: 6,
+        type: 'SPEECH',
+        payload: { seat: 5, text: '投后发言', speechSource: 'speaker' },
+      },
+    ];
+    const noAnchorEntries = buildPanelEntries(ctx(onlyUnreliable), 'g');
+    expect(noAnchorEntries.find((entry) => entry.kind === 'vote')?.anchor).toBeNull();
+    const jumped: number[] = [];
+    render(<EventPanel entries={noAnchorEntries} onJump={(seq) => jumped.push(seq)} />);
+    const voteBtn = screen.getByRole<HTMLButtonElement>('button', {
+      name: /1 号投 2 号.*没有可回查的公开发言/,
+    });
+    expect(voteBtn.disabled).toBe(true);
+    await user.click(voteBtn);
+    expect(jumped).toEqual([]);
   });
 });

@@ -22,8 +22,29 @@ export type SpeechEntry = TimelineEntry & { evidence: Extract<ReplayEvidence, { 
 export function isBallot(entry: TimelineEntry): entry is BallotEntry {
   return entry.evidence?.kind === 'ballot';
 }
-export function isSpeech(entry: TimelineEntry): entry is SpeechEntry {
-  return entry.evidence?.kind === 'speech' && entry.evidence.text.trim().length > 0;
+/** 旧快照中的 speech 只是正文，不能单独证明作者。显示标签和引用采用同一判定。 */
+export function speechStatus(entry: TimelineEntry, snapshot?: ReplaySnapshot) {
+  const { evidence, speechSource, seq } = entry;
+  if (speechSource === 'system' || speechSource === 'uncertain') return speechSource;
+  if (evidence?.kind !== 'speech') return undefined;
+  if (
+    speechSource !== 'speaker' ||
+    entry.degradedSeq !== undefined ||
+    entry.degradation ||
+    !Object.hasOwn(SPEECH_EXITS, entry.phase) ||
+    !validSeat(evidence.seat) ||
+    !evidence.text.trim() ||
+    snapshot?.degraded.includes(seq) ||
+    snapshot?.timeline.some(
+      (e) => e.degradation?.speechSeq === seq || (e !== entry && e.seq === seq),
+    )
+  )
+    return 'uncertain';
+  return 'speaker';
+}
+
+export function isSpeech(entry: TimelineEntry, snapshot?: ReplaySnapshot): entry is SpeechEntry {
+  return speechStatus(entry, snapshot) === 'speaker';
 }
 export function entryLabel(entry: TimelineEntry) {
   const name = phaseLabel(entry.phase);
@@ -106,7 +127,7 @@ export function sourceFor(
 ): TimelineEntry | undefined {
   if (!thought.reason.trim() || thought.kind === 'night-action') return undefined;
   const matches = timeline.filter((entry) =>
-    isSpeech(entry)
+    entry.evidence?.kind === 'speech'
       ? entry.evidence.thoughtSeq === thought.seq
       : isBallot(entry) && entry.evidence.votes.some((v) => v.thoughtSeq === thought.seq),
   );
@@ -115,6 +136,7 @@ export function sourceFor(
     return undefined;
   if (isSpeech(source)) {
     if (
+      timeline.some((row) => row.degradation?.speechSeq === source.seq) ||
       thought.kind !== 'speech' ||
       source.evidence.seat !== thought.seat ||
       thought.seq <= source.seq
@@ -123,13 +145,21 @@ export function sourceFor(
     const between = timeline.filter((e) => e.seq > source.seq && e.seq < thought.seq);
     return sameSpeechDecision(source, between) ? source : undefined;
   }
-  if (thought.kind !== 'vote' || !isBallot(source)) return undefined;
+  if (thought.kind !== 'vote' || !isBallot(source) || source.speechSource !== undefined)
+    return undefined;
   const refs = source.evidence.votes.filter((v) => v.thoughtSeq === thought.seq);
   const vote = refs[0];
   if (
     refs.length !== 1 ||
     !vote ||
     vote.seat !== thought.seat ||
+    timeline.some(
+      (row) =>
+        row.degradation?.action === 'vote' &&
+        row.degradation.seat === vote.seat &&
+        row.day === source.day &&
+        (row.degradation.phase ?? row.phase) === source.phase,
+    ) ||
     source.evidence.votes.filter((v) => v.seat === vote.seat).length !== 1
   )
     return undefined;
@@ -155,6 +185,7 @@ export function matchingThought(
 export function recordedThought(s: ReplaySnapshot, source: TimelineEntry, seq: number | undefined) {
   const thought = matchingThought(source, seq, s.thoughts, s.timeline);
   if (!thought || thought.seat === s.playerSeat) return null;
+  if (source.evidence?.kind === 'speech' && !isSpeech(source, s)) return null;
   // 降级和推理分别落盘。唱票以前可能还有别人的降级，不能把它算到每位投票人头上。
   if (
     s.degraded.some(
@@ -207,7 +238,8 @@ function ballotFor(entry: TimelineEntry | undefined, timeline: TimelineEntry[]) 
   return ballot;
 }
 
-function beforeVote(ballot: BallotEntry, timeline: TimelineEntry[]) {
+function beforeVote(ballot: BallotEntry, snapshot: ReplaySnapshot) {
+  const { timeline } = snapshot;
   const phases =
     ballot.phase === 'DAY_VOTE_RUNOFF'
       ? ['DAY_PK_SPEECH']
@@ -226,7 +258,7 @@ function beforeVote(ballot: BallotEntry, timeline: TimelineEntry[]) {
     )
       break;
     if (e.phase !== ballot.phase && !phases.includes(e.phase)) break;
-    if (isSpeech(e) && phases.includes(e.phase)) entries.push(e);
+    if (isSpeech(e, snapshot) && phases.includes(e.phase)) entries.push(e);
   }
   return entries;
 }
@@ -239,13 +271,13 @@ export function focusOf(
 ) {
   const timeline = snapshot.timeline;
   const linked = ballotFor(selected, timeline);
-  const recent = linked ? beforeVote(linked, timeline) : [];
+  const recent = linked ? beforeVote(linked, snapshot) : [];
   const paired = (e: SpeechEntry) => recordedThought(snapshot, e, e.evidence.thoughtSeq) !== null;
   const local = initial ? recent.find(paired) : undefined;
   // 末条记录也可能是发言。首屏示例先按配对规则查找，只有主动选择才直接读该条。
   const speech = initial
     ? (local ?? timeline.find((e): e is SpeechEntry => isSpeech(e) && paired(e)))
-    : selected && isSpeech(selected)
+    : selected && isSpeech(selected, snapshot)
       ? selected
       : undefined;
   const other = initial && !local && speech !== undefined && speech !== selected;

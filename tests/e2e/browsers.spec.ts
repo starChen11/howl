@@ -195,7 +195,7 @@ test.describe('RFC-012 · 收起再展开', () => {
   test('同步时键盘翻读两个频道能看清首尾和实时提示', readSyncByKey);
   test('展开身份后键盘翻读仍能读到首尾并保留草稿和选择', readWithIdentityByKey);
   test('记录读到中段时，消息和发言框到达后仍看得见原字', keepReadingPosition);
-  test('警长同文归票只标对应原话，刷新后从票型跳到这一句', findSheriffVote);
+  test('警长同文归票只标代发，刷新后从票型定位此前原话', findSheriffVote);
   test('连续补位后保留草稿和暂选，从记录按 Tab 仍能读清提交对象', playWithFallback);
   test('补位提示和超时结算同屏时，刷新只查本局', waitWithFallback);
   test('键盘直达新发言后能继续从头翻读', readNewByKey);

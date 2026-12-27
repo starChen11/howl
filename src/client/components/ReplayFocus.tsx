@@ -5,6 +5,7 @@ import { CharacterAvatar } from './CharacterAvatar';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import {
   entryLabel,
+  speechStatus,
   recordedThought,
   tallyOf,
   type BallotEntry,
@@ -90,7 +91,9 @@ export function ReplayFocus({
   focus,
 }: ReplayFocusProps & { focus: ReturnType<typeof focusOf> }) {
   const { speech, other, ballot, thought, linked, previous } = focus;
-  const proof = entry?.evidence;
+  const status = entry && speechStatus(entry, snapshot);
+  const unavailable = status === 'system' || status === 'uncertain';
+  const proof = unavailable ? undefined : entry?.evidence;
   const showBallot = linked && entry !== linked;
   const person =
     proof?.kind === 'exile' ? snapshot.seats.find((seat) => seat.seat === proof.seat) : undefined;
@@ -110,7 +113,11 @@ export function ReplayFocus({
             : `已选 ${proof.seat} 号发言`
           : proof?.kind === 'end'
             ? '对局结束'
-            : '当前记录';
+            : status === 'system'
+              ? '系统代发'
+              : status === 'uncertain'
+                ? '来源存疑'
+                : '当前记录';
   return (
     <section tabIndex={-1} className="replay-focus" aria-label="节点详情">
       <header className="replay-focus__head">
@@ -145,7 +152,9 @@ export function ReplayFocus({
       ) : null}
       {initial && !ballot && !speech ? <p>没有可核实的发言对照或放逐唱票。</p> : null}
       {!initial && proof === undefined ? (
-        <p className="replay-focus__note">该条没有独立的发言或票型记录。</p>
+        <p className="replay-focus__note">
+          {unavailable ? '没有与这次发言对应的 AI 动机记录。' : '该条没有独立的发言或票型记录。'}
+        </p>
       ) : null}
       {speech ? (
         <div className="replay-focus__comparison">

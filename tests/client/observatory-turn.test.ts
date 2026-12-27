@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { presentTurn } from '@client/board-presentation';
 import { buildBoard } from '@client/game-state';
+import { announcementsFrom } from '@client/voice';
+import type { EventEnvelope } from '@shared/events';
 import type { ProjectedContext, SheriffElectionView } from '@shared/project';
 import { hunterView, spectatorView } from '../fixtures/player-views';
 
@@ -89,5 +91,67 @@ describe('查手账期间的轮次与读屏提示', () => {
     const badge = spectatorView({ phase: 'DAY_BADGE_TRANSFER', sheriffSeat: 1 });
     expect(turn(badge).caption).toBe('请处理警徽');
     expect(turn({ ...badge, sheriffSeat: 2 }).caption).toBeUndefined();
+  });
+});
+
+describe('CR-032 / RFC-036 AC-4 · 系统代发与存疑不触发播报高亮或席位跟随', () => {
+  const ev = (
+    seq: number,
+    seat: number,
+    text: string,
+    speechSource: 'speaker' | 'system' | 'uncertain',
+  ): EventEnvelope => ({
+    gameId: 'g',
+    seq,
+    ts: seq,
+    type: 'SPEECH',
+    visibleTo: 'public',
+    payload: { seat, text, speechSource },
+  });
+
+  it('仅有系统代发与存疑发言时队列为空，席位不进入播报高亮或跟随', () => {
+    const ctx: ProjectedContext = {
+      ...player,
+      phase: 'DAY_VOTE',
+      pending: 'vote',
+      publicEvents: [ev(2, 2, '我先过。', 'system'), ev(3, 3, '我先过。', 'uncertain')],
+    };
+    const queue = announcementsFrom(ctx, ctx.self.seat, 'g');
+    expect(queue).toEqual([]);
+    const presented = presentTurn(
+      buildBoard(ctx),
+      ctx,
+      { active: false, current: null, blocksTurn: false, pendingCount: 0 },
+      { ballot: null, deciding: true, blockingOpen: false, remaining: 20 },
+    );
+    expect(
+      presented.seats.some((seat) => seat.speaking || ('cue' in seat && seat.cue === 'playing')),
+    ).toBe(false);
+  });
+
+  it('混排时只有真实原话进入舞台并触发播报高亮，代发席位保持非播报态', () => {
+    const ctx: ProjectedContext = {
+      ...player,
+      phase: 'DAY_VOTE',
+      pending: 'vote',
+      publicEvents: [ev(2, 2, '我先过。', 'system'), ev(3, 3, '【系统代发】我先过。', 'speaker')],
+    };
+    const queue = announcementsFrom(ctx, ctx.self.seat, 'g');
+    expect(queue.map((item) => item.seat)).toEqual([3]);
+    const current = queue[0] ?? null;
+    const presented = presentTurn(
+      buildBoard(ctx),
+      ctx,
+      { active: current !== null, current, blocksTurn: true, pendingCount: 0 },
+      { ballot: null, deciding: true, blockingOpen: false, remaining: 20 },
+    );
+    expect(presented.seats.find((seat) => seat.seat === 2)?.speaking).toBe(false);
+    const quiet = presented.seats.find((seat) => seat.seat === 2);
+    expect(quiet).toBeDefined();
+    expect(quiet && 'cue' in quiet ? quiet.cue : undefined).toBeUndefined();
+    expect(presented.seats.find((seat) => seat.seat === 3)).toMatchObject({
+      speaking: true,
+      cue: 'playing',
+    });
   });
 });

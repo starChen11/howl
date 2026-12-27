@@ -237,6 +237,33 @@ it('系统代发与来源存疑的发言不生成本人原话证据，也不关�
   expect(s.timeline.find((e) => e.seq === 8)?.evidence).toBeUndefined();
 });
 
+it('CR-032 · 离线同文保留作者，转场后补记故障只指回当次代发', () => {
+  const s = snapshot([
+    change('DAY_SPEECH'),
+    ['SPEECH', { seat: 5, text: '我先过。', speechSource: 'speaker' }],
+    change('DAY_VOTE'),
+    change('DAY_PK_SPEECH'),
+    ['SPEECH', { seat: 5, text: '我先过。', speechSource: 'system' }],
+    change('DAY_VOTE_RUNOFF'),
+    [
+      'DEGRADED',
+      {
+        seat: 5,
+        phase: 'DAY_PK_SPEECH',
+        speechSeq: 5,
+        fallbackText: '我先过。',
+        reason: 'timeout',
+      },
+    ],
+  ]);
+  const row = (seq: number) => s.timeline.find((e) => e.seq === seq);
+  expect(row(2)?.evidence).toEqual({ kind: 'speech', seat: 5, text: '我先过。' });
+  expect(row(5)?.evidence).toBeUndefined();
+  expect(row(5)?.speechSource).toBe('system');
+  expect(row(5)?.degradedSeq).toBe(7);
+  expect(row(7)?.degradation?.speechSeq).toBe(5);
+});
+
 it('同轮同席投票降级不关联个人动机，且保留原票权与其他席位的动机', () => {
   const s = snapshot([
     change('DAY_VOTE'),

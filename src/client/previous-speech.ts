@@ -1,8 +1,10 @@
-import { SEAT_IDS, type SeatId } from '@shared/domain';
+import type { SeatId } from '@shared/domain';
 import type { EventEnvelope } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 
 import { eventDate, type EventDate } from './event-date';
+import { verifiedPublicSpeech } from './speech-anchor';
+import { isSameGameEvent } from './voice-source';
 
 export interface PreviousSpeech {
   seq: number;
@@ -49,12 +51,11 @@ function boundary(event: EventEnvelope) {
   }
 }
 
-/** RFC-036 §2.2 · 只读本人已经看到的公开原话，不能用播放队列或未完稿的台词补空。 */
-export function previousSpeech({
-  day,
-  phase,
-  publicEvents,
-}: Pick<ProjectedContext, 'day' | 'phase' | 'publicEvents'>): PreviousSpeech | null {
+/** RFC-036 §2.2 · 只读本人已经看到的可靠公开原话，不能用代发、队列或未完稿台词补空。 */
+export function previousSpeech(
+  { day, phase, publicEvents }: Pick<ProjectedContext, 'day' | 'phase' | 'publicEvents'>,
+  gameId?: string,
+): PreviousSpeech | null {
   const target = round(phase);
   if (target === null) return null;
   const type =
@@ -66,7 +67,9 @@ export function previousSpeech({
   let date: EventDate = { day: null };
   let active = false;
   let previous: PreviousSpeech | null = null;
-  const visible = publicEvents.filter((event) => event.visibleTo === 'public');
+  const visible = publicEvents.filter(
+    (event) => event.visibleTo === 'public' && isSameGameEvent(event, gameId),
+  );
   for (const event of visible.sort((a, b) => a.seq - b.seq)) {
     if (typeof event.payload !== 'object' || event.payload === null) continue;
     date = eventDate(date, event);
@@ -79,11 +82,8 @@ export function previousSpeech({
       if (!active || !continuing) previous = null;
     }
     if (!active || date.day !== day || date.night || event.type !== type) continue;
-    const { seat, text } = event.payload as { seat?: unknown; text?: unknown };
-    const speaker = SEAT_IDS.find((id) => id === seat);
-    if (speaker !== undefined && typeof text === 'string' && text.trim() !== '') {
-      previous = { seq: event.seq, seat: speaker, text };
-    }
+    const verified = verifiedPublicSpeech(event, visible, gameId, true);
+    if (verified !== null) previous = verified;
   }
   return previous;
 }

@@ -18,6 +18,7 @@ const line = (
   phase,
   text,
   ...(evidence ? { evidence } : {}),
+  ...(evidence?.kind === 'speech' ? { speechSource: 'speaker' as const } : {}),
 });
 const speech = (
   seq: number,

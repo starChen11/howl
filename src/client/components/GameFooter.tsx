@@ -27,6 +27,7 @@ import { SpeechInput } from './SpeechInput';
 import { BallotPanel } from './VoteInput';
 
 export interface GameFooterProps {
+  gameId?: string;
   ballot: Ballot | null;
   onRecheck: () => Promise<void>;
   settlement?: { slow: boolean; note: string | null; retry: () => Promise<void> } | null;
@@ -52,6 +53,7 @@ export interface GameFooterProps {
  * 底部专注承载发言、带头像两步决策面板、观战条与紧凑自曝入口。
  */
 export function GameFooter({
+  gameId,
   ballot,
   onRecheck,
   settlement,
@@ -179,7 +181,7 @@ export function GameFooter({
           ) : (
             <SpeechInput
               key={display.day + ':' + display.phase}
-              previous={previousSpeech(display)}
+              previous={previousSpeech(display, gameId)}
               remaining={remaining ?? 0}
               onSubmit={(text) => void onSubmitAction({ type: 'SPEECH', text })}
               onSkip={() => void onSubmitAction({ type: 'SPEECH_SKIP' })}

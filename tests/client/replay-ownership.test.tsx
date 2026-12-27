@@ -27,6 +27,7 @@ const base = {
       day: 1,
       phase: 'DAY_SPEECH',
       text: '5 号发言：先听 4 号的解释。',
+      speechSource: 'speaker',
       evidence: { kind: 'speech', seat: 5, text: '先听 4 号的解释。' },
     },
     { seq: 3, day: 1, phase: 'DAY_SPEECH', text: '4 号弃权发言' },
