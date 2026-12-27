@@ -335,3 +335,43 @@ P 未变异时执行 `node node_modules/vitest/vitest.mjs run --project client t
 按双副本规则省去第二次全量。F 始终未做探针，P 逐项恢复核验并复跑对应定向断言。上述三处受控摘要在收尾复核时仍一致。用 `git status --porcelain --untracked-files=all --ignored -z` 核实本轮依赖、缓存、构建、覆盖率和测试产物，F 为 52,229 项，P 为 51,806 项，清单摘要前缀分别为 `82f88bff78a67f59`、`9b2c8bdc467084d7`。最终脚本构建各 98 个 dist 文件，汇总相同。三个端口无监听。复核实际路径、Git 登记、普通状态和清单后，两个 `git worktree remove` 均退出 0。
 
 Windows 各剩一个真实 node_modules，分别清点 354 个实目录、675 个指向内部的联接，零文件。独占日志与缓存共 33,054 个文件，仅两处 pnpm 项目联接，分别指向本轮 F 和 P。三个目录均已移入系统回收站并核实原位置及原路径消失。两份副本登记已撤，其他工作树保持原样。原件落笔前仍为待审版本且工作区和暂存区干净。本轮只追加评审及更新索引。
+
+## Round 4 -- 2026-12-27
+
+**Changes requested · High**。C-499 阻塞 AC-7。经引擎合法过麦后，竞选、普通发言和警长归票的跳过记录都可能从牌桌上消失。放弃遗言、复盘和免播处理正确。
+
+本轮与 RFC-010 R23 同人同版，HEAD `c8e370c1bf17632783498bac5fd43f3003b37a00`。独立 D 级[共用实跑](REVIEW-RFC-010.md#第二十三轮共用实跑)、[逐项双向复核与变异](REVIEW-RFC-010.md#第二十三轮双向复核与变异)、[核验与收尾](REVIEW-RFC-010.md#第二十三轮核验与收尾)含范围、命令、环境、原始输出、未验证项、产品类型与不适用项。均为本人实跑，本版引用（仅 C 级）无。 写前 035 为 Implemented，前置 012、013、019、022、024、025、032、033 均 Reviewed，026 当时 Implemented。本轮 026 因独立问题退回，联动验收须在其返工后重核。R3 已关闭 C-428，C-429 为非阻塞，无上轮未结阻塞。核对 CR-032、完整交付及下游 036 的可见历史。
+
+### 第四轮阻塞与复现
+
+**C-499 · 合法过麦无处回查**。据 FR-54、F69、035 §2 第 3 项、AC-7 和 UI-8。两个探针只添加验证，产品代码原样，未注入服务器故障。
+
+1. R23S。P 的 `tests/e2e/speech-source.spec.ts` 追加 R23S.fragment，`node node_modules/@playwright/test/cli.js test tests/e2e/speech-source.spec.ts -g R23S --workers=1`，端口 4875。seed 13 原夹具经引擎及投影产生的投票首帧由本机 HTTP 拦截返回。publicEvents 明确含 #46 的 9 号和 #49 的 3 号 SPEECH_SKIPPED。1280×800、360×720 两种宽度均在初次进入和刷新后关弹窗、展开记录。真实同文与系统代发可读，但发言行只有 #27、42、44、45、47、48、50、52，整个页面亦无跳过、过麦、弃权发言说明。八次应有一条均为零，退出 1，见 edge-R23S.log。
+2. R23K。为排除另有事件面板展示，在 `tests/client/event-panel.test.tsx` 追加 R23K.fragment，按共用 client 命令 `-t R23K`。seed 13 首夜 5 号，4 号竞选、当选后指定 6 号先发言。主动跳过竞选 #27（4）、遗言 #37（5）、普通 #44（9）、#47（3）及警长归票 #50（4）。从 1 号投影取 buildPanelEntries 与 buildSpeechLines 合计，:1013 仅 #37 出现一次，余四条均为零，退出 1，见 adjacent-R23K.log。五条均未入播报队列，复盘每个对应序号均有跳过、弃权或放弃文案。
+3. `src/client/speech-history.ts:29–31,86–106` 识别过麦以撤下残稿，未生成可查行。`src/client/components/EventPanel.tsx:200` 对遗言单独处理。`tests/client/speech-lines.test.ts:157–162` 只约束同序号残稿消失，未检查两个区域合计是否留下记录。建议在公开记录的合适位置按局号和事件序号保留一次中性说明，标出席位与阶段，无原话、无语音、无等待。合并快照和续传时去重，保留真实同文及残稿清理。测试可按两个区域合计断言，无须限定某个组件。
+
+### 第四轮逐项验收
+
+| AC | 本轮结果及退化断言 |
+|---|---|
+| 1 | 所测通过。voice-handoff:19–79、122、316、turn-status:155 检查真轮次、唯一播报者、余数、读屏与重放。voice-source:85、225、speech-lines:117–154、191–234、speech-source.spec:17、M08、16、19 验六阶段同文、来源、残稿及去重。主动过麦记录归 AC-7 |
+| 2 | 通过。browsers.spec:244–245 调 ballot-handoff:14–166 核对手机与桌面的放逐、警长首投及重投、姓名正文、余数和三个按键，播完前请求为空。ballot-session:35、241 验资格 |
+| 3 | 通过。voice-source:116、165、225、speech-source.spec:17、87、voice-handoff:198–259、playback-keys、voice-tts.spec、M16 验系统与存疑零预取、合成、朗读及等待，手动、静音、快进、失败回退与结果弹窗互不放宽 |
+| 4 | 通过。ballot-refresh:53–78、ballot-session:35–90、ballot-gestures:44–103、ballot-handoff:85–166、browsers.spec:251、256 验最终目标、版本、私票、键盘重复、双击、连点和再次主动确认 |
+| 5 | 通过。api:188–269、ballot-session:91–246、264–358、ballot-release、replay-release:119、173 验拒绝、丢响应、在途旧读、换轮换局、409 及释放。ballot-handoff:102–128 核对 503 后本人 5 号票、无错误重投或提前复盘 |
+| 6 | 通过。voice.spec:185、211、turn-status:253、server/voice-gate、turn-gate、wolf-action-deadline:80–125、wolf-chat-room、wolf-vote-handoff 核对自曝、5 秒心跳、15 秒失联、平票与截止。相邻狼聊恢复另见 R22G/B/D/F 与 M01–06 |
+| 7 | **失败 C-499**。handoff-history:13–86 验折叠、重开、跟随、新增条数、外层与笔记草稿不动。speech-lines:117–234、315、stream-recovery、M18–20 验刷新、补发、跨局隔离和残稿。R23S、K 证实公开过麦记录丢失 |
+| 8 | 通过。handoff-history:90–168、voice-handoff:143、172、342、voice-source:295、348、M17、20 核对查验两次刷新、出局停播、授权查阅，私聊与无权告警不外放 |
+| 9 | 通过。hunter-handoff:7–136 验死讯、遗言、开枪、观战的焦点和仅两次预期动作。ticket-at-replay:8–52 检查手机桌面发言后唯一投票、票型、原话与复盘详情 |
+
+### 第四轮五维结论
+
+| 维度 | 结论 | 依据及建议 |
+|---|---|---|
+| RFC 符合度 | FAIL | §2、AC-7，C-499。补可回查且不发声的跳过记录 |
+| 规则 | FAIL | FR-54、F69 与 UI-8 所需的可读历史不完整。沿用引擎原事件和 project，不为跳过编台词 |
+| 安全 | PASS | voice-source:295、348、M17、20 能捕获越权告警与异局内容。继续以本人投影为准 |
+| 性能 | PASS | speech-source.spec:87、voice-source:116 核对零多余语音请求和无额外等待。首屏通过 |
+| 可维护性 | NEEDS WORK | speech-lines:157–162 和 EventPanel:200 分别维护草稿、跳过。建议固化 R23K 合计断言及 R23S 两种宽度 |
+
+**非阻塞与未验证**。建议在同一操作中对照历史、复盘与无播报，保留遗言对照。未启用付费语音，未做真实设备听感或多浏览器结论。R23S 用实际 Chrome 和引擎投影，网络为受控响应，不据此推断在线请求时序。

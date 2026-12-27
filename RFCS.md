@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.424 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.425 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -48,11 +48,11 @@
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Implemented |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Changes requested |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
-| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Implemented |
+| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Changes requested |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Changes requested |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -73,7 +73,7 @@
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
-| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Implemented |
+| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Changes requested |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Spec changed |
 | [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Spec changed |
 
@@ -165,7 +165,7 @@
 | 交接 | 012、026、032 返工，随后 035 | 阻塞时不会误交动作，播完可投，旧记录与私密结果可找回 |
 | 观星室 | 036 | 先验两端发言转投票，再验入座与夜间行动 |
 | 复盘定位 | 037 | 校准日期和署名，从关键票回查原话、票权和可核实的动机 |
-| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）已 Reviewed。013（R9）已 Reviewed。010、026 已按 §8.222 修复。014、035 已实现。四项待独立复核。023、036、037 尚待实施。最新评审见 §8.222，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
+| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）、013（R9）已 Reviewed。010、026 狼聊中断原问题关闭。010、014、026 的旧局复盘和 035 的过麦记录待返工。023、036、037 尚待实施。最新评审见 §8.223，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
 
 **建议实测节点**：M5 结束时实测「全部思考模式」下的单局墙钟时长与单轮延迟，据此更新 PRD 的 SM-5 与 OQ-9。此前 20 分钟只是假设。
 
@@ -2862,10 +2862,24 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-495 | 010、026 阻塞。玩家在狼聊收尾请求期间仅按准备，有效回答写前中断会重问并采纳新刀口。到点后还漏报超时。010 AC-8/9/10/11/15、026 AC-6，R22G |
 | C-496 | 010、026 阻塞。已有有效回答在等候提交期间过期，玩家先发新话再恢复会抹去旧决定的超时、提示及复盘记录。010 AC-9/11/15、026 AC-6，R22B、D、F |
 
+### 8.223 010 第二十三轮、026 第十三轮、014 第六轮、035 第四轮（2026-12-27）
+
+待审 `c8e370c1bf17632783498bac5fd43f3003b37a00`。[010 与共用实跑](reviews/REVIEW-RFC-010.md#round-23----2026-12-27)、[026](reviews/REVIEW-RFC-026.md#round-13----2026-12-27)、[014](reviews/REVIEW-RFC-014.md#round-6----2026-12-27)、[035](reviews/REVIEW-RFC-035.md#round-4----2026-12-27)。四项 Changes requested。沿用 §8.158 C-309、§8.201、§8.222、D68、D69、FR-12/35/46/54、F19/31/69、UI-5/8。010 §6 将显示细节交给 014，AC-11/13 仍要求复盘数据保留原始记录和可信来源。
+
+| 编号 | 结论 |
+|---|---|
+| C-495、496 | 关闭。R22G 只准备不重问，R22B、D、F 在到点或之后收到新话仍记录旧超时，提前收到则允许旧意作废。M01–06 逐项撤回保护后同一断言失败，还原后全过 |
+| C-497 | 010 AC-11/13、014 AC-7/20、026 AC-6 阻塞。旧原事件先降级再发言，投影已核实的关联在读取和释放后丢失。无原事件的归档即使关联日次、阶段冲突仍获信。见 R23L、O |
+| C-498 | 同上三项阻塞。已释放旧快照无来源及发言证据时，旧话未标存疑。有无旧发言证据，降级行都丢失原短句。保留可安全展示的原记录，不根据文字断言来源或外发诊断。见 R23O |
+| C-499 | 035 §2、AC-7 阻塞。竞选、普通发言及警长归票主动跳过后，初次查看与刷新均可能无公开记录可查。遗言、复盘与免播对照正确。见 R23S、K |
+
+**验收口径**。010 的 TEST-STRATEGY:445 仅用三局无界面日志不足以确认 PRD NFR-1。按上位要求以浏览器首个 SSE 到完成渲染、单局连续至少 30 次 AI 发言的 p95 为准。真实延迟与话术、人工旁观未验证。014 AC-4 的测试只验结构化推理输出，整份快照清空隐藏推理前后相等仍缺直接断言。未据此认定发生泄露。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.425 | 010 R23、026 R13、014 R6、035 R4 独立评审，关闭 C-495、496。旧复盘关联、短句与牌桌过麦记录见 §8.223 C-497 至 499，四项 Changes requested。 |
 | 2026-12-27 | v2.424 | 014、035 已按 CR-032 实现旧复盘署名与用量、代发语音隔离和断线恢复，待同版独立评审。 |
 | 2026-12-27 | v2.423 | 010、026 已实现 §8.222 两处恢复修正。等待最终回复期间只按准备不重问，过期后再发新话仍记旧故障，待独立评审。 |
 | 2026-12-27 | v2.422 | 010 第二十二轮、026 第十二轮。关闭 C-492、493 原断点及 C-494 建议。C-495、496 涉及狼聊有效答复写入前中断后的重问和漏报，置 Changes requested，见 §8.222。 |
