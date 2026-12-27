@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.440 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.441 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -52,7 +52,7 @@
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
-| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Implemented |
+| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Changes requested |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
@@ -61,7 +61,7 @@
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Reviewed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
-| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
+| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Changes requested |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
@@ -75,7 +75,7 @@
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Reviewed |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Reviewed |
-| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Implemented |
+| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Changes requested |
 
 **复杂度分布**　High 8（002 / 006 / 007 / 009 / 010 / 014 / 033 / 036）、Medium 20、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021），共 37 个 RFC。
 
@@ -2943,10 +2943,22 @@ C-353、C-507 仍非阻塞。M14 的现有 74 项仍绿，独立 M13 能拦截�
 
 C-353、507 仍非阻塞。已有 74 项未检出警徽与已填票权冲突的变异，独立 R25W 可检出。共享运行时判断沿 §8.226。010 未在本轮签署。
 
+### 8.229 CR-032 旧档时点与真人席位独立复核（2026-12-27）
+
+待审 `fae797689f59cba6d537e1e0aa09c96fa5aca5c1`。见 [014 R12 及 D 级共用实跑](reviews/REVIEW-RFC-014.md#round-12----2026-12-27)、[023 R8](reviews/REVIEW-RFC-023.md#round-8----2026-12-27)、[037 R10](reviews/REVIEW-RFC-037.md#round-10----2026-12-27)。三项均退回 Changes requested。全量、Chrome 164 项与脚本十局通过，独立反例发现席位冲突会误发赛后请求。按 §3 先恢复 014，再核 023，最后核 037。
+
+| 编号 | 结论 |
+|---|---|
+| C-505 | 关闭。R28/29/32 对照 316 条补位，撤回保护后 15 条错位，恢复后零差异，Chrome 双端主文及展开一致。另 R33 两种胜利条件共 112 局、475 条补位相符 |
+| C-508 | 阻塞 014 §2.6、AC-13/20，023 §3.1、AC-1/10，037 §2.1、AC-4/7。已释放的合成终局只把快照真人由 1 改为 2，原记录仍为 1。R37/38 漏掉 2 号有效动机，Chrome 点击开始拷问即代 1 号发出 questions，界面轮到 2 号。正常及单纯缺省没有误发。叠加虚构真人理由才有 R35–37/39 的错误归属。未发现正常写入器产生冲突。依据 FR-12/42/56、F31/58/71 和 UI-8，在读取时核对本局真人席位，不能用矛盾值发起操作或认领理由，保留缺省兼容。详见[席位冲突取证](reviews/REVIEW-RFC-014.md#第十二轮席位冲突取证) |
+
+C-500、506 维持关闭。C-353、507 仍非阻塞。010 不在本轮签署范围。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.441 | 独立复核关闭 C-505。已释放局真人席位矛盾时有错误代问，新增 C-508，退回 014、023、037。见 §8.229。 |
 | 2026-12-27 | v2.440 | 014、023、037 已同版核对上一席有独立理由时的用药补位，待独立复核。 |
 | 2026-12-27 | v2.439 | 独立复核退回 014、023、037。C-505 的附理由旧档仍错列女巫补位，见 §8.228。 |
 | 2026-12-27 | v2.438 | 014、023、037 已同版核对旧档定序、未用药和连续默认操作，待独立复核。 |

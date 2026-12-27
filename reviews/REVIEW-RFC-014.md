@@ -1419,3 +1419,97 @@ T、P1、C 分别为 tests/server/replay.test.ts、replay-production.test.ts、t
 | 可维护性 | NEEDS WORK。测试应同时核对两份按原序号分存的记录，不能只比摘要或用未产生结构化理由的替身 |
 
 **交接**。先处理 C-505，再按前置顺序复核 023 和 037。未验证范围见共用实跑。
+
+## Round 12 -- 2026-12-27
+
+**Changes requested · High**。007、008、009、013 均 Reviewed。C-505 原样本与反向验证已通过，关闭。新阻塞 C-508 发生在可解析但真人席位与服务端记录矛盾的已释放档，导致赛后替真人提问。无正常写入器产生该矛盾的证据。
+
+### 第十二轮共用实跑
+
+014 R12、023 R8、037 R10 共用以下同版亲跑结果。**本版引用（仅 C 级）无**。全新评审上下文，未参与实现。按 PRD Product Type 游戏和 Web 应用、FR-9/12/35/42/56、D66–69、F31–33/58/71、RULES §1/3/5–7，以及 TEST-STRATEGY:524/850/1186 起的计划核查。适用状态机、匿名会话、授权投影、终局、键盘、双端 Chrome 和首屏。无商店上架、手柄、实时渲染预算、成长解锁、公开内容页、账号或跨端存档，相应项目 N/A。
+
+- 原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/five-role-playtest-plan`。整批基线 `b5a73ba0616e79e6bcc5eaaec54c57543ea8c33c`，上轮 `a37a463df20d1156efc6214054f07c6c7c15ba09`，上轮记录 `54b222d048664c8629201ce11e3660a1039b11f2`，待审 `fae797689f59cba6d537e1e0aa09c96fa5aca5c1`。祖先核对、三个范围 diff --check 均 0。原件已提交，暂存、未暂存、未跟踪均空。三项从 Implemented 起评，直接前置与相应抬头一致。
+- 原件执行 `node scripts/review-context.mjs --base <基线> --previous <上轮> --rfc <编号>`，多号同传提示用法退出 1，改为逐号均 0。整批 250 文件涉及权限、结算、共用协议和跨模块改动，按 **D 级独立全量**。增量 11 文件无删除或改名，含四份上轮记录、三份 RFC 备注、新增 legacy-default.ts 和 legacy-gap.test.ts、修改 normalize.ts 与 replay-legacy-turn.test.ts。既有对照仍在，包、锁及构建配置未改。对照三份实施记录、RFCS §8.223–228、rev-122c/dc7b/a37a-evidence 的提交清单和原始反例，人工增量查终局读取、已知未结项与同字段相邻路径，重新映射全部 AC。
+- 本机合成证据目录 E 为 `C:/Users/10713/.codex-official/visualizations/2026/12/21/01a297bf-88e4-7652-8288-454b5724ec04/rev-fae7-evidence`。原件 `node scripts/review-sandbox.mjs prepare 2` 首次写锁 EPERM，授权重试成功。Git detached 双副本根 `C:/Users/10713/AppData/Local/Temp/howl-review-eDNEIe`。F 用 full，P 用 probe。prep.txt 的三处受控字节 SHA-256 为 `5694cf996acda4a4df588bd494b2bd1e204872c1b015a6a450270dc66c644da5`，索引 `56d33907bc8a1adad5826de8e7e6f42387fa919c58f73a38344e5fa73c15db54`，无补丁或初始产物。
+- 见 E/fullcommand.txt、install 和 tools 两组日志。两个副本各 `pnpm install --frozen-lockfile --offline` 退出 0，Windows，Node 22.24.0、pnpm 10.33.0、Vitest 5.1.0、Python 3.12.16、ffmpeg/ffprobe 9.0.2，aac 与 libmp3lame 就绪，Chrome 159.0.8154.113。锁、包、Vite、Vitest、Playwright 配置摘要匹配。HOWL_DIAGNOSTICS=0，模型和语音凭据置空。node_modules/.tmp-review、缓存、生成物、脚本局隔离，F 4180/4179，P 4913/4912，先跑完 F 再在 P 探测。
+- **亲自实跑 F**。verify-skills.mjs 的 21 份锁一致，trace-check.mjs . 为 0 failure(s), 15 warning(s)，14 项分属多个 RFC，F45 延后。preflight.log 的 `pnpm exec vitest run tests/server/legacy tests/server/replay tests/server/postmortem tests/client/replay tests/client/postmortem --reporter=verbose` 34 文件 288 过。上述均退出 0。
+- E/full.log 的 `pnpm verify` 退出 0。pnpm test 159.0s，客户端 72 文件 728 过、单元 183 文件 2041 过、工程 13 文件 124 过。lint、format:check、三套 tsc、清空重建、产物扫描与启动健康检查均通过。Lines 97.16% (1132/1165)，Branches 90.16% (898/996)。dist SHA-256 `bce35f20f46f59afc30213ec4d01586580a2c2530dc7dc8fab3d9fad7eb09736`。同产物首屏 3 passed，含五次冷启中位数 ≤ 2 秒。脚本重建后 Chrome 164 passed (3.3m)，实际 164 条 ok，含语音与回退，无跳过或重试。HOWL_FAKE_AI=1 下 `pnpm selfplay --games=10 --seed=42 --out=<F 临时目录>/self` 退出 0。self.log 和 ended.log 证实 10 局全成、42–51 每局恰一次 GAME_ENDED。
+- **亲自实跑 P**。详见 E/probecommand.txt、latecommand.txt、plan.json、runs.jsonl 和逐标签日志。node run.cjs 的 adjacent、go、late 分组按文件及 -t 选择 Vitest，Chrome 按 tests/e2e/replay.spec.ts -g 标题 --workers=1 筛选。定向过滤外 skipped 均不计。另行 node gate.cjs 检查前置。未变异的冲突样本与故意撤回保护的结果分开。
+- **未验证**。仅脚本和请求替身，无付费模型、云语音、真实玩家、真实档案与线上发生率。SM-2 真人复述、读屏体验、实体设备与主观视觉未验证，D67 以外浏览器未实测。010 单局连续 30 次真实发言 p95 不在本次签署范围。
+
+### 第十二轮双向验证
+
+E/audit.log 核对 53 组命令，连同样本加载共 60 次变更，逐次确认唯一替换、文件实际发生变化、还原后 SHA-256 与原件一致。前后 before/after 各 151 过，-W 各 1 过，-27 各 17 过，R34 各 17 过，R28/29/32 分别 6/1/6 过，均为同一过滤条件。下表每次独立撤回一处保护，除 M14 外均因指定行为退出 1。R35–39 是未变异下的额外反例。Chrome 简报只取末行，R32-old 与 R38 失败数按原日志核对。
+
+| 标签 | 探针、目标断言和实际命中 |
+|---|---|
+| gate、R28-old | 只删除 normalize.ts:60 的 ` && !previousNightReason(snapshot, i, seat)`。legacy-gap:111 和 replay-legacy-turn:214 共四败。重做上一轮 R28，查验附理由和全部附理由两败，临时 postmortem:932–936 旧 #21 又被列为第 1 天上警、动作未知，误报原发言。其余四组正常 |
+| R29-old | 同样撤回，12 阶段×10 种子共 120 局，93 局命中 316 条补位。临时 :900 误差 0→15→0，7 条到上警、7 条到定序、1 条到枪权。13 次查验、各一次重投及首轮狼票。四类消息所用摘要的系统限定误差一直为 0 |
+| R32-old | 将各次 R28 授权 GET 的实际应答依次用于 Chrome 410→谢幕→时间线→Enter 展开。撤回版本 #21 两端错成第 1 天，主文和详情漏默认动作，两败。无理由 #20 与定序 #95 双端四过。原版与恢复后 360×720 和 1280×800 六项均过 |
+| unique、human、seat、night | 分别去除理由唯一、真人排除、查验者角色、夜间动作类型校验。legacy-gap:148/132/148 各一败，replay-legacy-turn:231 三败，错误跨过缺号 |
+| thought、more、date | 放宽查验目标、已占用的降级序号、同日检查，R34 临时 legacy-gap:187 各一败，unknown 误变 action |
+| wolf、tally、wolf-as-team | 不检查本人末票两败，不查唱票内容一败，将团队刀口代替个人选择一败。R34 同行分别误认未确认、错席、错票与拒绝真实异票 |
+| order、witch、signup | 不还原定序、不允许无用药结果、禁止穿过竞选开场。legacy-action-copy:70/104 和 replay-legacy-turn:130/178/214 分别二、六、五败 |
+| M02、M06、M07 | 取消旧默认识别、赛后默认操作限定、补票限定。legacy-defaults:126/141/160/172、postmortem-defaults:90、postmortem:348 分别三、四、五败，默认操作误作个人选择 |
+| M05、M08 | 取消正文一致、投前只认 speech 标签。replay-contradiction:96/98、replay-source:250 和 postmortem:390，分别六、三败，错误气泡、引用或回查 |
+| M10、M11 | 去除席位截止与把对局数据放入系统指令。replay-visibility:55 三败出现未来事件，postmortem-input:125 四败混入原话 |
+| M12、M15 | 无表态改为送原文、取消同次决定判断。postmortem:348/390 分别五败、一败 |
+| M13、M14 | 放宽已填票权与当时警徽的一致性。M13 在 R25W 临时 replay-source:387 一败，4 号警长被折为一票。M14 既有 74 项仍绿，C-353 保持非阻塞 |
+
+R25C.fragment 的旧 buildTimeline 与 b5a73ba 原文核对，仅改两条导入。calendar、snapshot、engine/phases/night 从基线未变。用本版编排和证据、旧版渲染，真实释放后替换合成快照的时间线，未运行旧版整套服务。R28 三种读法对照查验、全附理由、无理由、双超时、定序和无故障，授权 GET 200、无会话 404，旧 #21 正确归第 1 夜用药。R33 补两种胜利条件各 56 局，轮换真人、前席超时、主动弃权、重投，227+248 条默认动作的时点、席位、种类和摘要限定与未释放记录一致。R30 另核十二项旧定序、未用药、狼聊及拒配，R24B/J 七过。V 只把 replay-readability 桌面尺寸改成 1024×768，连同 360×720 一过。
+
+在 P 另用 E/front.log 分别将 014 对 023、014 对 037、023 对 037 的直接前置置 Changes requested。三组 `node scripts/task-context.mjs --rfc <下游> --role reviewer` 均 0→1→0，拒绝时命中对应编号，每次恢复 RFCS.md 的原 SHA-256。
+
+### 第十二轮席位冲突取证
+
+**C-508 阻塞**。已释放局的 GameRecord 仍然知道真人是谁。其快照允许缺 playerSeat，或在损坏时带有另一位合法席号。src/server/replay/normalize.ts:276–306 解析时只核 gameId。有原事件时按 record.playerSeat 生成引用，事件已清空时只检查可选指针，没有核对已存的两个席位。src/server/routes/games.ts:633、658 均据此读取。
+
+1. **单独一个冲突字段会误发。** E/R37.fragment 在 tests/server/postmortem.test.ts 追加，用实际 finishedGame（种子 20261117、1 号预言家）运行到终局，正常操作由脚本附上合成理由，release 后确认 events 为空。edit=off 三组保留所有投票、证据、动机和原文。只在合成存储中让 snapshot.playerSeat 保持 1、省略或改为 2，record.playerSeat 始终为 1。会话授权 GET 均 200，与独立读取一致，存储前后相同。前两种都能核实 2 号 #55 竞选发言的 #56 理由，四种请求均保留。第三种在客户端 focusOf 和四种消息中同时漏掉该动机。见 R37.log:19/23/27。仅这一字段冲突未凭空生成动机。
+2. **点击后果。** E/R38.fragment 追加到 tests/e2e/replay.spec.ts，Chrome 1280×800 用上述三份合成 GET 应答，旧局 410 → 谢幕 → 进入完整复盘 → 有入口时点击开始拷问。拦截 /postmortem，仅回空问题数组，在任何手动提问或结束本轮之前核对实际请求。原值显示轮到 1 号，零请求。缺省无入口，零请求。改为 2 时，页面替真人发出 `{"kind":"questions","seat":1}` 对应的请求，随即显示“轮到 2 号·狼人”。实际记录的是请求的 kind 和 seat 两个字段，见 R38.log:4/17/19/21/34，临时 replay.spec:303 预期空数组却得 `[["questions",1]]`。App.tsx:196–207 在已释放局以快照为准，PostmortemPanel.tsx:128–150 据此自动推进。未向真实模型发送任何消息，未推断实付费用。
+3. **附加矛盾才会伪造动机。** R37 的 speech 和 vote 另行构造残缺片段，把一条虚构的真人理由 #102 关联到 1 号 #101 发言或选票。快照为 1 时，客户端和四类请求都拒绝。快照缺省或为 2 时，两类证据各自被当作“本人当时的理由”，共 16 份消息命中。见 R37.log:31–46、临时 postmortem:455–456。客户端 replay-evidence.ts:181–184 与服务端 llm/prompts/postmortem-evidence.ts:104–129 均只排除快照席位。仅有正常旧档缺字段不产生该问题。
+4. **夜间同源边界。** R35 复用 legacy-gap 的真人预言家样本。R36 从真实脚本终局的旧渲染时间线出发，在 #20 查验、#21 进入用药之后人工构造一个缺号。连续原档认出默认操作，真缺号拒配，给 #22 填入 1 号真人的矛盾 AI 理由时也拒配。只在后者又缺少或写错快照席位时，#26 主文和展开从存疑变为确定用药。R39 以种子 8 的第二夜重投 #187、第三夜狼票 #242 做类似记录席位组合。legacy-default.ts:7/35 只验证 snapshot.playerSeat，未验证 record.playerSeat。R35/R36/R39 的夜间理由未因此成为下一席的个人动机，R36 的摘要中没有伪造理由。此组不是正常档案的日期回归。
+5. **边界与建议。** b5a73ba 的 game-registry 在终局和追加时从原记录复制席位，释放后保留 GameRecord。9d51cd8 已引入快照席位，fbbc3a5 的 decisionRefs 已排除真人。当前 game-registry.ts:133–150、365、413、449–458 和 replay/decisions.ts:143 同样如此。未找到正常写入器制造本例冲突的路径，无用户可自行更改服务端存储的证据。人工损坏是触发条件。按 FR-12/42/56、F31/58/71、UI-8、014 §2.6、023 §3.1、037 §2.1 与评审输入 §4，冲突档明确在审查范围，单字段例已有可观察的错误代问，故列阻塞。建议在读取边界统一以可核实的本局席位判断，冲突时不能据错席启动赛后操作或采信真人理由，无法确认时保留记录并停止相应自动请求。保持旧档缺字段不自行开启入口及正常 AI 原话、票型与可核实动机。
+
+### 第十二轮隔离收尾
+
+E/verify.log 对照 prep.txt，三处 HEAD、索引、受控字节与原输入一致。核查 git status --porcelain --untracked-files=all --ignored 的 status-full/probe.log，各仅本次 node_modules、缓存和临时数据、dist、test-results 及 F 的覆盖产物。F 含 80 份测试截图，P 的 R38 页面上下文另保留在 E。产物摘要 `220cc7d32ed729f7ce7f6a0d7299761a6aeccd93527a3e74f869d1961268c349`。cleanup 返回 1，Git 登记已撤，Windows 目录残留。remaining.json 分别核得只有本轮 node_modules，354 个空目录和 675 个内部 junction，零文件。重核并分别整份送回收站，recycled.txt 验证两个原路径，finish 退出 0、removed=true。原件仍干净。依 SUBAGENT-REVIEW §3 双副本规则，F 全量通过后没有变异，P 逐项恢复，免第二次全量。额外反例按失败记。
+
+### 014 第十二轮逐项验收
+
+以下均核实本次命令及对应测试源。T、P1、C 分别指 tests/server/replay.test.ts、replay-production.test.ts、tests/client/replay.test.tsx。辅助脚本与故障编号见共用证据。
+
+| AC | 行为退化时命中的测试和断言 |
+|---|---|
+| 1 | T:16/375、P1:160/178/225/288 和 replay-contract:47 核对 GET 解析、原序号单调唯一、唱票聚合以及操作条目 |
+| 2 | P1:127 与 R31 比对实际终局状态的九席角色、标签 |
+| 3 | T:176/261、replay-thoughts:20/35/50/65 与 R31 逐条核 85 条 reason、claim 及投票、弃权、夜间选择、缺字段回退 |
+| 4 | T:42、replay-origin:320、C:24 验去除隐藏推理后快照深等，页面无此字段 |
+| 5 | P1:127、R31 按 personaOf 与终局逐席比对人格 ID、标签及生死 |
+| 6 | P1:141–151 和 C:137 核结果、条件、结束行的序号与完整文案 |
+| 7 | T:86/98、replay-fallback:158/223、legacy-gap:110/128/136、replay-legacy-turn:185–234、R28/29/32–36 检验原故障序号、默认补位与未知原因。原 C-505 样本通过，真人冲突另列 |
+| 8 | T:197/304、P1:20/48、replay-usage:28/74、replay-summary:26–116 比失败后恢复两次调用、连续三次最终补位、三种 token、未知用量、配音隔离和终局冻结 |
+| 9 | T:226/335、C:176/192、replay-i18n 核截断 project 与选席中文视角，C-309 有节点按所选序号，无节点末条 |
+| 10 | C:149 按 data-replay-seq 比较筛选前后条数、顺序、逐行 textContent |
+| 11 | T:335、replay-visibility:55 和 M10 核三席三截面无未来信息 |
+| 12 | spectator:300/348、game.spec、R24J 验重开与未知模式报错。原种子 20261117，未释放 1627026871、释放 25510099，新局各一条本局事件，脚本模式保留，旧快照一致 |
+| 13 | T:164/375、replay-release:119/173 和 R31 核释放后快照、410、模式和原席，146 行深等。人工损坏席位的例外另列 |
+| 14 | game.spec、replay.spec:17/265 和 V 检查 360、1024、1280 的正文与整页宽度。C-169 的永久 1024 用例仍建议补入 |
+| 15 | sheriff-integration:562、R27、R30 核竞选、定序、移交、撕毁警徽及日期 |
+| 16 | P1:225/268 核原始 4 比 4、折算 4.5 比 4 与旧票等权回退 |
+| 17 | last-words:210、legacy-last-ballot:78 及 replay-legacy-turn 验首夜和放逐遗言、跳过与唱票转场 |
+| 18 | P1:178/190/288、R27、R34 验狼队意向、确认、准备、弃权和重投 |
+| 19 | C:24/54/149/248/331、replay-i18n、replay.spec 与 postmortem.spec 核九席谢幕、内心对照、中文标签、键盘抽屉与问答历史 |
+| 20 | replay-sources:101/159/238、replay-origin:9/134/156/206/267/298、R24B、M05 核六阶段同文原话、伪系统标签、主动过麦、旧关联、追加与释放 |
+| 21 | replay-visibility:8–71、replay-fallback:267 和 M10 核三种旧权限标记下三席三截面，未授权与异会话看不到故障及内部字段，完整终局可读 #2 |
+
+### 014 第十二轮五维核查
+
+| 维度 | 结论与建议 |
+|---|---|
+| RFC | FAIL。C-508 违反 §2.6、AC-13/20 的释放后归属与矛盾处理。读取时核对两处真人席位 |
+| RULES | FAIL。UI-8 的真人动机保护在冲突时失效。C-507 仍非阻塞，shared/replay.ts:116–139 有运行时判断，按 ARCH-2 建议只共享格式常量或另行明确特例 |
+| 安全 | PASS。未发现跨局、跨会话或截止视角外泄。C-508 是同局内的错误归属，建议保留 M10 及路由对照 |
+| 性能 | PASS。首屏达标，旧档读取无需模型调用。未测极长异常档上界 |
+| 可维护性 | NEEDS WORK。应以正常终局只改一字段作永久对照，覆盖 C-508 和 C-169 的固定视口 |
+
+**阻塞与交接**。先修 C-508，分别核查真人与 AI 的动机和赛后资格，保持旧档省略字段时的兼容。未验证项见共用实跑。
