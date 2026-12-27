@@ -79,6 +79,97 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
+it('送审前按路径合计提交，工作区算一次，测试去重，既不选测也不判级', () => {
+  const action = 'src/server/replay/normalize.ts';
+  const first = commit({ [action]: '秘密甲', [regression]: '保密内容' });
+  commit({ [action]: '秘密乙', [regression]: '保密更新' });
+  put(action, '秘密丙');
+  git('add', '--', action);
+  put(action, '秘密丁');
+  put('tests/某个 回归.test.ts', '私有断言');
+  put('private-notes.md', '不传日志');
+  const snapshot = () => readFileSync(join(cwd, '.git/index'));
+  const before = snapshot();
+  const out = success('--batch');
+  expect(snapshot()).toEqual(before);
+  expect(out).toContain('3 次 "src/server/replay/normalize.ts"');
+  expect(out).toContain('测试路径 2');
+  expect(out.split(regression)).toHaveLength(2);
+  expect(out).toContain('某个 回归.test.ts');
+  expect(out).toContain('对照');
+  expect(out).toContain('不决定');
+  expect(out).not.toMatch(/秘密|保密|私有|private-notes|不传日志|建议 [ABCD]|fixture/);
+  expect(invoke('--base', first, '--batch').stdout).toContain('2 次 "' + action + '"');
+});
+
+it('恢复原样仍有历史，改名两端均计入，单次改动不误报', () => {
+  commit({ [layout]: 'change\n' });
+  commit({ [layout]: 'body {}\n' });
+  const moved = 'src/client/styles/new.css';
+  const previous = git('rev-parse', 'HEAD');
+  git('mv', '--', layout, moved);
+  git('mv', '--', regression, 'tests/meta/renamed.test.ts');
+  const out = success('--batch');
+  expect(out).toContain('3 次 "' + layout + '"');
+  expect(out).not.toContain(moved);
+  expect(out).toContain(regression);
+  expect(out).toContain('tests/meta/renamed.test.ts');
+  expect(invoke('--batch', '--base', previous).stdout).toContain('重复源码路径 0');
+  const beforeDeletion = commit({});
+  const clean = invoke('--batch', '--base', beforeDeletion);
+  expect(clean.status, clean.stderr).toBe(0);
+  expect(clean.stdout).toContain('测试路径 0');
+  expect(clean.stdout).not.toContain('tests/meta/renamed.test.ts');
+  rmSync(join(cwd, 'tests/meta/renamed.test.ts'));
+  expect(success('--batch')).toContain('tests/meta/renamed.test.ts');
+  const deleted = invoke('--batch', '--base', beforeDeletion);
+  expect(deleted.status, deleted.stderr).toBe(0);
+  expect(deleted.stdout).toContain('测试路径 1');
+  expect(deleted.stdout).toContain('tests/meta/renamed.test.ts');
+});
+
+it('合入前已撤回的侧支改动也逐提交计次，不重复计算合并', () => {
+  const extra = 'tests/side.test.ts';
+  commit({ [layout]: 'temporary\n', [extra]: 'private\n' });
+  rmSync(join(cwd, extra));
+  const side = commit({ [layout]: 'body {}\n' });
+  git('switch', '--detach', '-q', base);
+  commit({ [guide]: '正文\n' });
+  git(
+    '-c',
+    'user.name=Howl',
+    '-c',
+    'user.email=test@example.invalid',
+    '-c',
+    'commit.gpgSign=false',
+    'merge',
+    '--no-ff',
+    '-qm',
+    'merge fixture',
+    side,
+  );
+  const out = success('--batch');
+  expect(out).toContain('2 次 "' + layout + '"');
+  expect(out).toContain('测试路径 1');
+  expect(out).toContain(extra);
+  expect(out).not.toMatch(/private|fixture/);
+  expect(invoke('--base', side, '--batch').stdout).toContain('测试路径 0');
+});
+
+it('批次线索不能带评审参数或绕过版本校验', () => {
+  for (const args of [
+    ['--batch'],
+    ['--base', base, '--batch', '--previous', base],
+    ['--base', base, '--batch', '--rfc', '013'],
+    ['--base', base, '--batch', '--batch'],
+    ['--batch', '--base', 'HEAD'],
+  ]) {
+    const result = invoke(...args);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+  }
+});
+
 it('用调用目录的 HEAD，整批 D 与上轮以来的工具 B 分列，不能自动降级', () => {
   const prior = commit({ 'RULES.md': '流程变更', [tool]: 'v1\n' });
   const head = commit({
@@ -237,6 +328,7 @@ it('上轮必须在基线与 HEAD 的祖先链中，不接受旁支或倒序版�
   const next = commit({ [tool]: 'main' });
   for (const args of [
     ['--base', side],
+    ['--base', side, '--batch'],
     ['--base', base, '--previous', side],
     ['--base', next, '--previous', base],
   ]) {

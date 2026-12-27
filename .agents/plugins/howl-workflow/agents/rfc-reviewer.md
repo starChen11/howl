@@ -19,6 +19,8 @@ tools: [read_file, edit_file, write_file, run_command, manage_task]
 
 ## 硬约束
 
+- 按 `docs/process/SUBAGENT-REVIEW.md`「何时退回」区分阻塞、缺证与建议。同批同版共用实跑，结论逐项给出。
+
 - 按 `docs/process/SUBAGENT-REVIEW.md` 分级核实 `RULES.md` §3 各项，除 C 级合规同版引用外亲自实跑 `typecheck` / `lint` / `format:check` / `test` / `build` 及该阶段适用的 `test:e2e` / `selfplay` / `--coverage`，并贴真实输出；跑不起来的项标为 `unverified`，不得仅凭读代码下结论。
 - 对上一轮阻塞项做**双向验证**，并按 `docs/process/REVIEW-PROMPT.md` §5 执行变异探针；探针前确认目标文本确实注入。
 - **所有变异探针改过的代码必须恢复**，结束前确认 `git status --porcelain` 下 `src/` 与 `tests/` 没有任何残留改动，并重跑全量套件。只有按 `docs/process/SUBAGENT-REVIEW.md` §3 证明双副本条件全部满足，才可省去恢复后的第二次全量。全量按 `docs/process/SUBAGENT-REVIEW.md` 的 C/D 适用范围确定。独立实跑与双向验证均保留，仅 C 级可单列合规的同版本引用。

@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const USAGE = '用法 node scripts/review-context.mjs --base <sha> [--previous <sha>] [--rfc 013]';
+const USAGE =
+  '用法 node scripts/review-context.mjs --base <sha> [--batch | [--previous <sha>] [--rfc 013]]';
 const DOCS = new Set([
   'AGENTS.md',
   'docs/process/WORKFLOW.md',
@@ -28,6 +29,11 @@ function check(ok, message) {
 }
 
 function options(args) {
+  const planning = args.includes('--batch');
+  if (planning) {
+    check(args.length === 3 && args[1] !== '--batch', USAGE);
+    args = args.filter((s) => s !== '--batch');
+  }
   const flags = new Map();
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i],
@@ -37,7 +43,12 @@ function options(args) {
     flags.set(key, value);
   }
   check(flags.has('--base'), USAGE);
-  return { base: flags.get('--base'), previous: flags.get('--previous'), id: flags.get('--rfc') };
+  return {
+    planning,
+    base: flags.get('--base'),
+    previous: flags.get('--previous'),
+    id: flags.get('--rfc'),
+  };
 }
 
 function git(args, message = '无法读取 Git 信息，请核对仓库与版本') {
@@ -84,7 +95,7 @@ function display(path) {
 }
 
 // Porcelain -z puts the destination first. Raw diff -z uses the reverse order.
-function workspace() {
+function workspace(paths) {
   const entries = git([
     'status',
     '--porcelain=v1',
@@ -96,9 +107,11 @@ function workspace() {
   const lines = [];
   for (let i = 0; i < entries.length - 1; i++) {
     const status = entries[i].slice(0, 2);
-    const to = display(entries[i].slice(3));
-    const from = /[RC]/.test(status) ? display(entries[++i]) + ' → ' : '';
-    lines.push(status + ' ' + from + to);
+    const to = entries[i].slice(3);
+    const from = /[RC]/.test(status) ? entries[++i] : undefined;
+    paths?.add(to);
+    if (from) paths?.add(from);
+    lines.push(status + ' ' + (from ? display(from) + ' → ' : '') + display(to));
   }
   return lines;
 }
@@ -238,8 +251,51 @@ function reviewer(id, head, previous) {
   };
 }
 
+// Count each path once per non-merge commit, including reverts and both ends of a rename.
+// Staged, unstaged and untracked changes form one more snapshot, never a review verdict.
+function batch(base, head) {
+  const history = git([
+    'log',
+    '--full-history',
+    '--no-merges',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-renames',
+    '--format=',
+    '--name-only',
+    '-z',
+    base + '..' + head,
+    '--',
+    'src/',
+    'tests/',
+  ]);
+  const counts = new Map();
+  const tests = new Set();
+  function add(path) {
+    if (path.startsWith('src/')) counts.set(path, (counts.get(path) ?? 0) + 1);
+    if (path.startsWith('tests/')) tests.add(path);
+  }
+  for (const path of history.split('\0')) add(path);
+  const local = new Set();
+  workspace(local);
+  for (const path of local) add(path);
+  const repeated = [...counts].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]);
+  return [
+    '准备交付 ' +
+      base +
+      '..' +
+      head +
+      '，按非合并提交计次，工作区另算一次。含撤回、删除与改名两端。',
+    '重复源码路径 ' + repeated.length + '，测试路径 ' + tests.size + '（各列最多 8 条）',
+    ...repeated.slice(0, 8).map(([path, n]) => n + ' 次 ' + display(path)),
+    ...[...tests].sort().slice(0, 8).map(display),
+    '先按批准范围核对同一操作的来源、相邻入口、失败例与正常对照。仅供排查，不决定分级、选测或通过。',
+  ].join('\n');
+}
+
 function review(request) {
   const { head, chain } = versions(request);
+  if (request.planning) return batch(chain[0], head);
   const dirty = workspace();
   const rfc = reviewer(request.id, head, request.previous);
   const lines = [
