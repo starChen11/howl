@@ -99,7 +99,7 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | `pnpm test:e2e:all` | 与 `pnpm test:e2e` 相同的兼容入口，唯一项目为 `chromium`，通道为 `chrome` |
 | `pnpm test:perf` | 本机 Google Chrome 的首屏预算与打包产物断言（RFC-016） |
 | `pnpm selfplay --games=N --seed=S` | 无 UI 批量对局（F39） |
-| `node scripts/review-context.mjs --base <sha> [--previous <sha>] [--rfc 013]` | 只读核对总差异、增量及分级建议 |
+| `node scripts/review-context.mjs --base <sha>` | 加 `--batch` 只读定位重复路径。正式评审不用该参数，可加 `--previous <sha>`、`--rfc 013` 核对总差异、增量及分级建议 |
 | `node scripts/review-sandbox.mjs prepare 1` | 建立并核对独占副本，也可用 verify、cleanup |
 | `node scripts/review-probe.mjs <计划文件>` | 在探针副本定向变异，按断言核对和还原 |
 | `node scripts/review-evidence.mjs record <目录>` | 执行完整验证并保留证据，check 核对可信摘要与本版输入 |
