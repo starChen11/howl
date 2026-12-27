@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.426 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.427 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -61,7 +61,7 @@
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Reviewed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
-| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
+| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
@@ -73,7 +73,7 @@
 | [RFC-032](RFCs/RFC-032-anime-moe-theme-and-ux-fixes.md) | 二次元萌系双态视觉体系与核心交互体验修复（CR-029 C1） | F66 | Medium | Reviewed |
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
-| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Changes requested |
+| [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Implemented |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Spec changed |
 | [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Spec changed |
 
@@ -165,7 +165,7 @@
 | 交接 | 012、026、032 返工，随后 035 | 阻塞时不会误交动作，播完可投，旧记录与私密结果可找回 |
 | 观星室 | 036 | 先验两端发言转投票，再验入座与夜间行动 |
 | 复盘定位 | 037 | 校准日期和署名，从关键票回查原话、票权和可核实的动机 |
-| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）、013（R9）已 Reviewed。010、026 狼聊中断原问题关闭。010、014、026 旧局兼容已修复，待独立复核。035 的过麦记录待返工。023、036、037 尚待实施。最新评审见 §8.223，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
+| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）、013（R9）已 Reviewed。010、026 狼聊中断原问题关闭。010、014、026 旧局兼容已修复，待独立复核。035、023 已实现，待独立复核。036、037 尚待实施。最新评审见 §8.223，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
 
 **建议实测节点**：M5 结束时实测「全部思考模式」下的单局墙钟时长与单轮延迟，据此更新 PRD 的 SM-5 与 OQ-9。此前 20 分钟只是假设。
 
@@ -2879,6 +2879,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.427 | 五身份试玩首轮，035 公开过麦与 023 赛后证据实现，待复核。 |
 | 2026-12-27 | v2.426 | 010、026、014 处理 C-497、498。保留已核实的先报错后代发，旧格式冲突标为存疑，保留可辨认短句。待独立复核。 |
 | 2026-12-27 | v2.425 | 010 R23、026 R13、014 R6、035 R4 独立评审，关闭 C-495、496。旧复盘关联、短句与牌桌过麦记录见 §8.223 C-497 至 499，四项 Changes requested。 |
 | 2026-12-27 | v2.424 | 014、035 已按 CR-032 实现旧复盘署名与用量、代发语音隔离和断线恢复，待同版独立评审。 |

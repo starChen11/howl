@@ -9,6 +9,7 @@ import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { GameRecord } from '../store/game-registry';
 import { hasValidOrder } from './fallback';
 import { timelineFromEvents } from './timeline';
+import { buildThoughts } from './snapshot';
 
 function uncertain(entry: TimelineEntry): TimelineEntry {
   const row: TimelineEntry = { ...entry, speechSource: 'uncertain' };
@@ -145,6 +146,7 @@ export function replayForRead(
     hasValidOrder(events)
   ) {
     snapshot.timeline = timelineFromEvents(events, record.playerSeat);
+    snapshot.thoughts = buildThoughts(events);
     snapshot.degraded = events.filter((e) => e.type === 'DEGRADED').map((e) => e.seq);
   } else {
     // 兼容解析会丢弃损坏的指针和非代发行的指针。若没有原事件可复核，

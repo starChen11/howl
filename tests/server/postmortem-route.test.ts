@@ -187,3 +187,102 @@ describe('RFC-023 AC7 · 赛后请求不改变原对局记录', () => {
     expect(after).toEqual(before);
   });
 });
+
+describe('RFC-023 AC10 · HTTP 入口与复盘使用同局的证据', () => {
+  it('串局快照拒绝发给模型', async () => {
+    const { app, gameId, cookie, store } = await harness();
+    try {
+      const record = await finish(store, gameId);
+      await store.set('game:' + gameId, {
+        ...record,
+        snapshot: { ...baseSnapshot, gameId: 'different' },
+      });
+      vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
+      const fetcher = vi.fn(async () => chatResponse('[]'));
+      vi.stubGlobal('fetch', fetcher);
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/games/' + gameId + '/postmortem',
+        headers: { cookie },
+        payload: validQuestions,
+      });
+      expect(response.statusCode).toBe(409);
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+  it('原事件仍在时按事件还原首夜，不能沿用被改写的归档', async () => {
+    const { app, gameId, cookie, store } = await harness();
+    try {
+      const record = await finish(store, gameId);
+      const seq = record.events.at(-1)?.seq;
+      if (seq === undefined) throw new Error('没有开局事件');
+      const events = [
+        ...record.events,
+        {
+          gameId,
+          seq: seq + 1,
+          ts: 1,
+          visibleTo: 'server',
+          type: 'PHASE_CHANGED',
+          payload: { to: 'NIGHT_SEER' },
+        },
+        {
+          gameId,
+          seq: seq + 2,
+          ts: 2,
+          visibleTo: 'server',
+          type: 'SEER_CHECKED',
+          payload: { seat: 1, target: 2, result: 'wolf' },
+        },
+        {
+          gameId,
+          seq: seq + 3,
+          ts: 3,
+          visibleTo: 'public',
+          type: 'GAME_ENDED',
+          payload: { winner: 'good', condition: 'all-wolves-dead' },
+        },
+      ];
+      const updated = {
+        ...record,
+        events,
+        snapshot: {
+          ...baseSnapshot,
+          gameId,
+          timeline: [
+            {
+              seq: 1,
+              day: 1,
+              phase: 'DAY_SPEECH',
+              speechSource: 'speaker',
+              text: '2 号发言：错档台词',
+              evidence: { kind: 'speech', seat: 2, text: '错档台词' },
+            },
+          ],
+        },
+      };
+      await store.set('game:' + gameId, structuredClone(updated));
+      vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
+      const inputs: string[] = [];
+      vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+        inputs.push(String(init.body));
+        return chatResponse('[]');
+      });
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/games/' + gameId + '/postmortem',
+        headers: { cookie },
+        payload: validQuestions,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]).toContain('查验 2 号：狼人');
+      expect(inputs[0]).not.toContain('错档台词');
+      expect(await store.get('game:' + gameId)).toEqual(updated);
+    } finally {
+      await app.close();
+    }
+  });
+});

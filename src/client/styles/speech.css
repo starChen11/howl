@@ -1,0 +1,48 @@
+/* 主动过麦中性记录：与角色原话、系统代发视觉区分，双态与手机端保持高对比可读。 */
+.feed__skip {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.feed__skip-text {
+  min-width: 0;
+}
+
+.observatory .journal .feed__skip {
+  justify-content: space-between;
+  padding: 6px 4px;
+  border: 0;
+  border-bottom: 1px dashed var(--edge);
+  border-radius: 0;
+  font-size: clamp(14px, 1.15vw, 17px);
+}
+
+.observatory .journal .feed__skip .feed__when {
+  order: 2;
+}
+
+@media (max-width: 1023px) {
+  .feed__skip {
+    gap: 4px 6px;
+    padding: 4px 8px;
+    font-size: 0.84rem;
+  }
+}
+
+/* 最矮的手账只有 47px。End 到达末尾时，过麦与上句末行要能同时读全。 */
+@container journal-lines (height < 75px) {
+  .observatory .journal .feed__skip {
+    padding-block: 0;
+    line-height: 1.3;
+  }
+}

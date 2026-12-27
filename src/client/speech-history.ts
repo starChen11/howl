@@ -1,4 +1,5 @@
 import { degradationReasonLabel } from '@shared/degradation';
+import { SEAT_IDS } from '@shared/domain';
 import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 
@@ -9,6 +10,8 @@ export interface SpeechLine {
   id: number;
   seat: number;
   text: string;
+  /** 中性过麦记录；不作为原话、代发、语音或定位目标。 */
+  kind?: 'speech' | 'skip';
   degraded?: boolean;
   speechSource?: GameEventMap['SPEECH']['speechSource'];
   /** 竞选发言、遗言等阶段标签。 */
@@ -32,6 +35,16 @@ function isSkippedSpeechEvent(event: EventEnvelope): boolean {
   );
 }
 
+function visibleSeatOf(payload: unknown): number | null {
+  if (typeof payload !== 'object' || payload === null) return null;
+  const seat = (payload as { seat?: unknown }).seat;
+  return SEAT_IDS.find((id) => id === seat) ?? null;
+}
+
+function skipLineText(type: 'SPEECH_SKIPPED' | 'SHERIFF_SPEECH_SKIPPED', seat: number): string {
+  return type === 'SHERIFF_SPEECH_SKIPPED' ? `${seat} 号跳过竞选发言` : `${seat} 号过麦`;
+}
+
 export function buildSpeechLines(
   safeView: ProjectedContext | null,
   eventTimes: Map<number, string>,
@@ -41,11 +54,16 @@ export function buildSpeechLines(
   if (safeView === null) return [];
   const committed: SpeechLine[] = [];
   const bySeq = new Map<number, SpeechLine>();
+  const seenSeqs = new Set<number>();
   // 旧公告可能在同席的下一段同文之后才到。已有来源存疑的候选时，
   // 不能用最近的座号和正文覆盖投影，也不能把公告另添为一条原话。
   const ambiguous = (seat: number, before: number) =>
     committed.some(
-      (line) => line.seat === seat && line.id < before && line.speechSource === 'uncertain',
+      (line) =>
+        line.kind !== 'skip' &&
+        line.seat === seat &&
+        line.id < before &&
+        line.speechSource === 'uncertain',
     );
   const publicEvents: EventEnvelope[] = [];
   for (const event of safeView.publicEvents) {
@@ -74,6 +92,7 @@ export function buildSpeechLines(
       // 旧版未关联的故障只能提示存疑，不能把同席同文认作系统代发。
       if (
         previous &&
+        previous.kind !== 'skip' &&
         previous.speechSource === undefined &&
         previous.text === fault.fallbackText &&
         previous.seat === fault.seat &&
@@ -83,7 +102,23 @@ export function buildSpeechLines(
       }
       continue;
     }
-    if (!isSpeechEvent(event) || previous?.id === event.seq || bySeq.has(event.seq)) continue;
+    if (event.type === 'SPEECH_SKIPPED' || event.type === 'SHERIFF_SPEECH_SKIPPED') {
+      if (seenSeqs.has(event.seq)) continue;
+      const seat = visibleSeatOf(event.payload);
+      if (seat === null) continue;
+      const when = eventTimes.get(event.seq);
+      const line: SpeechLine = {
+        id: event.seq,
+        seat,
+        kind: 'skip',
+        text: skipLineText(event.type, seat),
+        ...(when === undefined ? {} : { when }),
+      };
+      committed.push(line);
+      seenSeqs.add(event.seq);
+      continue;
+    }
+    if (!isSpeechEvent(event) || previous?.id === event.seq || seenSeqs.has(event.seq)) continue;
     const { seat, text, speechSource } = event.payload as GameEventMap['SPEECH'];
     const validSource = isValidSpeechSource(speechSource) ? speechSource : undefined;
     const when = eventTimes.get(event.seq);
@@ -102,6 +137,7 @@ export function buildSpeechLines(
     };
     committed.push(line);
     bySeq.set(line.id, line);
+    seenSeqs.add(line.id);
   }
   // 过麦没有 done 帧。投影可能先于订阅状态更新一帧，已落盘的跳过或非同席占用优先。
   if (
@@ -144,10 +180,15 @@ export function buildSpeechLines(
       ? stream.speechSource
       : undefined;
   const speechId = linked ?? stream.speechId;
-  const current =
-    speechId !== null
-      ? bySeq.get(speechId)
-      : committed.filter((line) => stream.lastId === null || line.id < stream.lastId).at(-1);
+  if (
+    speechId !== null &&
+    publicEvents.some((event) => event.seq === speechId && isSkippedSpeechEvent(event))
+  ) {
+    return committed;
+  }
+  const prior = (line: SpeechLine) =>
+    line.kind !== 'skip' && (stream.lastId === null || line.id < stream.lastId);
+  const current = speechId !== null ? bySeq.get(speechId) : committed.filter(prior).at(-1);
   if (
     current?.seat === stream.seat &&
     (linked !== null || (speechId !== null && !notice) || current.text === liveText)

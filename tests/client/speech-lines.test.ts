@@ -159,8 +159,14 @@ describe('C-406 · 用事件序号保留原话和补位位置', () => {
     (type) => {
       const event: EventEnvelope = { ...base, seq: 66, type, payload: { seat: 4 } };
       const partial = { type: 'delta', seat: 4, id: 66, text: '输入中' } as const;
-      expect(lines([speech(63), event], partial).map((row) => row.id)).toEqual([63]);
-      expect(lines([speech(63), event], { ...partial, id: 67 }).map((row) => row.id)).toEqual([
+      const expected = type === 'LAST_WORDS_SKIPPED' ? [63] : [63, 66];
+      const settled = lines([speech(63), event], partial);
+      expect(settled.map((row) => row.id)).toEqual(expected);
+      expect(settled.filter((row) => row.kind !== 'skip').map((row) => row.id)).toEqual([63]);
+      expect(settled.some((row) => row.text.includes('输入中'))).toBe(false);
+      const next = lines([speech(63), event], { ...partial, id: 67 });
+      expect(next.map((row) => row.id)).toEqual([...expected, LIVE_STREAM_LINE_ID]);
+      expect(next.filter((row) => row.kind !== 'skip').map((row) => row.id)).toEqual([
         63,
         LIVE_STREAM_LINE_ID,
       ]);
@@ -339,5 +345,52 @@ describe('C-406 · 用事件序号保留原话和补位位置', () => {
     });
     prior = streamReducer(prior, { type: 'degraded', id: 67, seat: 4, fallbackText: text });
     expect(prior.speechId).toBeNull();
+  });
+
+  it('只保留同局公开的普通与警长过麦为中性记录，不被降级或流式终稿改写', () => {
+    const publicEvents: EventEnvelope[] = [
+      { ...base, seq: 61, type: 'SHERIFF_SPEECH_SKIPPED', payload: { seat: 2 } },
+      speech(63, 4, text),
+      { ...base, seq: 64, type: 'SPEECH_SKIPPED', payload: { seat: 4 } },
+      { ...base, seq: 64, type: 'SPEECH_SKIPPED', payload: { seat: 4 } },
+      { ...base, seq: 65, type: 'LAST_WORDS_SKIPPED', payload: { seat: 4 } },
+      {
+        ...base,
+        seq: 66,
+        type: 'DEGRADED',
+        payload: { seat: 4, phase: 'DAY_SPEECH', speechSeq: 64, fallbackText: '4 号过麦' },
+      },
+      {
+        ...base,
+        seq: 67,
+        type: 'DEGRADED',
+        payload: { seat: 4, fallbackText: '4 号过麦' },
+      },
+      { ...base, seq: 68, type: 'SPEECH_SKIPPED', visibleTo: 'wolves', payload: { seat: 3 } },
+      { ...base, gameId: 'other', seq: 69, type: 'SPEECH_SKIPPED', payload: { seat: 3 } },
+    ];
+    const stream = streamReducer(initialStreamState, {
+      type: 'degraded',
+      id: 70,
+      seat: 4,
+      phase: 'DAY_SPEECH',
+      speechSeq: 64,
+      fallbackText: '4 号过麦',
+    });
+    const rows = buildSpeechLines(
+      context(publicEvents),
+      new Map([
+        [61, '第 1 天'],
+        [63, '第 1 天'],
+        [64, '第 1 天'],
+      ]),
+      stream,
+      'g',
+    );
+    expect(rows).toEqual([
+      { id: 61, seat: 2, kind: 'skip', text: '2 号跳过竞选发言', when: '第 1 天' },
+      { id: 63, seat: 4, text, when: '第 1 天' },
+      { id: 64, seat: 4, kind: 'skip', text: '4 号过麦', when: '第 1 天' },
+    ]);
   });
 });

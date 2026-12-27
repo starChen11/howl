@@ -11,6 +11,7 @@ import {
 } from '../feed-position';
 import { useHistoryOrigin } from '../use-history-origin';
 import { CharacterAvatar } from './CharacterAvatar';
+import '../styles/speech.css';
 
 export type { SpeechLine };
 
@@ -94,9 +95,10 @@ export function SpeechFeed({
     positions.current.public = readingPosition(list);
   }
   const layout = useRef<{ width: number; height: number; top: number } | null>(null);
+  const speechCount = shown.filter((line) => line.kind !== 'skip').length;
   const read = readThrough[effectiveTab];
   const newCount =
-    read === null || (spectator && effectiveTab === 'wolf') ? 0 : Math.max(0, shown.length - read);
+    read === null || (spectator && effectiveTab === 'wolf') ? 0 : Math.max(0, speechCount - read);
   const tail = shown.at(-1);
   const toggleLabel = collapsed ? `展开记录（${shown.length}）` : '收起记录';
 
@@ -134,7 +136,9 @@ export function SpeechFeed({
   useLayoutEffect(() => {
     const list = containerRef.current;
     if (!list || pendingJump.current === null || effectiveTab !== 'public') return;
-    const target = list.querySelector<HTMLElement>(`[data-seq="${pendingJump.current}"]`);
+    const target = list.querySelector<HTMLElement>(
+      `.feed__line[data-seq="${pendingJump.current}"]`,
+    );
     // 正在播的原话由舞台定位。不能等它播完才突然滚走。
     pendingJump.current = null;
     if (!target) return;
@@ -146,7 +150,7 @@ export function SpeechFeed({
       : fits && target !== list.firstElementChild
         ? { top: 0, mark: { seq: Number(target.dataset.seq), index: 0, y: 0 } }
         : readingPosition(list);
-    setReadThrough((current) => ({ ...current, public: follow ? null : shown.length }));
+    setReadThrough((current) => ({ ...current, public: follow ? null : speechCount }));
     // 主动查找时先交还列表焦点，再移动列表和外层视窗。反过来，浏览器聚焦会中断平滑滚动。
     if (!list.closest('[inert]') && !document.querySelector('[data-dialog-layer]'))
       list.focus({ preventScroll: true });
@@ -201,7 +205,7 @@ export function SpeechFeed({
     if (!bottom && origin.leftList()) setReadRequest((request) => request + 1);
     // 暂时移上舞台的尾行回来时不重复计数。
     setReadThrough((current) => {
-      const count = bottom ? null : (current[effectiveTab] ?? shown.length);
+      const count = bottom ? null : (current[effectiveTab] ?? speechCount);
       return current[effectiveTab] === count ? current : { ...current, [effectiveTab]: count };
     });
   }
@@ -292,12 +296,10 @@ export function SpeechFeed({
             onScrollEnd={(event) => finishJump(event.currentTarget)}
             onScroll={(event) => remember(event.currentTarget)}
             onKeyDown={(event) => {
+              const mod = event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
               if (
                 (event.key !== 'Home' && event.key !== 'End') ||
-                event.altKey ||
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
+                mod ||
                 event.defaultPrevented ||
                 event.nativeEvent.isComposing ||
                 event.keyCode === 229
@@ -313,11 +315,21 @@ export function SpeechFeed({
               list.scrollTop = first ? 0 : list.scrollHeight;
               setReadThrough((current) => ({
                 ...current,
-                [effectiveTab]: first ? (current[effectiveTab] ?? shown.length) : null,
+                [effectiveTab]: first ? (current[effectiveTab] ?? speechCount) : null,
               }));
             }}
           >
             {shown.map((line) => {
+              if (line.kind === 'skip') {
+                return (
+                  <li key={line.id} className="feed__skip" data-seq={line.id} data-kind="skip">
+                    {line.when === undefined ? null : (
+                      <span className="feed__when">{line.when}</span>
+                    )}
+                    <span className="feed__skip-text">{line.text}</span>
+                  </li>
+                );
+              }
               const character =
                 characters === undefined ? undefined : characterForSeat(characters, line.seat);
               const author =
@@ -326,6 +338,7 @@ export function SpeechFeed({
                   : line.speechSource === 'uncertain' || line.degraded
                     ? '来源存疑'
                     : character?.name;
+              const tagClass = effectiveTab === 'wolf' ? 'feed__tag feed__tag--wolf' : 'feed__tag';
               return (
                 <li
                   key={line.id}
@@ -337,25 +350,17 @@ export function SpeechFeed({
                     <CharacterAvatar seat={line.seat} character={character} size="xs" />
                   )}
                   {line.when === undefined ? null : <span className="feed__when">{line.when}</span>}
-                  {line.tag === undefined ? null : (
-                    <span
-                      className={`feed__tag${effectiveTab === 'wolf' ? ' feed__tag--wolf' : ''}`}
-                    >
-                      {line.tag}
-                    </span>
-                  )}
+                  {line.tag === undefined ? null : <span className={tagClass}>{line.tag}</span>}
                   {effectiveTab === 'wolf' ? (
                     line.speechSource === 'system' ? (
                       <span className="feed__nick">系统提示</span>
-                    ) : character === undefined ? null : (
+                    ) : character ? (
                       <span className="feed__nick">{character.name}</span>
-                    )
+                    ) : null
                   ) : (
                     <span className="feed__seat">
                       {line.seat} 号
-                      {author === undefined ? null : (
-                        <span className="feed__nick"> · {author}</span>
-                      )}
+                      {author ? <span className="feed__nick"> · {author}</span> : null}
                     </span>
                   )}
                   <span className="feed__text">
@@ -363,9 +368,7 @@ export function SpeechFeed({
                       ? `${line.seat} 号：${line.text}`
                       : line.text}
                   </span>
-                  {line.degraded === true ? (
-                    <span className="feed__degraded">（模型降级）</span>
-                  ) : null}
+                  {line.degraded ? <span className="feed__degraded">（模型降级）</span> : null}
                 </li>
               );
             })}

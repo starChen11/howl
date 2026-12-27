@@ -630,7 +630,12 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       );
     }
     try {
-      return reply.send(await answerPostmortem(record.snapshot as ReplaySnapshot, parsed.data));
+      const snapshot = replayForRead(record);
+      if (!snapshot)
+        return reply
+          .code(409)
+          .send({ error: 'NOT_FINISHED', message: '无法核实本局复盘，请重新加载。' });
+      return reply.send(await answerPostmortem(snapshot, parsed.data));
     } catch (error) {
       request.log.error({ err: error }, 'postmortem failed');
       return reply
