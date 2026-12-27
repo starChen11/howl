@@ -3,6 +3,7 @@ import { dayLabel } from '@shared/phase-labels';
 import { type Phase, SEAT_IDS, type SeatId } from '@shared/domain';
 import {
   SPEECH_EXITS,
+  originalSpeech,
   type ReplaySnapshot,
   type TimelineEntry,
   type ThoughtEntry,
@@ -27,10 +28,6 @@ const facts = [
 
 const validSeat = (n: number): n is SeatId => SEAT_IDS.some((id) => id === n);
 
-function speechPhase(phase: string) {
-  return Object.hasOwn(SPEECH_EXITS, phase);
-}
-
 // 发言、理由和赛后问答可含玩家输入。转义换行，保留原话，避免拼成独立的系统记录。
 export function quote(value: string): string {
   return JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
@@ -43,28 +40,6 @@ function uniqueBySeq<T extends { seq: number }>(values: readonly T[]) {
       found[value.seq] = found[value.seq] === undefined ? value : null;
   }
   return found;
-}
-
-function original(row: TimelineEntry) {
-  const e = row.evidence;
-  if (
-    row.speechSource !== 'speaker' ||
-    row.degradedSeq !== undefined ||
-    e?.kind !== 'speech' ||
-    !validSeat(e.seat) ||
-    !e.text.trim() ||
-    !speechPhase(row.phase)
-  )
-    return;
-  // 清洗后仍要求原序号处的席位和正文相符；不按相同的句子去另一席或另一轮找作者。
-  const title =
-    row.phase === 'DAY_LAST_WORDS'
-      ? '遗言'
-      : row.phase === 'DAY_SHERIFF_SPEECH' || row.phase === 'DAY_SHERIFF_PK'
-        ? '竞选发言'
-        : '发言';
-  if (row.text !== e.seat + ' 号' + title + '：' + e.text) return;
-  return e;
 }
 
 function followsDecision(
@@ -220,7 +195,7 @@ export function postmortemFacts(snapshot: ReplaySnapshot) {
       row.degradedSeq !== undefined ||
       cited.has(row.seq)
     ) {
-      const speech = original(row);
+      const speech = originalSpeech(row);
       if (!speech || cited.has(row.seq)) lines.push(when + '该轮已结束，没有可用表态');
       else
         lines.push(

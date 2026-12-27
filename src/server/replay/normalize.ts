@@ -1,11 +1,13 @@
 import {
+  degradationActionForPhase,
   degradationDetailText,
   degradationSummaryText,
   degradationReasonLabel,
   isPublicSpeechPhase,
 } from '@shared/degradation';
-import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
+import { originalSpeech, type ReplaySnapshot, type TimelineEntry } from '@shared/replay';
 import { ReplaySnapshotSchema } from '@shared/replay-schema';
+import { ROLE_LABELS } from '@shared/terms';
 import type { GameRecord } from '../store/game-registry';
 import { hasValidOrder } from './fallback';
 import { timelineFromEvents } from './timeline';
@@ -23,23 +25,69 @@ function uncertain(entry: TimelineEntry): TimelineEntry {
   return row;
 }
 
+// 旧日志的最后一席可能在唱票、公布结果甚至入夜后才写故障。
+// 仅穿过连续的结算或转场，核实同一席位的原动作。转场后的普通选择不回填。
+function priorDefault(timeline: TimelineEntry[], index: number, seat: number) {
+  const issue = timeline[index],
+    previous = timeline[index - 1];
+  if (!issue || !previous || previous.seq + 1 !== issue.seq || !previous.text.startsWith('进入'))
+    return issue;
+  for (let i = index - 1; i >= 0; i--) {
+    const row = timeline[i],
+      next = timeline[i + 1];
+    if (!row || !next || row.seq >= next.seq || row.speechSource || row.degradation) return;
+    const night = next.phase === 'NIGHT_WOLF_CHAT' && next.day === row.day + 1;
+    if ((next.day !== row.day && !night) || next.seq !== row.seq + (night ? 2 : 1)) return;
+    // 不能越过另一位有独立行动的角色，例如不用药后不能回借上一阶段的查验。
+    if (
+      i < index - 1 &&
+      row.text.startsWith('进入') &&
+      degradationActionForPhase(row.phase) !== 'unknown'
+    )
+      return;
+    if (row.evidence?.kind === 'ballot')
+      return row.evidence.votes.some((v) => v.seat === seat) ? row : undefined;
+    if (/^(?:狼队|警长)票型：/.test(row.text))
+      return row.text.includes(seat + '→') ? row : undefined;
+    if (/^[1-9] 号(?:选择不上警|留在警上|撕毁警徽)$/.test(row.text))
+      return row.text.startsWith(seat + ' 号') ? row : undefined;
+    if (row.text === ROLE_LABELS.hunter + '没有开枪' || /^(?:查验 |毒药 → |解药 → )/.test(row.text))
+      return row;
+    if (
+      !/^(?:进入|第 [0-9]+ 天，|警长竞选失败：|警上候选人：|没有人上警|狼队袭击 |[1-9] 号(?:当选警长|出局（))/.test(
+        row.text,
+      )
+    )
+      return;
+  }
+}
+
 // 旧快照没有结构化故障字段。只解读旧渲染器的固定外壳，不回传诊断文字，
 // 也不从席号和同文推导出代发关联。
-function legacyFault(text: string) {
+function legacyFault({ text }: TimelineEntry, timeline: TimelineEntry[], index: number) {
   const parts =
-    /^([1-9]) 号(?:发言|投票|操作)降级：模型超时或调用失败，(?:系统已用短句替代（替代发言：([\s\S]+)）|系统已按该阶段合法默认动作补齐)$/.exec(
+    /^([1-9]) 号(发言|投票|操作)降级：模型超时或调用失败，(?:系统已用短句替代（替代发言：([\s\S]+)）|系统已按该阶段合法默认动作补齐)$/.exec(
       text,
     );
   if (!parts) return { text: '本轮降级（动作未知），原因未知，来源存疑' };
-  const short = parts[2];
+  const short = parts[3];
+  // 旧版首轮狼票使用“操作”标题，其他票用“投票”。只认完整的默认动作提示。
+  // 没有确切阶段、短句代发和标题冲突都不能当作确定的一次投票或操作。
+  const moment = short ? undefined : priorDefault(timeline, index, Number(parts[1]));
+  const phase = moment?.phase;
+  const kind = degradationActionForPhase(phase);
+  const label = kind === 'vote' && phase !== 'NIGHT_WOLVES' ? '投票' : '操作';
+  const action =
+    !short && parts[2] === label && (kind === 'action' || kind === 'vote') ? kind : 'unknown';
   const copy = {
     seat: Number(parts[1]),
-    action: 'unknown',
+    action,
     reason: 'unknown',
-    source: 'uncertain',
+    ...(action === 'unknown' ? { source: 'uncertain' as const } : {}),
     ...(short?.trim() ? { fallbackText: short } : {}),
   } as const;
   return {
+    ...(action !== 'unknown' && moment ? { day: moment.day, phase: moment.phase } : {}),
     text: degradationSummaryText(copy),
     degradation: {
       ...copy,
@@ -111,11 +159,11 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
       consistentPair(row, info)
     );
   }
-  return snapshot.timeline.map((entry) => {
+  return snapshot.timeline.map((entry, index) => {
     const { seq, speechSource, degradedSeq } = entry;
     if (faults.has(seq) || entry.degradation !== undefined) {
       const row = { seq, day: entry.day, phase: entry.phase };
-      if (!entry.degradation) return { ...row, ...legacyFault(entry.text) };
+      if (!entry.degradation) return { ...row, ...legacyFault(entry, snapshot.timeline, index) };
       const d = { ...entry.degradation };
       if (
         (d.speechSeq !== undefined || d.source === 'system') &&
@@ -131,7 +179,12 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
       // 最早版本连 evidence 也没有。仅识别可能冒充个人发言的记录，保留原文。
       return /^[1-9] 号(?:发言|竞选发言|遗言)：/.test(entry.text) ? uncertain(entry) : entry;
     }
-    if (rows[seq] === null || speechSource === undefined || speechSource === 'uncertain')
+    if (
+      rows[seq] === null ||
+      speechSource === undefined ||
+      speechSource === 'uncertain' ||
+      (speechSource === 'speaker' && !originalSpeech(entry))
+    )
       return uncertain(entry);
     if (speechSource === 'system' || pointers[seq] !== undefined || degradedSeq !== undefined) {
       if (degradedSeq === undefined || !matches(seq, degradedSeq)) return uncertain(entry);

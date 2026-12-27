@@ -6,6 +6,96 @@ import { buildApp } from '@server/app';
 import { StreamBus } from '@server/stream/bus';
 import { finishedGame } from '../fixtures/finished-replay';
 
+it.each(['席位', '正文', '公告'])('旧局原话与%s矛盾时保留原记录，有原事件时还原', async (field) => {
+  const { save, read, spoken } = await archive();
+  if (spoken.evidence?.kind !== 'speech') throw new Error('缺少原话');
+  const expected = structuredClone(spoken);
+  if (field === '席位') spoken.evidence.seat = (spoken.evidence.seat % 9) + 1;
+  if (field === '正文') spoken.evidence.text += '与原文不符';
+  if (field === '公告') spoken.text = '系统代发（未收到本人表态）：' + spoken.evidence.text;
+  await save([]);
+  const atSource = async () => (await read()).timeline.find((e) => e.seq === spoken.seq);
+  const old = await atSource();
+  expect(old?.speechSource).toBe('uncertain');
+  expect(old?.text).toContain(spoken.text);
+  expect(old?.evidence).toBeUndefined();
+  await save();
+  expect(await atSource()).toEqual(expected);
+});
+
+it.each([
+  ['DAY_SHERIFF_SIGNUP', '操作', 'action'],
+  ['DAY_SHERIFF_WITHDRAW', '操作', 'action'],
+  ['DAY_VOTE', '投票', 'vote'],
+  ['DAY_VOTE_RUNOFF', '投票', 'vote'],
+  ['DAY_SHERIFF_VOTE', '投票', 'vote'],
+  ['NIGHT_WOLVES', '操作', 'vote'],
+  ['DAY_SPEECH', '操作', 'unknown'],
+])('旧版 %s 的默认记录不虚构具体原因', async (phase, label, action) => {
+  const { save, read, problem } = await archive();
+  delete problem.degradation;
+  problem.phase = phase;
+  problem.text = '2 号' + label + '降级：模型超时或调用失败，系统已按该阶段合法默认动作补齐';
+  await save([]);
+  const row = (await read()).timeline.find((e) => e.seq === problem.seq);
+  expect(row?.degradation).toMatchObject({ seat: 2, action, reason: 'unknown' });
+});
+
+it('旧版最后一席补位晚于转场，只标本轮，保留当日后续自主选择', async () => {
+  const { replayForRead } = await import('@server/replay/normalize');
+  const { postmortemFacts } = await import('@server/llm/prompts/postmortem-evidence');
+  const { record, snapshot } = await archive();
+  const row = (seq: number, phase: string, text: string, day = 1) => ({ seq, phase, text, day });
+  const fault = (seq: number, phase: string, what = '操作', day = 1) =>
+    row(
+      seq,
+      phase,
+      (seq === 17 ? '3 号' : '2 号') +
+        what +
+        '降级：模型超时或调用失败，系统已按该阶段合法默认动作补齐',
+      day,
+    );
+  snapshot.degraded = [4, 8, 12, 17, 21];
+  snapshot.timeline = [
+    row(1, 'NIGHT_WOLVES', '2 号弃权（狼队）·已确认'),
+    row(2, 'NIGHT_WOLVES', '狼队票型：2→弃权、3→1'),
+    row(3, 'NIGHT_SEER', '进入查验'),
+    fault(4, 'NIGHT_SEER'),
+    row(5, 'NIGHT_WITCH', '进入用药'),
+    row(6, 'NIGHT_RESOLVE', '进入夜间结算'),
+    row(7, 'DAY_SHERIFF_SIGNUP', '进入上警'),
+    fault(8, 'DAY_SHERIFF_SIGNUP'),
+    row(9, 'DAY_SHERIFF_SIGNUP', '2 号上警'),
+    row(10, 'DAY_SHERIFF_WITHDRAW', '2 号留在警上'),
+    row(11, 'DAY_SHERIFF_VOTE', '进入警下投票'),
+    fault(12, 'DAY_SHERIFF_VOTE'),
+    row(13, 'DAY_SHERIFF_RUNOFF', '警长票型：3→弃权、5→4'),
+    row(14, 'DAY_SHERIFF_RESULT', '进入警长结果'),
+    row(15, 'DAY_ANNOUNCE', '第 1 天，平安夜'),
+    row(16, 'DAY_SPEECH', '进入轮流发言'),
+    fault(17, 'DAY_SPEECH', '投票'),
+    {
+      ...row(18, 'DAY_VOTE', '2 号弃权（1 票）'),
+      evidence: { kind: 'ballot', votes: [{ seat: 2, target: 'abstain' }] },
+    },
+    row(20, 'NIGHT_WOLF_CHAT', '进入狼队讨论', 2),
+    fault(21, 'NIGHT_WOLF_CHAT', '投票', 2),
+    {
+      ...row(22, 'DAY_VOTE', '2 号弃权（1 票）', 2),
+      evidence: { kind: 'ballot', votes: [{ seat: 2, target: 'abstain' }] },
+    },
+  ];
+  const snap = replayForRead({ ...record, snapshot, events: [] });
+  if (!snap) throw new Error('没有旧档');
+  const facts = postmortemFacts(snap).split('\n');
+  const line = (seq: number) => facts.find((t) => t.includes('#' + seq + ' '));
+  for (const seq of [2, 10, 13, 18]) expect(line(seq)).toContain('系统');
+  expect(line(9)).toContain('2 号上警');
+  expect(line(9)).not.toContain('系统');
+  expect(line(22)).toContain('2 号弃权');
+  expect(line(22)).not.toContain('系统');
+});
+
 async function archive() {
   let failed = false;
   const { record, registry, store, session } = await finishedGame(undefined, async (input) => {

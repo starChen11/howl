@@ -1,4 +1,4 @@
-import type { Phase } from './domain';
+import { SEAT_IDS, type Phase } from './domain';
 import type { Claim } from './events';
 import type { AiMode } from './api';
 import type { DegradationAction, DegradationReason, SpeechSource } from './degradation';
@@ -111,3 +111,27 @@ export const SPEECH_EXITS: Readonly<Partial<Record<Phase, readonly Phase[]>>> = 
     'NIGHT_WOLF_CHAT',
   ],
 };
+
+/** 只有来源、阶段、席位与整行正文都一致，才能引用原话。 */
+export function originalSpeech(row: TimelineEntry) {
+  const e = row.evidence;
+  if (
+    row.speechSource !== 'speaker' ||
+    row.degradedSeq !== undefined ||
+    row.degradation !== undefined ||
+    e?.kind !== 'speech' ||
+    !SEAT_IDS.some((id) => id === e.seat) ||
+    !e.text.trim() ||
+    !Object.hasOwn(SPEECH_EXITS, row.phase)
+  )
+    return;
+  // 清洗后仍要求原序号处的席位和正文相符；不按相同的句子去另一席或另一轮找作者。
+  const title =
+    row.phase === 'DAY_LAST_WORDS'
+      ? '遗言'
+      : row.phase === 'DAY_SHERIFF_SPEECH' || row.phase === 'DAY_SHERIFF_PK'
+        ? '竞选发言'
+        : '发言';
+  if (row.text !== e.seat + ' 号' + title + '：' + e.text) return;
+  return e;
+}
