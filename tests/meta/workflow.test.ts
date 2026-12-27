@@ -108,6 +108,7 @@ describe('RFC-001 / RFC-016 · Playwright 跨平台命令', () => {
 
 const CONFIG = '.codex/config.toml';
 const REVIEWER = '.codex/agents/howl-reviewer.toml';
+const PLUGIN_REVIEWER = '.agents/plugins/howl-workflow/agents/rfc-reviewer.md';
 const ROUTER = '.agents/skills/howl-workflow/SKILL.md';
 const VERIFY = 'scripts/verify-skills.mjs';
 
@@ -161,6 +162,8 @@ describe('固化技能与运行时入口', () => {
     [REVIEWER, 'docs/process/TOOLING-TESTS.md', 'docs/process/MISSING.md'],
     [REVIEWER, 'reviews/REVIEW-RFC-<id>.md', 'old/reviews/REVIEW-RFC-<id>.md'],
     [REVIEWER, 'RFCS.md', 'OLD-RFCS.md'],
+    [PLUGIN_REVIEWER, 'docs/process/SUBAGENT-REVIEW.md', 'old/docs/process/SUBAGENT-REVIEW.md'],
+    [PLUGIN_REVIEWER, 'docs/process/REVIEW-PROMPT.md', 'docs/process/REVIEW-PROMPT.md.old'],
     [ROUTER, 'name: howl-workflow', 'name: wrong-skill'],
     [ROUTER, 'docs/process/WORKFLOW.md', 'old/docs/process/WORKFLOW.md'],
     [ROUTER, 'RFCS.md', 'old/RFCS.md'],

@@ -6,10 +6,10 @@ import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { relative } from 'node:path';
 
 const roles = {
-  lead: '主会话核对审批、前置、变更与范围，材料变化时重新核实。',
+  lead: '正式 RFC 实施时核对已有审批、直接前置和变更范围。',
   worker: '按委派核对可写范围、规则和测试原文，只交局部验证与未跑项。',
   explorer: '只读调查，返回位置、证据和疑点。',
-  reviewer: '全新上下文独立核验仓库及实跑结果，禁止继承实现判断。',
+  reviewer: '正式 RFC 评审在全新上下文独立核验仓库及实跑结果。',
 };
 const usage = '用法：node scripts/task-context.mjs --rfc 013 --role lead|worker|explorer|reviewer';
 
@@ -392,7 +392,7 @@ function locate({ id, role }) {
     ...report,
     role === 'explorer' ? '' : conflicts(index, id),
     role === 'lead' ? '核对 PRD、FEATURES、RULES 和已接受的变更，核实授权及共享依赖。' : '',
-    roles[role] + ' 仅供定位，不证明授权或通过。',
+    roles[role] + ' 仅供定位，不证明授权或通过。日常开发不需要此命令。',
   ]
     .filter(Boolean)
     .join('\n');
