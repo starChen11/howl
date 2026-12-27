@@ -30,7 +30,12 @@ function uncertain(entry: TimelineEntry): TimelineEntry {
 function priorDefault(timeline: TimelineEntry[], index: number, seat: number) {
   const issue = timeline[index],
     previous = timeline[index - 1];
-  if (!issue || !previous || previous.seq + 1 !== issue.seq || !previous.text.startsWith('进入'))
+  if (
+    !issue ||
+    !previous ||
+    previous.seq + 1 !== issue.seq ||
+    !/^(?:进入|对局结束：)/.test(previous.text)
+  )
     return issue;
   for (let i = index - 1; i >= 0; i--) {
     const row = timeline[i],
@@ -54,7 +59,7 @@ function priorDefault(timeline: TimelineEntry[], index: number, seat: number) {
     if (row.text === ROLE_LABELS.hunter + '没有开枪' || /^(?:查验 |毒药 → |解药 → )/.test(row.text))
       return row;
     if (
-      !/^(?:进入|第 [0-9]+ 天，|警长竞选失败：|警上候选人：|没有人上警|狼队袭击 |[1-9] 号(?:当选警长|出局（))/.test(
+      !/^(?:进入|对局结束：|(?:首夜|放逐)遗言开始：|第 [0-9]+ 天，|警长竞选失败：|警上候选人：|没有人上警|狼队袭击 |[1-9] 号(?:当选警长|出局（))/.test(
         row.text,
       )
     )
@@ -165,6 +170,25 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
       const row = { seq, day: entry.day, phase: entry.phase };
       if (!entry.degradation) return { ...row, ...legacyFault(entry, snapshot.timeline, index) };
       const d = { ...entry.degradation };
+      // 首夜死讯已公布后，内部枪权仍叫夜间。故障可能等到定序、移交或发言时才落盘。
+      // 只修正同日同一位角色的连续未开枪记录，兼容已经释放的结构化快照。
+      if (
+        entry.phase === 'NIGHT_HUNTER_SHOOT' &&
+        d.phase === entry.phase &&
+        d.action === 'action' &&
+        d.source === undefined &&
+        d.speechSeq === undefined &&
+        snapshot.seats.some((s) => s.seat === d.seat && s.role === 'hunter')
+      ) {
+        const shot = priorDefault(snapshot.timeline, index, d.seat);
+        if (
+          shot?.phase === 'DAY_HUNTER_SHOOT' &&
+          shot.day === row.day &&
+          shot.text === ROLE_LABELS.hunter + '没有开枪'
+        ) {
+          row.phase = d.phase = 'DAY_HUNTER_SHOOT';
+        }
+      }
       if (
         (d.speechSeq !== undefined || d.source === 'system') &&
         (d.speechSeq === undefined || !matches(d.speechSeq, seq))
