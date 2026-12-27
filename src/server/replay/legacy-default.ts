@@ -1,9 +1,12 @@
 import type { ReplaySnapshot } from '@shared/replay';
 import { ROLE_LABELS } from '@shared/terms';
 
+// 推断转场顺序时不借用任一处标记为真人的席位。该核对字段只在读取时存在。
+export type ArchivedReplay = ReplaySnapshot & { recordPlayerSeat: number };
+
 // 只有动作、换相、上一席理由、夜间结算这四个相邻序号可以解释用药行后的间隔。
 // 这里只判断该序号是否已有归属，不把理由绑定到下一席，也不从理由正文推断行动。
-export function previousNightReason(snapshot: ReplaySnapshot, index: number, seat: number) {
+export function previousNightReason(snapshot: ArchivedReplay, index: number, seat: number) {
   const { timeline, thoughts, degraded, seats, playerSeat } = snapshot;
   const entry = timeline[index],
     resolve = timeline[index + 1],
@@ -33,6 +36,7 @@ export function previousNightReason(snapshot: ReplaySnapshot, index: number, sea
     matches.length !== 1 ||
     t.seat === seat ||
     t.seat === playerSeat ||
+    t.seat === snapshot.recordPlayerSeat ||
     t.kind !== 'night-action' ||
     degraded.includes(seq) ||
     timeline.some((row) => row.seq === seq)

@@ -10,7 +10,7 @@ import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import { ROLE_LABELS } from '@shared/terms';
 import type { GameRecord } from '../store/game-registry';
 import { hasValidOrder } from './fallback';
-import { previousNightReason } from './legacy-default';
+import { type ArchivedReplay, previousNightReason } from './legacy-default';
 import { timelineFromEvents } from './timeline';
 import { buildThoughts } from './snapshot';
 
@@ -41,7 +41,7 @@ function sheriffAt(timeline: TimelineEntry[], index: number) {
 
 // 旧日志的最后一席可能在唱票、公布结果甚至入夜后才写故障。
 // 仅穿过连续的结算或转场，核实同一席位的原动作。转场后的普通选择不回填。
-function priorDefault(snapshot: ReplaySnapshot, index: number, seat: number) {
+function priorDefault(snapshot: ArchivedReplay, index: number, seat: number) {
   const { timeline, seats, degraded } = snapshot;
   const issue = timeline[index],
     previous = timeline[index - 1];
@@ -117,7 +117,7 @@ function priorDefault(snapshot: ReplaySnapshot, index: number, seat: number) {
 
 // 旧快照没有结构化故障字段。只解读旧渲染器的固定外壳，不回传诊断文字，
 // 也不从席号和同文推导出代发关联。
-function legacyFault(entry: TimelineEntry, snapshot: ReplaySnapshot, index: number) {
+function legacyFault(entry: TimelineEntry, snapshot: ArchivedReplay, index: number) {
   const { text } = entry;
   const parts =
     /^([1-9]) 号(发言|投票|操作)降级：模型超时或调用失败，(?:系统已用短句替代（替代发言：([\s\S]+)）|系统已按该阶段合法默认动作补齐)$/.exec(
@@ -180,7 +180,7 @@ function consistentPair(speech: TimelineEntry, issue: TimelineEntry) {
 }
 
 /** 事件已释放时，只认唯一、双向的代发索引。旧文本和席号都不能为原话作证。 */
-function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
+function archivedTimeline(snapshot: ArchivedReplay): TimelineEntry[] {
   const faults = new Set(snapshot.degraded);
   const rows: Partial<Record<number, TimelineEntry | null>> = {};
   const pointers: Partial<Record<number, number | null>> = {};
@@ -303,7 +303,9 @@ export function replayForRead(
         : row;
     });
   }
-  snapshot.timeline = archivedTimeline(snapshot);
+  // 先保留两处席位核对旧档，传给复盘和拷问的身份则始终来自本局记录。
+  snapshot.timeline = archivedTimeline({ ...snapshot, recordPlayerSeat: record.playerSeat });
+  snapshot.playerSeat = record.playerSeat;
   return ReplaySnapshotSchema.parse(snapshot) as ReplaySnapshot;
 }
 

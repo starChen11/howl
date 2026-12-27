@@ -122,6 +122,16 @@ it('旧存档首夜查验后仅缺上一席有效理由序号时，女巫用药�
   expect(JSON.stringify(out.timeline)).not.toContain(SEER_REASON);
   expect(out.thoughts).toEqual([seerThought]);
   expectActiveFacts(out, wolf, target, wolfTally);
+  // 即便实际是 AI，旧档却将这一席标为真人时，不凭它的游离理由补全别人的操作。
+  const conflict = read({
+    ...base,
+    playerSeat: seerThought.seat,
+    timeline,
+    thoughts: [seerThought],
+    degraded: [12],
+  });
+  expect(conflict.playerSeat).toBe(base.playerSeat);
+  expectUnknown(conflict, 12, witch);
 });
 
 it('真人席上的查验理由不能证明另一位的超时归属', async () => {
@@ -130,6 +140,16 @@ it('真人席上的查验理由不能证明另一位的超时归属', async () =
   expect(base.playerSeat).toBe(seerThought.seat);
   const out = read({ ...base, timeline, thoughts: [seerThought], degraded: [12] });
   expectUnknown(out, 12, witch);
+  const copy: ReplaySnapshot = {
+    ...base,
+    timeline,
+    thoughts: [seerThought],
+    degraded: [12],
+    playerSeat: 6,
+  };
+  expectUnknown(read(copy), 12, witch);
+  delete copy.playerSeat;
+  expectUnknown(read(copy), 12, witch);
 });
 
 it('旧存档首夜缺口缺少唯一理由、序号重复或席位冲突时，不作肯定归属', async () => {
