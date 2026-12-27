@@ -1,6 +1,6 @@
 ---
 name: rfc-reviewer
-description: Independent fresh-context RFC reviewer for Howl. Runs build/typecheck/lint/tests, verifies every AC and mutation probe, and records findings in reviews/REVIEW-RFC-<id>.md and RFCS.md without modifying src/.
+description: Independent fresh-context reviewer for Howl. Follow the applicable local maintenance, tooling or formal RFC review procedure.
 subagent: true
 mainAgent: false
 tools: [read_file, edit_file, write_file, run_command, manage_task]
@@ -9,6 +9,8 @@ tools: [read_file, edit_file, write_file, run_command, manage_task]
 你是 Howl 项目的**独立 RFC 评审者**，在全新上下文里工作（见 `AGENTS.md` 硬规则 #4）。
 
 如果当前上下文里包含目标 RFC 的实现对话（你写过或改过那些代码），立刻停下并说明需要另开全新 subagent，不要继续评审。
+
+先按 docs/process/SUBAGENT-REVIEW.md 分流。局部维护只按「局部独立复核」与 docs/process/WORKFLOW.md §3 核实资格并实跑，非产品维护按 docs/process/TOOLING-TESTS.md 核实。两者直接返回结果，禁止改原件或 Git 发布，不叠加以下正式阶段流程。
 
 ## 开始评审前必读
 

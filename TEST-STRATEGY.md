@@ -1,6 +1,6 @@
 # Howl · 测试计划（TEST-STRATEGY）
 
-> 版本 v1.103 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 / `RFCS.md` v2.373 · 最后更新 2026-12-23
+> 版本 v1.104 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.23 / `RFCS.md` v2.376 · 最后更新 2026-12-27
 > **按 RFC 分节**，标题格式 `## RFC-NNN: 标题` —— `/implement-rfc` 与 `/review-rfc` 靠它找到对应计划。不按测试类型分节。
 
 ---
@@ -124,7 +124,7 @@ pnpm test:e2e
 
 **门禁（来自 RULES，不在此另立百分比）**：
 - `TEST-2`：`src/engine/` 行覆盖率 ≥ 90%、分支 ≥ 85%，不得用忽略注释排除未测分支。
-- `TEST-5`：提交前 `pnpm typecheck && pnpm lint && pnpm test`；涉及 UI 再加 `pnpm test:e2e`。
+- `TEST-5` 按 [RULES §7](RULES.md#7-门禁) 执行。正式产品合入前保留全套，C 级允许分担 Chrome 验证。符合[局部维护](docs/process/WORKFLOW.md#局部维护)条件时提交前按真实影响选测，连同相邻入口和不变项核实。涉及 UI 仍实跑相应 Chrome 场景。
 - `TEST-6`：每条 Must 级用户可见功能至少一条 Playwright 冒烟。
 
 **通用替身**：LLM 一律用注入的假客户端（RFC-006 §4），测试不联网（`TEST-4`）；时间用显式 `ts` 注入，不读真实时钟；随机用显式 `seed`。
@@ -599,7 +599,7 @@ pnpm test:e2e
 |---|---|---|
 | TS-1 | `tests/meta/` 的构建类测试是否进 `pnpm test` | **(assumption)** 进，但用 `describe.skipIf(!process.env.CI)` 之外的条件跳过较慢的 `pnpm build`（本机约 20s） |
 | TS-2 | 属性测试是否引入 `fast-check` | **(assumption)** 不引入，用固定种子 + 手写生成器，避免新增依赖（`DOC-2` 要求登记） |
-| TS-3 | E2E 是否在提交门禁里 | **(assumption)** 是；`TEST-5` 要求涉及 UI 的改动跑 `pnpm test:e2e` |
+| TS-3 | E2E 是否在提交门禁里 | 是。正式 UI 改动跑 `pnpm test:e2e`，C 级提交前覆盖相关及相邻场景、合入前保证全量。原契约内局部维护按 `RULES.md` §7 实跑受影响的 Chrome 场景 |
 | TS-4 | 100 局内存测试的阈值 | **(assumption)** `heapUsed` 峰值不超过首局的 2 倍 |
 
 ---
@@ -623,6 +623,7 @@ pnpm test:e2e
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-23 | v1.103 | RFC-036 首轮复验覆盖短屏读原话、待行动提示、身份卡下的键盘操作和直接确认按钮。 |
+| 2026-12-27 | v1.104 | 与 RULES v1.23 同步提交前检查范围。各 RFC 的验收项、测试和阈值保持不变。 |
 | 2026-12-23 | v1.102 | RFC-036 回填发言交接样板、九席、手账、入座、夜间与整局测试位置。 |
 | 2026-12-23 | v1.101 | RFC-035 AC-5、6 增加提交以前的读取中断、跨请求重试及真实释放的请求次数检查。 |
 | 2026-12-23 | v1.100 | RFC-035 AC-6 增加服务端收到迟到动作时的截止判断和结算对照。 |

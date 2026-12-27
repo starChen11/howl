@@ -1,6 +1,6 @@
 # Howl · 工程规则（RULES）
 
-> 版本 v1.22 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `PRD-REVIEW.md` · 生成日期 2026-11-17 · 最后更新 2026-12-23
+> 版本 v1.23 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `PRD-REVIEW.md` · 生成日期 2026-11-17 · 最后更新 2026-12-27
 > 规则 ID 永久：只增不改、退役标 `[REMOVED]`。RFC、评审与变更请求以规则 ID 引用本文件。
 > **本文件同时承担 PRD 的 D40 所委托的职责：`RA-1` ~ `RA-10` 的规则歧义在此裁决（见 §6）。**
 
@@ -99,7 +99,7 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | `pnpm test:e2e:all` | 与 `pnpm test:e2e` 相同的兼容入口，唯一项目为 `chromium`，通道为 `chrome` |
 | `pnpm test:perf` | 本机 Google Chrome 的首屏预算与打包产物断言（RFC-016） |
 | `pnpm selfplay --games=N --seed=S` | 无 UI 批量对局（F39） |
-| `node scripts/review-context.mjs --base <sha>` | 加 `--batch` 只读定位重复路径。正式评审不用该参数，可加 `--previous <sha>`、`--rfc 013` 核对总差异、增量及分级建议 |
+| `node scripts/review-context.mjs --base <sha>` | 加 `--batch` 只读定位重复路径，或加 `--replay <sha>` 只读比较历史，不作验收。正式评审不用该参数，可加 `--previous <sha>`、`--rfc 013` 核对总差异、增量及分级建议 |
 | `node scripts/review-sandbox.mjs prepare 1` | 建立并核对独占副本，也可用 verify、cleanup |
 | `node scripts/review-probe.mjs <计划文件>` | 在探针副本定向变异，按断言核对和还原 |
 | `node scripts/review-evidence.mjs record <目录>` | 执行完整验证并保留证据，check 核对可信摘要与本版输入 |
@@ -206,7 +206,7 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 - **TEST-2**: `src/engine/` 的行覆盖率 ≥ 90%、分支覆盖率 ≥ 85%；不得用忽略注释排除未测分支，排除需在 RFC 中说明理由
 - **TEST-3**: 引擎必须有一条确定性测试：同初始状态 + 同输入序列两次运行，事件流完全一致
 - **TEST-4**: 引擎测试不得发起网络请求；LLM 必须通过接口注入假实现
-- **TEST-5**: 提交前必须通过 `pnpm typecheck && pnpm lint && pnpm test`；涉及 UI 的改动还必须通过 `pnpm test:e2e`
+- **TEST-5**: 提交前按 §7 证明满足对应验证范围。正式产品必须通过 `pnpm typecheck`、`pnpm lint`、`pnpm test`，涉及 UI 还必须通过 `pnpm test:e2e`。局部维护与开发工具按 §7 分流，禁止把选测写作全量。
 - **TEST-6**: 每条 Must 级用户可见功能至少有一条 Playwright 冒烟用例覆盖主路径
 
 ### OPS · 构建与运行
@@ -288,7 +288,12 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 
 ## 7. 门禁
 
-提交前逐条确认，缺一条就不算完成：
+提交前核对整批影响。默认执行下表，按 [WORKFLOW §6](docs/process/WORKFLOW.md#6-每个阶段的完成定义dod) 合并同版重复执行。保留所有验收、覆盖率阈值与完整套件。
+
+- 仅限原契约已 Reviewed、影响可隔离且无高风险的[局部维护](docs/process/WORKFLOW.md#局部维护)，以该节定向检查替代本次提交的第 1 至 5 项。正式产品合入前须完整执行。任一受影响验收缺证禁止发布。
+- 正式 C 级按[实现与评审顺序](docs/process/WORKFLOW.md#实现与评审的验证顺序)分担第 4 项。实现者提交前跑受影响和相邻的 Chrome 用例，合入前由独立评审者保证同版全量。明确要求实现者全跑的验收仍照做。D 级、正式发布或无法定界时各自完整执行。
+- 纯流程、配置与工具维护的第 1 至 5 项按[工具验证分级](docs/process/TOOLING-TESTS.md#复跑)执行。影响分级或验证规则本身须按改前要求完整检查。
+- 第 6、7 项始终适用。主会话与独立复核者判断不一致时从严。
 
 | # | 门禁 | 对应规则 |
 |---|---|---|
@@ -342,3 +347,4 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | 2026-12-21 | v1.20 | CR-030 新增 UI-6 至 UI-8、A11Y-5，约束交接、真实可见性、事件归属及阻塞焦点。90 条增至 94 条。规则裁决、服务端时限和依赖版本均未改动 |
 | 2026-12-23 | v1.21 | CR-031 按 D67 更新 §3 两个端到端入口的验收范围，保留 Chrome 全量、语音专项与首屏检查。规则总数仍为 94 条 |
 | 2026-12-23 | v1.22 | 按 OPS-2 在 §3 登记完整检查命令 `pnpm verify`，列明 `pnpm test` 所含的检查。规则、验收阈值与依赖版本不变 |
+| 2026-12-27 | v1.23 | TEST-5 与 §7 按局部维护、正式产品及工具实际影响分流，登记历史只读回放。保留完整套件、覆盖阈值和稳定规则编号 |
