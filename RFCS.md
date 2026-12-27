@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.374 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-23
+> 版本 v2.375 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -74,7 +74,7 @@
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Reviewed |
-| [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Reviewed |
+| [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Implemented |
 | [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Reviewed |
 
 **复杂度分布**　High 8（002 / 006 / 007 / 009 / 010 / 014 / 033 / 036）、Medium 20、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021），共 37 个 RFC。
@@ -2572,6 +2572,7 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.375 | RFC-036 清除立绘封闭区域残白，统一表情轮廓，补昼夜光照与 Chrome 像素回归，置 `Implemented`。 |
 | 2026-12-23 | v2.374 | RFC-036 第二轮独立复核关闭 C-430 至 C-433，置 `Reviewed`。 |
 | 2026-12-23 | v2.373 | RFC-036 修正 C-430 至 C-433 的手账交接、原话阅读、行动按钮和键盘遮挡。置 `Implemented`，待独立复核。 |
 | 2026-12-23 | v2.372 | RFC-036 首轮独立评审关闭 C-429。C-430 至 C-433 阻塞，置 `Changes requested`。 |
