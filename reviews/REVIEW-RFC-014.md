@@ -1328,3 +1328,94 @@ T、P1、C 分别指 tests/server/replay.test.ts、replay-production.test.ts、t
 | 可维护性 | NEEDS WORK。用 R27D 的旧时间线测试故障本身，覆盖未进入赛后摘要的操作 |
 
 **交接**。先处理 C-505，再验证 023、037。未验证范围见第十轮共用实跑。
+
+## Round 11 -- 2026-12-27
+
+**Changes requested · High**。定序和不带推理记录的用药旧档已通过反向验证。C-505 仍阻塞 AC-7。上一个行动者留下结构化理由时，已释放的旧复盘仍会把女巫的默认操作写成一条无法核实的发言，还会把首夜的用药列到白天上警。
+
+### 第十一轮共用实跑
+
+同一评审者在同一版本亲跑，供 014 R11、023 R7、037 R9 共用。**本版引用（仅 C 级）无**。全新独立上下文，按 PRD Product Type 游戏和 Web 应用、FR-9/12/35/42/56、D66–69、F31–33/58/71、RULES §1/3/5–7 及三份测试计划检查。覆盖匿名会话、投影、状态机、首屏、Chrome、键盘与响应式。无商店上架、实时渲染、手柄、中途存档、账号、公开内容页、离线使用或多端同步，相应检查 N/A。终局归档、不同会话与释放局仍查。
+
+- 原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/five-role-playtest-plan`，基线 `b5a73ba0616e79e6bcc5eaaec54c57543ea8c33c`，上轮 `dc7bd5a17a97858d1d874f9404e3cbf5f983c606`，评审记录 `de94e31ec81874650776885a7d24a9e9bd1f6e3b`，本轮 `a37a463df20d1156efc6214054f07c6c7c15ba09`。前三个提交到 HEAD 的祖先检查、diff --check 均 0，原件索引、受控与未跟踪差异均空。三份均从 Implemented 起评，014 直接前置 007、008、009、013 全部 Reviewed。
+- `node scripts/review-context.mjs --base <基线> --previous <上轮> --rfc <单号>` 同传三个编号返回用法、退出 1，单号分别执行均 0。整批 248 文件，含共享契约、隐私、结算和跨模块测试，维持 **D 级独立全量**。增量 10 文件无删除或改名，含上轮记录。对照三份 Implementation Notes、RFCS §8.223–227 与本机 rev-dabb-evidence、rev-122c-evidence、rev-dc7b-evidence 中的旧渲染片段、原始日志、运行清单。唯一产品增量为 `src/server/replay/normalize.ts`，增加 `tests/server/legacy-action-copy.test.ts`，扩充 `tests/server/replay-legacy-turn.test.ts`，既有转场断言仍在。人工增量查 C-505、相关前置、C-353/507、相邻操作和旧版证据，重核全部 AC。
+- 本机合成证据 E 在 `C:/Users/10713/.codex-official/visualizations/2026/12/21/01a297bf-88e4-7652-8288-454b5724ec04/rev-a37a-evidence`。原件运行 `node scripts/review-sandbox.mjs prepare 2` 首次写锁 EPERM，获准后成功。独占根 `C:/Users/10713/AppData/Local/Temp/howl-review-wZHbqw`，F 为 full，P 为 probe，Git 均 detached。prep.txt 记录三处受控文件 SHA-256 `f16564bdac778af43b1d07467d03aa2f6d70f78d250592ad44959c7de2f26e2f`、索引 `2852140ddecbc07b961829f2dd11bee553a06f75c9658f7af08076a4a59613c5`，无已有产物。普通身份首次核对 F 时 Git 拒绝不同属主，未开始安装。用创建副本身份核对后，在两处分别 `pnpm install --frozen-lockfile --offline` 均 0，未改全局配置。
+- Windows，Node 22.24.0、pnpm 10.33.0、Vitest 5.1.0、Python 3.12.16、ffmpeg/ffprobe 9.0.2，aac、libmp3lame 可用，Chrome 159.0.8154.113。tools-full/probe.log 记录依赖锁、包和测试构建配置一致。HOWL_DIAGNOSTICS=0，模型和语音凭据清空。各自 node_modules/.tmp-review、缓存、构建、测试输出和合成局分开，F 4180/4179、P 4913/4912，先 F 后 P。
+- **亲自实跑 F**。E 中 commands.txt、install、skills、trace、preflight、full、self、ended 日志。技能锁 21 份一致，追踪 0 failure(s), 15 warning(s)，14 个功能分布多 RFC，另 F45 延后。预检 `pnpm exec vitest run` 按清单的 18 文件 184 过。随后 `pnpm verify` 退出 0，pnpm test 157.0s，客户端 72 文件 728 过、单元 182 文件 2035 过、工程 13 文件 124 过，lint、format:check、三套 tsc、全新生产 build 均 0，含产物扫描与服务健康检查。Lines 97.16% (1132/1165)，Branches 90.16% (898/996)。dist SHA-256 `6d43d99f090757cad3f4917776659c1b10c86a4f77cb0d7aa0ad68009f3f547d`。同一产物首屏 3 passed，含五次冷启中位数 ≤ 2 秒。脚本局重建后 Chrome 164 passed (3.2m)，含语音与回退，无跳过或重试。HOWL_FAKE_AI=1 下 `pnpm selfplay --games=10 --seed=42 --out=<F 临时目录>/self` 退出 0，成 10 / 败 0，种子 42–51 每局各一次 GAME_ENDED。
+- **亲自实跑 P**。见 E 的 probe-command.txt、plan.json、edge.json 与 runs.jsonl，node run.cjs entry、edge.cjs edge、run.cjs core、gate.cjs、run.cjs nearby、edge.cjs chrome 依次执行。Vitest run 按文件与 -t 过滤，Chrome test tests/e2e/replay.spec.ts -g 标题 --workers=1。仅计实际执行项。逐项结果见同名日志和下节。未变异的 R28、R29、R32 发现产品错误，区别于故意撤回保护后的断言失败。
+- **未验证**。仅合成数据与脚本或请求替身，未取真实对局、真实模型、云配音或线上发生率。未测真人复述 SM-2、软键盘、读屏听感及主观构图。按 D67 其他浏览器未测。010 的单局连续 30 次真实发言 p95 不属于本次签署范围。
+
+### 第十一轮旧档取证
+
+**C-505 仍阻塞**。RFC-014 §2.2 将 AI_THOUGHT 放入 thoughts，时间线按原序号省略该行。旧版 `b5a73ba` 的 orchestrator.ts:677–756 在查验成功、阶段已变成用药后才追加前一席的理由。snapshot.ts、calendar.ts、engine/phases/night.ts 从基线到本版未变。P 在 tests/server/postmortem.test.ts 临时追加 R25C.fragment 与对应组。核对 buildTimeline 为基线 timeline.ts 原文，仅两处导入改用当前测试路径。用本版编排和证据生成，真实 release 后确认 events 为空，用旧渲染结果替代 timeline。未运行整套旧服务。
+
+| 复现与对照 | 结果 |
+|---|---|
+| R28 seer，屠边种子 1，1 号跳过，脚本仅为成功的 7 号查验附结构化理由，首夜 5 号女巫超时 | #15 查验 9 号，#16 进入用药，#17 为 7 号 AI_THOUGHT，decisionSeq=16。#18 进入夜间结算，#19 竞选开始，#20 进入上警，#21 操作降级明写按合法默认动作补齐。旧档 thoughts 仍有唯一 #17，timeline 由 #16 到 #18。normalize.ts:58 在进入 :60–84 的用药核验前直接返回，:133–148 丢掉原阶段，shared/degradation.ts:142–144、171–173 又提示无法核实关联原发言 |
+| R28 全六例 | seer 和为全部成功行动附理由的 all 两败，临时 :932–936。原事件、新格式释放后均为“第 1 夜 · 用药”，旧档经授权 GET 和 React 时间线却成“第 1 天 · 上警”、unknown，主文和详情都丢“默认动作”。无会话 404，授权 200，存档不变。不附理由、查验也超时、警长定序、无故障四项正常 |
+| R29，12 个阶段分别注入超时，10 个种子，每个正常行动附理由 | 120 局中 93 局触发，共 316 条补位，临时 :900 报 15 条差异，均为用药。首夜 7 条成白天上警，后续夜 7 条成定序，另 1 条成夜间枪权。前一项理由来自 13 次查验、1 次狼队重投、1 次首轮狼票。种子 8 的第二夜 #180→182 间是 #181 重投理由，#187 错列定序。第三夜 #235→237 间是 #236 狼票理由，#242 同错。种子 5 第二夜 #184 是查验理由，#188 错列枪权。赛后摘要限定差异 0 |
+| R30 十二项 | 验正向当选、移交、狼聊，反向撕徽、拿起点当警长、有用药结果、同席重复、真缺号、缺降级索引、错角色、非狼冲突、替代短句。均通过，保留这些拒配 |
+| R32 | 从 R28 的授权 GET 取得合成旧档 JSON，在 Chrome 经 410、谢幕、时间线、聚焦“为什么降级？”按 Enter 展开。360×720 与 1280×800 均失败，#21 显示第 1 天，主文与展开说明都含“原发言”并漏“默认动作”。同组无理由 #20 与定序 #95 在两端共四过。见 E/R32.log、R32-360.md、R32-1280.md |
+
+按 FR-12、F31、UI-5/8、014 §2.2/2.6 和 037 §2 核对可证实的默认事实和日期。建议只在旧档进入用药到结算之间核验缺的序号是否由唯一、另一席、符合此前查验或狼票的夜间理由占用。没有相符审计、同席、冲突、跨日或真正缺号仍拒配。勿取 reason 正文作归属依据。旧公告确定是默认操作时，应分开说明原因或阶段缺失，避免将其解释成缺失发言。
+
+### 第十一轮双向验证与收尾
+
+E 的 runs.jsonl 与 audit.log 核对 45 组执行，连同临时测试片段共 51 次写入，均实际改变并逐次按原字节还原、比对 SHA-256。gate.log 的三组另计。before/after 各 19 文件 145 过，before-old/after-old 各 16 过，before-W/after-W 各 1 过，before-27/after-27 各 17 过，退出 0。下表除 M14 外，逐次唯一匹配撤回一处保护，子命令都因所列行为退出 1。E 下各标签 .log 可查过滤项和完整错误。
+
+| 探针 | 注入及实测断言 |
+|---|---|
+| order、witch、signup | 分别禁止按定序还原、禁止从未用药入口还原、禁止穿过竞选开始。各 2、3、4 败。legacy-action-copy:70/104、replay-legacy-turn:121 的阶段、默认操作或原因说明错误 |
+| order-27、witch-27、signup-27 | 原 R27D 的十种子两阶段 20 条，及 R27V 另造无刀、独警等路径的 #40 定序和 #19 用药，正向均保留默认说明。分别撤回时 R27、R27D、R27V 对应阶段每组三败，临时 postmortem:918/974 等，action→unknown，主文和说明重现“原发言”。R27M 请求和其余转场对照保持通过 |
+| both、chat、actor、role | 不接受换相后上一席超时、不认狼聊旧标题、放宽警长或女巫身份核对，replay-legacy-turn:169/153/137 各 1、1、1、2 败。前两种丢失默认动作，后两种错认其他席位 |
+| B2、M02、M06、M07 | 禁止识别旧默认操作，R25C 临时 :843/845 及 legacy-defaults:126/141/172 各三败。移除赛后操作或补票限定再分别四败、五败。不上警、留警或弃权变成无条件的个人选择 |
+| last、finish、hunter | 禁穿遗言开场、不从终局回查、去掉枪权昼夜校正，legacy-last-ballot:78 及 replay-legacy-turn:90/176/198 分别 2、3、1 败 |
+| last-old、finish-old、hunter-old | 同样变异运行 R26Y/H/Z，分别 5、4、2 败。末票、终局查验、天亮后未开枪分别使 R26Z 少 8 份系统限定，恢复后 60/60。R26X 的 100 局中 73 局触发，原版及恢复后摘要差异均 0 |
+| M05、M08 | 忽略原话正文、投前只认 speech 标签。replay-contradiction:96/98 和 replay-source:250 错见气泡或跳转，分别六败、三败 |
+| M10、M11 | 取消回看截断、把事实放进系统指令。replay-visibility:55 三败含未来事件，postmortem-input:125 四败混入个人输入 |
+| M12、M15 | 无表态改送正文、动机不再限同一次。postmortem:348/390 分别五败、一败 |
+| M13、M14 | 不核对已填票权与警徽，独立 R25W 在 replay-source:387 一败，应拒绝时仍折算。现有 client/replay 74 项仍绿，C-353 保留非阻塞 |
+
+P 其余对照中，R24B+J 七过、R24P+G+E 十二过。V 只把 replay-readability 的桌面宽度改为 1024×768，连同 360×720 跑 AC-7/8/20/21 一过。gate.log 在 P 分别将 014 对 023、014 对 037、023 对 037 的直接上游置 Changes requested，`node scripts/task-context.mjs --rfc <下游> --role reviewer` 均 0→1→0，逐条核对阻断编号和 RFCS.md 的恢复字节。
+
+按 SUBAGENT-REVIEW §3 双副本规则，F 全量后未变异。原件 verify 首次用正斜线参数被拒，改回 prep 的原始 Windows 路径后通过。verify.log 与 prep.txt 三处 HEAD、索引和受控字节一致，未导入补丁，无额外修改。核对 status-full/probe、trees.json，只有各自安装的依赖与本轮缓存、临时数据、dist、test-results 和 F 的 coverage。F 生成 80 张合成截图，P 含两个 R32 失败上下文，后者已另保存在 E。产物摘要 `d910877ccf2fd8e742c009c2edfc0b979a5ca3366f7d08f774c72683dcd3c332`。cleanup 退出 1，Git 已撤两处登记，Windows 仍留目录。remaining.json 核实各处仅余本轮 node_modules，354 个空目录、675 个内部 junction、零文件。再核实真实路径后分别整体送回收站并验证原位置，见 recycled.txt。finish 退出 0，removed=true，原件状态、索引和 HEAD 不变。 符合双副本条件，免恢复后第二次全量。额外反例仍按失败处理。
+
+### 014 第十一轮逐项验收
+
+T、P1、C 分别为 tests/server/replay.test.ts、replay-production.test.ts、tests/client/replay.test.tsx。除 AC-7 外，下表所查范围通过。
+
+| AC | 本版测试与断言 |
+|---|---|
+| 1 | T:16/375、P1:160/178/225/288、replay-visibility:67 验顺序、唯一、原事件序号、授权解析、聚合票与单行动 |
+| 2 | P1:127 和 R31 核九席实际角色和标签 |
+| 3 | T:176/261、replay-thoughts:20–72/194 和 R31 逐一比较 85 条结构化 reason、claim，核对 kind、chose 和缺省 |
+| 4 | T:42、replay-origin:320、C:24 核对移除隐藏内容后完整快照不变，界面无诊断 |
+| 5 | P1:127、R31 验每席人格 ID、personaOf 标签与存活状态 |
+| 6 | P1:141–151、C:137 对比终局结果、条件和同号结束行 |
+| 7 | **失败 C-505**。T:86/98、replay-fallback:158/223、replay-origin、R27、两份新增或扩充测试及反向验证覆盖常规补位，R28/29/32 仍有上一席留下审计的用药错位 |
+| 8 | T:197/304、P1:20/48、replay-usage:28/74、replay-summary:26–116 核对三类 token、失败恢复、连续三次补位、未知用量、配音分离与终局冻结 |
+| 9 | T:226/335、C:176/192、replay-i18n 比对 project、中文事件和选席筛选。按 C-309 已选取当前节点，否则末条 |
+| 10 | C:149 以 data-replay-seq 逐一比对切换前后数量、文本与次序 |
+| 11 | T:335 与 M10 核三席三截面无未来或越权信息 |
+| 12 | spectator:300/348、game.spec、R24J。原种子 20261117，释放前新局 1230066410，释放后新局 502349243，均仅一条本局事件、模式保持、旧快照不变 |
+| 13 | T:164/375、replay-release:119/173、R31 验释放仍读、410、原席与重开模式。本版 R31 释放后 146 行整份深等，旧格式另见 AC-7 |
+| 14 | game.spec、replay.spec:265、V 核 360/1024/1280 的正文与横滚。C-169 保留补永久 1024 回归的建议 |
+| 15 | sheriff-integration:562、P1、R27/30 验警长竞选、定序、移交与撕徽 |
+| 16 | P1:225/268 对照原始 4 比 4、折算 4.5 比 4、旧票等权 |
+| 17 | last-words:210、R26H 比首夜及放逐遗言、跳过、开场与换相 |
+| 18 | P1:178/190/288、R27 比较狼票意向、确认、准备、弃权和重投 |
+| 19 | C:24/54/149/248/331、replay-i18n、replay.spec、postmortem.spec 验九席谢幕、中文标签、单面板、历史与焦点 |
+| 20 | replay-sources:101/159/238、replay-origin:9/134/156/206/267/298、R24B、M05 验六种发言、真实同文、伪标签、过麦、隐藏故障、矛盾旧档与释放 |
+| 21 | replay-visibility:8–71、M10 核三种权限标记下三席三截面、私有诊断不外发、授权保留 #2 与跨会话 404 |
+
+### 014 第十一轮五维核查
+
+| 维度 | 结论与建议 |
+|---|---|
+| RFC | FAIL。§2.2/2.6 与 AC-7 的旧档默认操作仍丢失，按 R28/29 增加正常决定附理由后的用药回归 |
+| RULES | FAIL。UI-5/8 的说明与日期失真。C-507 仍非阻塞，shared/replay.ts:116–139 的 originalSpeech 为共享运行时判断，建议按 ARCH-2 缩小至常量或单独明确边界 |
+| 安全 | PASS。授权、截止投影、隐藏诊断和模型数据分层均有命中，保留 M10/11 |
+| 性能 | PASS。读取未新增模型请求，首屏达标，未推断超长局极限 |
+| 可维护性 | NEEDS WORK。测试应同时核对两份按原序号分存的记录，不能只比摘要或用未产生结构化理由的替身 |
+
+**交接**。先处理 C-505，再按前置顺序复核 023 和 037。未验证范围见共用实跑。
