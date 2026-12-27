@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { ReplaySnapshotSchema } from '../../src/shared/replay-schema';
 
-import { expectInFrame, releasedSpeech } from './replay-readability';
+import { expectInFrame, inspectReplayFallback, releasedSpeech } from './replay-readability';
 import { finishGameByApi } from './helpers';
 import { realTime } from './scheduling';
 
@@ -260,3 +260,8 @@ test('RFC-037 · 释放局的长发言与动机同屏，错过终局仍能进入
     expect([reads, snapshots]).toEqual([views, before + 1]);
   }
 });
+
+test(
+  'RFC-014 AC-7/8/20/21 · 谢幕用量与代发说明在 360×720 与 1280×800 可读且键盘可用',
+  inspectReplayFallback,
+);

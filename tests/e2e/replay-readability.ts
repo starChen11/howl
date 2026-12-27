@@ -121,8 +121,12 @@ export async function inspectReplayEntry({ page }: { page: Page }) {
     await page.evaluate(() => document.fonts.ready);
     if (withUsage) {
       await expect(page.getByText(/模型调用 \d+ 次，输入/)).toBeVisible();
+      await expect(page.getByText(/缓存命中 0 tokens/)).toBeVisible();
       await enter.click();
+      await expect(page.getByText(/缓存命中 0 tokens/)).toBeVisible();
     } else {
+      await expect(page.getByText(/模型调用/)).toHaveCount(0);
+      await expect(page.getByText(/降级 0 次/)).toBeVisible();
       // Playwright 的 click 会自动滚到元素。改用实际滚轮和鼠标，保留用户读完谢幕后的落点。
       await page.mouse.move(180, 450);
       await page.mouse.wheel(0, 850);
@@ -186,5 +190,199 @@ export async function inspectReplayEntry({ page }: { page: Page }) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       360,
     );
+  }
+}
+
+export async function inspectReplayFallback({ page }: { page: Page }) {
+  const id = 'replay-ac7-ac8-ac20-ac21';
+  const roleDefs: [string, string, string | null, string | null, boolean][] = [
+    ['wolf', '狼人', 'bold', '强势带队', false],
+    ['villager', '村民', 'calm', '冷静分析', true],
+    ['seer', '预言家', null, null, true],
+    ['witch', '女巫', 'careful', '谨慎派', true],
+    ['villager', '村民', 'blunt', '直来直去', true],
+    ['hunter', '猎人', 'shy', '温和观察', true],
+    ['wolf', '狼人', 'sharp', '犀利质疑', false],
+    ['villager', '村民', 'steady', '稳健派', true],
+    ['wolf', '狼人', 'chaos', '爱搅局', false],
+  ];
+  const snapshot = ReplaySnapshotSchema.parse({
+    gameId: id,
+    seed: 17,
+    finishedAt: 100,
+    result: 'good',
+    winCondition: '狼人全部出局',
+    aiMode: 'model',
+    seats: roleDefs.map(([role, roleLabel, personaId, personaLabel, alive], index) => ({
+      seat: index + 1,
+      role,
+      roleLabel,
+      personaId,
+      personaLabel,
+      alive,
+    })),
+    timeline: [
+      { seq: 1, day: 0, phase: '开局', text: '身份分配完成' },
+      {
+        seq: 8,
+        day: 1,
+        phase: 'DAY_SPEECH',
+        text: '系统代发（5 号本轮发言，未收到本人表态）：我先过。',
+        speechSource: 'system',
+        degradedSeq: 10,
+      },
+      { seq: 9, day: 1, phase: 'DAY_VOTE', text: '进入白天投票' },
+      {
+        seq: 10,
+        day: 1,
+        phase: 'DAY_SPEECH',
+        text: '5 号发言降级：等待超时，系统代发，未收到本人表态（替代发言：我先过。）',
+        degradation: {
+          seat: 5,
+          action: 'speech',
+          reason: 'timeout',
+          reasonLabel: '等待超时',
+          source: 'system',
+          speechSeq: 8,
+          fallbackText: '我先过。',
+          phase: 'DAY_SPEECH',
+          detail: '5 号这轮发言降级（等待超时），系统已用短句代发（替代发言：我先过。）。',
+        },
+      },
+      {
+        seq: 11,
+        day: 1,
+        phase: 'DAY_SPEECH',
+        text: '5 号发言：我先过。',
+        speechSource: 'speaker',
+        evidence: { kind: 'speech', seat: 5, text: '我先过。' },
+      },
+      { seq: 12, day: 1, phase: 'DAY_SPEECH', text: '2 号弃权发言' },
+      {
+        seq: 13,
+        day: 1,
+        phase: 'DAY_VOTE',
+        text: '5 号投票降级：等待超时，系统已按规则补票（默认动作）',
+        degradation: {
+          seat: 5,
+          action: 'vote',
+          reason: 'timeout',
+          reasonLabel: '等待超时',
+          phase: 'DAY_VOTE',
+          detail: '5 号这轮投票降级（等待超时），系统已按该阶段规则补票（默认动作）。',
+        },
+      },
+      {
+        seq: 14,
+        day: 2,
+        phase: 'DAY_SPEECH',
+        text: '2 号降级（动作未知）：原因未知，具体处理方式无法核实',
+        degradation: {
+          seat: 2,
+          action: 'unknown',
+          reason: 'unknown',
+          reasonLabel: '原因未知',
+          detail: '2 号该轮发生降级（原因未知），动作未知，具体处理方式无法核实。',
+        },
+      },
+      {
+        seq: 15,
+        day: 2,
+        phase: 'FINISHED',
+        text: '对局结束：狼人全部出局',
+        evidence: { kind: 'end' },
+      },
+    ],
+    thoughts: [],
+    degraded: [10, 13, 14],
+    usage: { calls: 8, inputTokens: 1800, outputTokens: 420, cachedTokens: 160 },
+  });
+
+  let replayReads = 0;
+  const url = '**/api/games/' + id;
+  await page.route(url, (route) => route.fulfill({ status: 410, json: { error: 'GAME_EXPIRED' } }));
+  await page.route(url + '/replay', (route) => {
+    replayReads += 1;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.route(url + '/replay/seat/**', (route) =>
+    route.fulfill({
+      json: {
+        seat: 3,
+        seq: 8,
+        view: {
+          publicEvents: [
+            {
+              seq: 8,
+              type: 'SPEECH',
+              visibleTo: 'public',
+              payload: { seat: 5, text: '我先过。', speechSource: 'system' },
+            },
+          ],
+          privateEvents: [],
+        },
+      },
+    }),
+  );
+  await page.route(url + '/stream**', (route) => route.fulfill({ status: 204 }));
+
+  const usageLine = '模型调用 8 次，输入 1800 / 输出 420 / 缓存命中 160 tokens';
+  for (const [width, height] of [
+    [1280, 800],
+    [360, 720],
+  ] as const) {
+    const beforeReads = replayReads;
+    await page.setViewportSize({ width, height });
+    await page.goto('/?game=' + id);
+
+    const status = page.getByRole('status');
+    await expect(status).toContainText('共 9 条记录 · 降级 3 次');
+    await expect(status).toContainText(usageLine);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
+
+    await page.getByRole('button', { name: '进入完整复盘' }).click();
+    await expect(status).toContainText(usageLine);
+    expect(replayReads - beforeReads).toBe(1);
+
+    if (width < 1024) await page.getByRole('tab', { name: '时间线与票型' }).click();
+    const row8 = page.locator('[data-replay-seq="8"]');
+    const row10 = page.locator('[data-replay-seq="10"]');
+    const row11 = page.locator('[data-replay-seq="11"]');
+    await expect(row8).toContainText('系统代发');
+    await expect(row8).toContainText('对应降级 #10');
+    await expect(row11.locator('.replay-timeline__badge')).toHaveCount(0);
+
+    const summary = row10.locator('summary');
+    await summary.scrollIntoViewIfNeeded();
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    const explain = row10.locator('details p');
+    await expect(explain).toContainText('等待超时');
+    await expect(explain).toContainText('关联原发言 #8');
+    await expectInFrame(explain, 'start');
+    await page.keyboard.press('Enter');
+    await expect(row10.locator('details')).toHaveJSProperty('open', false);
+
+    const unknown = page.locator('[data-replay-seq="14"] details');
+    await unknown.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(unknown).toHaveJSProperty('open', true);
+    await expect(unknown.locator('p')).toBeVisible();
+    await expect(unknown).toContainText('原因未知');
+    await expect(unknown).toContainText('动作未知');
+    await page.keyboard.press('Enter');
+    await expect(unknown).toHaveJSProperty('open', false);
+
+    await row8.getByRole('button').click();
+    await page.getByRole('button', { name: '视角 3号' }).click();
+    const box = page.getByRole('region', { name: '席位视角' });
+    await expect(box).toContainText('公开：系统代发（5 号本轮发言，未收到本人表态）：我先过。');
+    await expect(box).not.toContainText('等待超时');
+    await expect(box).not.toContainText('动作未知');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0);
   }
 }

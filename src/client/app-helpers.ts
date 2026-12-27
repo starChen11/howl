@@ -1,10 +1,16 @@
-import { isSpeechEvent, type EventEnvelope, type GameEventMap } from '@shared/events';
+import type { EventEnvelope, GameEventMap } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 import { ROLE_LABELS } from '@shared/terms';
 
 import { dateText, eventDate, openingWolfSeq, type EventDate } from './event-date';
 import { buildBoard, isSheriffElectionPhase } from './game-state';
-import type { StreamState } from './use-stream';
+
+export {
+  buildSpeechLines,
+  buildWolfLines,
+  LIVE_STREAM_LINE_ID,
+  type SpeechLine,
+} from './speech-history';
 
 export interface SpeechCopy {
   heading: string;
@@ -160,127 +166,6 @@ export function buildEventTimes(safeView: ProjectedContext | null): Map<number, 
     times.set(event.seq, original ?? dateText(date));
   }
   return times;
-}
-
-export interface SpeechLine {
-  id: number;
-  seat: number;
-  text: string;
-  degraded?: boolean;
-  speechSource?: GameEventMap['SPEECH']['speechSource'];
-  /** 竞选发言、遗言等阶段标签。 */
-  tag?: string;
-  /** 这条消息发生的第几天或第几夜。 */
-  when?: string;
-}
-
-/** 未提交的实时 SSE 流式发言在 SpeechFeed 中的临时行 ID（用于舞台去重）。 */
-export const LIVE_STREAM_LINE_ID = 1_000_000;
-
-export function buildSpeechLines(
-  safeView: ProjectedContext | null,
-  eventTimes: Map<number, string>,
-  stream: StreamState,
-): SpeechLine[] {
-  if (safeView === null) return [];
-  const committed: SpeechLine[] = [];
-  for (const event of safeView.publicEvents) {
-    const previous = committed.at(-1);
-    if (event.type === 'DEGRADED') {
-      // 旧版未关联的故障只能提示存疑，不能把同席同文认作系统代发。
-      const fault = event.payload as GameEventMap['DEGRADED'];
-      if (
-        fault.speechSeq === undefined &&
-        previous &&
-        previous.speechSource === undefined &&
-        previous.text === fault.fallbackText &&
-        previous.seat === fault.seat
-      )
-        previous.degraded = true;
-      continue;
-    }
-    if (!isSpeechEvent(event) || previous?.id === event.seq) continue;
-    const { seat, text, speechSource } = event.payload as GameEventMap['SPEECH'];
-    const when = eventTimes.get(event.seq);
-    committed.push({
-      id: event.seq,
-      seat,
-      text,
-      ...(when === undefined ? {} : { when }),
-      ...(event.type === 'SHERIFF_SPEECH'
-        ? { tag: '竞选发言' }
-        : event.type === 'LAST_WORDS'
-          ? { tag: '遗言' }
-          : {}),
-      ...(speechSource === undefined ? {} : { speechSource }),
-      ...(speechSource === 'system' ? { degraded: true } : {}),
-    });
-  }
-  // 过麦没有 done 帧。投影可能先于订阅状态更新一帧，已落盘的跳过优先。
-  if (
-    stream.phase === 'speaking' &&
-    safeView.publicEvents.some(
-      (event) =>
-        event.seq === stream.speechId &&
-        (event.type === 'LAST_WORDS_SKIPPED' ||
-          event.type === 'SHERIFF_SPEECH_SKIPPED' ||
-          event.type === 'SPEECH_SKIPPED'),
-    )
-  )
-    return committed;
-  const notice = stream.phase === 'degraded';
-  const liveText = notice
-    ? stream.fallbackText
-    : stream.phase === 'speaking' || stream.phase === 'done'
-      ? stream.text
-      : null;
-  if (!liveText?.trim()) return committed;
-  // 已有投影优先。新版公告按原发言序号折叠，不能把公告自身的序号当成发言序号。
-  const linked = notice ? stream.fallbackSpeechSeq : null;
-  const source = notice
-    ? linked === null
-      ? undefined
-      : 'system'
-    : (stream.speechSource ?? undefined);
-  const speechId = linked ?? stream.speechId;
-  const current =
-    speechId !== null
-      ? committed.find((line) => line.id === speechId)
-      : committed.filter((line) => stream.lastId === null || line.id < stream.lastId).at(-1);
-  if (current?.seat === stream.seat && (speechId !== null || current.text === liveText)) {
-    if (current.speechSource === undefined) {
-      if (source !== undefined) current.speechSource = source;
-      if (source === 'system' || (notice && source === undefined)) current.degraded = true;
-    }
-    return committed;
-  }
-  const liveLine: SpeechLine = {
-    id: LIVE_STREAM_LINE_ID,
-    seat: stream.seat ?? 0,
-    text: liveText,
-    ...(source === undefined ? {} : { speechSource: source }),
-    ...(notice || source === 'system' ? { degraded: true } : {}),
-  };
-  return [...committed, liveLine];
-}
-
-export function buildWolfLines(
-  safeView: ProjectedContext | null,
-  eventTimes: Map<number, string>,
-): SpeechLine[] {
-  if (safeView === null || safeView.self.role !== 'wolf') return [];
-  return safeView.privateEvents
-    .filter((event) => event.type === 'WOLF_CHAT_POSTED' && event.visibleTo === 'wolves')
-    .map((event) => {
-      const payload = event.payload as { seat: number; text: string };
-      return {
-        id: event.seq,
-        seat: payload.seat,
-        text: payload.text,
-        when: eventTimes.get(event.seq) ?? '',
-        tag: '狼队讨论',
-      };
-    });
 }
 
 /** 没有台词时也告诉玩家当前阶段与行动方。 */

@@ -1,3 +1,10 @@
+import {
+  degradationActionForPhase,
+  degradationSummaryText,
+  isKnownPhase,
+  normalizeDegradationReason,
+  type SpeechSource,
+} from '@shared/degradation';
 import { ROLE_LABELS } from '@shared/terms';
 
 /** 复盘视角里事件类型的玩家语言标签；绝不把内部枚举直接展示给玩家。 */
@@ -67,13 +74,34 @@ export function formatPerspectiveEvent(event: {
   switch (event.type) {
     case 'SPEECH':
     case 'SHERIFF_SPEECH':
-    case 'LAST_WORDS':
+    case 'LAST_WORDS': {
+      const seat = payload['seat'];
+      const text = payload['text'];
+      if (typeof seat === 'number' && typeof text === 'string' && text.trim() !== '') {
+        const source = payload['speechSource'];
+        if (source === 'system') {
+          return `系统代发（${seat} 号本轮${label}，未收到本人表态）：${text}`;
+        }
+        if (source === 'uncertain') {
+          return `${label} · ${seat} 号（来源存疑）：${text}`;
+        }
+        return `${label} · ${seat} 号：${text}`;
+      }
+      return label;
+    }
     case 'WOLF_CHAT_POSTED': {
       const seat = payload['seat'];
       const text = payload['text'];
       if (typeof seat === 'number' && typeof text === 'string' && text.trim() !== '') {
         return `${label} · ${seat} 号：${text}`;
       }
+      return label;
+    }
+    case 'SPEECH_SKIPPED':
+    case 'SHERIFF_SPEECH_SKIPPED':
+    case 'LAST_WORDS_SKIPPED': {
+      const seat = payload['seat'];
+      if (typeof seat === 'number') return `${label} · ${seat} 号`;
       return label;
     }
     case 'SEER_CHECKED': {
@@ -116,6 +144,44 @@ export function formatPerspectiveEvent(event: {
       const seat = payload['seat'];
       if (typeof seat === 'number') return `${label} · ${seat} 号`;
       return label;
+    }
+    case 'DEGRADED': {
+      const seat = payload['seat'];
+      if (typeof seat !== 'number' || !Number.isInteger(seat) || seat < 1 || seat > 9) {
+        return label;
+      }
+      const phase = isKnownPhase(payload['phase']) ? payload['phase'] : undefined;
+      const action = degradationActionForPhase(phase);
+      const reason = normalizeDegradationReason(payload['reason']);
+      const rawSpeechSeq = payload['speechSeq'];
+      const hasSpeechSeq =
+        typeof rawSpeechSeq === 'number' &&
+        Number.isInteger(rawSpeechSeq) &&
+        rawSpeechSeq > 0 &&
+        rawSpeechSeq < event.seq;
+      const rawFallback =
+        typeof payload['fallbackText'] === 'string' && payload['fallbackText'].trim() !== ''
+          ? payload['fallbackText']
+          : undefined;
+      const source: Extract<SpeechSource, 'system' | 'uncertain'> | undefined =
+        action === 'speech'
+          ? hasSpeechSeq
+            ? 'system'
+            : 'uncertain'
+          : rawSpeechSeq !== undefined || rawFallback !== undefined
+            ? 'uncertain'
+            : undefined;
+      const fallbackText =
+        action === 'speech' || (action === 'unknown' && source === 'uncertain')
+          ? rawFallback
+          : undefined;
+      return degradationSummaryText({
+        seat,
+        action,
+        reason,
+        ...(source === undefined ? {} : { source }),
+        ...(fallbackText === undefined ? {} : { fallbackText }),
+      });
     }
     default:
       return label;

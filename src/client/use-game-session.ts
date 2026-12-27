@@ -8,16 +8,12 @@ import { TableReads, type Ballot } from './ballot';
 import { isSeat } from './ballot-receipt';
 import { canSelfExpose } from './app-helpers';
 import { NOOP_STREAM_HOOKS, useStreamSession, type StreamHooks } from './stream-recovery';
+import { canAcceptStreamMessage } from './voice-source';
 import { WolfTurns, type WolfTurn } from './wolf-turn';
 
 type SessionError = { message: string; at: number; checking: string | undefined };
 
-/**
- * 对局会话 hook（RFC-032 按 STYLE-6 从 App.tsx 拆出）。
- *
- * 维护稳定的 ApiClient 实例、视图轮询、SSE 流、服务端对齐倒计时、结算慢重试、
- * 复盘拉取以及全部玩家提交动作。
- */
+/** 对局会话 hook（RFC-032 按 STYLE-6 从 App.tsx 拆出）：轮询、SSE、倒计时与玩家提交。 */
 export function useGameSession(gameId: string, client?: ApiClient) {
   const clientRef = useRef<ApiClient | null>(null);
   if (clientRef.current === null) clientRef.current = client ?? new ApiClient();
@@ -36,6 +32,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     };
   }, []);
   const [view, setView] = useState<GameViewResponse | null>(null);
+  const viewRef = useRef<GameViewResponse | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [error, setError] = useState<SessionError | null>(null);
   const [replay, setReplay] = useState<ReplaySnapshot | null>(null);
@@ -74,6 +71,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     reads.released = true;
     streamHooksRef.current.closeStream();
     setReleased(true);
+    viewRef.current = null;
     setView(null);
     setBallot(null);
     setRemaining(null);
@@ -96,6 +94,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
           ? streamHooksRef.current.latestVersion(gameId)
           : null;
       }
+      viewRef.current = next;
       setView(next);
       streamHooksRef.current.observeVersion(next.version);
       setBallot(reads.ballot);
@@ -154,6 +153,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     gameId,
     replayReady,
     loadSnapshot: refreshVersion,
+    acceptMessage: (message) => canAcceptStreamMessage(message, viewRef.current?.view ?? null),
   });
   streamHooksRef.current = streamSession;
   const { stream } = streamSession;

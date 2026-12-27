@@ -1,6 +1,6 @@
 import type { ProjectedContext } from '@shared/project';
 import type { ThoughtEntry } from '@shared/replay';
-import { formatPerspectiveEvent, whenLabel } from '../replay-helpers';
+import { formatPerspectiveEvent, isTrustedSpeechEntry, whenLabel } from '../replay-helpers';
 import { entryLabel, focusOf, isSpeech, recordedThought, sourceFor } from '../replay-evidence';
 import { ReplayFocus, type ReplayFocusProps } from './ReplayFocus';
 import { PerspectiveFilter } from './PerspectiveFilter';
@@ -60,14 +60,18 @@ export function ReplayInspector({
                 {perspective.seat} 号在节点 #{perspective.seq} 当时知道什么
               </h3>
               <ul className="replay-perspective-box__list">
-                {perspective.view.publicEvents.map((event) => (
-                  <li key={`pub-${event.seq}`}>公开：{formatPerspectiveEvent(event)}</li>
-                ))}
-                {perspective.view.privateEvents.map((event) => (
-                  <li key={`priv-${event.seq}`} className="replay-perspective-box__private">
-                    私有：{formatPerspectiveEvent(event)}
-                  </li>
-                ))}
+                {perspective.view.publicEvents
+                  .filter((event) => event.seq <= perspective.seq)
+                  .map((event) => (
+                    <li key={`pub-${event.seq}`}>公开：{formatPerspectiveEvent(event)}</li>
+                  ))}
+                {perspective.view.privateEvents
+                  .filter((event) => event.seq <= perspective.seq)
+                  .map((event) => (
+                    <li key={`priv-${event.seq}`} className="replay-perspective-box__private">
+                      私有：{formatPerspectiveEvent(event)}
+                    </li>
+                  ))}
               </ul>
             </section>
           )}
@@ -90,7 +94,9 @@ export function ReplayInspector({
               const seatInfo = snapshot.seats.find((item) => item.seat === thought.seat);
               const source = sourceFor(thought, snapshot.timeline);
               const linked =
-                source && recordedThought(snapshot, source, thought.seq) === thought
+                source &&
+                isTrustedSpeechEntry(source) &&
+                recordedThought(snapshot, source, thought.seq) === thought
                   ? source
                   : undefined;
               return (

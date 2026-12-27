@@ -13,6 +13,7 @@ import { visibleHistory } from '../project';
 import { logGame } from '../diagnostics';
 import { resetUsage } from '../llm/usage';
 import { aiModesResponse } from '../ai-mode';
+import { keepFinishedUsage, replayForRead } from '../replay/normalize';
 import { buildReplaySnapshot } from '../replay/snapshot';
 import { settleAction, type ActionSettlement } from '../ai/decision-settlement';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
@@ -404,13 +405,14 @@ export class GameRegistry {
     // 终局之后还可能追加事件（例如最后一条 AI_THOUGHT，C-176）：快照必须跟着重建，
     // 否则复盘会少掉最后那一轮的推理。
     if (updated.status === 'finished') {
-      updated.snapshot = buildReplaySnapshot(this.stateOf(updated), updated.events, {
+      const rebuilt = buildReplaySnapshot(this.stateOf(updated), updated.events, {
         gameId: updated.gameId,
         seed: updated.seed,
         finishedAt: updated.finishedAt ?? Date.now(),
         aiMode: updated.aiMode,
         playerSeat: updated.playerSeat,
       });
+      updated.snapshot = keepFinishedUsage(record, rebuilt);
     }
 
     const write: CommitRecord =
@@ -447,7 +449,13 @@ export class GameRegistry {
   async release(gameId: string): Promise<void> {
     const record = await this.store.get<GameRecord>(gameKey(gameId));
     if (record === undefined) return;
-    await this.store.set(gameKey(gameId), { ...record, events: [], decisionOutcomes: [] });
+    const snapshot = record.status === 'finished' ? replayForRead(record) : undefined;
+    await this.store.set(gameKey(gameId), {
+      ...record,
+      ...(snapshot ? { snapshot } : {}),
+      events: [],
+      decisionOutcomes: [],
+    });
     settleBatch(this.store, gameId);
     resetUsage(gameId);
   }

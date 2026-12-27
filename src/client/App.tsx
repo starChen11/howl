@@ -41,6 +41,7 @@ import { useTruthView } from './use-truth-view';
 import { useGameSession, useTurnStatus } from './use-game-session';
 import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
 import { useVoiceHandoff } from './use-voice-handoff';
+import { authorizedStreamFallback, sanitizeViewForFallbacks } from './voice-source';
 
 export { currentNightWolfEvents };
 
@@ -97,7 +98,7 @@ function GameTable({ gameId, client }: GameProps) {
     () => (view === null ? null : maskDeathsDuringElection(view.view)),
     [view],
   );
-  const voice = useVoiceHandoff(view?.view ?? null);
+  const voice = useVoiceHandoff(view?.view ?? null, gameId);
   const { active: voiceActive, enabled: voiceOn, blocksTurn: voiceBlocking } = voice;
   const theme = safeView !== null && safeView.phase.startsWith('NIGHT') ? 'night' : 'day';
   const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ gameId, theme, display: safeView, voiceOn });
@@ -139,8 +140,8 @@ function GameTable({ gameId, client }: GameProps) {
 
   const board = useMemo(() => (safeView === null ? null : buildBoard(safeView)), [safeView]);
   const panelEntries = useMemo(
-    () => (safeView === null ? [] : buildPanelEntries(safeView)),
-    [safeView],
+    () => (safeView === null ? [] : buildPanelEntries(safeView, gameId)),
+    [gameId, safeView],
   );
 
   const jumpTo = useCallback(
@@ -174,14 +175,22 @@ function GameTable({ gameId, client }: GameProps) {
 
   const eventTimes = useMemo(() => buildEventTimes(safeView), [safeView]);
   const fallbacks = useMemo(
-    () => fallbackNotices(safeView, eventTimes, stream.latestFallback),
-    [safeView, eventTimes, stream.latestFallback],
+    () =>
+      fallbackNotices(
+        sanitizeViewForFallbacks(safeView, gameId),
+        eventTimes,
+        authorizedStreamFallback(safeView, stream.latestFallback),
+      ),
+    [eventTimes, gameId, safeView, stream.latestFallback],
   );
   const lines = useMemo(
-    () => buildSpeechLines(safeView, eventTimes, stream),
-    [eventTimes, safeView, stream],
+    () => buildSpeechLines(safeView, eventTimes, stream, gameId),
+    [eventTimes, gameId, safeView, stream],
   );
-  const wolfLines = useMemo(() => buildWolfLines(safeView, eventTimes), [eventTimes, safeView]);
+  const wolfLines = useMemo(
+    () => buildWolfLines(safeView, eventTimes, gameId),
+    [eventTimes, gameId, safeView],
+  );
 
   if (replay !== null && (view === null || board === null || view.view.phase === 'FINISHED')) {
     const resolvedPlayerSeat = view?.view.self.seat ?? replay.playerSeat;

@@ -4,6 +4,7 @@ import { formatHalfVotes, tallyCountedVotes, type CountedVote } from '@shared/vo
 
 import { dateText, eventDate, type EventDate } from '../event-date';
 import { directionLabel, sheriffFailureReasonLabel } from '../game-state';
+import { isSameGameEvent, resolvedSpeechSource } from '../voice-source';
 
 /**
  * 公开事件面板（RFC-013 §2.1 / RFC-022 §7）。
@@ -60,10 +61,12 @@ function playerDiedEntry(
   return null;
 }
 
-export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
+export function buildPanelEntries(ctx: ProjectedContext, gameId?: string): PanelEntry[] {
   const entries: PanelEntry[] = [];
   let date: EventDate = { day: null };
-  const publicEvents = ctx.publicEvents.filter(isPublicEvent);
+  const publicEvents = ctx.publicEvents.filter(
+    (event) => isPublicEvent(event) && isSameGameEvent(event, gameId),
+  );
 
   // 先收齐天亮合报与公开死亡的席位，确保同一出局只记一次且以权威公告为准（C-446）。
   const announcedDeaths = new Set<number>();
@@ -174,7 +177,8 @@ export function buildPanelEntries(ctx: ProjectedContext): PanelEntry[] {
     }
 
     if (event.type === 'LAST_WORDS') {
-      const { seat, text, speechSource } = event.payload as LastWordsPayload;
+      const { seat, text } = event.payload as LastWordsPayload;
+      const speechSource = resolvedSpeechSource(event, publicEvents, gameId);
       const authored = speechSource === undefined || speechSource === 'speaker';
       const prefix =
         speechSource === 'system'

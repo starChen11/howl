@@ -158,3 +158,12 @@ pnpm test:e2e
 分支 `codex/rfc-035-turn-handoff`。变更 `src/client/use-game-session.ts`、`tests/client/ballot-offline.test.tsx`、`tests/e2e/ballot-handoff.ts`、`TEST-STRATEGY.md`、本 RFC 和 `RFCS.md`。一并收录评审者的第二轮报告 `reviews/REVIEW-RFC-035.md`。
 
 同版 `pnpm verify` 用时 170.7 秒。类型、静态、格式、构建全部通过，客户端 577/577、常规 1,219/1,219、meta 90/90、首屏 3/3、Chrome 92/92（99.5 秒），核对原清单无缺项。行覆盖 1,129/1,165（96.90%），分支 890/996（89.35%）。AC-1 至 AC-9 的既有检查与补验全部执行。浏览器使用脚本和受控故障，未测实体手机、模型服务和付费配音。
+
+### CR-032 · 可信原话播报与历史找回（2026-12-27）
+
+`codex/five-role-playtest-plan`，D68，AC-1、3、7、8。此前判定和按键行为保留。原始台词、代发说明和来源存疑的旧记录各有出处。代发与存疑不进入语音、预取或等待队列。本人选票、结果弹窗、狼队时限和授权视野仍按原规则执行。手账中的上一句及投票定位由 036 单独覆盖。
+
+- `voice-source.ts`、`voice.ts`、`use-voice-handoff.ts` 与 `App.tsx` 共用同局来源判断。私密故障先按身份过滤，狼出局后不自动弹出私聊提示。第一份投影尚未到达时，`stream-recovery.ts` 暂存故障通知，等身份确认后再交给状态机，换局或关闭时清空。
+- `speech-history.ts`、`use-stream.ts` 与 `SpeechFeed.tsx` 区分发言原序号与故障序号，保留同席同文，区分系统代发、主动跳过、存疑记录和本人发言。补发旧公告与存疑正文不一致时不另添台词，已存在未确认候选时不按相同文字把下一段归票算作降级。
+
+`voice-source.test.tsx` 和 `speech-lines.test.ts` 覆盖六阶段与交接。两条先收故障后知身份的对照在修前误报，修后通过。整合时补了两条旧局归票及重连反例，修后客户端 12 文件 156 项通过。Chrome 的 `speech-source.spec.ts` 与 `voice-origin.ts` 实跑混排、纯代发、出局和主动回查、窄屏与横屏恢复。修正测试时序，先在同一回合核对草稿和笔记选区、未读数，再到下一阶段核对记录。四个场景连续两遍通过。组合回归 46 文件 510 项，完整结果见 [014 本轮记录](RFC-014-replay-and-restart.md#cr-032--系统代发旧局来源和用量2026-12-27)。

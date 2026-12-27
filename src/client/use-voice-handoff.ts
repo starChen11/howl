@@ -9,13 +9,14 @@ import { announcementsFrom, type Announcement } from './voice';
  * 才阻塞操作，否则中间那次渲染已经发出 ready。舞台每次清空时告知已处理的
  * 序号。首次挂载和重新开声以前的台词均属历史，不补播。
  */
-export function useVoiceHandoff(display: ProjectedContext | null) {
+export function useVoiceHandoff(display: ProjectedContext | null, gameId?: string) {
   const [enabled, setEnabled] = useState(true);
   const [spoken, setCurrent] = useState<Announcement | null>(null);
   const [idleThrough, setIdleThrough] = useState<number | null>(null);
   const announcements = useMemo(
-    () => (display === null || !enabled ? [] : announcementsFrom(display, display.self.seat)),
-    [display, enabled],
+    () =>
+      display === null || !enabled ? [] : announcementsFrom(display, display.self.seat, gameId),
+    [display, enabled, gameId],
   );
   const current =
     enabled && spoken && announcements.some((line) => line.seq === spoken.seq) ? spoken : null;

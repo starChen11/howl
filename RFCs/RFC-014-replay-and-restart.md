@@ -350,3 +350,17 @@ $ E2E_PORT=4363 pnpm test:e2e → 23 passed (4.7m)
   - 终局先呈现 9 人翻牌谢幕（`CurtainCall`），点击「进入完整复盘」进入双栏主视图（首屏全员身份总览条 + 左栏聚合时间线/票型条 + 右栏「嘴上发言 vs 内心 OS」对照与按节点 `seq` 查询的席位视角正文）；
   - 严格保留 AC-10（切换任意 AI 视角前后 `[data-replay-seq]` 数量与逐条 `textContent` 完全不变）、AC-16（警长 `1.5 票` 折算与原始票审计）、`AI-5`（内心 OS 仅取结构化 `reason` 字段，绝不展示隐藏思维链）以及 `RFC-023` B5 / `RFC-031` 唯一 `PostmortemPanel` 实例与云端克隆声线回退链；
   - `tests/client/replay.test.tsx` 与 `tests/e2e/game.spec.ts` / `tests/e2e/replay.spec.ts` 已同步覆盖演进后的主视图契约，既有 `reviews/REVIEW-RFC-014.md` 保持未改。
+
+### CR-032 · 系统代发、旧局来源和用量（2026-12-27）
+
+`codex/five-role-playtest-plan`，D68、D69，AC-7、8、20、21。原版交付记录保留，本轮更新如下。
+
+- 原事件完整且同局有序时，GET 复盘与释放前均在 `src/server/replay/normalize.ts` 还原真实顺序、发言来源及降级引用。已释放局只有保存的记录。指向重复、前后冲突、没有来源依据的发言保留正文并标明来源存疑，不再提供原话证据。快照绑定错误的对局不返回给请求者。切换席位继续按原有投影视野，事件已释放时不改用全知记录替代。
+- `timeline.ts`、`replay-helpers.ts`、`replay-labels.ts`、`Timeline.tsx` 和 `ReplayInspector.tsx` 按已知动作和原序号说明降级。技术字段不显示，旧记录不给具体未知行动补归因。投前和回顾的筛选及赛后拷问另见 037、023。
+- `game-registry.ts` 补录终局审计时沿用终局用量，保留中断恢复的写入检查。谢幕与复盘共用 `ReplayUsage.tsx`，按同一快照展示实际调用、输入、输出、缓存命中及最终降级次数。重试后成功不会增加最终降级次数。用量缺失和脚本零调用继续兼容，切换不另取快照。
+
+`replay-origin`、`replay-usage`、`replay-visibility` 核对原事件、两次读取与释放、旧数据、串局、席位及调用边界。最初 8 项反例复现，服务器专项 27 文件 243 项通过。整合时还原旧档署名与降级引用冲突的 2 项反例，修正后复盘及路由 113 项通过。客户端 `replay-summary`、`replay-fallback` 等 8 文件 61 项通过。Chrome 的 `replay.spec.ts` 联合 `replay-readability.ts` 在 360×720 与 1280×800 检查实际键盘展开和收起、署名、可见性和同一份用量。
+
+整合基线 `2cdfc2b`，33 个交付文件逐个核对。`pnpm verify` 通过。客户端 695、单元 1980、工程 124、首屏 3、Chrome 端到端 150 项通过，含语音与复盘。引擎行覆盖 97.16%，分支 90.06%。`pnpm selfplay --games=10 --seed=42` 十局各有且仅有一次 GAME_ENDED，技能与追踪另行核对。
+
+未实测付费模型、云语音、实体设备和其他浏览器。上述专项有重合。

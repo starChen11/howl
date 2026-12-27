@@ -1,6 +1,8 @@
 import type { SpeechPayload } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
 
+import { degradedSpeechSeqs, isPlayableSpeechSource, isSameGameEvent } from './voice-source';
+
 /** 语音播报的一条公开发言。 */
 export interface Announcement {
   seq: number;
@@ -12,9 +14,17 @@ export interface Announcement {
 }
 
 /** 同一局的投影按序号累积。只播放他人的公开原话及存活狼的本队聊天。 */
-export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Announcement[] {
+export function announcementsFrom(
+  ctx: ProjectedContext,
+  selfSeat: number,
+  gameId?: string,
+): Announcement[] {
   const lines = new Map<number, Announcement>();
+  const degradedSeqs = degradedSpeechSeqs(ctx, gameId);
   for (const event of [...ctx.publicEvents, ...ctx.privateEvents]) {
+    if (!isSameGameEvent(event, gameId) || !Number.isSafeInteger(event.seq) || event.seq <= 0) {
+      continue;
+    }
     if (event.type === 'WOLF_CHAT_POSTED') {
       if (ctx.self.role !== 'wolf' || !ctx.self.alive || event.visibleTo !== 'wolves') continue;
     } else if (
@@ -23,7 +33,8 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
     )
       continue;
     const { seat, text, speechSource } = event.payload as SpeechPayload;
-    if (speechSource === 'system' || speechSource === 'uncertain') continue;
+    if (!isPlayableSpeechSource(speechSource)) continue;
+    if (speechSource === undefined && degradedSeqs.has(event.seq)) continue;
     if (seat === selfSeat || !text?.trim() || lines.has(event.seq)) continue;
     lines.set(event.seq, {
       seq: event.seq,

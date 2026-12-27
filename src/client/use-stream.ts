@@ -175,19 +175,33 @@ export function streamReducer(state: StreamState, message: StreamMessage, now = 
         fallbackSpeechSeq: null,
       };
     }
-    case 'degraded':
+    case 'degraded': {
+      const isDraft = base.phase === 'thinking' || base.phase === 'speaking';
+      const keepSpeechId =
+        message.speechSeq !== undefined
+          ? message.speechSeq
+          : base.phase === 'done' &&
+              base.seat === message.seat &&
+              (message.fallbackText === undefined || base.text === message.fallbackText)
+            ? base.speechId
+            : null;
       return markUnstable(
         {
           ...base,
           phase: 'degraded',
           seat: message.seat,
+          ...(isDraft ? { text: '', firstDeltaAt: null, sawThinking: false } : {}),
           lastId: message.id,
+          speechId: keepSpeechId,
           latestFallback: message,
           fallbackText: message.fallbackText ?? null,
+          speechSource:
+            message.speechSeq !== undefined ? 'system' : isDraft ? null : base.speechSource,
           fallbackSpeechSeq: message.speechSeq ?? null,
         },
         message.consecutive ?? 0,
       );
+    }
   }
 }
 

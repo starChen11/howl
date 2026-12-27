@@ -14,6 +14,7 @@ import { ReplayDrawer, ReplayDrawerContent } from '../components/ReplayDrawer';
 import { ReplayInspector } from '../components/ReplayInspector';
 import { ReplayPostmortemBar } from '../components/ReplayPostmortemBar';
 import { ReplayMoments } from '../components/ReplayMoments';
+import { ReplayUsage } from '../components/ReplayUsage';
 import { useReplayPostmortem } from '../use-replay-postmortem';
 import { useReplayNavigation } from '../use-replay-navigation';
 import { Timeline } from '../components/Timeline';
@@ -89,8 +90,9 @@ export function ReplayPage({
     let cancelled = false;
     void requestView(selected, activeSeq)
       .then((value) => {
-        if (!cancelled && value?.seat === selected && value.seq === activeSeq)
+        if (!cancelled && value?.seat === selected && value.seq === activeSeq) {
           setPerspective(value);
+        }
       })
       .catch((error: unknown) => {
         if (
@@ -192,15 +194,7 @@ export function ReplayPage({
           <button type="button" className="button replay__seed-btn" onClick={copySeed}>
             {seedCopied ? '已复制种子' : `种子 ${snapshot.seed}`}
           </button>
-          <span>
-            共 {snapshot.timeline.length} 条记录 · 降级 {snapshot.degraded.length} 次
-          </span>
-          {snapshot.usage === undefined || snapshot.usage.calls === 0 ? null : (
-            <span>
-              模型调用 {snapshot.usage.calls} 次，输入 {snapshot.usage.inputTokens} / 输出{' '}
-              {snapshot.usage.outputTokens} tokens
-            </span>
-          )}
+          <ReplayUsage snapshot={snapshot} />
           {curtainOpen ? null : (
             <button
               type="button"

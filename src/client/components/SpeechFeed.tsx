@@ -345,7 +345,9 @@ export function SpeechFeed({
                     </span>
                   )}
                   {effectiveTab === 'wolf' ? (
-                    character === undefined ? null : (
+                    line.speechSource === 'system' ? (
+                      <span className="feed__nick">系统提示</span>
+                    ) : character === undefined ? null : (
                       <span className="feed__nick">{character.name}</span>
                     )
                   ) : (
@@ -357,7 +359,9 @@ export function SpeechFeed({
                     </span>
                   )}
                   <span className="feed__text">
-                    {effectiveTab === 'wolf' ? `${line.seat} 号：${line.text}` : line.text}
+                    {effectiveTab === 'wolf' && line.speechSource !== 'system'
+                      ? `${line.seat} 号：${line.text}`
+                      : line.text}
                   </span>
                   {line.degraded === true ? (
                     <span className="feed__degraded">（模型降级）</span>

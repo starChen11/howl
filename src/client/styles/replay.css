@@ -75,6 +75,7 @@
   color: var(--muted);
   font-size: 0.84rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .replay__summary strong {
@@ -313,7 +314,14 @@
   font-weight: 650;
 }
 .replay-timeline__explain {
+  flex: 1 0 100%;
+  max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.replay-timeline__ref {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
 }
 .replay-timeline__item--selected {
   border-color: var(--accent);

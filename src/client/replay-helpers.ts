@@ -1,6 +1,19 @@
+import {
+  DEGRADATION_ACTIONS,
+  degradationDetailText,
+  normalizeDegradationReason,
+  type DegradationAction,
+  type SpeechSource,
+} from '@shared/degradation';
 import type { Claim } from '@shared/events';
 import { dayLabel } from '@shared/phase-labels';
-import type { ReplaySeat, ReplaySnapshot, ThoughtEntry, TimelineEntry } from '@shared/replay';
+import type {
+  ReplayDegradation,
+  ReplaySeat,
+  ReplaySnapshot,
+  ThoughtEntry,
+  TimelineEntry,
+} from '@shared/replay';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
 import {
@@ -49,9 +62,61 @@ export function whenLabel(seq: number, timeline: readonly TimelineEntry[]): stri
   return latest.day === 0 ? '开局' : dayLabel(latest.day, latest.phase);
 }
 
-/** 复盘的文字可能是玩家引用的公告。仅已核实的事件提供署名。 */
+const DEGRADATION_ACTION_SET: ReadonlySet<string> = new Set(DEGRADATION_ACTIONS);
+
+function safeDegradationAction(value: unknown): DegradationAction {
+  return typeof value === 'string' && DEGRADATION_ACTION_SET.has(value)
+    ? (value as DegradationAction)
+    : 'unknown';
+}
+
+function safeDegradationSource(
+  value: unknown,
+): Extract<SpeechSource, 'system' | 'uncertain'> | undefined {
+  return value === 'system' || value === 'uncertain' ? value : undefined;
+}
+
+/** 仅可信的自主发言允许进入原话署名与动机配对，绝不按文本或席位名判定来源。 */
+export function isTrustedSpeechEntry(entry: TimelineEntry): boolean {
+  return entry.speechSource !== 'system' && entry.speechSource !== 'uncertain';
+}
+
+/**
+ * 依据结构化降级字段生成与主文一致的面向玩家白话展开说明（RFC-014 AC-7 / AC-20）。
+ *
+ * 始终经白名单归一化原因与动作，绝不透传原始错误码、阶段枚举或未核实的原发言序号。
+ */
+export function formatDegradationExplain(degradation: ReplayDegradation): string {
+  const action = safeDegradationAction(degradation.action);
+  const reason = normalizeDegradationReason(degradation.reason);
+  const source = safeDegradationSource(degradation.source);
+  const fallbackText =
+    typeof degradation.fallbackText === 'string' &&
+    degradation.fallbackText.trim().length > 0 &&
+    (action === 'speech' || (action === 'unknown' && source === 'uncertain'))
+      ? degradation.fallbackText
+      : undefined;
+  const detail = degradationDetailText({
+    seat: degradation.seat,
+    action,
+    reason,
+    ...(source === undefined ? {} : { source }),
+    ...(fallbackText === undefined ? {} : { fallbackText }),
+  });
+  const speechSeq =
+    action === 'speech' &&
+    source === 'system' &&
+    typeof degradation.speechSeq === 'number' &&
+    Number.isInteger(degradation.speechSeq) &&
+    degradation.speechSeq > 0
+      ? degradation.speechSeq
+      : undefined;
+  return speechSeq === undefined ? detail : `${detail}关联原发言 #${speechSeq}。`;
+}
+
+/** 复盘的文字可能是玩家引用的公告。仅已核实的自主发言提供署名。 */
 export function extractSpeechSpeaker(entry: TimelineEntry) {
-  if (!isSpeech(entry)) return null;
+  if (!isTrustedSpeechEntry(entry) || !isSpeech(entry)) return null;
   return { seat: entry.evidence.seat, speechText: entry.evidence.text };
 }
 
@@ -111,7 +176,7 @@ export function pairThoughtForEntry(
   thoughts: readonly ThoughtEntry[],
   timeline: readonly TimelineEntry[] = [entry],
 ): ThoughtEntry | null {
-  return isSpeech(entry)
+  return isTrustedSpeechEntry(entry) && isSpeech(entry)
     ? matchingThought(entry, entry.evidence.thoughtSeq, thoughts, timeline)
     : null;
 }
@@ -121,7 +186,7 @@ export function speechForThought(
   timeline: readonly TimelineEntry[],
 ): string | null {
   const source = sourceFor(thought, timeline);
-  return source && isSpeech(source) ? source.evidence.text : null;
+  return source && isTrustedSpeechEntry(source) && isSpeech(source) ? source.evidence.text : null;
 }
 
 /** 从复盘快照纯前端派生本局高光勋章（用于终局 9 人翻牌谢幕板）。 */

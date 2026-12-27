@@ -1,6 +1,10 @@
+import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { buildSpeechLines, LIVE_STREAM_LINE_ID } from '@client/app-helpers';
+import { useStreamSession } from '@client/stream-recovery';
+import { canAcceptStreamMessage } from '@client/voice-source';
+
+import { buildSpeechLines, buildWolfLines, LIVE_STREAM_LINE_ID } from '@client/app-helpers';
 import { initialStreamState, streamReducer } from '@client/use-stream';
 import type { EventEnvelope } from '@shared/events';
 import type { ProjectedContext } from '@shared/project';
@@ -23,8 +27,8 @@ const marker = (seq: number): EventEnvelope => ({
 const done = (id: number) => ({ type: 'done', seat: 4, id, text }) as const;
 const warning = (id: number) => ({ type: 'degraded', seat: 4, id, fallbackText: text }) as const;
 
-function lines(publicEvents: EventEnvelope[], ...messages: StreamMessage[]) {
-  const view: ProjectedContext = {
+function context(publicEvents: EventEnvelope[]): ProjectedContext {
+  return {
     self: { seat: 1, role: 'villager', alive: true, personaId: null },
     phase: 'DAY_VOTE',
     day: 1,
@@ -42,6 +46,56 @@ function lines(publicEvents: EventEnvelope[], ...messages: StreamMessage[]) {
       potions: { heal: 'used', poison: 'used' },
     },
   };
+}
+
+it.each(['villager', 'witch'] as const)(
+  '先收到女巫私密补位，等首份投影确认 %s 身份再判断是否告警',
+  (role) => {
+    let view: ProjectedContext | null = null;
+    let send: (message: StreamMessage) => void = () => {
+      throw new Error('订阅未建立');
+    };
+    const args: Parameters<typeof useStreamSession>[0] = {
+      gameId: 'g',
+      replayReady: false,
+      loadSnapshot: async () => null,
+      api: {
+        openStream: (_id, receive) => {
+          send = receive;
+          return () => {};
+        },
+      },
+      acceptMessage: (message) => canAcceptStreamMessage(message, view),
+    };
+    const hook = renderHook(() => useStreamSession(args));
+    try {
+      act(() =>
+        send({
+          type: 'degraded',
+          seat: 1,
+          phase: 'NIGHT_WITCH',
+          reason: 'timeout',
+          id: 8,
+          consecutive: 3,
+        }),
+      );
+      expect(hook.result.current.stream.warned).toBe(false);
+      expect(hook.result.current.stream.latestFallback).toBeNull();
+      const start = context([]);
+      view = { ...start, self: { ...start.self, role }, phase: 'NIGHT', pending: null };
+      act(() => hook.result.current.observeVersion(7));
+      expect(hook.result.current.stream.warned).toBe(role === 'witch');
+      expect(hook.result.current.stream.latestFallback?.seat).toBe(
+        role === 'witch' ? 1 : undefined,
+      );
+    } finally {
+      hook.unmount();
+    }
+  },
+);
+
+function lines(publicEvents: EventEnvelope[], ...messages: StreamMessage[]) {
+  const view = context(publicEvents);
   const stream = messages.reduce((state, m) => streamReducer(state, m), initialStreamState);
   return buildSpeechLines(
     view,
@@ -55,6 +109,28 @@ function lines(publicEvents: EventEnvelope[], ...messages: StreamMessage[]) {
 
 const markers = (rows: ReturnType<typeof lines>) =>
   rows.filter((row) => row.degraded).map((row) => row.id);
+
+const doubtful: EventEnvelope = {
+  ...speech(63),
+  payload: { seat: 4, text, speechSource: 'uncertain' },
+};
+it('普通发言的旧凭据迟到，不给同文归票加标记', () => {
+  const fault = { ...warning(67), phase: 'DAY_SPEECH' } as const;
+  const history = [doubtful, speech(65)];
+  const snapshot = [...history, { ...marker(67), payload: fault }];
+  for (const result of [lines(snapshot), lines(snapshot, fault), lines(history, done(65), fault)]) {
+    expect(result.map((r) => r.id)).toEqual([63, 65]);
+    expect(result[0]?.speechSource).toBe('uncertain');
+    expect(markers(result)).toEqual([]);
+  }
+});
+
+it('补发公告没有发言序号且正文矛盾时，保留已经核实的存疑行，不另造一句', () => {
+  const fault = { ...warning(67), phase: 'DAY_SPEECH', fallbackText: '不是这一句' } as const;
+  const snapshot = [doubtful, { ...marker(67), payload: fault }];
+  expect(lines(snapshot, fault)).toEqual(lines(snapshot));
+  expect(lines(snapshot, done(63), fault)).toEqual(lines(snapshot));
+});
 
 describe('C-406 · 用事件序号保留原话和补位位置', () => {
   it('第一帧、刷新和迟到公告都只标记原序号，保留同席同文与来源存疑记录', () => {
@@ -153,5 +229,115 @@ describe('C-406 · 用事件序号保留原话和补位位置', () => {
     expect(markers(rows)).toEqual([63]);
     expect(markers(lines(events, done(80), warning(81)))).toEqual([80]);
     expect(markers(lines(events, { type: 'degraded', id: 81, seat: 4 }))).toEqual([]);
+  });
+
+  it('同局校验、明确 speechSeq 关联与私密降级不混入公开发言', () => {
+    const view: ProjectedContext = {
+      self: { seat: 1, role: 'wolf', alive: true, personaId: null },
+      phase: 'DAY_VOTE',
+      day: 1,
+      aliveSeats: [1, 2, 3, 4],
+      deadSeats: [],
+      publicEvents: [
+        speech(63, 4, text),
+        { ...speech(64, 4, '跨局发言'), gameId: 'other' },
+        {
+          ...marker(66),
+          payload: { seat: 4, phase: 'DAY_SPEECH', speechSeq: 63, fallbackText: text },
+        },
+        speech(67, 4, '冲突原文'),
+        {
+          ...marker(68),
+          payload: { seat: 4, phase: 'DAY_SPEECH', speechSeq: 67, fallbackText: text },
+        },
+      ],
+      privateEvents: [
+        {
+          ...base,
+          seq: 12,
+          type: 'WOLF_CHAT_POSTED',
+          visibleTo: 'wolves',
+          payload: { seat: 2, text: '先刀 6 号', round: 'night-chat' },
+        },
+        {
+          ...base,
+          seq: 13,
+          type: 'DEGRADED',
+          visibleTo: 'wolves',
+          payload: { seat: 3, phase: 'NIGHT_WOLF_CHAT', reason: 'timeout' },
+        },
+        {
+          ...base,
+          gameId: 'other',
+          seq: 14,
+          type: 'WOLF_CHAT_POSTED',
+          visibleTo: 'wolves',
+          payload: { seat: 2, text: '跨局私聊', round: 'night-chat' },
+        },
+      ],
+      legalTargets: [2, 3, 4],
+      pending: 'vote',
+      knowledge: {
+        teammates: [2, 3],
+        checks: [],
+        canShoot: false,
+        knownKillTarget: null,
+        potions: { heal: 'used', poison: 'used' },
+      },
+    };
+    const privateDegraded = streamReducer(initialStreamState, {
+      type: 'degraded',
+      id: 70,
+      seat: 3,
+      phase: 'NIGHT_WOLF_CHAT',
+      fallbackText: '私密短句',
+    });
+    const publicRows = buildSpeechLines(view, new Map(), privateDegraded, 'g');
+    expect(publicRows.map((row) => [row.id, row.speechSource, row.degraded])).toEqual([
+      [63, 'system', true],
+      [67, 'uncertain', undefined],
+    ]);
+    const wolfRows = buildWolfLines(
+      view,
+      new Map([
+        [12, '第 1 夜'],
+        [13, '第 1 夜'],
+      ]),
+      'g',
+    );
+    expect(wolfRows.map((row) => [row.id, row.speechSource])).toEqual([
+      [12, undefined],
+      [13, 'system'],
+    ]);
+    expect(wolfRows[1]?.text).toContain('等待超时');
+  });
+
+  it('未定稿残句直遇 degraded 时清空草稿，且不借用上一段不同正文发言的 speechId', () => {
+    let draft = streamReducer(initialStreamState, {
+      type: 'delta',
+      id: 36,
+      seat: 3,
+      text: '半截残句',
+    });
+    draft = streamReducer(draft, {
+      type: 'degraded',
+      id: 37,
+      seat: 3,
+      phase: 'DAY_SPEECH',
+      fallbackText: text,
+      speechSeq: 36,
+    });
+    expect(draft.text).toBe('');
+    expect(draft.speechId).toBe(36);
+    expect(draft.fallbackSpeechSeq).toBe(36);
+
+    let prior = streamReducer(initialStreamState, {
+      type: 'done',
+      id: 63,
+      seat: 4,
+      text: '真实长文',
+    });
+    prior = streamReducer(prior, { type: 'degraded', id: 67, seat: 4, fallbackText: text });
+    expect(prior.speechId).toBeNull();
   });
 });

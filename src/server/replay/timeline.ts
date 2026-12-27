@@ -13,6 +13,13 @@ export function buildTimeline(
   events: readonly EventEnvelope[],
   playerSeat?: number,
 ): TimelineEntry[] {
+  return timelineFromEvents(events, playerSeat);
+}
+
+export function timelineFromEvents(
+  events: readonly EventEnvelope[],
+  playerSeat?: number,
+): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
   const { resolved, moments, formatSpeechEntry, formatDegradedEntry } =
     analyzeReplayFallbacks(events);

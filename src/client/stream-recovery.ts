@@ -224,16 +224,21 @@ export function useStreamSession({
   gameId,
   replayReady,
   loadSnapshot,
+  acceptMessage,
 }: {
   api: Pick<ApiClient, 'openStream'>;
   gameId: string;
   replayReady: boolean;
   loadSnapshot: () => Promise<number | null>;
+  acceptMessage?: (message: StreamMessage) => boolean;
 }) {
   const [stream, setStream] = useState<StreamState>(initialStreamState);
   const recoveryRef = useRef<StreamRecoveryController | null>(null);
   const versionRef = useRef<{ gameId: string; version: number | null }>({ gameId, version: null });
   const previousGameId = useRef(gameId);
+  const pendingFaults = useRef<Array<() => void>>([]);
+  const acceptRef = useRef(acceptMessage);
+  acceptRef.current = acceptMessage;
 
   useEffect(() => {
     if (previousGameId.current !== gameId) {
@@ -242,25 +247,39 @@ export function useStreamSession({
       setStream(initialStreamState);
     }
     if (replayReady) return;
+    const deliver = (message: StreamMessage) => {
+      if (acceptRef.current && !acceptRef.current(message)) return;
+      setStream((previous) => {
+        // 恢复时服务端只补门槛事件的计数。快照已覆盖的发言不能再上台，
+        // 也不能用较早的告警序号覆盖当前草稿和恢复位置。
+        if (
+          message.type === 'degraded' &&
+          message.consecutive !== undefined &&
+          message.id <= previous.committedVersion &&
+          message.consecutive >= 3
+        ) {
+          return markUnstable(previous, message.consecutive);
+        }
+        const next = streamReducer(previous, message, Date.now());
+        return message.type === 'degraded' ? markUnstable(next, message.consecutive ?? 0) : next;
+      });
+    };
     const recovery = createStreamRecovery({
       gameId,
       openStream: (id, onMessage, options) => api.openStream(id, onMessage, options),
       loadSnapshot,
-      onMessage: (message) =>
-        setStream((previous) => {
-          // 恢复时服务端只补门槛事件的计数。快照已覆盖的发言不能再上台，
-          // 也不能用较早的告警序号覆盖当前草稿和恢复位置。
-          if (
-            message.type === 'degraded' &&
-            message.consecutive !== undefined &&
-            message.id <= previous.committedVersion &&
-            message.consecutive >= 3
-          ) {
-            return markUnstable(previous, message.consecutive);
-          }
-          const next = streamReducer(previous, message, Date.now());
-          return message.type === 'degraded' ? markUnstable(next, message.consecutive ?? 0) : next;
-        }),
+      onMessage: (message) => {
+        // 首次投影与事件流并行。身份未确认前，连通用的连续故障提醒也可能泄露私密行动。
+        if (
+          message.type === 'degraded' &&
+          acceptRef.current &&
+          versionRef.current.version === null
+        ) {
+          pendingFaults.current.push(() => deliver(message));
+          return;
+        }
+        deliver(message);
+      },
       onSynced: (cursor) => setStream((previous) => markStreamSynced(previous, cursor)),
     });
     recoveryRef.current = recovery;
@@ -268,6 +287,7 @@ export function useStreamSession({
     void loadSnapshot();
     const timer = setInterval(() => void loadSnapshot(), 150);
     return () => {
+      pendingFaults.current = [];
       recovery.close();
       if (recoveryRef.current === recovery) recoveryRef.current = null;
       clearInterval(timer);
@@ -276,6 +296,7 @@ export function useStreamSession({
 
   const observeVersion = useCallback((version: number) => {
     versionRef.current = { gameId: previousGameId.current, version };
+    for (const deliver of pendingFaults.current.splice(0)) deliver();
     setStream((previous) => reconcileStreamWithVersion(previous, version));
     recoveryRef.current?.observeVersion(version);
   }, []);
@@ -287,6 +308,7 @@ export function useStreamSession({
   );
 
   const closeStream = useCallback(() => {
+    pendingFaults.current = [];
     recoveryRef.current?.close();
   }, []);
 

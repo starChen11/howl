@@ -1,10 +1,9 @@
-import { degradationDetailText } from '@shared/degradation';
 import { dayLabel } from '@shared/phase-labels';
 import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
 
 import type { CharacterAssignment } from '../characters/roster';
 import { isBallot, tallyOf } from '../replay-evidence';
-import { detectMilestoneTag } from '../replay-helpers';
+import { detectMilestoneTag, formatDegradationExplain } from '../replay-helpers';
 import { VoteBarSummary } from './VoteBarSummary';
 
 /**
@@ -41,6 +40,18 @@ export function Timeline({
           const voteBars = characters && isBallot(entry) ? tallyOf(entry.evidence) : null;
           const isSelected = selectedSeq === entry.seq;
           const isHighlight = entry.seq === highlightSeq;
+          const sourceBadge =
+            entry.speechSource === 'system'
+              ? { label: '系统代发', tone: 'danger' as const }
+              : entry.speechSource === 'uncertain'
+                ? { label: '来源存疑', tone: 'gold' as const }
+                : null;
+          const linkedDegradedSeq =
+            entry.speechSource === 'system' &&
+            entry.degradedSeq !== undefined &&
+            (degraded === undefined || degradedSet.has(entry.degradedSeq))
+              ? entry.degradedSeq
+              : undefined;
           return (
             <li
               key={entry.seq}
@@ -48,6 +59,7 @@ export function Timeline({
                 isHighlight ? ' replay-timeline__item--highlight' : ''
               }${isSelected ? ' replay-timeline__item--selected' : ''}`}
               data-replay-seq={entry.seq}
+              data-speech-source={entry.speechSource}
             >
               <div className="replay-timeline__row">
                 <span className="replay-timeline__day">
@@ -56,6 +68,16 @@ export function Timeline({
                 {degradedSet.has(entry.seq) ? (
                   <span className="replay-timeline__degraded">降级</span>
                 ) : null}
+                {sourceBadge === null ? null : (
+                  <span
+                    className={`replay-timeline__badge replay-timeline__badge--${sourceBadge.tone}`}
+                  >
+                    {sourceBadge.label}
+                  </span>
+                )}
+                {linkedDegradedSeq === undefined ? null : (
+                  <span className="replay-timeline__ref">对应降级 #{linkedDegradedSeq}</span>
+                )}
                 {milestone === null ? null : (
                   <span
                     className={`replay-timeline__badge replay-timeline__badge--${milestone.tone}`}
@@ -80,7 +102,7 @@ export function Timeline({
                     <summary>为什么降级？</summary>
                     <p>
                       {entry.degradation
-                        ? degradationDetailText(entry.degradation)
+                        ? formatDegradationExplain(entry.degradation)
                         : '原因未知，动作未知，来源存疑。具体内容按原记录显示。'}
                     </p>
                   </details>
