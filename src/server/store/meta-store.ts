@@ -86,6 +86,25 @@ export function settleBatch(
   games?.delete(gameId);
 }
 
+/** 写入可能已经生效但没有返回。仅在同一份记录确实可读时推进内存中的交付进度，原错误照常上抛。 */
+export async function writeBatch<T>(
+  store: MetaStore,
+  key: string,
+  record: T,
+  gameId: string,
+  advance: (batch: DecisionBatch) => boolean,
+) {
+  try {
+    await store.set(key, record);
+  } catch (error) {
+    const saved = await store.get<T>(key).catch(() => undefined);
+    if (saved !== undefined && JSON.stringify(saved) === JSON.stringify(record))
+      settleBatch(store, gameId, advance);
+    throw error;
+  }
+  settleBatch(store, gameId, advance);
+}
+
 /** v1 的内存实现。键空间前缀 `session:`。 */
 export class InMemoryMetaStore implements MetaStore {
   private readonly data = new Map<string, string>();

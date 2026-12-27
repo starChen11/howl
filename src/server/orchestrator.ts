@@ -1864,11 +1864,15 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     }
     return normalized;
   };
-  const recordCancelled = async (seat: number, decision: AgentDecision): Promise<void> => {
+  const recordCancelled = async (
+    seat: number,
+    decision: AgentDecision,
+    originalSeq?: number,
+  ): Promise<void> => {
     const latest = (await loadForPlay(registry, record.gameId)) ?? record;
     const state = registry.stateOf(latest);
     const anchor = latest.events.at(-1)?.seq ?? state.seq;
-    let outcomeDecisionSeq = decisionSeqs[seat] ?? seenThrough[seat] ?? anchor;
+    let outcomeDecisionSeq = originalSeq ?? decisionSeqs[seat] ?? seenThrough[seat] ?? anchor;
     if (
       (latest.decisionOutcomes ?? []).some(
         (existing) =>
@@ -1983,7 +1987,16 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     record = latest;
     const state = registry.stateOf(record);
     if (!sameNight(state)) return {};
-    if (resumed && reply?.seq !== state.seq) return {};
+    if (resumed) {
+      const seq = reply?.seq;
+      if (
+        seq === undefined ||
+        record.events.some(
+          (e) => e.seq > seq && e.type !== 'WOLF_READY_MARKED' && e.type !== 'REJECTED',
+        )
+      )
+        return {};
+    }
     // 准备只锁定准备动作。讨论仍开放时，准备过的队友和其他存活狼一样可以跟聊。
     // 路由先提交准备再唤醒输入。到期和唤醒都只补尚未准备的席位。
     if (action.type === 'WOLF_READY' && ready(state, seat)) return {};
@@ -2134,7 +2147,9 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (saved && aiWolves.some((seat) => seat === saved.seat)) {
       const { seat } = saved;
       if ('unsettled' in saved) {
-        if (saved.decision.cancelled) await markReady(seat, saved);
+        if (saved.decision.cancelled && !saved.final)
+          await recordCancelled(seat, saved.decision, saved.seq);
+        else if (saved.decision.cancelled) await markReady(seat, saved);
         else {
           const entry = await markDegraded(seat, saved.decision, saved.seq, saved.final);
           if (saved.final && entry) await completeFinal(seat, entry);

@@ -65,7 +65,7 @@ export async function decideInWindow(
       input.ctx.day,
       input.seat,
     );
-    if (prior?.failure) return prior.failure;
+    if (prior?.terminal) return prior.terminal;
   }
   // 构建投影也可能用完最后的余量。狼聊未开始的决定无需向队友报告故障。
   if (remaining <= 0) {

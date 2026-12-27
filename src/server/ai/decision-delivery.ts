@@ -36,9 +36,16 @@ export class DecisionDelivery {
     private readonly window: DecisionWindow,
   ) {}
 
-  /** 已有终局故障时只需补交默认动作。不能把待提交的有效回答当作故障。 */
-  private knownFailure(): AgentDecision | undefined {
+  /** 已经确认的终态不再计时。只保留结果与标记，过期的有效回答照常丢弃。 */
+  private terminalResult(): AgentDecision | undefined {
     const result = this.result;
+    if (result?.cancelled && !result.timedOut) {
+      return {
+        action: undefined,
+        cancelled: true,
+        ...(this.mappingRejected || result.mappingRejected ? { mappingRejected: true } : {}),
+      };
+    }
     if (!result?.degraded || result.timedOut || result.cancelled || result.action !== undefined)
       return;
     return {
@@ -55,19 +62,19 @@ export class DecisionDelivery {
       engineRejected: this.engineRejected,
       reselected: this.reselected,
       mappingRejected: this.mappingRejected || this.result?.mappingRejected === true,
-      failure: this.knownFailure(),
+      terminal: this.terminalResult(),
     };
   }
 
   private expire() {
     // 定时器和重进都可能读到同一次到期，第二次读取不能再清空拒绝标记。
     if (this.closed && this.result) return this.result;
-    const failure = this.knownFailure();
+    const terminal = this.terminalResult();
     // 只留已经用过预算的标记，防止配置变长或重进 /play 后重新请求。
     this.expiredDeadline ??= this.deadlineAt();
     const rejected = this.mappingRejected;
     this.close();
-    this.result = failure ?? {
+    this.result = terminal ?? {
       action: undefined,
       timedOut: true,
       ...(rejected ? { mappingRejected: true } : {}),
@@ -230,8 +237,30 @@ export class DecisionBatch {
   ) {
     if (version !== this.version) return false;
     if (this.phase === 'NIGHT_WOLF_CHAT') {
+      if (state && (state.phase !== this.phase || state.day !== this.day)) return false;
+      const seat = this.pendingSettlement?.seat ?? this.postedFinal?.seat ?? this.reply?.seat;
+      // 别人按准备只推进了版本。不能让等待中的请求丢失，或把它当作新意见再问一遍。
+      if (
+        seat !== undefined &&
+        action?.type === 'WOLF_READY' &&
+        action.seat !== seat &&
+        events.every((e) => e.type === 'WOLF_READY_MARKED' || e.type === 'REJECTED')
+      ) {
+        this.version = next;
+        return true;
+      }
       if (this.pendingSettlement) {
         const pending = this.pendingSettlement;
+        // 有了新消息，旧故障仍要结算，但不能直接替队友按准备。
+        if (
+          action?.type === 'WOLF_CHAT' &&
+          action.seat !== pending.seat &&
+          events.some((e) => e.type === 'WOLF_CHAT_POSTED')
+        ) {
+          pending.final = false;
+          this.version = next;
+          return true;
+        }
         const [event] = events;
         if (
           !pending.final ||
@@ -247,7 +276,7 @@ export class DecisionBatch {
         this.version = next;
         return true;
       }
-      // 本人最后一句已提交，只欠准备。只允许同一句的理由跟进，新的聊天或准备让标记失效。
+      // 本人最后一句已提交，只欠准备。只允许同一句的理由跟进，新的聊天让标记失效。
       if (
         this.reply?.final &&
         action?.type === 'WOLF_CHAT' &&

@@ -24,6 +24,7 @@ import {
   pendingReadyFault,
   pendingWolfReply,
   settleBatch,
+  writeBatch,
   type MetaStore,
 } from './meta-store';
 import {
@@ -364,8 +365,7 @@ export class GameRegistry {
         });
       }
       logGame(record.gameId, 'events', { phase: result.state.phase, version, events: committed });
-      await this.store.set(gameKey(record.gameId), value);
-      settleBatch(this.store, record.gameId, (batch) =>
+      await writeBatch(this.store, gameKey(record.gameId), value, record.gameId, (batch) =>
         batch.advance(currentVersion, version, committed, action, result.state),
       );
       if (value.status === 'finished') await this.enforceRetention(session);
@@ -416,8 +416,7 @@ export class GameRegistry {
     const write: CommitRecord =
       transaction?.write ??
       (async (value) => {
-        await this.store.set(gameKey(record.gameId), value);
-        settleBatch(this.store, record.gameId, (batch) =>
+        await writeBatch(this.store, gameKey(record.gameId), value, record.gameId, (batch) =>
           batch.advance(record.events.at(-1)?.seq ?? 0, value.events.at(-1)?.seq ?? 0, events),
         );
         return value;
