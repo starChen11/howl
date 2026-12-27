@@ -1,11 +1,10 @@
 ---
 name: howl-workflow
-description: 在 Howl 仓库查进度、评估需求变化、计划或实现 RFC、发起独立评审时使用。普通问答无需启动工作流。
+description: 在 Howl 仓库按明确要求做正式规划、变更登记、RFC 评审或查历史状态。普通开发直接按 AGENTS.md 实施。
 ---
 
-按 AGENTS.md 先分角色。调查和受委派开发只按 docs/process/WORKFLOW.md §2 交接，不重复启动整批阶段。正式评审按 docs/process/SUBAGENT-REVIEW.md 独立取证。
+先按 AGENTS.md 判断用户要讨论、实施还是正式工作。调用本入口、看到 RFC 编号或发现高风险，都不自动开启正式阶段。
 
-主会话每批读 docs/process/WORKFLOW.md 阶段表。产品任务核对 RFCS.md §2、§3 和流程 §5 所需证据。先按实际影响分流。已 Reviewed 且不改变契约、无未结事项、范围可验证的局部维护直接执行流程 §3「局部维护」、docs/process/SUBAGENT-REVIEW.md「局部独立复核」及 §7。发现高风险、未评审、需求变化或影响不明回到对应正式阶段。正式阶段从仓库根目录读对应 `.dsh/skills/<name>/SKILL.md` 全文，禁止个人副本。
-
-- 全局进度用 `workflow-status`，变更用 `manage-changes`，正式计划及开发用 `implement-rfc`。按流程 §4「按批交付」合并同次操作，一次呈交计划。未批准的部分只交计划，已批准的同范围修正按原计划继续。
-- 正式阶段发生失败先查共同原因。稳定后按流程 §6、§7 集中验收、发布并发起独立评审。正式产品用 `review-rfc`，非产品维护按 docs/process/TOOLING-TESTS.md。通过后核实版本、合入默认分支并清理。
+- 只问、只查、只出方案时只读，回答后停。明确要求开发时由主会话直接做到可玩、验证和同步，按需查 docs/process/WORKFLOW.md。受委派者只处理交接范围。
+- 定向复核直达 docs/process/SUBAGENT-REVIEW.md，按指定风险返回证据。
+- 只有明确选择正式阶段时，按 docs/process/WORKFLOW.md §3 从仓库根读对应 .dsh/skills/<name>/SKILL.md 全文。全局正式进度用 `workflow-status`，状态依据见 RFCS.md。仅做所选工作，保留已有授权，不顺带实施或发布。
