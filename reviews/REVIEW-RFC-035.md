@@ -409,3 +409,39 @@ C-499 的两条失败路径均有反证。P 上 R23K 合计事件面板与历史
 | 可维护性 | PASS | 专项区分发言条数与过麦记录，三种撤回均命中 |
 
 **非阻塞与未验证**。建议保留跨面板总数与双宽度刷新对照。未启用云语音，未评估实际设备的听感及跨浏览器表现。
+
+## Round 6 -- 2026-12-27
+
+**Reviewed · Low**。C-502 已关闭。026 恢复有效，前置核验与交接、回执、历史回查均通过。未见需修改 035 实现的阻塞。
+
+CR-032，待审 `dabbf02f5c73734d99e69c0ed37d0f1489f85755`。012、013、019、022、024、025、032、033 Reviewed，026 从 Implemented 经本轮 R15 到 Reviewed。末轮记录只处理前置，另追查手账调整与共享语音历史。
+
+本人 D 级同版独立验证。见 010 [共用实跑](REVIEW-RFC-010.md#第二十五轮共用实跑)、[反向验证](REVIEW-RFC-010.md#第二十五轮反向验证)、[副本收尾](REVIEW-RFC-010.md#第二十五轮收尾)。**本版引用（仅 C 级）无**。下表均据本版断言和另列的探针。
+
+**C-502 双向复核**。P 将唯一的 026 状态改为 Changes requested，035 在同一输入上明确拒绝，恢复后正常。实际 C-497 见 010 R25 的 R24B、M01/02 与 B1/2。023、014 并非 035 的直接前置。C-499 历史问题本轮另由 M06–08 检查。
+
+### 本轮逐项验收
+
+| AC | 断言与结果 |
+|---|---|
+| 1 | 通过。voice-handoff:19–79/122/316、turn-status:155、voice-source:85/225、speech-lines:117–234、speech-source.spec:17 验轮次、语音、剩余数、读屏和同文去重。M17。 |
+| 2 | 通过。browsers.spec、ballot-handoff:14–166、ballot-session:35/241 覆盖手机与桌面四种表决，播放期间按键和点击无写入。 |
+| 3 | 通过。voice-source:116/165/225、speech-source.spec:17/87、voice-handoff:198–259、playback-keys、voice-tts.spec 核对手动、静音、快进、失败与结果框先后。M17 验代发不入队。 |
+| 4 | 通过。ballot-refresh:53–78、ballot-session:35–90、ballot-gestures:44–103 断言版本和私票匹配，双击与按住不多发。 |
+| 5 | 通过。api:188–269、ballot-session:91–246/264–358、ballot-release、replay-release:119/173 复核断网、冲突、换局、过期读取及释放，原票不重投。 |
+| 6 | 通过。voice.spec:185/211、turn-status:253、voice-gate、turn-gate、wolf-action-deadline:80–125、wolf-chat-room、wolf-vote-handoff 查自曝、失联、平票与截止。 |
+| 7 | 通过。speech-skip:168–335、handoff-history:13–86、speech-lines:117–234/315、stream-recovery 验跳过、来源、断线恢复、历史跟随、草稿与外层位置。M06–08。 |
+| 8 | 通过。handoff-history:90–168、voice-handoff:143/172/342、voice-source:295/348 和 M18 核对查验回读、出局停播、私密故障不外显。 |
+| 9 | 通过。hunter-handoff:7–136 检查死亡、遗言、开枪及观战焦点。ticket-at-replay:8–52 比较双端票据和回查。 |
+
+### 本轮五维核查
+
+| 维度 | 判定及依据 |
+|---|---|
+| RFC | PASS。§2 与 AC-7 的过麦留行和发言计数已分离，保留刷新样本。 |
+| RULES | PASS。D64、RUL-17 的到期行为不随语音延后。保留毫秒边界测试。 |
+| 安全 | PASS。voice-source.ts:171 限定可见提醒，私票和观战仍按本人资格。 |
+| 性能 | PASS。voice-source.ts:26 排除无须播报的记录，未增加交接等待。 |
+| 可维护性 | PASS。speech-history.ts:105–106 与 SpeechFeed.tsx:98 各有反向检查。建议持续覆盖同号快照与流混排。 |
+
+**未验证**。实体手机、真人听感与付费语音未测。D67 仅对本机 Chrome 结论负责。

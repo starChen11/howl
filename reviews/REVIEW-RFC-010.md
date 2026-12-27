@@ -4986,3 +4986,104 @@ P 的 R23L/O/K/S 恢复后仍分别 4/7/1/1 过，固定 19 文件 216 过。补
 | 可维护性 | NEEDS WORK | 客户端与归档重复假设相邻序号，建议统一已核实关联的消费方式 |
 
 **非阻塞建议**。沿用 §8.216 的历史共享层与文件行数事项。将可信旧凭据对照放在同一测试内，逐一看授权视角、当前快照及释放后快照。
+
+## Round 25 -- 2026-12-27
+
+**Implemented · Medium · 真实延迟未验证**。C-497 的投影、整局与释放后关联均已恢复，未发现仍需返工的 010 降级链问题。AC-1、3 缺少必需的同局浏览器真实模型实测，不能签署 Reviewed。
+
+CR-032，待审 `dabbf02f5c73734d99e69c0ed37d0f1489f85755`。直接前置 006 Reviewed。核对 §8 末轮与 0e35612，实施摘要未单列完整逐文件清单，补查 normalize、replay-labels 和 replay-origin 及下游。
+
+### 第二十五轮共用实跑
+
+本节、反向验证及收尾供 010 R25、026 R15、014 R8、035 R6、023 R4、036 R3、037 R6 共用。全新上下文，未参与实现，未见实现对话。以下均为**本人实跑**。**本版引用（仅 C 级）无**。旧报告用于核验范围和历次未结项，旧探针只取样本，在本版重新执行。
+
+- 原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/five-role-playtest-plan`。`git rev-parse HEAD` 为 `dabbf02f5c73734d99e69c0ed37d0f1489f85755`。`git status --short --branch --untracked-files=all` 只有分支行。核对 `git worktree list --porcelain`、`RFCS.md` §2、§3，各份抬头和实施记录。七项起初均 Implemented，前置均 Reviewed 或同批 Implemented。对照 PRD FR-9/12/32/35/46/56、D67–69、NFR-1/13/16、FEATURES、RULES、RFCS §8.201/204、§8.216–224 与 TEST-STRATEGY 的七节。
+- 对七个编号分别运行 `node scripts/review-context.mjs --base b5a73ba0616e79e6bcc5eaaec54c57543ea8c33c --previous f74288fea334fb53790bfb6cb30316a00e2687bd --rfc <编号>` 均退出 0。整批 241 文件 +43742/-2652，前五项上轮以来 53 文件 +3263/-120。逐项核对 `git merge-base --is-ancestor`、`git diff --check`、文件清单与增量正文，基线、f74288f、评审 0a7d612、0e35612、f370abf 均可追至 HEAD，无删除、改名、暂存、未提交或未跟踪输入。036/037 另从各自 R2/R5 及本批总差异查起。部分最新实施记录只列模块或指向联合验证，按实际 diff 补查。公共协议、视角权限、模型消息、投票与跨层测试相连，维持 **D 完整**。
+- 证据在本机 `C:/Users/10713/.codex-official/visualizations/2026/12/21/01a297bf-88e4-7652-8288-454b5724ec04/rev-dabb-evidence`，由主会话保管。`commands.txt`、`commands-probe.txt` 为实际命令和过滤路径。`runs.jsonl` 按标签保存 argv、退出码、命中、备份/修改摘要及还原校验，`<标签>.log` 为原始输出。`first/nearby/reverse/extra/last/weights.json` 为具体替换和标题。`R24*.fragment` 来自上轮合成样本，逐份核对，R25 系列本轮新增。无真实用户局或线上调用。
+- `node scripts/review-sandbox.mjs prepare 2` 从干净提交建 `C:/Users/10713/AppData/Local/Temp/howl-review-SqPKCi` 下的 `full`（F，先全量）和 `probe`（P，后变异）。初次普通权限写 Git 锁、离线安装建联接受限，改用已批准权限，核对两处独立登记、锁文件与 `pnpm install --offline --frozen-lockfile`，各自退出 0，281 复用、0 下载。Windows，Node 22.24.0、pnpm 10.33.0、Vitest 5.1.0、Playwright 1.65.1、Chrome 159.0.8154.113、Python 3.12.16、ffmpeg/ffprobe 9.0.2。副本各用本地依赖与缓存、`node_modules/.tmp-review` 临时目录，F 4179/4180，P 4881，关诊断 `HOWL_DIAGNOSTICS=0`，清空模型与云配音凭据。
+
+| 亲自执行 | 退出与关键输出 |
+|---|---|
+| F `node scripts/verify-skills.mjs`、`node scripts/trace-check.mjs` | 0、0。21 个锁定技能一致。`0 failure(s), 15 warning(s)`，含多 RFC 共用功能与 F45 延后。见 skills、trace 日志 |
+| F `pnpm exec vitest run` 后接下列 27 文件 | 0，`27 passed (27)`，`306 passed (306)`，preflight.log |
+| F `pnpm verify` 不筛选，full.log | 首次退出 0。`[verify] pnpm test · 173.9s · 0`。客户端 71 文件 725 过，单元 178 文件 2008 过，工程 13 文件 124 过。lint、format:check、typecheck（三份 tsconfig）、build 都退出 0。`All matched files use Prettier code style!`。dist SHA-256 `6ac056f041e8213e00c176d77f6d25b1dfd5f0381ae1fc83fe68dd1190ada997` |
+| F 引擎覆盖与同次浏览器 | coverage-summary 行 1132/1165（97.16%）、分支 897/996（90.06%）、语句 1251/1300、函数 289/292。`pnpm exec playwright test -c playwright.perf.config.ts` 用时 5.5 秒，0，3 passed，五次冷启动中位数门槛通过。`pnpm test:e2e` 用时 205.0 秒，0，`164 passed (3.4m)`，含语音、手机桌面和下列两项 P 对照 |
+| F `HOWL_FAKE_AI=1` 后 `pnpm selfplay --games=10 --seed=42 --out=<F>/node_modules/.tmp-review/self` | 0，10 局成功，失败 0。另逐份数 42–51，均恰好一个 GAME_ENDED，见 self.log、ended.log |
+| P 同 27 文件，probe-before.log、probe-after.log | 退出 0→0，全部 306→306。其间 R24B/P/G 分别 5/4/4 过，反向撤回后按相同标题和片段复跑各 5/4/4 过。R24E 四种同文、R24D（标题 R22H）流式 50 字、R24J 两种重开均 0，共 7 过 |
+| P `node node_modules/@playwright/test/cli.js test tests/e2e/replay.spec.ts -g <标题> --workers=1` | V 在 replay-readability.ts 换桌面为 1024×768，保留 360×720，标题 RFC-014 AC-7/8/20/21，0，1 过。R25A 只给 RFC-037 AC-9 加断言，1，1 败。还原后两个标题以 `RFC-037 AC-9\|RFC-014 AC-7/8/20/21` 同跑，0，`2 passed (11.7s)`，after-e2e.log |
+| P 只加样本，无产品变异 | R25B 4 败 2 过、R25M 2 败 2 过、R25C 3 败，各退出 1。R25F、R25W 各 1 过，退出 0。见 014 C-503、023 C-500 及 037 C-503/504、C-337/353。均为定向筛选，筛掉的其他测试不计入通过数 |
+
+27 文件为 `tests/server/*.test.ts` 的 replay-origin、replay-sources、replay-visibility、postmortem、postmortem-defaults、postmortem-input、postmortem-context、postmortem-route、orchestrator-streaming、stream-source、stream-privacy、replay-usage、replay-evidence，以及 `tests/client/*.test.tsx` 的 speech-skip、speech-lines、voice-source、replay-fallback、replay-summary、event-panel、use-stream、stream-recovery、app、speech-anchor、observatory-source、replay-source、replay-evidence、previous-speech。其中 speech-lines、use-stream 为 `.test.ts`。下文同名文件按项目路径定位，浏览器在 `tests/e2e`。
+
+PRD 为 game + web app。已查引擎合法动作、重放、投影、鉴权、渲染与键盘、请求时序、回合与重开。无新未裁决规则分支或规则私自兜底。原生应用/商店、独立 SDK、数据管道、SEO、实时帧循环及持久数据库迁移 N/A。D67 按本机 Google Chrome。其他浏览器、实体手机、系统软键盘与读屏听感、真实麦克风、云语音、线上模型、人工旁观及真实用户历史局均 **unverified**。合成数据只证明所列链路，不能推断线上出现频率。
+
+### 第二十五轮反向验证
+
+先完成 F 全量，P 有定向基线。P 用 `node <证据目录>/run.cjs <计划名>` 从 P 根单次改动。逐文件比对 HEAD、备份当前字节、要求唯一替换并回读变动摘要，finally 写还备份、复核 SHA-256 和 Git 状态。每项单独执行 `node node_modules/vitest/vitest.mjs run --project unit` 或 `--project client`，附 `--disableConsoleIntercept <测试路径>`，M 测整份文件，B 另追加已跑绿的独立样本并用 `-t <标题>`。表中数字为 **实际失败项数**，全部退出 1 且命中目标断言，原输入和恢复结果见上表。无注入或环境错误。另有一例撤回仍绿，单列于表后。
+
+| 编号 | 单点撤回或改坏 | 定向断言与实测 |
+|---|---|---|
+| M01、B1 | normalize.ts:107 旧顺序只收紧邻 | replay-origin:163、R24B:305–308 分别 2、2 项，隔一或两条隐藏故障后误标存疑 |
+| M02、B2 | replay-labels.ts:162 视角也只收紧邻 | replay-origin:158、R24B:298 各 2 项，失去系统代发说明 |
+| M03–05 | normalize.ts:111/132/118 依次跳过关联核实、关旧发言识别、删旧故障内容 | replay-origin:223/198/201 分别 5/3/3 项，冲突获信、漏存疑、漏座号及短句 |
+| M06–08 | speech-history.ts:106/105 全漏过麦、漏竞选，SpeechFeed.tsx:98 把过麦计作发言 | speech-skip:168/246/269/309/334–335 分别 4/3/1 项，历史少行或新增提示多报 |
+| M09–11 | postmortem-evidence.ts:224/182/144 直接给出存疑正文、删补票标记、放过动机错配 | postmortem:348/384/390 分别 5/4/1 项，不可引用的内容进入事实或漏系统说明 |
+| M12 | routes/games.ts:633 绕过快照重读 | postmortem-route:209/281 共 2 项，串局等本应 409 却 200 |
+| M13、14 | stream/committed.ts:66/80 绕过可见性、删来源 | stream-privacy:272/287 共 2 项多出私密记录，stream-source:35/118/259/384 共 4 项来源丢失 |
+| M15、16 | use-stream.ts:266 改为两次告警，routes/games.ts:211 取消节点截断 | use-stream:116/218/338 共 3 项提前警告，replay-visibility:55 共 3 项越过所选序号 |
+| M17、18 | voice-source.ts:26/171 放行全部来源、取消故障筛选 | voice-source:108/147/189/273 共 4 项入队或等候错误，:341 一项多出私密提示 |
+| M19–21 | ReplayUsage.tsx:6 固定缓存，game-registry.ts:415 不保留终局用量，replay-helpers.ts:109 省略原号 | replay-summary:47/70/81/136、replay-usage:66、replay-fallback:182 分别 4/2/1 项数字、冻结用量、定位错误 |
+| M22、B3 | postmortem-evidence.ts:241 关默认动作标识 | postmortem-defaults:90/105、R24P:445 各 2 项，不上警与留警缺补位限定 |
+| M23、B4 | server/postmortem.ts:134 把对局数据放回 system | postmortem-input:125 四项、R24P:440 一项，玩家原话进入系统段 |
+| M24、B5 | llm/prompts/postmortem.ts:26 移除公开发言禁令 | postmortem-input:124 四项、R24G:440 一项，缺明确禁止执行 |
+| M25–27 | speech-anchor.ts:31 取消来源限制、previous-speech.ts:86 让无效记录覆盖前句、EventPanel.tsx:232 错指最近记录 | speech-anchor:82/101/174/230 五项误认 #65，previous-speech:37/216/267/355 四项丢前句，speech-anchor:174/230 三项 #63 变 #65 |
+| M28–30 | replay-evidence.ts:31/158/261 放行缺来源、忽略补票、回查只看 speech 类型 | replay-source:164/206/345/250 分别 2/1/1 项，无效引用有了理由或投前错跳 |
+| M31 | GameFooter.tsx:184 清空上一句 | previous-speech:139/355 两项找不到上一句 |
+| B6 | replay-evidence.ts:71 只查半票存在 | R25W:386 一项，4 号警长被错算作普通 1 票。R25W 在变异前后各 1 过 |
+
+- **仍绿**。同 B6 放宽条件，用 `node <证据目录>/weights.cjs weights` 跑 `--project client --disableConsoleIntercept tests/client/replay tests/client/curtain-call.test.tsx --maxWorkers=2`，W-before/loose/after 各 10 文件 73 项、退出 0。已确认注入成功，B6 针对同一变更会失败。原实现校验正确，保留 037 非阻塞 C-353。
+- **前置检查**。P 用 gate.cjs 把直接前置单独从 Implemented 改为 Changes requested。`node scripts/task-context.mjs --rfc <后项> --role reviewer` 对 026→035、014→023、035→036、023→037 均 0→1→0，拒绝原因各指所改前置。逐次恢复 RFCS.md 摘要，见 gate.log。结论仍按原文和本轮各项实质结果判定。
+
+### 第二十五轮收尾
+
+两处均由本轮创建，未叠补丁或外来输入。`node scripts/review-sandbox.mjs verify <root>` 退出 0，核实三处版本、登记、干净状态、受控字节及索引与准备时一致。文件 SHA-256 `5faf7311a82cdf0200ba08aa5a8aed9256b0f8c2abcd8ea33b04d13762c8bf6c`，索引 `f1106cc47761b28744fea6a56c3309287fa62e996fa625745f84e3705ea5f707`。满足 SUBAGENT-REVIEW §3 双副本条件，F 不做探针，P 前后实跑目标，省去第二次全量。额外样本显出的产品与测试缺口另列，未以恢复后绿灯覆盖。
+
+逐处 `git status --porcelain --untracked-files=all --ignored -z` 仅本次安装、构建、测试产物。F 覆盖 1、dist 109、依赖及临时文件 18460、测试输出 81，P 的 dist 109、依赖及临时文件 17083、测试输出 1，各 675 个内部联接。先留存清单、链接目标、日志和 80 张 M-7 图，再以已核实摘要 `d101deec6eadcc5f95d939597ea25ef76c9dd578c432d12c048b06df321e8444` 执行 `node scripts/review-sandbox.mjs cleanup <root> <摘要>`。退出 1，Git 登记均已解除，Windows 目录残留。复核目录标识、实际路径、根下仅真实 node_modules、不跟随链接逐项核对，各余 353 个子目录、675 个原内部 junction、零文件。各将整份副本投入系统回收站并逐份核实原位置。`finish <root>` 退出 0，`removed:true`。原件 HEAD 不变，只有分支行。之后仅写七份评审及 RFCS.md。
+
+### 010 复核边界
+
+**C-497 关闭**。R24B 让旧式 #60 先发生，5 号“我先过。”在 #61、62、63 分别出现，间隔只含 0/1/2 条他席隐藏故障。授权视角说明、整局读取和释放后双向序号均指同一条，其他故障内容未进入公开投影。原句 #60 先于故障 #62 也正确。5 号已过麦、6 号同文的对照不冒认。撤回两侧分别见 M01/02、B1/2。R25B 改的是已释放快照中没有降级指针的独立发言证据，R25C 读到的旧故障已明示未知，后续分别在 014/037 的原话核验、023 的模型事实筛选失败。未将其计作流式署名或已配对降级再次失效。
+
+O、S、U 分别指 tests/server/orchestrator-streaming.test.ts、tests/server/stream.test.ts、tests/client/use-stream.test.ts。
+
+### 本轮逐项验收
+
+| AC | 断言与结果 |
+|---|---|
+| 1 | unverified。O:488、U:62/121 验进度可见。没取得单局连续 ≥30 次真实发言从首个 SSE 起算至可见的 p95 ≤2 秒。 |
+| 2 | 通过。O:488、U:75、llm/client-output 与 R24D 走本地 SDK 替身、runGame、SSE 和 reducer。#36 的 50 字长度序列 0/16/33/50/50，终稿与事件相同。 |
+| 3 | unverified。缺同口径完成渲染的 p95 ≤20 秒。依 PRD NFR-1 与 §8.223，TEST-STRATEGY:445 三局无界面日志不能替代。 |
+| 4 | 通过。O:488/984、U:62 与 galgame-stage 核实六相位先 thinking，再切换为正文。 |
+| 5 | 通过。S:338–488/881/1264–1578/1919–2729、stream-recovery:580/651/861 验断在流中、终稿和降级之间及之后的序号、补发、去重、超窗快照。M14。 |
+| 6 | 通过。S:178/189、llm/client-output 在字节边界切中文并核对转义后的正文。 |
+| 7 | 通过。O:520/598/672/703/834/938 与 commit-deadline 核对阶段和总预算先后、迟到忽略、短句长度与单次提交。 |
+| 8 | 通过。llm/request:182–221/284/304、decision-reentry、decision-after-submit、wolf-ready-inflight 对照可恢复错误、超时、拒绝重选和预算耗尽时的请求数。 |
+| 9 | 通过。O:873、app:174/194/229/257、stream-source:35 核对首次可见说明、来源、非发言动作与故障 id。 |
+| 10 | 通过。O:520、commit-deadline-batch、decision-resume、wolf-expired-reply 比较已投不改、只补未投、后席继续、重放与原序号。 |
+| 11 | 通过。replay-sources:43/54/159/238/263/299/392、replay-origin:158–225，R24B、M01–05 验顺序、原短句、旧动作不猜和真实默认票。 |
+| 12 | 通过。O:634/1241、decision-outcome:313、U:208/270/328、app:307 与 M15/18 验不提前警告、成功归零、继续尝试及重连不重复。 |
+| 13 | 通过。O:984/1054/1140/1195、voice-source:85–295、speech-skip、R24B 和 M17 对照六阶段、同文与伪标签、主动过麦、免播、旧局有无可信关联。 |
+| 14 | 通过。S:1027/1087/1579/1763/2602、night-visibility、truth-guard、stream-privacy、replay-visibility 逐席查身份、私密计数、公告与节点权限。M13/16/18。 |
+| 15 | 合成范围通过。decision-outcome:118/147/161/281、request、wolf-ready-inflight、wolf-expired-reply 区分请求耗时、取消、拒绝、重选、最终动作及用量。旧故障分布参见 R23 历史，不重取实际用户局或推断未知原因。 |
+
+### 本轮五维核查
+
+| 维度 | 判定及依据 |
+|---|---|
+| RFC | NEEDS WORK。§6 与 AC-1、3 尚无真实 p95。保留测量口径。 |
+| RULES | NEEDS WORK。RUL-22、ARCH-11 相关行为正常。§8.216 已记的 ARCH-2、STYLE-6 长文件仍在，分步拆分。 |
+| 安全 | PASS。committed.ts:66、games.ts:211 的可见性和截断限制有效。保留 M13/16 反例。 |
+| 性能 | NEEDS WORK。冷启动达标，真实模型首字和整轮仍缺数值。 |
+| 可维护性 | NEEDS WORK。normalize.ts:86–111 已区分间隔和行动隔断，建议长期保留过麦隔断与旧顺序两种样本。 |
+
+**未验证与交接**。本轮没有真实付费授权。只在允许实测后记录同一局逐句浏览器时点、样本量与两项 p95，再复核。无已证实的延迟超标或其他 010 阻塞缺陷。
