@@ -2,6 +2,7 @@ import { SEAT_IDS, type Phase, type SeatId } from '@shared/domain';
 import { dayLabel, phaseLabel } from '@shared/phase-labels';
 import {
   SPEECH_EXITS,
+  originalSpeech,
   type ReplayEvidence,
   type ReplaySnapshot,
   type ThoughtEntry,
@@ -28,12 +29,7 @@ export function speechStatus(entry: TimelineEntry, snapshot?: ReplaySnapshot) {
   if (speechSource === 'system' || speechSource === 'uncertain') return speechSource;
   if (evidence?.kind !== 'speech') return undefined;
   if (
-    speechSource !== 'speaker' ||
-    entry.degradedSeq !== undefined ||
-    entry.degradation ||
-    !Object.hasOwn(SPEECH_EXITS, entry.phase) ||
-    !validSeat(evidence.seat) ||
-    !evidence.text.trim() ||
+    !originalSpeech(entry) ||
     snapshot?.degraded.includes(seq) ||
     snapshot?.timeline.some(
       (e) => e.degradation?.speechSeq === seq || (e !== entry && e.seq === seq),

@@ -31,7 +31,7 @@ const speech = (
   line(
     seq,
     phase,
-    seat + ' 号发言：' + text,
+    seat + (phase === 'DAY_SHERIFF_SPEECH' ? ' 号竞选发言：' : ' 号发言：') + text,
     { kind: 'speech', seat, text, ...(thoughtSeq ? { thoughtSeq } : {}) },
     day,
   );

@@ -87,7 +87,7 @@ function speechAt(
       ? `系统代发（${seat} 号本轮发言，未收到本人表态）：${text}`
       : source === 'uncertain'
         ? `${seat} 号发言（来源存疑）：${text}`
-        : `${seat} 号发言：${text}`;
+        : `${seat} 号${phase === 'DAY_SHERIFF_SPEECH' ? '竞选发言' : '发言'}：${text}`;
   return {
     ...line(seq, phase, raw),
     ...(source === undefined ? {} : { speechSource: source }),

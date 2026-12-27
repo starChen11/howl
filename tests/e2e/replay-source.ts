@@ -239,6 +239,9 @@ export async function inspectReplaySpeechSource({ page }: { page: Page }) {
     await detail.getByRole('button', { name: '查看本轮票型' }).click();
     await expect(selected).toHaveAttribute('data-replay-seq', '19');
     await expect(ballotBox).toContainText('平票重投');
+    await expect(detail).toContainText(
+      /(?:没有|未找到|无法|缺少|无可)[^。\n]*(?:发言|表态|原话|台词)/,
+    );
     await expect(detail.getByRole('button', { name: /回看投票前原话/ })).toHaveCount(0);
     await detail.getByRole('button', { name: '返回放逐记录' }).click();
     await expect(selected).toHaveAttribute('data-replay-seq', '21');

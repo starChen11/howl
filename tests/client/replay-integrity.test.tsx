@@ -17,7 +17,7 @@ const line = (seq: number, phase: string, day = 1): TimelineEntry => ({
 const quote = (seq: number, ref: number, phase = 'DAY_SPEECH'): TimelineEntry => ({
   ...line(seq, phase),
   speechSource: 'speaker',
-  text: '5 号发言：第一天的原话',
+  text: phase === 'DAY_LAST_WORDS' ? '5 号遗言：第一天的原话' : '5 号发言：第一天的原话',
   evidence: { kind: 'speech', seat: 5, text: '第一天的原话', thoughtSeq: ref },
 });
 const speech = (seq: number) => ({
@@ -172,7 +172,7 @@ it.each([true, false])(
     const early = {
       ...line(37, 'DAY_SHERIFF_SPEECH'),
       speechSource: 'speaker',
-      text: '2 号竞选：请听我说',
+      text: '2 号竞选发言：请听我说',
       evidence: { kind: 'speech', seat: 2, text: '请听我说', thoughtSeq: 38 },
     };
     const last = quote(64, 65);

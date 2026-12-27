@@ -177,6 +177,9 @@ export function ReplayFocus({
           />
         </div>
       ) : null}
+      {linked && !previous ? (
+        <p className="replay-focus__note">本轮投票前没有可核实的原话。</p>
+      ) : null}
       {showBallot || previous ? (
         <div className="replay-focus__links">
           {showBallot && linked ? (

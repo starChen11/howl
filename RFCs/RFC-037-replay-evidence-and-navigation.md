@@ -340,3 +340,21 @@ AC-9 与 D68。首屏、独立回顾、手选、时间线和投前回查统一�
 - `tests/e2e/replay.spec.ts`
 - `tests/e2e/replay-source.ts`
 - `tests/client/curtain-call.test.tsx`
+
+### CR-032 · 同一条发言的署名、原句和动机（2026-12-27）
+
+C-503、504。复用共享原话判定，首屏、投前回查、手选、时间线和动机均检查整行与结构化席位、正文、阶段是否相符。只有代发、过麦或无法核实的记录时，明确说明本轮投前无可核实的原话，不借用首投之前的发言。直接查看仍有原序号和原文。保留有清楚来源且引用公告的完整发言。修正三份旧测试中竞选发言和遗言的合成标题，与实际时间线一致，保留原断言。
+
+上轮 R25M 旧版 2 败 2 过，修复后 4 项全过。新增组件反例原版两项失败、真实同文对照通过，修复后三项通过。重投前只有过麦和代发的 Chrome 双尺寸旧版缺说明，补充断言后通过。隔离联合实跑 106 文件 1272 项、三套类型及 Chrome 9 项通过。分支全套结果如下。
+
+`pnpm verify` 通过。客户端 728、单元 2022、工程 124、首屏 3、Chrome 164 全部通过。引擎行覆盖 97.16%，分支 90.06%。`pnpm selfplay --games=10 --seed=42` 离线十局各有且仅有一次 GAME_ENDED。技能和追踪检查另行核对。
+
+本次分支 `codex/five-role-playtest-plan` 涉及以下文件。
+
+- `src/client/components/ReplayFocus.tsx`
+- `src/client/replay-evidence.ts`
+- `tests/client/replay-evidence.test.tsx`
+- `tests/client/replay-integrity.test.tsx`
+- `tests/client/replay-source.test.tsx`
+- `tests/e2e/replay-source.ts`
+- `tests/client/replay-contradiction.test.tsx`
