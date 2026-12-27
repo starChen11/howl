@@ -4,9 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { productImpact } from './review-impact.mjs';
 
 const USAGE =
-  '用法 node scripts/review-context.mjs --base <sha> [--batch | [--previous <sha>] [--rfc 013]]';
+  '用法 node scripts/review-context.mjs --base <sha> [--batch | --replay <sha> | [--previous <sha>] [--rfc 013]]';
 const DOCS = new Set([
   'AGENTS.md',
   'docs/process/WORKFLOW.md',
@@ -18,9 +19,10 @@ const DOCS = new Set([
 const TOOL = 'scripts/task-context.mjs';
 const TEST = 'tests/meta/task-context.test.ts';
 const HINTS = {
+  待核: '对照测试准备、入口、原断言和样本，确认属于本例且未削弱。证据明确才按实际影响分级，否则 D。',
   A: '人工确认仅为白名单纯叙述或排版，权限、执行与验收语义均未改动。检查差异、链接、演练、技能锁与追踪。',
   B: '人工确认定位工具与专用回归独立，未参与构建、测试选取、规则裁决或共用执行，原有断言未削弱。执行 A 项、工具正反例、相邻输入、相关工程测试、格式与静态检查，逐项说明不适用范围。',
-  C: '人工确认普通界面无权限、隐私、不可逆操作或跨模块风险。独立实跑专项、受影响的全部 Chrome 场景与相邻操作，逐条核对验收断言。构建、类型、静态、格式、未受影响的测试与覆盖、首屏和其余浏览器检查须有可信完整本版证据，涉及构建或性能时亲测，缺证据时亲跑 pnpm test 与完整适用套件。',
+  C: '候选，人工核查全部差异、关联消费端、断言与记录。仅契约内且已 Reviewed 的局部维护可按流程 §3 定向复核，实跑专项与受影响的 Chrome。正式阶段仍跑 pnpm test 等交付检查，构建、类型及未受影响项缺可信本版证据须亲跑。',
   D: '独立全量与变异，维护任务跑 TOOLING-TESTS「复跑」全部步骤。禁止用他人结果抵扣。',
 };
 
@@ -38,13 +40,16 @@ function options(args) {
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i],
       value = args[i + 1];
-    check(['--base', '--previous', '--rfc'].includes(key) && !flags.has(key), USAGE);
+    check(['--base', '--previous', '--rfc', '--replay'].includes(key) && !flags.has(key), USAGE);
     check((key === '--rfc' ? /^\d{3}$/ : /^[0-9a-f]{7,64}$/i).test(value), USAGE);
     flags.set(key, value);
   }
   check(flags.has('--base'), USAGE);
+  const replay = flags.get('--replay');
+  if (replay) check(flags.size === 2 && !planning, USAGE);
   return {
     planning,
+    replay,
     base: flags.get('--base'),
     previous: flags.get('--previous'),
     id: flags.get('--rfc'),
@@ -73,12 +78,14 @@ function resolveCommit(prefix) {
   return sha;
 }
 
-function versions({ base, previous }) {
+function versions({ base, previous, replay }) {
   check(
     relative(process.cwd(), git(['rev-parse', '--show-toplevel']).trim()) === '',
     '请在仓库根目录运行',
   );
-  const head = git(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+  const head = replay
+    ? resolveCommit(replay)
+    : git(['rev-parse', '--verify', 'HEAD^{commit}']).trim();
   const chain = [resolveCommit(base)];
   if (previous) chain.push(resolveCommit(previous));
   for (const [i, start] of chain.entries()) {
@@ -145,12 +152,6 @@ function category({ path, regular, status }) {
   if (!regular || !['A', 'M'].includes(status)) return 'D';
   if (DOCS.has(path)) return 'A';
   if ([TOOL, TEST].includes(path)) return 'B';
-  if (
-    /^src\/client\/(?:styles\/[a-z-]+\.css|components\/(?:CharacterAvatar|TermHint|OnboardingHints|GameFooter|RoleArtSvg)\.tsx)$/.test(
-      path,
-    )
-  )
-    return 'C';
   return 'D';
 }
 
@@ -158,8 +159,21 @@ function category({ path, regular, status }) {
 function level(files, from, head, blocked, product) {
   if (blocked || !files.length) return 'D';
   const grade = category(files[0]);
-  if ((product && grade !== 'C') || grade === 'D' || files.some((file) => category(file) !== grade))
-    return 'D';
+  if (grade === 'D' || files.some((file) => category(file) !== grade))
+    return productImpact(files, (paths) =>
+      git([
+        'diff',
+        '--no-color',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--unified=0',
+        from,
+        head,
+        '--',
+        ...paths,
+      ]),
+    );
+  if (product) return 'D';
   const testsOnly = grade === 'B' && files.some((file) => file.path === TEST);
   const diff = git([
     'diff',
@@ -181,15 +195,6 @@ function level(files, from, head, blocked, product) {
     grade === 'A' &&
     lines.some((s) =>
       /权限|授权|验收|门禁|运行|测试|命令|执行|阈值|检查|规则|批准|禁止|提交|合并|允许|跳过|必须|应当|无需|不得|评审|pnpm|git |node |skip|must|require/i.test(
-        s,
-      ),
-    )
-  )
-    return 'D';
-  if (
-    grade === 'C' &&
-    lines.some((s) =>
-      /权限|隐私|结算|投票|确认|自曝|真相|private|truth|action|can[A-Z]|fetch|submit|vote|roleId|observer|auth|token|secret|shared\/|onClick|disabled/i.test(
         s,
       ),
     )
@@ -219,7 +224,7 @@ function scope(label, from, head, blocked, product) {
     grade === 'D'
       ? (blocked
           ? '工作区或上轮材料异常。'
-          : '高风险、混合、删除、重命名、超出预期范围或影响不明时从严。') + HINTS.D
+          : '先查实际风险。未识别或混合需人工定界，影响不明从严。') + HINTS.D
       : HINTS[grade],
   ];
 }
@@ -295,6 +300,21 @@ function batch(base, head) {
 
 function review(request) {
   const { head, chain } = versions(request);
+  if (request.replay) {
+    const files = changes(chain[0], head);
+    const grade = level(files, chain[0], head, false, false);
+    return (
+      '历史演练 ' +
+      chain[0] +
+      '..' +
+      head +
+      '，' +
+      files.length +
+      ' 个文件，建议 ' +
+      grade +
+      '。仅比较提交，不作验收。'
+    );
+  }
   if (request.planning) return batch(chain[0], head);
   const dirty = workspace();
   const rfc = reviewer(request.id, head, request.previous);
@@ -318,7 +338,7 @@ function review(request) {
     '先做低成本检查，逐条复验历次全部未关闭项、正常对照与相邻路径，核对所有新增差异和验收。发现阻塞时汇总可快速确认的问题，未跑项记未验证。',
     request.previous
       ? '人工核对上轮完整评审、原始证据、所有问题及增量独立性。不得自动降级，证据不足或存在耦合按整批重评。'
-      : '无上轮版本，按整批复核。',
+      : '无上轮版本，核对整批差异，按任务范围验证。',
   ];
   return lines.join('\n');
 }

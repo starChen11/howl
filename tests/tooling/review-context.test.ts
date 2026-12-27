@@ -1,14 +1,12 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { REPO_ROOT } from '../meta/helpers/run';
+import { reviewFixture } from './review-fixture';
 
 // Each fixture uses a private local repository. Keep the existing tooling timeout.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
 
-const script = join(REPO_ROOT, 'scripts/review-context.mjs');
 const tool = 'scripts/task-context.mjs';
 const regression = 'tests/meta/task-context.test.ts';
 const guide = 'docs/process/ASK-USER.md';
@@ -28,38 +26,7 @@ const index = [
 let cwd: string;
 let base: string;
 
-function put(path: string, value: string) {
-  mkdirSync(join(cwd, dirname(path)), { recursive: true });
-  writeFileSync(join(cwd, path), value);
-}
-
-function git(...args: string[]) {
-  return execFileSync('git', ['-c', 'core.hooksPath=empty-hooks', ...args], {
-    cwd,
-    encoding: 'utf8',
-  }).trim();
-}
-
-function commit(files: Record<string, string>) {
-  for (const [path, value] of Object.entries(files)) put(path, value);
-  git('add', '--all');
-  git(
-    '-c',
-    'user.name=Howl',
-    '-c',
-    'user.email=test@example.invalid',
-    '-c',
-    'commit.gpgSign=false',
-    'commit',
-    '-qm',
-    'fixture',
-  );
-  return git('rev-parse', 'HEAD');
-}
-
-function invoke(...args: string[]) {
-  return spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
-}
+const { git, put, commit, invoke } = reviewFixture(() => cwd);
 
 function success(...extra: string[]) {
   const result = invoke('--base', base.slice(0, 7), ...extra);
@@ -364,4 +331,56 @@ it('产品评审没有上轮材料时不能按增量降级，也不可使用维�
   expect(first).toContain('无既有评审报告');
   expect(first).toMatch(/整批.*建议 D/);
   expect(success('--previous', prior, '--rfc', '013')).toMatch(/本轮增量.*建议 D/);
+});
+
+it('伴随增量记录与新增专项不淹没真实影响，历史只读且不能伪装送审', () => {
+  base = commit({
+    'RFCS.md': index,
+    'RFCs/RFC-013-test.md': '# RFC-013\n## Implementation Notes\n',
+    'TEST-STRATEGY.md': '## RFC-013\n原验收\n',
+  });
+  const ui = commit({
+    'RFCS.md': index.replace('Implemented', 'Reviewed'),
+    'RFCs/RFC-013-test.md': '# RFC-013\n## Implementation Notes\n补记\n',
+    'TEST-STRATEGY.md': '## RFC-013\n原验收\n新增验证\n',
+    'src/client/components/Label.tsx': 'export const label = "保密样例";',
+    'tests/client/label.test.tsx': 'it("显示", () => expect(label).toBe("保密样例"));',
+  });
+  expect(success()).toMatch(/整批.*建议 C/);
+  commit({ 'src/client/components/Label.tsx': 'submitVote(action)' });
+  expect(success()).toMatch(/整批.*建议 D/);
+  const replay = success('--replay', ui);
+  expect(replay).toMatch(/历史.*建议 C/);
+  expect(replay).toContain('不作验收');
+  expect(replay).not.toContain('保密样例');
+  expect(invoke('--base', ui, '--replay', base).status).toBe(1);
+  expect(invoke('--base', base, '--replay', 'HEAD').status).toBe(1);
+  expect(invoke('--base', base, '--replay', ui, '--rfc', '013').status).toBe(1);
+});
+
+it('静态美术与附加断言可以定向，替换成脚本、未知文件或减弱断言需完整审查', () => {
+  const art = 'public/characters/new.webp';
+  const spec = 'tests/e2e/look.spec.ts';
+  const check = 'test("look", () => expect(visible).toBe(true));\n';
+  put(art, 'RIFF\u0000\u0000\u0000\u0000WEBP.');
+  const first = commit({ [layout]: 'body { color: red; }\n', [spec]: check });
+  expect(success()).toMatch(/整批.*建议 C/);
+  base = first;
+  commit({ [layout]: 'body { color: blue; }\n', [spec]: 'const old = 3;\n' + check });
+  expect(success()).toMatch(/待核.*原断言/s);
+  for (const value of [check.replace('true', 'false'), check + 'test.skip("x");\n']) {
+    commit({ [layout]: 'body { color: blue; }\n', [spec]: value });
+    expect(success()).toMatch(/整批.*建议 D/);
+  }
+  commit({ [spec]: check, 'public/characters/test.svg': '<script/>' });
+  expect(success()).toMatch(/整批.*建议 D/);
+});
+
+it('文档、属性、脚本与共用测试不能借普通 UI 降级', () => {
+  let prior = base;
+  for (const file of ['PRD.md', 'tests/e2e/helpers.ts', '.gitattributes', 'src/server/view.ts']) {
+    const head = commit({ [layout]: '/* ' + file + ' */', [file]: 'sensitive' });
+    expect(success('--previous', prior)).toMatch(/本轮增量.*建议 D/);
+    prior = head;
+  }
 });
