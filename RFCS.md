@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.375 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-27
+> 版本 v2.376 · 来源 `PRD.md` v0.20 / `FEATURES.md` v1.14 / `RULES.md` v1.22 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -74,7 +74,7 @@
 | [RFC-033](RFCs/RFC-033-anime-characters-seat-stage-and-galgame-ui.md) | 原创萌系角色形象、主屏常驻席位阵与 Galgame 立绘舞台（CR-029 C2） | F67 | High | Reviewed |
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Reviewed |
-| [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Implemented |
+| [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Reviewed |
 | [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Reviewed |
 
 **复杂度分布**　High 8（002 / 006 / 007 / 009 / 010 / 014 / 033 / 036）、Medium 20、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021），共 37 个 RFC。
@@ -2568,10 +2568,15 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-432 | 关闭 | AC-8。五视口狼票确认、上警、退水与定序达 44×44 且中心可点。单独撤销狼票保护，横屏确认退回 42.89×34 |
 | C-433 | 关闭 | AC-8。身份卡打开时无盲按提交，主动收起后可正常弃权。撤回开卡保护后，实际拦截到弃权、跳过遗言、不开枪各一次。恢复后均为零 |
 
+### 8.201 RFC-036 Round 3 独立复核（2026-12-27）
+
+待审 `4daa6d1e`，对照 `6de204aa`。十项验收、三项性能和 146 项 Chrome 通过。复核九名角色的 36 张立绘、昼夜舞台和赛后共用入口，五类反向探针均命中目标且恢复后通过。无新冲突或阻塞，置 `Reviewed`。实跑、补证和相邻建议见[第三轮评审](reviews/REVIEW-RFC-036.md#round-3----2026-12-27)。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.376 | RFC-036 第三轮独立复核通过，立绘透明度、轮廓、体积与昼夜光照均已双向验证，置 `Reviewed`。 |
 | 2026-12-27 | v2.375 | RFC-036 清除立绘封闭区域残白，统一表情轮廓，补昼夜光照与 Chrome 像素回归，置 `Implemented`。 |
 | 2026-12-23 | v2.374 | RFC-036 第二轮独立复核关闭 C-430 至 C-433，置 `Reviewed`。 |
 | 2026-12-23 | v2.373 | RFC-036 修正 C-430 至 C-433 的手账交接、原话阅读、行动按钮和键盘遮挡。置 `Implemented`，待独立复核。 |

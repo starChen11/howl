@@ -294,3 +294,135 @@ M8、M9 的变异前依据为上述恢复后的 16 项。再次恢复执行 `pnp
 **未验证**。M-3 实际读屏听感，M-6 手持设备系统键盘与真实麦克风，外部模型效果、付费配音质量及 Chrome 以外浏览器。未以替身或视口模拟推断这些结果。**N/A**。游戏以浏览器交付，原生商店、手柄、帧预算、账号、存档格式、SEO 与多端同步不适用。本次无规则、后端或对局编排改动，036 以双端脚本整局验收，不另跑独立无界面自对局。
 
 **收尾**。按独立评审 §3 双副本条款，F 先完整通过且未注入，P 每项定向通过、预期退化失败、恢复后再通过，三处同版同字节，省去第二次全量。两处 `git status --porcelain --untracked-files=all --ignored -z` 分别 53558 与 52329 条，逐路径核对依赖、临时缓存、构建、测试输出、覆盖率及本轮脚本局产物，复查清单摘要未变，无额外输入。分别 `git worktree remove` 退出 0，Git 已解除登记。Windows 两处仅残留 `node_modules`，各含 354 个真实目录、675 个树内目录联接、零文件，整体回收并核对回收站原位置。两路径及登记均消失，原件 HEAD、索引和字节在写入前未变。仅追加本轮评审及索引记录。
+
+## Round 3 -- 2026-12-27
+
+**Reviewed · 总体风险 Low · 无阻塞项**。36 张半身图共 60 处空隙采样全部透底，九人各自的四种表情轮廓一致，白衬衫和眼睛高光保留。昼夜光照只影响舞台立绘。新增素材仍在单张预算内，首页没有预取，完整 Chrome 与五类反向验证通过。
+
+### 范围和前置
+
+全新上下文，未参与实现或接收实现对话。原件 `C:/Users/10713/OneDrive/Desktop/antigravity-project/howl`，分支 `codex/portrait-mattes`，`git status --short --branch --untracked-files=all` 仅显示当前分支及同名远端。整批基线 `6de204aae0b2613a09a532602aca86ab30a9af0d`，待审 `4daa6d1e9becaf563d3c3dd852ee20f7819faa97`。按 Implementation Notes 的 12 月 27 日补记对照实际差异，共 41 文件，36 张 WebP、`observatory-stage.css`、新增 `observatory-portraits.spec.ts`、RFC、索引和测试计划，`git diff --check 6de204aa HEAD` 退出 0。
+
+`review-context` 同时传本批基线和 `--previous 86b0f384` 退出 1。经 `git merge-base --is-ancestor 86b0f384 6de204aa` 和日志核对，第二轮报告提交早于本次基线，期间 `src`、`public`、`tests/client`、`tests/e2e` 均无差异。按新批次执行 `node scripts/review-context.mjs --base 6de204aa --rfc 036` 退出 0。涉及二进制素材、两个消费入口和 Chrome 断言，按 D 级亲跑完整套件与变异。**本版引用** 无。
+
+RFCS §2 送审为 `Implemented`，§3 和 RFC 抬头的 012、013、016、028、032、033、034、035 均 `Reviewed`。核对 PRD 的游戏与 Web 应用类型、FR-9/52/53/54/55、D63–65/67、F40/62/67–70、RULES v1.22、036 §2–4 和 TEST-STRATEGY 的 036 十项与 M-7。沿用 C-307/308/310/311/313/426 已决边界，无新冲突。C-429 在首轮、C-430 至 C-433 在第二轮均有双向关闭证据，本轮无待关闭编号，继续实跑狼票核对、矮屏读行、猎人交接、关键按钮与开卡防误发回归。
+
+### 亲自实跑
+
+`node scripts/review-sandbox.mjs prepare 2` 与 `git worktree list --porcelain` 核对独占的两个 detached 工作树，位于 `C:/Users/10713/AppData/Local/Temp/howl-review-xZCLBC`。F 为 `full` 只做全量和正向检查，P 为 `probe` 做定向与反向。Windows，Node v22.24.0、pnpm 10.33.0、Vitest 5.1.0、Google Chrome 159.0.8154.113、Python 3.12.16、FFmpeg 与 ffprobe 9.0.2。独立沙箱的 TEMP 路径不同，另查编码器时首次找不到 ffmpeg，用原测试账户核实 libmp3lame、aac 均可用。各副本 `pnpm install --frozen-lockfile` 退出 0，`reused 281, downloaded 0, added 281, done`。E2E_PORT/PERF_PORT 分别为 F 43961/43962、P 43963/43964，先确认空闲。各自的 `node_modules/.reviewtmp` 隔离 TEMP、TMP 与日志，依赖、构建、覆盖、截图、缓存和对局数据分开，顺序运行，`HOWL_DIAGNOSTICS=0`，仅本地脚本与替身。
+
+原件、F、P 开始和结束时同一 HEAD、干净工作树，索引、831 个受控文件的路径和实际字节相同。无补丁和未跟踪输入。下列为本轮 SHA-256。
+
+```text
+filesSha256 3df4f3a9388985ec5ad423891c0a201f1646480b65c5e966afdb4f7488db8cee
+indexSha256 d624af3bc0530a23175891cfebabd3cd56563821dbd4b6ce72b22aa9da74144d
+pnpm-lock   69c467b75540f09170f03189264c7747e5cd4ecef28f2ee0ad5fccef7d916e34
+verify.log  c960822f39c369979248e54b012105db1679c476059d4fa39882be70d05363e2
+```
+
+F 先运行 `pnpm exec vitest run --project client tests/client/characters.test.tsx tests/client/expression.test.tsx tests/client/a11y.test.tsx`，3 文件 22 项通过，退出 0。再运行 `pnpm verify`，无过滤、重试和跳过，退出 0。下列为本次日志摘录。引擎覆盖率满足 TEST-2。生产构建、扫描与健康检查通过，首屏复用本轮产物。冷启动五轮中位数通过 2 秒门槛，日志的 2.0s 是整条测试耗时。
+
+```text
+Test Files  62 passed (62)
+Tests  619 passed (619)
+[meta] lint 退出码 0，用时 10845ms
+[meta] format:check 退出码 0，用时 12310ms
+All matched files use Prettier code style!
+[meta] typecheck 退出码 0，用时 26825ms
+[meta] unit 退出码 0，用时 66368ms
+Test Files  126 passed (126)
+Tests  1252 passed (1252)
+Branches     : 89.35% ( 890/996 )
+Lines        : 96.9% ( 1129/1165 )
+[meta] build 退出码 0，用时 3139ms
+[meta] dist sha256 dc969b54c9af2496bc0d687874b111fdb60de4adedc6a37c03f45e26764b4edb
+Test Files  13 passed (13)
+Tests  124 passed (124)
+[verify] pnpm test · 231.9s · 0
+3 passed (6.9s)
+[verify] pnpm exec playwright test -c playwright.perf.config.ts · 8.7s · 0
+Running 146 tests using 2 workers, shuffle seed 42
+ok  84 [chromium] › tests\e2e\observatory-portraits.spec.ts:33:1 › 观星室 · 四种表情的发丝和手臂间透景，浅色衣物与眼睛高光保留 (1.9s)
+146 passed (4.1m)
+[verify] pnpm test:e2e · 247.9s · 0
+```
+
+P 在加临时用例之前执行 `pnpm exec playwright test --list`，退出 0，`Total: 146 tests in 19 files`。逐条比对 F 的实际日志，去掉仅在运行时显示的 `game.spec.ts:65` 的 `@对比度` 标签后，文件、位置与标题差异为零。
+
+| Chrome 文件 | 通过 | 文件 | 通过 | 文件 | 通过 |
+|---|---:|---|---:|---|---:|
+| browsers | 57 | game | 21 | home | 7 |
+| observatory | 21 | observatory-journal | 8 | observatory-match | 2 |
+| observatory-night | 3 | observatory-portraits | 1 | observatory-seats | 2 |
+| observatory-speech | 4 | observatory-targets | 2 | observatory-turn | 4 |
+| postmortem | 1 | replay | 2 | result-batches | 1 |
+| status | 1 | voice | 6 | voice-input | 1 |
+| voice-tts | 2 | | | | |
+
+### 逐项验收和退化时的断言
+
+以下路径以 `tests/e2e/` 的 `.spec.ts` 和 `tests/client/` 的组件用例为主，均在本轮执行。第 7 项另有本轮反向验证和 M-7 截图核对。
+
+| AC | 结论 | 验收与断言 |
+|---|---|---|
+| 1 | 通过 | `observatory:127–215` 在三种尺寸、三名角色与两种文本长度中逐组检查可见脸部、逐字层唯一、长文首屏至少两行且 End 可到末行。朗读结束前有四个播放控件、无投票和弃权，之后七名候选可选。点 3 改 8 两次均零写入，指名确认后只有 1 号投 8 号的一张票，核对版本和本人回执。 |
+| 2 | 通过 | `home:27–188` 五尺寸检查零预取、九人和 8 位 AI、开始键与确认键可见可点击、选项首焦点和不可用原因。`home-entry`、`ux-fixes-home` 验证默认屠边、切换屠城、禁代选、会话与建局和启动的次序、连点次数、失败停止及已知局号重试。 |
+| 3 | 通过 | `observatory-journal:83–187` 检查 1024 和 1366 宽左右分栏、页签、在播原话唯一、历史高亮序号和回到原票型位置、刷新保持与换局隔离、请求中无笔记。`event-panel`、`journal`、`observatory.test.tsx:12` 验菜单内记录与笔记、失效锚点和展开身份后不丢目标。 |
+| 4 | 通过 | `observatory-seats:100–203` 检查 360 宽不超过 72px 且可见至少四席、手滑与键盘暂停跟随、主动恢复、静音后无公开发言人时不滚动、1023 与 1024 的边界。`observatory-journal:198–318` 与 `observatory-turn:8–38` 验矮屏短长原话能读完、手账中交接仍有行动提示和计时、草稿与焦点保留。 |
+| 5 | 通过 | `previous-speech` 排除跨日、其他轮次、跳过、私聊、空发言，验同段遗言。`observatory-speech:109–188` 验四种发言、原话与空稿、临时识别不写入，299 个双码元字符加终稿一个字达到 300。125% 字号与 720×360、360×420 下草稿和焦点还在，主动 Enter 后仅一次提交。`voice-input` 使用识别替身。 |
+| 6 | 通过 | `observatory-night:15–89` 验 3 号首夜八席、两行、选 8 号后勾选并指名确认，只发一次查验。`observatory.test.tsx:30` 删除再加回 8 号不恢复旧选中。`target-picker`、`voice`、`wolf-vote-handoff` 覆盖用药与放弃、狼聊转狼票、已确认与断线核对，含 C-429。 |
+| 7 | 通过 | `characters:28–69` 检查种子决定九席，换身份或真人席位映射不变。`expression:24–177` 验公开事件触发表情、私有字段无效、差分与默认图两级回退。`seat-follow:146–179` 及 `target-picker` 验公开状态文字与危险操作两步确认。`observatory-portraits:33–82` 对 36 张图逐张解码，检查外部和内部采样、白衣与眼睛、同人的四份完整透明通道。 |
+| 8 | 通过 | `a11y`、`game-layout:290–321`、`text-contrast` 和夜间查验检查焦点及昼夜底面 4.5∶1。`home`、`observatory`、`observatory-targets:75–130` 与 `observatory-turn:40–140` 验关键操作至少 44×44、中心命中、开卡后正反 Tab、Esc、主动提交次数。`browsers` 验长按、连点、关层、减少动态效果。 |
+| 9 | 通过 | `characters:72–102` 与 `expression:179–191` 检查头像、半身及差分格式与体积。`tests/perf/first-paint.spec.ts:15–92` 验入口、产物扫描、五次冷启动请求与中位数。`observatory:223–256` 分别拦截头像、立绘与场景，仍可键盘按号投票。`voice-pack-isolation` 与 `home`、`browsers`、`voice` 验声线隔离、断线、模式和语音降级。 |
+| 10 | 通过 | `observatory-match:49–99` 双端种子 13，验证入座、竞选、切回前台后草稿与请求数不变，补听时零候选，随后只发 SPEECH 和 VOTE。检查放逐、终局翻牌、同操作同版本不重复。`status`、`result-batches` 与手账场景另验思考和结算。完整 Chrome 逐文件计数见上。 |
+
+### M-7、附加操作与反向验证
+
+F 的 `test-results` 共 80 张 PNG。按星璃 13、绯樱 37、薄荷 77 的种子，360×720、390×844、1366×768，短句与 300 字逐一核对，归票、开始投票、选中三号共 54/54 张齐全。抽看 18 张自然视口截图，包含三人双端归票、绯樱手机长句和桌面短句完整交接、入座、首夜及破图。第 1 天 4 号播报、本人 1 号、5 号出局，脸和表情均清楚。马尾、腰侧与手臂之间能见窗帘和桌面，衣领、眼睛和薄荷镜框完整。长句首屏可见至少两行，播完后同区出现选票，点 3 号后勾选与确认对象相同。弧窗、望远镜、月狼徽与覆牌昼夜可辨，首夜 3 号选中 8 号有金色勾选。另直接查看九张默认立绘。
+
+P 临时 Chrome 检查复用 `observatory.spec.ts` 的受控播报和 `openDecision` 的引擎投影。1600×1000、种子 37 白天归票为 `saturate(1.04)` 与暖色投影。种子 13、1 号听 7 号首夜狼聊，在 1366×768、360×720、390×844 均有 `brightness(0.94) saturate(0.94)` 和冷色投影，无行动提交。人物外框、字幕、工具栏和缺图的 4 号绯樱徽章均为 `filter: none`。Chrome 二次解码核对，九人分别只产生一种透明通道摘要、四种不同的面部区域摘要。每种表情 15 个空隙采样的 alpha 全为 0。绯樱白衬衫 RGBA 为 `250,251,248,255`，眼睛高光四张 alpha 都为 255，检查成图眼部矩形横向 196–334、纵向 193–267，未见误抠除。
+
+**正向与恢复实跑**。P 首次启动变异时，PowerShell 把无输出的 Git 差异误判为非空，注入前停止。核对退出 0、列表 0 条和唯一临时测试摘要后按数组长度校验。以下两条在 M1 至 M5 前后均退出 0，客户端两文件各轮共 12 项，Chrome 分别 `6 passed (25.7s)`、`6 passed (22.2s)`。第二条含入库用例和本轮五项补测，临时脚本 SHA-256 前 12 位 `2B74F79E770F`。
+
+```text
+pnpm exec vitest run --project client tests/client/characters.test.tsx tests/client/expression.test.tsx
+pnpm exec playwright test tests/e2e/observatory-portraits.spec.ts tests/e2e/review-r3-036.spec.ts --workers=1
+```
+
+每次只在 P 临时改动一处。先备份待审字节，核对 SHA-256 与 Git 仅一文件变化，单独执行对应测试，在 `finally` 中逐字节写回并核对摘要和 `git diff --exit-code HEAD`。下表列原件及恢复摘要与变异摘要前 12 位。M1、M2 均用 `pnpm exec playwright test tests/e2e/observatory-portraits.spec.ts --workers=1`。M4、M5 使用表内的临时脚本，`pnpm exec playwright test tests/e2e/<文件> --workers=1 -g '<标题>'`。五类目标失败均退出 1。
+
+| 探针 | 只改一处 | 原与恢复 → 变异 | 目标失败 |
+|---|---|---|---|
+| M1 | `portrait-06-sad.webp` 换回基线同名图 | A86355BBFB85 → 671EEC71F79A | 第 81 行收到 `有底色` 四处，坐标 154,217、248,226、53,346、247,397，同时命中尺寸不符与轮廓变化。 |
+| M2 | `portrait-07-confident.webp` 换入同尺寸且该空隙同为透明的 `portrait-02.webp` | 4B394301D485 → DE04CE333958 | 第 81 行仅收到 `/characters/portrait-07-confident.webp 切换表情时轮廓变化`，证明逐像素校验独立生效。 |
+| M3 | `portrait-06-confident.webp` 补至 71681 字节 | 773996072FD1 → 3AC69DF3F6B6 | `pnpm exec vitest run --project client tests/client/expression.test.tsx -t '全部 27 张'` 仅选中一项，第 187 行 `expected 71681 to be less than or equal to 71680`。 |
+| M4 | `observatory-stage.css:62` 恢复旧日间投影 | C5159B38DAB8 → C92A28F51CD6 | 见下文补证。`review-r3-day.spec.ts` 的 `R3 DAY` 第 106 行期待 `saturate(1.04)`，实得 `drop-shadow(rgba(38, 14, 64, 0.5) 0px 2px 3px)`。 |
+| M5 | 同文件第 64 行夜间选择器改为 `data-theme='removed'` | C5159B38DAB8 → 279058C8AF1E | `review-r3-036.spec.ts` 的 `R3 NIGHT` 第 111 行期待夜间亮度及饱和度，实得 `saturate(1.04) drop-shadow(rgba(67, 25, 46, 0.35) -2px 3px 5px)`。 |
+
+**M4 首次尝试与补证**。首次 `review-r3-036.spec.ts -g 'R3 DAY'` 退出 1，`helpers.ts:62` 等待 `result-33` 收起超时 1000ms，未到样式断言。该辅助函数忽略点击异常再等待卸载，日志不能进一步确定第一次点击为何未收起。保留此项为无效探针。恢复 CSS 后独立补测，以同一投影、尺寸和样式断言，在临时脚本中确认结果卡按钮已聚焦，按 Esc 并核查该层已移除，再测计算样式。以下命令先 `2 passed (14.8s)`，单独再注入 M4 后准确命中第 106 行，恢复后 `2 passed (14.3s)`，两次正向退出 0。正式全量与原有用例均未改动或重试。
+
+```text
+pnpm exec playwright test tests/e2e/review-r3-day.spec.ts tests/e2e/review-r3-postmortem.spec.ts --workers=1
+```
+
+**相邻入口**。种子 13 脚本局走到终局，以本地响应让 2 号向 1 号提问，`PostmortemTurn.tsx:104` 使用绯樱 smirk。赛后图片框 74×98，未套用舞台滤镜。首张由宽转窄的截图未显示提问区，故另从 360×720 入场，比较 360 → 1366 → 360。用 `pnpm exec playwright test tests/e2e/review-r3-size.spec.ts --workers=1` 逐次取本版和经路由返回的基线同名图，`2 passed (12.2s)`，退出 0。确认自然尺寸分别为 576×768 与 384×512。两次 360 入场立绘和输入框中心均可命中。桌面缩回 360 时滚动位置均为 1513，输入框顶边均在 1259.67px，Tab 后 Shift+Tab 回焦则回到 550.67px，中心可点，能继续输入。此现象在两版资产中一致，本批未改变该处布局和焦点处理。建议今后回看跨断点时的焦点定位。
+
+### 五维结论、建议与边界
+
+| 维度 | 结论 | 发现与建议 |
+|---|---|---|
+| RFC 符合性 | PASS | `observatory-stage.css:53–66` 仅对人物图层施加滤镜。图像仍为 3∶4，保留九名角色和四种表情。符合 036 §4 的分辨率取舍。建议以后继续对照真实首夜发言和白天场景。 |
+| RULES | PASS | 样式文件 351 行，新增测试 82 行。UI-1/6/7 与 A11Y-1/5 的交接、可达和降级路径未动。无新引擎分支、未裁决规则或依赖。保持原有检查。 |
+| 安全与视野 | PASS | `App.tsx:104,258` 只依据已有可见阶段设置主题。`characters/expression.ts` 与 `roster.ts` 的输入边界不变。无新身份读取、接口、私密日志、声线引用、外部内容或模型调用。继续按 SEC-5/6 与 AI-5 使用投影和结构化理由。 |
+| 性能与预算 | PASS | 复算 36 张立绘总计 919196 → 2015886 字节，最大 70386，距 71680 尚有 1294 字节。九头像最大 7614，低于 15360 字节。资源按需使用，首页预算通过。建议再换图时关注增量下载量。 |
+| 可维护性 | PASS | `observatory-portraits.spec.ts:7–30,42–76` 用角色编号定位原始坐标，按新尺寸换算，在检查空隙的同时校验人物内部与完整轮廓。同一人的表情图路径不同，检测不到四个路径误用同一面部内容的所有情况。可考虑保留本轮的面部区域差异检查。 |
+
+**阻塞项** 无。**非阻塞建议** 如上。受控日间探针单次关闭超时未推断为产品缺陷，样式已独立双向验证。赛后拷问缩窄后的回焦属于现有跨断点行为，未发现本批造成的退化。
+
+**未验证** M-3 真人读屏听感、M-6 真机系统键盘和真实麦克风、外部模型与付费配音质量。只实测 D67 指定的本机 Google Chrome，不推断其他浏览器。**N/A** 纯浏览器回合制游戏不做原生商店、手柄、实时帧预算、账号、多用户资源授权、存档版本、SEO 或多端同步检查。此次不改引擎或对局编排，未额外启动独立无界面批量自对局。
+
+### 恢复与收尾
+
+本轮按 §3 双副本条款，F 先完整通过，未做变异。P 在有效探针前后均通过同一目标测试，所有有效变异均触发指定断言，四份自建脚本核实路径与摘要后撤下。M4 临时用例未到断言的一次无效尝试单列，另用已核实的键盘路径重新完成正向、反向、恢复三步。仓库原有测试和完整套件结果稳定。三处输入与索引前后一致，省去恢复后的第二次全量。
+
+`git status --porcelain --untracked-files=all --ignored -z` 在 F/P 分别有 53526/52223 个忽略项。逐路径核对依赖、缓存、脚本局临时数据、日志、dist、覆盖和截图归属。`node scripts/review-sandbox.mjs verify <root>` 退出 0，产物摘要 `11eda6c11d66a8887dc96a1227178b3a85c9e113f89562b38135cdc56dc81423`。正常执行 `cleanup` 后 Git 已撤下两处登记，脚本因 Windows 目录残留退出 1。确认两个绝对路径各只余 `node_modules`，分别含 354 个真实目录、675 个树内目录联接、零文件。整体移入系统回收站并逐个核实原位置，`finish` 退出 0 并返回 `removed: true`，复查目录和 Git 登记均无残留。原件版本、索引和工作树写入前仍干净，仅追加本轮报告和 RFCS 记录。
