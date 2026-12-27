@@ -58,7 +58,11 @@
   top: -8%;
   left: 0;
   object-position: center top;
-  filter: drop-shadow(0 2px 3px #260e4080);
+  /* 只给人物加环境光，舞台文字和破图徽章保持原色。 */
+  filter: saturate(1.04) drop-shadow(-2px 3px 5px #43192e59);
+}
+.observatory[data-theme='night'] .stage-space .char-portrait__img {
+  filter: brightness(0.94) saturate(0.94) drop-shadow(2px -1px 4px #a8b7ff52);
 }
 .observatory .char-portrait__fallback {
   width: auto;
