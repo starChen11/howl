@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.434 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.435 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -52,7 +52,7 @@
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
-| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Implemented |
+| [RFC-014](RFCs/RFC-014-replay-and-restart.md) | 复盘与再来一局 | F31, F32, F33 | High | Changes requested |
 | [RFC-015](RFCs/RFC-015-headless-selfplay.md) | headless 自动对局 | F39 | Medium | Reviewed |
 | [RFC-016](RFCs/RFC-016-browser-support-and-first-paint.md) | 浏览器兼容与首屏性能 | F41, F42 | Low | Reviewed |
 | [RFC-017](RFCs/RFC-017-wolf-team-vote.md) | 狼队投票决定刀谁 | F3, F9, F10 | Medium | Reviewed |
@@ -61,7 +61,7 @@
 | [RFC-020](RFCs/RFC-020-tie-pk-speech.md) | 放逐平票的 PK 发言 | F5, F6 | Medium | Reviewed |
 | [RFC-021](RFCs/RFC-021-configurable-phase-timers.md) | 可配置的阶段倒计时 | F5, F9 | Small | Reviewed |
 | [RFC-022](RFCs/RFC-022-sheriff-election-and-badge.md) | 完整警长竞选与警徽 | F49, F4, F5 | Large | Reviewed |
-| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Implemented |
+| [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Changes requested |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
 | [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Reviewed |
@@ -75,7 +75,7 @@
 | [RFC-034](RFCs/RFC-034-curtain-call-replay-expressions-and-sfx.md) | 终局翻牌谢幕、对话/内心 OS 复盘、表情差分与轻音效（CR-029 C3） | F68 | Medium | Reviewed |
 | [RFC-035](RFCs/RFC-035-turn-handoff-and-readable-history.md) | 播报交接、锁票回执与记录找回 | F69 | Medium | Reviewed |
 | [RFC-036](RFCs/RFC-036-observatory-stage-and-actions.md) | 樱花观星室、角色舞台与手账 | F70 | High | Reviewed |
-| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Implemented |
+| [RFC-037](RFCs/RFC-037-replay-evidence-and-navigation.md) | 复盘关键时刻、事件归属与原话回查 | F71 | Medium | Changes requested |
 
 **复杂度分布**　High 8（002 / 006 / 007 / 009 / 010 / 014 / 033 / 036）、Medium 20、Large 5（018 / 019 / 022 / 025 / 027）、Low 3、Small 1（021），共 37 个 RFC。
 
@@ -165,7 +165,7 @@
 | 交接 | 012、026、032 返工，随后 035 | 阻塞时不会误交动作，播完可投，旧记录与私密结果可找回 |
 | 观星室 | 036 | 先验两端发言转投票，再验入座与夜间行动 |
 | 复盘定位 | 037 | 校准日期和署名，从关键票回查原话、票权和可核实的动机 |
-| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）、013（R9）已 Reviewed。026、035、036 已 Reviewed。010 已实测 23 和 25 次，仍缺单局连续 30 次的 p95。014、023、037 已修正旧档归属、默认动作和重投缺失提示，待复核。最新评审见 §8.225，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
+| 五身份试玩首轮 | 007 → 006 → 010，007 → 014 → 023，026 → 035 → 036，037 按 §3 汇合 | 代发不冒充玩家，私密失败不暴露身份，按原时限定位连续降级。007（R8）、006（R16）、013（R9）已 Reviewed。026、035、036 已 Reviewed。010 已实测 23 和 25 次，仍缺单局连续 30 次的 p95。014、023、037 退回。原话署名与重投缺失提示通过，旧档默认动作和天亮后猎人降级仍须修复。最新评审见 §8.226，原交接清单见 [CR-032](changes/CHANGE-REQUEST-032.md#当前进度与接手说明) |
 
 **建议实测节点**：M5 结束时实测「全部思考模式」下的单局墙钟时长与单轮延迟，据此更新 PRD 的 SM-5 与 OQ-9。此前 20 分钟只是假设。
 
@@ -2905,10 +2905,26 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 
 沿用 §8.223。010 AC-1、3 必需的真实模型单局 ≥30 次浏览器 p95 未获实测，不能由替身推算。026 的 TEST-STRATEGY:944 将人工观察和门禁同列，依已接受 CR-021 第 7 项、§5 及 026 AC-7/11，提示词和工程回归是硬验收，真实话术仅观察，未验证。037 的 C-337 本轮 48 局未见缺理由，未证明原重试分支全覆盖。C-353 仍是非阻塞测试缺口，放宽客户端已填票权校验后现有 73 项仍绿，独立 B6 能检出。
 
+### 8.226 CR-032 三份复盘相关 RFC 独立复核（2026-12-27）
+
+待审 `122c08de5182c54dce829838898e08a759c432a6`。见 [014 R9 与 D 级共用实跑](reviews/REVIEW-RFC-014.md#round-9----2026-12-27)、[023 R5](reviews/REVIEW-RFC-023.md#round-5----2026-12-27)、[037 R7](reviews/REVIEW-RFC-037.md#round-7----2026-12-27)。三份均退回 Changes requested。全量、Chrome 164 项及脚本十局通过。额外脚本终局验证发现下列阻塞。按 §3 和 C-502 先恢复 014 再核实 023，037 需两项前置均恢复。010 只核对所补两局计时数字，不作本次签署。
+
+| 编号 | 依据与处理 |
+|---|---|
+| C-500 | 023 §3.1、AC-10 仍阻塞。R25C 的原三例已双向修复。D68、F58 第 7 项要求补位事实不能当成个人立场，R26Y/Z 中 C-505、506 使四类赛后消息缺限定。按源动作核实并保留票型，不能确认时明确主动性未知 |
+| C-503 | 关闭。R25B/M、R26B 及 M01/03/05 核实冲突行保留并标疑，旧档无法冒认原话、动机和投前入口，有事件时重建。单独撤掉服务端过滤，原 R25B 会被客户端防线遮蔽，直接断言返回字段能检出 |
+| C-504 | 关闭。R25A、R26A、B4 在桌面和手机核对重投与放逐均明示无投前原话，不显示跳转。撤去提示两端失败。首投继续回查本人原话 |
+| C-505 | 014 §2.2/2.6、AC-7 阻塞。旧格式最后一张默认放逐或警长票在转入遗言后、查验后直接终局时，故障读取丢失原动作，误提示无法核实发言。依据 FR-12、F31、D68、UI-8，校验同次连续的自动结算链，已知的默认记录与未知原因分开。见 R26X/Y/Z/H |
+| C-506 | 014 AC-7、037 AC-1 与 023 AC-10 关联阻塞。首夜死亡遗言后猎人超时不开枪，接警长定序，现代复盘 #59 第 1 天、#61 第 1 夜。释放前后均错，赛后也丢系统默认限定。按 FR-56、F71、UI-8 核实同次动作的昼夜，保留天亮前开枪的原日期。见 R26Z/H |
+| C-507 | 非阻塞规则差异。src/shared/replay.ts 的 originalSpeech 新增运行时判断。沿用 ARCH-2、C-13/42/57 和 C-330 的处理，既有特例不自动扩展。建议只共享格式常量，或通过 manage-changes 明确边界 |
+
+C-337 的 48 局签名对照通过，未证明旧内部重试路径全部触发。C-353 仍为非阻塞测试缺口，M14 放宽已填票权检查后现有 74 项仍绿，M13 的独立测试能检出。
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.435 | CR-032 同版独立复核。014、023、037 退回，关闭 C-503、504，保留 C-500，新增 C-505 至 507。见 §8.226。 |
 | 2026-12-27 | v2.434 | 037 统一回顾原话来源并补充重投缺失提示，待独立复核。010 已实测两局，单局样本不足。 |
 | 2026-12-27 | v2.433 | 014 与 023 按同一旧档来源回查默认动作及署名，待复核。 |
 | 2026-12-27 | v2.432 | CR-032 七项同版独立评审。关闭 C-497、501、502，保留 C-500，新增 C-503、504。026、035、036 通过，010 缺真实延迟，014、023、037 退回。见 §8.225。 |
