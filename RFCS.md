@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.417 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.418 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -48,7 +48,7 @@
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Implemented |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Changes requested |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Changes requested |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -2825,10 +2825,26 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-488 | 010 阻塞。前席已提交、发 done 前中断，下一席 thinking 加 199 增量时续传漏前席终稿且未要求快照。AC-5，R19C |
 | C-489 | 010、026 阻塞。已确认的动作非法或格式错误在系统补位等待写入时变成等待超时，影响局内、账本和回放。UI-5、010 AC-9/11/15、026 AC-6，R19D/L |
 
+### 8.220 RFC-010 Round 20 与 RFC-026 Round 10 独立评审（2026-12-27）
+
+待审 `da577ca04522617e056b7793e4827a73b3948d08`。见 [010 第二十轮及共用实跑](reviews/REVIEW-RFC-010.md#round-20----2026-12-27)、[026 第十轮](reviews/REVIEW-RFC-026.md#round-10----2026-12-27)。D 级双副本。全量、Chrome 首屏 3 项、端到端 145 项、脚本十局及恢复后专项 411 项通过。上轮原片段九组 49 项通过。真实模型延迟及话术未验证。两项置 Changes requested。
+
+按 PRD > FEATURES > RULES > RFC > 计划，沿用 §8.201、8.215–219。D69、NFR-9/10/16 与 AI-3/7 要求同一决定只按原预算生效一次，FR-35/46、F19 与 UI-5 要求及时说明已知原因、按最终结果累计并在成功后清零连续值。无新玩法取舍。
+
+| 编号 | 复核与依据 |
+|---|---|
+| C-486 | 原写前场景关闭。按原期限补准备并关联结果，R19A/E/K、M01–02、28。故障处理期间中断另见 C-490 |
+| C-487 | 原拒绝重选写前场景关闭。实际动作和尝试对应原决定，R19B、R20D、M03–05、32 |
+| C-488 | 关闭。前席已存未发终稿，下一席 199 个增量时明确要求快照。R19C、M25、27 |
+| C-489 | 原写前场景关闭。已知非法和格式错在代发前恢复不改报超时。R19D/L、M07–08、33–34 |
+| C-490 | 010 阻塞。狼聊最终请求已超时，故障写前中断漏报，写完故障或账本、尚未标记待补准备时中断则重问同席并采纳新刀口。AC-8/10/15，R20B/J/K |
+| C-491 | 010、026 阻塞。动作或故障刚写入、结果尚未保存时中断，提示或回放漏记，连续三次失败漏报，中间有成功时可能误报。010 AC-9/11/12/15、026 AC-6，R20A/F/G/L |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.418 | 010 第二十轮、026 第十轮。C-486 至 C-489 原场景双向核实。C-490、491 涉及狼聊超时后再问和动作写后丢结果、漏报或误报，两项需返工。见 §8.220 |
 | 2026-12-27 | v2.417 | 010、026 按 §8.219 C-486 至 C-489 修正狼队收尾重问、拒绝重选的归属、断点漏句和已知故障原因。两项置 Implemented，见 010 §8.29 与 026 第九轮后记录。 |
 | 2026-12-27 | v2.416 | 010 第十九轮、026 第九轮。C-482 至 C-485 原场景已通过双向验证。新增 C-486 至 C-489，涉及狼聊收尾、拒绝后重选、续传与补位原因，两项需返工。见 §8.219 |
 | 2026-12-27 | v2.415 | 010、026 按 §8.218 的 C-482 至 C-485 修正中断后超时、重选记录、断点终稿和首夜日期。两项置 Implemented，证据见 010 §8.28 和 026 第八轮后实施记录。013 保持 Reviewed |
