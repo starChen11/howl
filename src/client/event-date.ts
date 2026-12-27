@@ -40,7 +40,10 @@ export function openingWolfSeq(
     if (
       first === undefined &&
       event.visibleTo === 'wolves' &&
-      (event.type === 'WOLF_CHAT_POSTED' || event.type === 'WOLF_READY_MARKED')
+      (event.type === 'WOLF_CHAT_POSTED' ||
+        event.type === 'WOLF_READY_MARKED' ||
+        (event.type === 'DEGRADED' &&
+          (event.payload as { phase?: string }).phase === 'NIGHT_WOLF_CHAT'))
     ) {
       // #1 为开局。整段仍在首日，或后续首个可见边界证实是首日，也能校准前缀。
       if (event.seq === 2 || currentDay === 1) return event.seq;

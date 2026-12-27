@@ -50,8 +50,10 @@ async function collectStream(
   gameId: string,
   urlSuffix = '',
   headers: Record<string, string> = {},
+  cached?: StreamMessage,
 ) {
   const { bus, app, ready } = observedStream(store);
+  if (cached) bus.publish(gameId, cached);
   const pending = app.inject({
     method: 'GET',
     url: `/api/games/${gameId}/stream${urlSuffix}`,
@@ -241,6 +243,37 @@ describe('C-477 · 普通 GET、操作回执、冷开流与续传的诊断保护
       'SYNTH_DIAG_PUBLIC_SPEECH_502',
     );
   });
+
+  it.each(['villager', 'wolf'] as const)(
+    '总线和对局记录同时有同一条私密故障，%s 冷开和续传都只收到有权看的那一份',
+    async (role) => {
+      const { store, session, record, wolfPrivateSeqs, wolfSeat } = await setupDiagnosticGame(role);
+      const [id] = wolfPrivateSeqs;
+      if (id === undefined) throw new Error('缺少狼队私密故障');
+      const fault = {
+        type: 'degraded',
+        id,
+        phase: 'NIGHT_WOLF_CHAT',
+        seat: wolfSeat,
+        reason: 'unknown',
+        consecutive: 3,
+      } as const;
+      for (const headers of [{}, { 'last-event-id': String(id - 1) }] as Record<string, string>[]) {
+        const { response, frames } = await collectStream(
+          store,
+          session,
+          record.gameId,
+          '',
+          headers,
+          fault,
+        );
+        expect(response.statusCode).toBe(200);
+        assertNoSyntheticDiagnostics(response.body);
+        expect(frames.filter((frame) => frame.id === id)).toEqual(role === 'wolf' ? [fault] : []);
+        if (role === 'villager') expect(response.body).not.toContain('NIGHT_WOLF_CHAT');
+      }
+    },
+  );
 
   it('冷开流与 Last-Event-ID 续传均收窄原因；无权者不见私密失败及计数，授权狼席见收窄后的私有记录', async () => {
     const villagerFx = await setupDiagnosticGame('villager');

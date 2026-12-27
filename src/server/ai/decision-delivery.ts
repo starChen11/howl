@@ -35,6 +35,8 @@ export class DecisionDelivery {
   ) {}
 
   private expire() {
+    // 定时器和重进都可能读到同一次到期，第二次读取不能再清空拒绝标记。
+    if (this.closed && this.result?.timedOut) return this.result;
     // 只留已经用过预算的标记，防止配置变长或重进 /play 后重新请求。
     this.expiredDeadline ??= this.deadlineAt();
     const rejected = this.mappingRejected;
@@ -122,14 +124,29 @@ export class DecisionBatch {
   queueReply(reply: WolfReply, now: number) {
     clearTimeout(this.timer);
     this.reply = reply;
-    this.timer = setTimeout(() => this.close(), Math.max(0, reply.deadlineAt - now));
+    this.timer = setTimeout(() => this.expireReply(), Math.max(0, reply.deadlineAt - now));
     this.timer.unref?.();
   }
 
   pendingReply(version: number, day: number, now: () => number) {
     if (!this.matches(version, 'NIGHT_WOLF_CHAT', day) || !this.reply) return;
-    if (now() < this.reply.deadlineAt) return this.reply;
-    this.close();
+    if (now() >= this.reply.deadlineAt) this.expireReply();
+    return this.reply;
+  }
+
+  /** 立即丢弃过期正文和理由，只留同一版本恢复时需要结算的超时。 */
+  private expireReply() {
+    const saved = this.reply;
+    if (!saved || saved.decision.timedOut) return;
+    clearTimeout(this.timer);
+    this.reply = {
+      ...saved,
+      decision: {
+        action: undefined,
+        timedOut: true,
+        ...(saved.decision.mappingRejected ? { mappingRejected: true } : {}),
+      },
+    };
   }
 
   advance(

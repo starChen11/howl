@@ -262,6 +262,11 @@ export class StreamBus {
       (entry) => isDraftMessage(entry.message) && !this.isIntactDraftEntry(channel, entry),
     );
     const hasDoneAt = atBreakpoint.some((entry) => entry.message.type === 'done');
+    // 草稿与终稿共用一个游标。即便后一句刚把全部增量挤出窗口，断点也可能还在半句。
+    const lostDraft = [...channel.drafts.values()].some(
+      (draft) => draft.id === lastEventId && draft.completed && draft.evicted,
+    );
+    if (lostDraft && !hasDoneAt) return undefined;
     if (hasHeadlessDraftAt && !hasDoneAt) {
       return undefined;
     }
@@ -275,7 +280,7 @@ export class StreamBus {
     // （`thinking` / `delta`）时，才把这一整段发言从头重放；单独的 `done` / `degraded`
     // 已是单帧终态，带同 id 重连无需重复推送。
     const hasStreamingSpeechAt = atBreakpoint.some((entry) => isDraftMessage(entry.message));
-    if (hasStreamingSpeechAt) {
+    if (hasStreamingSpeechAt || lostDraft) {
       return [...usableAt, ...usableAfter];
     }
 

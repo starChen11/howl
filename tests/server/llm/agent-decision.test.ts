@@ -1,3 +1,12 @@
+import { table, modelAgent } from '../orchestrator-decision-table';
+import { runGame } from '@server/orchestrator';
+import { decisionOutcomeReport } from '@server/ai/decision-outcome';
+import { TurnGate, turnKey } from '@server/channels/turn';
+import { project } from '@server/project';
+import { committedMessages } from '@server/stream/committed';
+import { buildReplaySnapshot } from '@server/replay/snapshot';
+import { buildEventTimes } from '@client/app-helpers';
+import { fallbackNotices } from '@client/degradation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectedContext } from '@shared/project';
 import { createLlmAgent, scriptedAgent, type Decider } from '@server/ai/agent';
@@ -266,4 +275,101 @@ it('自动对局每局共用一个决策器，贯穿普通、并发、狼聊、�
     expect(input.decisionWindow?.seq).toBeGreaterThan(0);
     expect(input.signal?.aborted).toBe(true);
   }
+});
+
+describe('同一决定写入前重进，保留原请求和拒绝记录', () => {
+  type TableDeps = Awaited<ReturnType<typeof table>>['deps'];
+  function interrupt(deps: TableDeps, seat: number) {
+    const original = deps.registry.submit.bind(deps.registry);
+    const spy = vi.spyOn(deps.registry, 'submit').mockImplementation(async (...args) => {
+      const action = args[2];
+      if (!('seat' in action) || action.seat !== seat) return original(...args);
+      spy.mockRestore();
+      throw new Error('提交前中断');
+    });
+  }
+
+  it.each([3999, 4000, 4001])(
+    '2 号重选后 %i 毫秒重进，重复读取过期结果仍保留拒绝标志',
+    async (ms) => {
+      vi.useRealTimers();
+      vi.useFakeTimers();
+      const { deps } = await table('DAY_SHERIFF_SPEECH', 1, { skipFirstSpeech: false });
+      interrupt(deps, 2);
+      const run = () =>
+        runGame({
+          ...deps,
+          decide: modelAgent(deps.gameId, ({ selection }) =>
+            selection === 1
+              ? { action: 'kill', target: 3, reason: '错误动作' }
+              : { action: 'speak', speech: '我申请上警', reason: '竞选' },
+          ),
+        });
+      await expect(run()).rejects.toThrow('提交前中断');
+      await vi.advanceTimersByTimeAsync(ms);
+      const { record } = await run();
+      const row = decisionOutcomeReport(deps.gameId, record).find((e) => e.seat === 2);
+      expect(callsOf(deps.gameId)).toHaveLength(2);
+      expect(row?.status).toBe(ms < 4000 ? 'adopted' : 'degraded');
+      expect(row?.flags).toContain('mapping-rejected');
+      if (ms >= 4000) expect(row?.reason).toBe('timeout');
+    },
+  );
+
+  it.each([
+    [10000, 3999],
+    [10000, 4000],
+    [10000, 4001],
+    [1000, 1000],
+  ])('狼聊总时长 %i 毫秒，写入前中断后第 %i 毫秒重进', async (wolfChatMs, ms) => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    const { deps, start } = await table('NIGHT_WOLF_CHAT', 1);
+    const turnGate = new TurnGate();
+    turnGate.report(turnKey('NIGHT_WOLF_CHAT', 1, 1), 'ready');
+    interrupt(deps, 4);
+    const run = () =>
+      runGame({
+        ...deps,
+        turnGate,
+        wolfAiReady: 'model',
+        wolfChatMs,
+        decide: modelAgent(deps.gameId, () => ({
+          action: 'chat',
+          speech: '先刀五',
+          reason: '本地意见',
+        })),
+        input: {
+          async read() {
+            vi.setSystemTime(start + wolfChatMs);
+            return { kind: 'timeout', text: '' };
+          },
+          close() {},
+        },
+      });
+    await expect(run()).rejects.toThrow('提交前中断');
+    await vi.advanceTimersByTimeAsync(ms);
+    const { record } = await run();
+    const timely = ms < Math.min(wolfChatMs, 4000);
+    const state = deps.registry.stateOf(record);
+    expect(callsOf(deps.gameId).filter((c) => c.seat === 4)).toHaveLength(1);
+    const fault = record.events.filter((e) => e.type === 'DEGRADED');
+    expect.soft(fault).toHaveLength(timely ? 0 : 1);
+    const row = decisionOutcomeReport(deps.gameId, record).find((e) => e.seat === 4);
+    expect.soft(row?.status).toBe(timely ? 'adopted' : 'degraded');
+    if (timely) return;
+    expect.soft(row?.reason).toBe('timeout');
+    const visible = committedMessages(record, state).filter((m) => m.type === 'degraded');
+    expect.soft(visible).toMatchObject([{ seat: 4, reason: 'timeout' }]);
+    const view = project({ state, events: record.events, observer: 1, pending: null });
+    const notes = fallbackNotices(view, buildEventTimes(view), null);
+    expect.soft(notes[0]?.detail).toMatch(/^第 1 夜 · .*等待超时/);
+    const replay = buildReplaySnapshot(state, record.events, {
+      gameId: deps.gameId,
+      seed: 3,
+      finishedAt: 1,
+    });
+    expect.soft(replay.degraded).toEqual(fault.map((e) => e.seq));
+    expect(state.phase).toBe('NIGHT_WOLVES');
+  });
 });

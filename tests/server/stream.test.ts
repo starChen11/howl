@@ -2677,3 +2677,53 @@ describe('C-481 · 长稿作废后重说的断线恢复与尝试完整性', () =
     expect(privReduced.beforeDone?.text).toBe('不是好人。');
   });
 });
+
+it.each([197, 198, 199, 200, 201])(
+  '断在上一句首字，后一句已有 %i 个增量时仍能补齐终稿或要求快照',
+  async (length) => {
+    const { store, registry, session, record: before } = await daySpeechProduction(15, 2);
+    const day = await submitDirect(registry, session, before, {
+      type: 'SPEECH_SKIP',
+      ts: 1,
+      seat: 2,
+    });
+    const text = '我不同意';
+    const record = await submitDirect(registry, session, day, {
+      type: 'SPEECH',
+      ts: 2,
+      seat: 3,
+      text,
+    });
+    const { gameId } = record,
+      id = registry.stateOf(record).seq;
+    const bus = new StreamBus();
+    const app = buildApp({ store, bus });
+    onTestFinished(async () => {
+      await app.close();
+    });
+    bus.publish(gameId, { type: 'thinking', id, seat: 3 });
+    for (const word of ['我不', '同意'])
+      bus.publish(gameId, { type: 'delta', id, seat: 3, text: word });
+    bus.publish(gameId, { type: 'done', id, seat: 3, text });
+    bus.publish(gameId, { type: 'thinking', id: id + 1, seat: 4 });
+    for (let i = 0; i < length; i++)
+      bus.publish(gameId, { type: 'delta', id: id + 1, seat: 4, text: '嗯' });
+    bus.end(gameId);
+    const response = await app.inject({
+      url: '/api/games/' + gameId + '/stream',
+      headers: { cookie: 'session=' + session.id, 'last-event-id': String(id) },
+    });
+    const frames = parsedFrames(response.body);
+    if (frames[0]?.type === 'error') {
+      expect(frames[0].message).toBe('SNAPSHOT_REQUIRED');
+      expect(frames).toHaveLength(1);
+    } else {
+      expect(frames.filter((m) => m.id === id && m.type === 'done')).toMatchObject([
+        { seat: 3, text },
+      ]);
+      expect(frames.findIndex((m) => m.type === 'done' && m.id === id)).toBeLessThan(
+        frames.findIndex((m) => m.id === id + 1),
+      );
+    }
+  },
+);

@@ -2135,6 +2135,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       ((deadline !== undefined && committed.ts >= deadline) || remainingMs(committed.ts) <= 0)
     ) {
       batch?.close();
+      // 已准备后自愿补说的内容过期，保留原准备，不需要代发。
+      if (ready(state, seat)) return {};
       const degraded = await markDegraded(
         seat,
         {
@@ -2243,9 +2245,21 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       initialState.day,
       deps.now ?? Date.now,
     );
-    if (saved && remainingMs() > 0 && aiWolves.some((seat) => seat === saved.seat)) {
+    if (saved && aiWolves.some((seat) => seat === saved.seat)) {
       const { seat, decision, final } = saved;
-      if (
+      // 未准备的队友仍需结算原请求。已准备的补充发言过期时，与连续运行一样直接丢弃。
+      if (decision.timedOut || remainingMs() <= 0) {
+        if (!ready(initialState, seat))
+          await markDegraded(
+            seat,
+            {
+              action: undefined,
+              timedOut: true,
+              ...(decision.mappingRejected ? { mappingRejected: true } : {}),
+            },
+            saved.seq,
+          );
+      } else if (
         decision.action?.type === 'WOLF_CHAT' ||
         (final && decision.action?.type === 'WOLF_READY')
       ) {
