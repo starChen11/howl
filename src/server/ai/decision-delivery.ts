@@ -242,21 +242,36 @@ export class DecisionBatch {
       // 别人按准备只推进了版本。不能让等待中的请求丢失，或把它当作新意见再问一遍。
       if (
         seat !== undefined &&
-        action?.type === 'WOLF_READY' &&
-        action.seat !== seat &&
+        ((action?.type === 'WOLF_READY' && action.seat !== seat) ||
+          events.every((e) => e.type === 'REJECTED')) &&
         events.every((e) => e.type === 'WOLF_READY_MARKED' || e.type === 'REJECTED')
       ) {
         this.version = next;
         return true;
       }
+      const newMessage =
+        action?.type === 'WOLF_CHAT' &&
+        action.seat !== seat &&
+        events.some((event) => event.type === 'WOLF_CHAT_POSTED');
+      const saved = this.reply;
+      // 新发言使旧意见失效，已到期的请求仍欠一次结算。只看服务端时钟，
+      // 已准备后的自愿补说过期时与连续运行一样直接丢弃。
+      if (
+        newMessage &&
+        saved &&
+        !state?.wolfReady?.some((id) => id === saved.seat) &&
+        (saved.decision.timedOut || Date.now() >= saved.deadlineAt)
+      ) {
+        this.queueWolfSettlement(saved.seat, saved.seq, false, {
+          action: undefined,
+          timedOut: true,
+          ...(saved.decision.mappingRejected ? { mappingRejected: true } : {}),
+        });
+      }
       if (this.pendingSettlement) {
         const pending = this.pendingSettlement;
         // 有了新消息，旧故障仍要结算，但不能直接替队友按准备。
-        if (
-          action?.type === 'WOLF_CHAT' &&
-          action.seat !== pending.seat &&
-          events.some((e) => e.type === 'WOLF_CHAT_POSTED')
-        ) {
+        if (newMessage) {
           pending.final = false;
           this.version = next;
           return true;

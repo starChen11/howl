@@ -1987,16 +1987,15 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     record = latest;
     const state = registry.stateOf(record);
     if (!sameNight(state)) return {};
-    if (resumed) {
-      const seq = reply?.seq;
-      if (
-        seq === undefined ||
-        record.events.some(
-          (e) => e.seq > seq && e.type !== 'WOLF_READY_MARKED' && e.type !== 'REJECTED',
-        )
-      )
-        return {};
-    }
+    const modelReply = decision && reply?.decision === decision ? reply : undefined;
+    // 仅有准备或拒绝不会改变讨论内容。按最新版本保存，交付仍归到原请求。
+    const canResume =
+      modelReply !== undefined &&
+      (modelReply.seq === state.seq ||
+        !record.events.some(
+          (e) => e.seq > modelReply.seq && e.type !== 'WOLF_READY_MARKED' && e.type !== 'REJECTED',
+        ));
+    if (resumed && !canResume) return {};
     // 准备只锁定准备动作。讨论仍开放时，准备过的队友和其他存活狼一样可以跟聊。
     // 路由先提交准备再唤醒输入。到期和唤醒都只补尚未准备的席位。
     if (action.type === 'WOLF_READY' && ready(state, seat)) return {};
@@ -2010,11 +2009,9 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       if (previous.length >= maxMessages || !text || text === previous.at(-1)?.text.trim())
         return {};
     }
-    const modelReply = decision && reply?.decision === decision ? reply : undefined;
-    const batch =
-      modelReply?.seq === state.seq
-        ? registry.pendingBatch(record.gameId, state.seq, state.phase, state.day)
-        : undefined;
+    const batch = canResume
+      ? registry.pendingBatch(record.gameId, state.seq, state.phase, state.day)
+      : undefined;
     if (modelReply) batch?.queueReply(modelReply, Date.now());
     // 核对动作本身的时间戳。检查后再取一次时钟可能刚好跨到截止点。
     const committed = atCommit(deps, action);
