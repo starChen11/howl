@@ -14,6 +14,7 @@ import { logGame } from '../diagnostics';
 import { resetUsage } from '../llm/usage';
 import { aiModesResponse } from '../ai-mode';
 import { buildReplaySnapshot } from '../replay/snapshot';
+import { settleAction, type ActionSettlement } from '../ai/decision-settlement';
 import { DEFAULT_APPLIERS, DEFAULT_HANDLERS } from '@engine/step';
 import { DEFAULT_TRANSITIONS } from '@engine/transitions';
 
@@ -59,7 +60,11 @@ export interface GameRecord {
   decisionOutcomes?: DecisionOutcomeEntry[];
 }
 
+type CommitRecord = (value: GameRecord) => Promise<GameRecord>;
+
 export interface SubmitOptions {
+  /** 仅服务端传入原决定，拒绝或玩家行动不结算。 */
+  settlement?: ActionSettlement;
   /** 服务端可信发言来源；玩家动作不提供来源（RFC-007 §2.9）。 */
   speechSource?: NonNullable<SpeechPayload['speechSource']>;
   /** 只由编排层传入，不从玩家请求体取值。 */
@@ -217,7 +222,13 @@ export class GameRegistry {
     expectedVersion: number,
     options?: SubmitOptions,
   ): Promise<
-    | { ok: true; record: GameRecord; events: EventEnvelope[]; version: number }
+    | {
+        ok: true;
+        record: GameRecord;
+        events: EventEnvelope[];
+        version: number;
+        outcome?: DecisionOutcomeEntry;
+      }
     | { ok: false; code: 'ALREADY_APPLIED' | 'VERSION_MISMATCH'; version: number }
   > {
     const state = this.stateOf(record);
@@ -332,31 +343,49 @@ export class GameRegistry {
         });
     }
 
-    if (result.state.phase === 'FINISHED') {
-      updated.status = 'finished';
-      updated.finishedAt = Date.now();
-      // 终局快照：状态释放（事件流被清）之后复盘仍然可读（RFC-014 AC-13）。
-      updated.snapshot = buildReplaySnapshot(result.state, updated.events, {
-        gameId: updated.gameId,
-        seed: updated.seed,
-        finishedAt: updated.finishedAt,
-        aiMode: updated.aiMode,
-        playerSeat: updated.playerSeat,
+    // 记账和降级是被采纳动作的一部分。先拼好这批事件，最后只写一次，避免中断留下半条记录。
+    const settled =
+      options?.settlement && 'seat' in action && action.seat !== record.playerSeat
+        ? settleAction(record.gameId, action, state, result.state, events, options.settlement)
+        : undefined;
+    const write: CommitRecord = async (value) => {
+      const version = value.events.at(-1)?.seq ?? result.state.seq;
+      const committed = settled?.problem ? [...events, settled.problem] : events;
+      if (result.state.phase === 'FINISHED') {
+        value.status = 'finished';
+        value.finishedAt = Date.now();
+        // 终局快照：状态释放（事件流被清）之后复盘仍然可读（RFC-014 AC-13）。
+        value.snapshot = buildReplaySnapshot(result.state, value.events, {
+          gameId: value.gameId,
+          seed: value.seed,
+          finishedAt: value.finishedAt,
+          aiMode: value.aiMode,
+          playerSeat: value.playerSeat,
+        });
+      }
+      logGame(record.gameId, 'events', { phase: result.state.phase, version, events: committed });
+      await this.store.set(gameKey(record.gameId), value);
+      settleBatch(this.store, record.gameId, (batch) =>
+        batch.advance(currentVersion, version, committed, action, result.state),
+      );
+      if (value.status === 'finished') await this.enforceRetention(session);
+      return value;
+    };
+    if (!settled) updated = await write(updated);
+    else if (settled.problem)
+      updated = await this.appendEvents(updated, [settled.problem], {
+        outcome: settled.outcome,
+        write,
       });
-    }
-
-    logGame(record.gameId, 'events', {
-      phase: result.state.phase,
-      version: result.state.seq,
+    else updated = await this.recordDecisionOutcome(updated, settled.outcome, write);
+    // version 对应本次引擎动作，后续理由仍按此序号关联。
+    return {
+      ok: true,
+      record: updated,
       events,
-    });
-    await this.store.set(gameKey(record.gameId), updated);
-    settleBatch(this.store, record.gameId, (batch) =>
-      batch.advance(currentVersion, result.state.seq, events, action, result.state),
-    );
-    if (updated.status === 'finished') await this.enforceRetention(session);
-
-    return { ok: true, record: updated, events, version: result.state.seq };
+      version: result.state.seq,
+      ...(settled ? { outcome: settled.outcome } : {}),
+    };
   }
 
   /**
@@ -365,7 +394,11 @@ export class GameRegistry {
    * 降级轮的事件（`DEGRADED` + 短句 `SPEECH`）由服务端直接产出，不是玩家动作，
    * 所以需要一个不经过动作校验的入口（C-87）。`seq` 已由调用方保证连续。
    */
-  async appendEvents(record: GameRecord, events: EventEnvelope[]): Promise<GameRecord> {
+  async appendEvents(
+    record: GameRecord,
+    events: EventEnvelope[],
+    transaction?: { outcome: DecisionOutcomeEntry; write?: CommitRecord },
+  ): Promise<GameRecord> {
     const updated: GameRecord = { ...record, events: [...record.events, ...events] };
 
     // 终局之后还可能追加事件（例如最后一条 AI_THOUGHT，C-176）：快照必须跟着重建，
@@ -380,21 +413,30 @@ export class GameRegistry {
       });
     }
 
-    await this.store.set(gameKey(record.gameId), updated);
-    settleBatch(this.store, record.gameId, (batch) =>
-      batch.advance(record.events.at(-1)?.seq ?? 0, updated.events.at(-1)?.seq ?? 0, events),
-    );
-    return updated;
+    const write: CommitRecord =
+      transaction?.write ??
+      (async (value) => {
+        await this.store.set(gameKey(record.gameId), value);
+        settleBatch(this.store, record.gameId, (batch) =>
+          batch.advance(record.events.at(-1)?.seq ?? 0, value.events.at(-1)?.seq ?? 0, events),
+        );
+        return value;
+      });
+    return transaction
+      ? this.recordDecisionOutcome(updated, transaction.outcome, write)
+      : write(updated);
   }
 
   /**
    * 记录一次 AI 最终决策结果（RFC-010 §2.4 / §2.6）。
-   * 先重读最新事件流，避免与并发玩家操作互相覆盖。
+   * 独立记账时重读最新记录。与事件合写时沿用同一笔写入，不能重读旧事件覆盖待提交的动作。
    */
   async recordDecisionOutcome(
     record: GameRecord,
     entry: DecisionOutcomeEntry,
+    write?: CommitRecord,
   ): Promise<GameRecord> {
+    if (write) return write(withDecisionOutcome(record, entry));
     const latest = (await this.store.get<GameRecord>(gameKey(record.gameId))) ?? record;
     if (latest.events.length === 0) return latest;
     const updated = withDecisionOutcome(latest, entry);

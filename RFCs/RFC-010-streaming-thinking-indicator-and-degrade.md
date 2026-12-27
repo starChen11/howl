@@ -541,3 +541,18 @@ RUL-17 覆盖，只留在历史里。时限配置见 RFC-018 / RFC-021；到点�
 开发分支与 Star 联合提交 `38bdad2` 的源码和测试前后核对一致。`pnpm verify` 退出 0。格式、静态、类型、构建及产物检查通过。客户端 674、单元 1904、工程 124、Chrome 首屏 3 项与端到端 145 项通过，三段用时 144.5、5.5 和 183.5 秒。引擎行覆盖率 97.16%，分支 90.06%。新目录 `HOWL_FAKE_AI=1 pnpm selfplay --games=10 --seed=42` 成功 10 局，每局只有一次 GAME_ENDED。
 
 尚未测真实付费模型的 p95、实体手机及实际云配音。已有编排和流式测试等文件仍超过 STYLE-6，新增 `decision-reentry.test.ts` 也超过 400 行建议值。
+
+### 8.30 中断后的狼队准备和降级记录（2026-12-27）
+
+分支 `codex/five-role-playtest-plan`，代码基线 `da577ca`，评审材料 `d0059f2`。依照索引 §8.220 的 C-490、C-491 处理。适用于现有存储生命周期内的同局重入，未改变原时限、模型次数预算、语音和身份权限。
+
+- C-490。最终意见已超时且没有新消息时，写前只暂存原请求序号、席位、收尾状态及已知原因，不保存回复正文。写入故障和结果后只补准备，新消息仍以实际局面为准。取消时的默认准备保留取消结果，不计入失败。
+- C-491。普通发言、批量表态和拒绝后重选都在同一次写入中保存生效动作、相应故障和最终结果。失败沿用本次决定的原序号、动作与可见性，成功清零已连续的故障。只有另行写入的结构化理由进入复盘，没写入的理由不从原话推断。
+
+服务端修改 `src/server/orchestrator.ts`、`src/server/store/game-registry.ts` 和 `src/server/ai/` 下的 `decision-delivery.ts`、`decision-settlement.ts`。测试在 `tests/server/llm/` 下，新增 `decision-after-signup.test.ts`、`decision-after-submit.test.ts`、`interrupted-table.ts`、`settlement-edges.test.ts`、`wolf-final-fixture.ts`、`wolf-final-recovery.test.ts`。集成阶段另将 `decision-resume.test.ts`、`commit-deadline.test.ts` 的提交替身改为透传所有参数。原来丢了结算选项，导致 4 次失败。仅改转发，原断言全部保留，同版 58 个文件 858 项通过。
+
+用本地 SDK 替身与真实 HTTP 入口核对两种玩家身份、原决定与准备引用、提交前后、计数和终局。R20A/B/F/G/J/K/L 原版 26 败、26 过，修复后 52 项全过。R19 的 9 组对照 49 项、同版组合 62 文件 896 项通过。各组有重合，不相加。全部新文件最多 395 行。已有编排器、存储等文件仍超 STYLE-6。
+
+在上述实际集成版实跑 `pnpm verify` 通过。客户端 674、单元 1942、工程 124、Chrome 首屏 3、端到端含语音 145 项通过。引擎行覆盖率 97.16%，分支 90.06%。三段用时 199.8、5.8、184.9 秒。`HOWL_FAKE_AI=1 pnpm selfplay --games=10 --seed=42` 十局各有一次终局。
+
+未验证真实模型延迟、付费云配音、实体手机或进程重启后恢复。

@@ -78,16 +78,15 @@ describe('C-461 · 模型狼票都已返回，首笔写入前后中断', () => {
     const interrupted = new Error('模拟第一张狼票交付中断');
     let stopped = false;
     const submit = registry.submit.bind(registry);
-    const submissions = vi
-      .spyOn(registry, 'submit')
-      .mockImplementation(async (session, record, action, version) => {
-        if (resumeMs !== null && !stopped && action.type === 'WOLF_VOTE') {
-          stopped = true;
-          if (saved) await submit(session, record, action, version);
-          throw interrupted;
-        }
-        return submit(session, record, action, version);
-      });
+    const submissions = vi.spyOn(registry, 'submit').mockImplementation(async (...args) => {
+      const action = args[2];
+      if (resumeMs !== null && !stopped && action.type === 'WOLF_VOTE') {
+        stopped = true;
+        if (saved) await submit(...args);
+        throw interrupted;
+      }
+      return submit(...args);
+    });
     try {
       const created = await app.inject({
         method: 'POST',

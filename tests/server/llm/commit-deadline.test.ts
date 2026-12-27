@@ -276,12 +276,13 @@ describe('RFC-006 · 非狼聊决策在提交取时跨过截止点时改用超�
     const deadline = Date.now() + cutoffMs;
 
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(registry, 'submit').mockImplementation(async (session, record, action, version) => {
+    vi.spyOn(registry, 'submit').mockImplementation(async (...args) => {
+      const action = args[2];
       if (!interrupted && action.type === 'WOLF_VOTE') {
         interrupted = true;
         throw new Error('首票写入前中断');
       }
-      return submit(session, record, action, version);
+      return submit(...args);
     });
     vi.spyOn(registry, 'getGame').mockImplementation(async (...args) => {
       const current = await getGame(...args);

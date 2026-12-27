@@ -3,7 +3,8 @@ import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { GameState, SpeechDirection } from '@shared/domain';
 import { isSpeechEvent, type EventEnvelope, type SpeechPayload } from '@shared/events';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
-import { effectiveVisibility, isVisibleTo } from '@shared/visibility';
+import { effectiveVisibility } from '@shared/visibility';
+import { decisionOptions, type DecisionOrigin } from './ai/decision-settlement';
 
 import { sheriffOrderOptions } from '@engine/phases/sheriff';
 import { WOLF_CHAT_LIMIT } from '@engine/phases/wolf-chat';
@@ -722,6 +723,7 @@ async function retryRejectedDecision(
   seat: number,
   window: DecisionWindow,
   feedback: string,
+  origin: DecisionOrigin,
   speechFallback?: () => Action,
 ) {
   const state = deps.registry.stateOf(record);
@@ -776,7 +778,7 @@ async function retryRejectedDecision(
         turn.current,
         action,
         turn.latest.seq,
-        action.type === 'SPEECH' ? { speechSource: 'speaker' as const } : undefined,
+        decisionOptions(action, retry, origin),
       );
       if (!result.ok) return undefined;
       if (!result.events.some((event) => event.type === 'REJECTED')) {
@@ -800,98 +802,41 @@ async function retryRejectedDecision(
   if (!fallback) throw new Error(`缺少合法默认动作：${state.phase}`);
   const action =
     expiredAt === undefined ? atCommit(deps, fallback) : { ...fallback, ts: expiredAt };
+  const decision: AgentDecision = {
+    action,
+    ...(retry.cancelled
+      ? { cancelled: true }
+      : {
+          degraded: true,
+          timedOut: retry.timedOut === true,
+          ...(retry.failureReason ? { failureReason: retry.failureReason } : {}),
+        }),
+    ...(retry.mappingRejected ? { mappingRejected: true } : {}),
+  };
   const result = await deps.registry.submit(
     deps.session,
     turn.current,
     action,
     turn.latest.seq,
-    action.type === 'SPEECH' ? { speechSource: 'system' as const } : undefined,
+    decisionOptions(action, decision, origin),
   );
   if (!result.ok) return undefined;
   if (result.events.some((event) => event.type === 'REJECTED')) {
     throw new Error(`默认动作被拒绝：${state.phase} ${action.type}`);
   }
-  if (retry.cancelled) {
-    return {
-      result,
-      decision: {
-        action,
-        cancelled: true,
-        ...(retry.mappingRejected ? { mappingRejected: true } : {}),
-      },
-    };
-  }
-  return {
-    result,
-    decision: {
-      action,
-      degraded: true,
-      timedOut: retry.timedOut === true,
-      ...(retry.failureReason ? { failureReason: retry.failureReason } : {}),
-      ...(retry.mappingRejected ? { mappingRejected: true } : {}),
-    },
-  };
+  return { result, decision };
 }
 
-/**
- * 一次**成功** AI 决策的审计尾部：`DEGRADED`（如需要）→ `AI_THOUGHT`（RFC-014 / AC-15）。
- *
- * 普通路径与上警 / 退水的预取批量路径都必须走这里——之前批量路径直接 `submit` 后删
- * 缓存，跳过了这段，导致 9 条表态 0 条复盘理由（RFC-022 Round 1 B2）。
- */
-async function appendDecisionAudit(
+/** 后续只写实际生成的结构化理由。此前的动作、故障和结果已一起生效。 */
+async function appendThought(
   registry: GameRegistry,
   record: GameRecord,
-  input: {
-    seat: number;
-    phase: string;
-    decision: AgentDecision;
-    decisionSeq: number;
-    degraded: boolean;
-    timedOut: boolean;
-    day?: number;
-    isAi?: boolean;
-    outcomeDecisionSeq?: number;
-    speechSeq?: number;
-    eventSeq?: number;
-    actionType?: string;
-    degradedReason?: string;
-    flags?: DecisionOutcomeFlag[];
-  },
-): Promise<{
-  record: GameRecord;
-  degradedSeq?: number;
-  degradedVisible?: boolean;
-  outcome?: DecisionOutcomeEntry;
-}> {
+  seat: number,
+  phase: string,
+  decision: AgentDecision,
+  decisionSeq: number,
+) {
   let next = record;
-  const { seat, phase, decision, decisionSeq } = input;
-  let degradedSeq: number | undefined;
-  let degradedVisible = false;
-  const reason = input.degradedReason ?? (input.timedOut ? 'timeout' : 'model-error');
-
-  if (input.degraded) {
-    degradedSeq = next.events.length + 1;
-    const event = {
-      gameId: next.gameId,
-      seq: degradedSeq,
-      ts: Date.now(),
-      type: 'DEGRADED',
-      visibleTo: 'public',
-      payload: {
-        seat,
-        reason,
-        phase,
-        ...(decision.action?.type === 'SPEECH' ? { fallbackText: decision.action.text } : {}),
-        ...(input.speechSeq === undefined ? {} : { speechSeq: input.speechSeq }),
-      },
-    } as EventEnvelope;
-    const state = registry.stateOf(record);
-    const scoped = { ...event, visibleTo: effectiveVisibility(event, state) };
-    next = await registry.appendEvents(next, [scoped]);
-    degradedVisible = isVisibleTo(scoped, record.playerSeat, state);
-  }
-
   // 推理落盘（RFC-014 AC-3）：只写结构化 `reason`，供复盘逐条比对。
   if (decision.thought !== undefined && decision.action !== undefined) {
     const decided = decision.action;
@@ -939,57 +884,7 @@ async function appendDecisionAudit(
       } as EventEnvelope,
     ]);
   }
-
-  let outcome: DecisionOutcomeEntry | undefined;
-  if (input.isAi === true) {
-    const action = input.actionType ?? decision.action?.type;
-    const anchorSeq =
-      degradedSeq ??
-      input.speechSeq ??
-      input.eventSeq ??
-      next.events.at(-1)?.seq ??
-      input.outcomeDecisionSeq ??
-      decisionSeq;
-    const stateAfter = registry.stateOf(next);
-    const visibleTo = decisionVisibility(
-      { gameId: next.gameId, phase, seat, anchorSeq },
-      stateAfter,
-    );
-    // 并发上警和退水必须结算。引擎接受了规则默认值，不能证明模型作出了选择。
-    // 保留实际事件引用，取消和未知都不打断正在累计的连续失败。
-    const status = input.degraded
-      ? 'degraded'
-      : decision.cancelled
-        ? 'cancelled'
-        : decision.action === undefined
-          ? 'unknown'
-          : 'adopted';
-    const flags = new Set(input.flags);
-    if (status === 'cancelled' || status === 'unknown') flags.add(status);
-    outcome = {
-      decisionSeq: input.outcomeDecisionSeq ?? decisionSeq,
-      seat,
-      day: input.day ?? stateAfter.day,
-      phase,
-      status,
-      visibleTo,
-      anchorSeq,
-      ...(action === undefined ? {} : { actionType: action }),
-      ...(input.eventSeq === undefined ? {} : { eventSeq: input.eventSeq }),
-      ...(degradedSeq === undefined ? {} : { degradedSeq }),
-      ...(input.speechSeq === undefined ? {} : { speechSeq: input.speechSeq }),
-      ...(input.degraded ? { reason } : {}),
-      ...(flags.size === 0 ? {} : { flags: [...flags] }),
-    };
-    next = await registry.recordDecisionOutcome(next, outcome);
-    if (degradedSeq !== undefined) {
-      degradedVisible = isOutcomeVisible(outcome, record.playerSeat, registry.stateOf(next));
-    }
-  }
-
-  return degradedSeq === undefined
-    ? { record: next, ...(outcome === undefined ? {} : { outcome }) }
-    : { record: next, degradedSeq, degradedVisible, ...(outcome === undefined ? {} : { outcome }) };
+  return next;
 }
 
 class ReleasedGame extends Error {
@@ -1091,21 +986,30 @@ async function advanceGame(
             );
             if (resolved.expired && resolved.decision.action === undefined) continue;
             if (resolved.expired) cached = resolved.decision;
-            let result = await registry.submit(session, latest, resolved.action, latestState.seq);
+            const batchOrigin = {
+              seq: origin?.seq ?? prefetched.window.seq,
+              mappingRejected: Boolean(cached.mappingRejected || origin?.mappingRejected),
+              engineRejected: origin?.engineRejected ?? false,
+              reselected: origin?.reselected ?? false,
+            };
+            let result = await registry.submit(
+              session,
+              latest,
+              resolved.action,
+              latestState.seq,
+              decisionOptions(resolved.action, cached, batchOrigin),
+            );
             if (!result.ok) continue;
-            let engineRejected = origin?.engineRejected ?? false;
-            let reselected = origin?.reselected ?? false;
-            let committedType = resolved.action.type;
             const refusal = result.events.find((event) => event.type === 'REJECTED');
             if (refusal !== undefined) {
               const { code, message } = refusal.payload as { code: string; message: string };
-              engineRejected = true;
               const retry = await retryRejectedDecision(
                 deps,
                 result.record,
                 key,
                 prefetched.window,
                 `${code}：${message}`,
+                { ...batchOrigin, engineRejected: true, reselected: true },
               );
               if (!retry) {
                 delete voteBatch[key];
@@ -1113,42 +1017,27 @@ async function advanceGame(
               }
               cached = retry.decision;
               result = retry.result;
-              reselected = true;
-              committedType = retry.decision.action?.type ?? committedType;
             }
-            const degraded = cached.degraded === true || cached.timedOut === true;
-            const degradedReason = finalFailureReason(cached, engineRejected);
-            const flags: DecisionOutcomeFlag[] = [];
-            if (cached.mappingRejected === true || origin?.mappingRejected)
-              flags.push('mapping-rejected');
-            if (engineRejected) flags.push('engine-rejected');
-            if (reselected) flags.push('reselect');
-            if (degraded) flags.push('fallback');
-            const firstEventSeq = result.events[0]?.seq ?? result.events.at(-1)?.seq;
-            const audit = await appendDecisionAudit(registry, result.record, {
-              seat: key,
-              phase: state.phase,
-              decision: cached,
-              decisionSeq: result.version,
-              degraded,
-              timedOut: cached.timedOut === true,
-              day: state.day,
-              isAi: true,
-              outcomeDecisionSeq: origin?.seq ?? prefetched.window.seq,
-              ...(firstEventSeq === undefined ? {} : { eventSeq: firstEventSeq }),
-              actionType: committedType,
-              degradedReason,
-              flags,
-            });
-            record = audit.record;
+            const audit = result.outcome;
+            record = await appendThought(
+              registry,
+              result.record,
+              key,
+              state.phase,
+              cached,
+              result.version,
+            );
             degradationState = degradationStateFor(
               record,
               record.playerSeat,
               registry.stateOf(record),
             );
-            if (audit.degradedSeq !== undefined && audit.degradedVisible) {
+            if (
+              audit?.degradedSeq !== undefined &&
+              isOutcomeVisible(audit, record.playerSeat, registry.stateOf(record))
+            ) {
               deps.output.degraded?.(key as never, audit.degradedSeq, {
-                reason: degradedReason,
+                reason: audit.reason ?? 'model-error',
                 phase: state.phase,
                 consecutive: degradationState.consecutive,
               });
@@ -1395,10 +1284,10 @@ async function advanceGame(
       }
     }
 
-    const submitOptions =
-      isAi && commitAction.type === 'SPEECH'
-        ? { speechSource: degraded ? ('system' as const) : ('speaker' as const) }
-        : undefined;
+    const decisionOrigin = { seq: outcomeDecisionSeq, mappingRejected, engineRejected, reselected };
+    const submitOptions = isAi
+      ? decisionOptions(commitAction, action, decisionOrigin, degraded)
+      : undefined;
     let result = await registry.submit(
       session,
       latest,
@@ -1423,13 +1312,13 @@ async function advanceGame(
       const detail = `${payload.code ?? 'REJECTED'}：${payload.message ?? ''}`;
       // AI 的动作被引擎拒绝：把原因回喂一次，让它换一个合法动作，而不是整局停住。
       if (seat !== record.playerSeat && decisionWindow !== undefined) {
-        engineRejected = true;
         const resubmitted = await retryRejectedDecision(
           deps,
           result.record,
           seat,
           decisionWindow,
           detail,
+          { ...decisionOrigin, engineRejected: true, reselected: true },
           speechPhase ? speechFallback : undefined,
         );
         if (resubmitted === undefined) {
@@ -1438,11 +1327,6 @@ async function advanceGame(
         }
         result = resubmitted.result;
         action = resubmitted.decision;
-        timedOut = action.timedOut === true;
-        degraded = action.degraded === true;
-        reselected = true;
-        mappingRejected = mappingRejected || action.mappingRejected === true;
-        cancelled = action.cancelled === true;
       } else if (
         seat === record.playerSeat &&
         [
@@ -1484,36 +1368,16 @@ async function advanceGame(
         });
       }
     }
-    const degradedReason = finalFailureReason(action, engineRejected || mappingRejected);
-    const outcomeFlags: DecisionOutcomeFlag[] = [];
-    if (mappingRejected || action.mappingRejected === true) outcomeFlags.push('mapping-rejected');
-    if (engineRejected) outcomeFlags.push('engine-rejected');
-    if (reselected) outcomeFlags.push('reselect');
-    if (degraded || action.degraded === true) outcomeFlags.push('fallback');
-    if (action.cancelled === true) outcomeFlags.push('cancelled');
-    const primaryEventSeq = speechEvent?.seq ?? result.events[0]?.seq ?? result.events.at(-1)?.seq;
-    const audit = await appendDecisionAudit(registry, record, {
-      seat,
-      phase: state.phase,
-      decision: action,
-      decisionSeq: result.version,
-      degraded: degraded || action.degraded === true,
-      timedOut,
-      day: state.day,
-      isAi,
-      outcomeDecisionSeq,
-      ...(speechEvent === undefined ? {} : { speechSeq: speechEvent.seq }),
-      ...(primaryEventSeq === undefined ? {} : { eventSeq: primaryEventSeq }),
-      actionType: action.action?.type ?? commitAction.type,
-      degradedReason,
-      flags: outcomeFlags,
-    });
-    record = audit.record;
+    record = await appendThought(registry, record, seat, state.phase, action, result.version);
     if (isAi) {
       degradationState = degradationStateFor(record, record.playerSeat, registry.stateOf(record));
-      if (audit.degradedSeq !== undefined && audit.degradedVisible) {
+      const audit = result.outcome;
+      if (
+        audit?.degradedSeq !== undefined &&
+        isOutcomeVisible(audit, record.playerSeat, registry.stateOf(record))
+      ) {
         deps.output.degraded?.(seat as never, audit.degradedSeq, {
-          reason: degradedReason,
+          reason: audit.reason ?? 'model-error',
           phase: state.phase,
           ...(action.action?.type === 'SPEECH' ? { fallbackText: action.action.text } : {}),
           ...(speechEvent === undefined ? {} : { speechSeq: speechEvent.seq }),
@@ -2000,17 +1864,11 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     }
     return normalized;
   };
-  const recordCancelled = async (
-    seat: number,
-    decision: AgentDecision,
-    committed?: { actionType: string; eventSeq: number },
-    decisionSeqOverride?: number,
-  ): Promise<void> => {
+  const recordCancelled = async (seat: number, decision: AgentDecision): Promise<void> => {
     const latest = (await loadForPlay(registry, record.gameId)) ?? record;
     const state = registry.stateOf(latest);
-    const anchor = committed?.eventSeq ?? latest.events.at(-1)?.seq ?? state.seq;
-    let outcomeDecisionSeq =
-      decisionSeqOverride ?? decisionSeqs[seat] ?? seenThrough[seat] ?? anchor;
+    const anchor = latest.events.at(-1)?.seq ?? state.seq;
+    let outcomeDecisionSeq = decisionSeqs[seat] ?? seenThrough[seat] ?? anchor;
     if (
       (latest.decisionOutcomes ?? []).some(
         (existing) =>
@@ -2035,9 +1893,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         state,
       ),
       anchorSeq: anchor,
-      ...(committed === undefined
-        ? {}
-        : { actionType: committed.actionType, eventSeq: committed.eventSeq }),
+
       flags,
     };
     record = await registry.recordDecisionOutcome(latest, entry);
@@ -2046,6 +1902,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     seat: number,
     decision?: AgentDecision,
     decisionSeqOverride?: number,
+    final = false,
   ): Promise<DecisionOutcomeEntry | undefined> => {
     const reason =
       decision === undefined ? 'chat-timeout-or-error' : finalFailureReason(decision, false);
@@ -2069,9 +1926,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       },
     } as EventEnvelope;
     const scoped = { ...event, visibleTo: effectiveVisibility(event, state) };
-    record = await registry.appendEvents(latest, [scoped]);
-    const degradedEvent = record.events.at(-1);
-    const degradedSeq = degradedEvent?.seq ?? event.seq;
+    const degradedSeq = event.seq;
     let outcomeDecisionSeq =
       decisionSeqOverride ?? decisionSeqs[seat] ?? seenThrough[seat] ?? degradedSeq;
     if (
@@ -2099,7 +1954,11 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       reason,
       flags,
     };
-    record = await registry.recordDecisionOutcome(record, entry);
+    // 先标记待结算的请求。没有新消息时，故障一旦写入就只欠本席准备。
+    registry
+      .pendingBatch(latest.gameId, state.seq, state.phase, state.day)
+      .queueWolfSettlement(seat, outcomeDecisionSeq, final, decision);
+    record = await registry.appendEvents(latest, [scoped], { outcome: entry });
     const afterState = registry.stateOf(record);
     if (isOutcomeVisible(entry, record.playerSeat, afterState)) {
       const degradationState = degradationStateFor(record, record.playerSeat, afterState);
@@ -2117,6 +1976,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     action: Action,
     decision?: AgentDecision,
     resumed = false,
+    cancellation?: { seq: number; decision: AgentDecision },
   ): Promise<{ eventSeq?: number; degraded?: DecisionOutcomeEntry }> => {
     const latest = await registry.getGame(record.gameId);
     if (!latest?.events.length) return {};
@@ -2163,9 +2023,14 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
           ...(decision.mappingRejected ? { mappingRejected: true } : {}),
         },
         modelReply?.seq,
+        modelReply?.final === true,
       );
       return degraded === undefined ? {} : { degraded };
     }
+    if (cancellation)
+      registry
+        .pendingBatch(record.gameId, state.seq, state.phase, state.day)
+        .queueWolfSettlement(seat, cancellation.seq, true, cancellation.decision);
     const wolfDecision =
       decision && !decision.degraded && seat !== playerSeat
         ? {
@@ -2178,7 +2043,11 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       record,
       committed,
       state.seq,
-      wolfDecision ? { wolfDecision } : undefined,
+      cancellation
+        ? decisionOptions(committed, cancellation.decision, { seq: cancellation.seq })
+        : wolfDecision
+          ? { wolfDecision }
+          : undefined,
     );
     if (!result.ok) return {};
     record = result.record;
@@ -2191,15 +2060,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     const outcomeEvent = result.events.find((event) => event.type === expected);
     const accepted = outcomeEvent !== undefined;
     if (decision?.thought && !decision.degraded && accepted) {
-      const audit = await appendDecisionAudit(registry, record, {
-        seat,
-        phase: state.phase,
-        decision,
-        decisionSeq: result.version,
-        degraded: false,
-        timedOut: false,
-      });
-      record = audit.record;
+      record = await appendThought(registry, record, seat, state.phase, decision, result.version);
     }
     return outcomeEvent === undefined ? {} : { eventSeq: outcomeEvent.seq };
   };
@@ -2232,12 +2093,21 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     }
   };
 
-  const markReady = async (seat: number): Promise<number | undefined> => {
-    const { eventSeq } = await submit(seat, {
-      type: 'WOLF_READY',
-      ts: (deps.now ?? Date.now)(),
-      seat: seat as never,
-    });
+  const markReady = async (
+    seat: number,
+    cancellation?: { seq: number; decision: AgentDecision },
+  ): Promise<number | undefined> => {
+    const { eventSeq } = await submit(
+      seat,
+      {
+        type: 'WOLF_READY',
+        ts: (deps.now ?? Date.now)(),
+        seat: seat as never,
+      },
+      undefined,
+      false,
+      cancellation,
+    );
     return eventSeq;
   };
 
@@ -2263,7 +2133,13 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     );
     if (saved && aiWolves.some((seat) => seat === saved.seat)) {
       const { seat } = saved;
-      if ('posted' in saved) {
+      if ('unsettled' in saved) {
+        if (saved.decision.cancelled) await markReady(seat, saved);
+        else {
+          const entry = await markDegraded(seat, saved.decision, saved.seq, saved.final);
+          if (saved.final && entry) await completeFinal(seat, entry);
+        }
+      } else if ('posted' in saved) {
         await completeFinal(seat);
       } else {
         const { decision, final } = saved;
@@ -2278,6 +2154,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
                 ...(decision.mappingRejected ? { mappingRejected: true } : {}),
               },
               saved.seq,
+              final,
             );
             if (final && degraded) await completeFinal(seat, degraded);
           }
@@ -2341,17 +2218,12 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         break;
       }
       if (decision.cancelled === true) {
-        const readySeq = await markReady(seat);
-        await recordCancelled(
-          seat,
-          decision,
-          readySeq === undefined ? undefined : { actionType: 'WOLF_READY', eventSeq: readySeq },
-        );
+        await markReady(seat, { seq: decisionSeqs[seat] ?? current.seq, decision });
         continue;
       }
       let degradedEntry: DecisionOutcomeEntry | undefined;
       if (decision.degraded === true || decision.timedOut === true) {
-        degradedEntry = await markDegraded(seat, decision);
+        degradedEntry = await markDegraded(seat, decision, undefined, true);
       } else if (decision.action?.type === 'WOLF_CHAT' || decision.action?.type === 'WOLF_READY') {
         const submitted = await submit(seat, decision.action, decision);
         degradedEntry = submitted.degraded;

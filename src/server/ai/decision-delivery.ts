@@ -133,6 +133,13 @@ export class DecisionBatch {
   private readonly seats: Partial<Record<number, DecisionDelivery>> = {};
   private reply?: WolfReply;
   private postedFinal?: { seat: number; degradedSeq?: number };
+  private pendingSettlement?: {
+    unsettled: true;
+    seat: number;
+    seq: number;
+    final: boolean;
+    decision: AgentDecision;
+  };
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -161,6 +168,25 @@ export class DecisionBatch {
     this.timer.unref?.();
   }
 
+  /** 写故障或取消后的默认准备前只保存原请求和结果，不留正文或推理。 */
+  queueWolfSettlement(seat: number, seq: number, final: boolean, decision?: AgentDecision) {
+    clearTimeout(this.timer);
+    delete this.reply;
+    delete this.postedFinal;
+    this.pendingSettlement = {
+      unsettled: true,
+      seat,
+      seq,
+      final,
+      decision: {
+        action: undefined,
+        ...(decision?.cancelled ? { cancelled: true } : { degraded: true }),
+        ...(decision?.timedOut ? { timedOut: true } : {}),
+        ...(decision?.mappingRejected ? { mappingRejected: true } : {}),
+        ...(decision?.failureReason ? { failureReason: decision.failureReason } : {}),
+      },
+    };
+  }
   queueDefaultReady(seat: number, degradedSeq: number) {
     if (this.phase === 'NIGHT_WOLF_CHAT' && this.version === degradedSeq)
       this.postedFinal = { seat, degradedSeq };
@@ -172,6 +198,7 @@ export class DecisionBatch {
 
   pendingReply(version: number, day: number, now: () => number) {
     if (!this.matches(version, 'NIGHT_WOLF_CHAT', day)) return;
+    if (this.pendingSettlement) return this.pendingSettlement;
     if (this.postedFinal !== undefined)
       return { posted: true, final: true, seat: this.postedFinal.seat } as const;
     if (!this.reply) return;
@@ -203,6 +230,23 @@ export class DecisionBatch {
   ) {
     if (version !== this.version) return false;
     if (this.phase === 'NIGHT_WOLF_CHAT') {
+      if (this.pendingSettlement) {
+        const pending = this.pendingSettlement;
+        const [event] = events;
+        if (
+          !pending.final ||
+          pending.decision.cancelled ||
+          action ||
+          events.length !== 1 ||
+          event?.type !== 'DEGRADED' ||
+          (event.payload as GameEventMap['DEGRADED']).seat !== pending.seat
+        )
+          return false;
+        this.postedFinal = { seat: pending.seat, degradedSeq: event.seq };
+        delete this.pendingSettlement;
+        this.version = next;
+        return true;
+      }
       // 本人最后一句已提交，只欠准备。只允许同一句的理由跟进，新的聊天或准备让标记失效。
       if (
         this.reply?.final &&
@@ -245,6 +289,7 @@ export class DecisionBatch {
     clearTimeout(this.timer);
     delete this.reply;
     delete this.postedFinal;
+    delete this.pendingSettlement;
     for (const entry of Object.values(this.seats)) entry?.close();
   }
 }
