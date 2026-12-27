@@ -1,6 +1,6 @@
 # Howl · RFC 索引（RFCS）
 
-> 版本 v2.415 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
+> 版本 v2.416 · 来源 `PRD.md` v0.21 / `FEATURES.md` v1.15 / `RULES.md` v1.23 · 最后更新 2026-12-27
 > **当前状态看 §2 的 Status 列，前置看 §3。** 按 [开发流程](docs/process/WORKFLOW.md) 的 `implement-rfc`、`review-rfc`、`manage-changes` 维护。历史中的斜杠命令在 Codex 中按技能名读取。
 > 查冲突时在全文搜索目标编号及相关 `C-<序号>`。部分历史 §8.x 写在 §10 后面。
 
@@ -48,7 +48,7 @@
 | [RFC-007](RFCs/RFC-007-context-projection-and-injection-guard.md) | 上下文投影与注入隔离 | F12, F13 | High | Reviewed |
 | [RFC-008](RFCs/RFC-008-session-store-and-resume.md) | 会话、状态存储与刷新恢复 | F34, F35, F36, F37 | Medium | Reviewed |
 | [RFC-009](RFCs/RFC-009-ai-personas-and-advanced-play.md) | AI 人格与高级打法 | F14, F15 | High | Reviewed |
-| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Implemented |
+| [RFC-010](RFCs/RFC-010-streaming-thinking-indicator-and-degrade.md) | 流式发言、思考指示与降级 | F18, F19 | High | Changes requested |
 | [RFC-011](RFCs/RFC-011-player-view-speech-input-and-channel.md) | 玩家视角、发言输入与通道抽象 | F21, F22, F23, F63, F64 | Medium | Reviewed |
 | [RFC-012](RFCs/RFC-012-game-ui-onboarding-and-responsive.md) | 对局界面、新手引导与响应式 | F24, F26, F30, F40, F62 | Medium | Reviewed |
 | [RFC-013](RFCs/RFC-013-event-panel-spectator-and-truth-view.md) | 事件面板、观战与真相视图 | F25, F27, F28, F29 | Low | Reviewed |
@@ -64,7 +64,7 @@
 | [RFC-023](RFCs/RFC-023-postmortem-interrogation.md) | 赛后拷问与最大责任投票 | F58 | Medium | Spec changed |
 | [RFC-024](RFCs/RFC-024-last-words.md) | 首夜与放逐遗言 | F59 | Medium | Reviewed |
 | [RFC-025](RFCs/RFC-025-voice-playback-sync.md) | 语音播报同步与 Galgame 发言界面 | F60 | Large | Reviewed |
-| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Implemented |
+| [RFC-026](RFCs/RFC-026-round2-experience-fixes.md) | 第二轮体验报告后的修复 | F3, F5, F8, F9, F14, F19, F31, F60 | Medium | Changes requested |
 | [RFC-027](RFCs/RFC-027-ai-voice-persona-delivery.md) | AI 发言真人声线与人格语境演绎（CR-028 后云端唯一） | F65 | Large | Reviewed |
 | [RFC-028](RFCs/RFC-028-player-voice-input.md) | 玩家语音输入（从 RFC-025 拆出） | F61 | Medium | Reviewed |
 | [RFC-029](RFCs/RFC-029-voice-reference-profiles.md) | 内置真人参考音频声线包（RFC-027 里程碑 B） | F65 | Medium | Reviewed |
@@ -2808,10 +2808,28 @@ Round 12 之前生产把 RUL-22「到点按该阶段合法默认动作补齐」�
 | C-484 | 010 阻塞。上一席断在发言中途，下一席发出思考帧和 198 或 199 个增量，同号续传跳过上一席终稿，未要求快照。010 AC-5、C-96。R18C |
 | C-485 | 026 阻塞。首夜首个狼聊补位有明确首夜依据，获权详情仍显示时间未知，与回放不一致。UI-8、026 §2 和 AC-6。R18G |
 
+### 8.219 RFC-010 Round 19 与 RFC-026 Round 9 独立评审（2026-12-27）
+
+待审 `fb5ec76afadd01eb1aebd1ea9b7875d3751eccc0`。见 [010 第十九轮及共用实跑](reviews/REVIEW-RFC-010.md#round-19----2026-12-27)、[026 第九轮](reviews/REVIEW-RFC-026.md#round-9----2026-12-27)。D 级双副本。全量、首屏、Chrome 145 项和脚本十局通过，恢复后 18 文件 320 项通过。19 个反向探针均命中。真实模型 p95 和话术未验证。两项置 Changes requested。
+
+按 PRD > FEATURES > RULES > RFC > 计划，沿用 §8.201、8.215–218。NFR-9/16、D69 与 AI-3/7 要求超时不重试、尝试与最终结果可关联，已知错误不被覆盖。F18、C-96 要求中途断线有终稿或有快照恢复。未引入新规则取舍。
+
+| 编号 | 复核与依据 |
+|---|---|
+| C-482 | 关闭原开场漏报。原期限到点恢复保留一次超时、获权提示和回放。R18A/I，M01–03、11、18 |
+| C-483 | 关闭原映射拒绝丢标志。到期后重复读取仍保留 mapping-rejected。R18B，M04 |
+| C-484 | 关闭原场景。上一席终稿已发布，下一席 198 个增量补终稿，199 个要求快照。R18C，M05–07、19 |
+| C-485 | 关闭。首条狼聊补位有开局依据时显示第 1 夜，旧片段不猜。R18G、R19F、M08 |
+| C-486 | 010 阻塞。狼聊最终意见写前中断，到原模型期限再进，同席无新消息却重新请求并能写入新意见。阶段到期时，实际补准备未关联。AC-8/10/15，R19A/E/K |
+| C-487 | 010 阻塞。引擎拒绝后重选中断，实发请求与生效动作分属两条结果，拒绝和重选标志丢失。AC-15，R19B |
+| C-488 | 010 阻塞。前席已提交、发 done 前中断，下一席 thinking 加 199 增量时续传漏前席终稿且未要求快照。AC-5，R19C |
+| C-489 | 010、026 阻塞。已确认的动作非法或格式错误在系统补位等待写入时变成等待超时，影响局内、账本和回放。UI-5、010 AC-9/11/15、026 AC-6，R19D/L |
+
 ## 变更历史
 
 | 日期 | 版本 | 变更 |
 |---|---|---|
+| 2026-12-27 | v2.416 | 010 第十九轮、026 第九轮。C-482 至 C-485 原场景已通过双向验证。新增 C-486 至 C-489，涉及狼聊收尾、拒绝后重选、续传与补位原因，两项需返工。见 §8.219 |
 | 2026-12-27 | v2.415 | 010、026 按 §8.218 的 C-482 至 C-485 修正中断后超时、重选记录、断点终稿和首夜日期。两项置 Implemented，证据见 010 §8.28 和 026 第八轮后实施记录。013 保持 Reviewed |
 | 2026-12-27 | v2.414 | 010 第十八轮、013 第九轮、026 第八轮。关闭 C-479 至 C-481，新增 C-482 至 C-485。013 通过，010 与 026 需返工。见 §8.218 |
 | 2026-12-27 | v2.413 | 010、013、026 按 §8.217 的 C-479 至 C-481 完成跨夜日期、狼聊原因与重连草稿修复，置 Implemented。验证见 010 §8.27、013 §8.14、026 第七轮后实施记录，交独立评审。 |
