@@ -112,3 +112,129 @@ it('已释放快照的故障说明依白名单重建，不把技术原文发给�
   expect(res.timeline.find((e) => e.seq === problem.seq)).toEqual(expected);
   expect(JSON.stringify(res)).not.toContain('私有诊断片段');
 });
+
+it('历史先写故障再写短句，经原始事件核实后读取与释放保留同一关联', async () => {
+  const { read, save, record, registry, speech, problem } = await archive();
+  const { formatPerspectiveEvent } = await import('@client/replay-labels');
+  const { project } = await import('@server/project');
+  const events = structuredClone(record.events);
+  const i = events.findIndex((e) => e.seq === speech.seq);
+  const original = events[i],
+    fault = events[i + 1];
+  const d = problem.degradation;
+  if (
+    !original ||
+    original.type !== 'SPEECH' ||
+    !fault ||
+    fault.type !== 'DEGRADED' ||
+    !d?.fallbackText
+  )
+    throw new Error('缺同一轮发言与补位');
+  const seat = d.seat;
+  const text = d.fallbackText;
+  events[i] = {
+    ...fault,
+    seq: original.seq,
+    ts: original.ts,
+    payload: { seat, reason: 'model-error', fallbackText: text },
+  };
+  events[i + 1] = { ...original, seq: fault.seq, payload: { seat, text } };
+  const state = registry.stateOf({ ...record, events });
+  const view = project({ state, events, observer: 1, pending: null });
+  const notice = view.publicEvents.find((e) => e.seq === original.seq);
+  if (!notice) throw new Error('缺少公开提示');
+  expect(notice.payload).toMatchObject({ speechSeq: fault.seq });
+  expect(formatPerspectiveEvent(notice)).toContain('系统代发');
+  await save(events);
+  for (const release of [false, true]) {
+    if (release) await registry.release(record.gameId);
+    const snapshot = await read();
+    expect(snapshot.timeline.find((e) => e.seq === fault.seq)).toMatchObject({
+      speechSource: 'system',
+      degradedSeq: original.seq,
+    });
+    expect(snapshot.timeline.find((e) => e.seq === original.seq)?.degradation).toMatchObject({
+      seat,
+      speechSeq: fault.seq,
+      source: 'system',
+      fallbackText: text,
+    });
+  }
+});
+
+it.each(['发言', '竞选发言', '遗言'])(
+  '已释放的旧版%s没有来源字段，不能丢原短句或推断为本人',
+  async (title) => {
+    const { read, save, speech, problem } = await archive();
+    const d = problem.degradation;
+    if (!d?.fallbackText) throw new Error('缺少短句');
+    const raw = d.seat + ' 号' + title + '：' + d.fallbackText;
+    delete speech.speechSource;
+    delete speech.degradedSeq;
+    delete speech.evidence;
+    speech.text = raw;
+    delete problem.degradation;
+    problem.text =
+      d.seat +
+      ' 号发言降级：模型超时或调用失败，系统已用短句替代（替代发言：' +
+      d.fallbackText +
+      '）';
+    await save([]);
+    const result = await read();
+    const line = result.timeline.find((t) => t.seq === speech.seq);
+    expect(line?.text).toContain(raw);
+    expect(line?.speechSource).toBe('uncertain');
+    expect(line?.evidence).toBeUndefined();
+    const issue = result.timeline.find((t) => t.seq === problem.seq);
+    expect(issue?.text).toContain(d.seat + ' 号');
+    expect(issue?.text).toContain('原因未知');
+    expect(issue?.text).toContain(d.fallbackText);
+    expect(issue?.degradation?.speechSeq).toBeUndefined();
+  },
+);
+
+it.each(['日期', '所处阶段', '原阶段', '席位', '代发内容'] as const)(
+  '双向指针相同，%s冲突也不能认领',
+  async (kind) => {
+    const { read, save, speech, problem } = await archive();
+    const d = problem.degradation;
+    if (!d) throw new Error('缺少补位');
+    if (kind === '日期') problem.day++;
+    if (kind === '所处阶段') problem.phase = 'DAY_LAST_WORDS';
+    if (kind === '原阶段') d.phase = 'DAY_LAST_WORDS';
+    if (kind === '席位') d.seat = d.seat === 9 ? 8 : 9;
+    if (kind === '代发内容') d.fallbackText = '另一句';
+    await save([]);
+    const result = await read();
+    const line = result.timeline.find((t) => t.seq === speech.seq);
+    const error = result.timeline.find((t) => t.seq === problem.seq);
+    expect(line?.speechSource).toBe('uncertain');
+    expect(line?.degradedSeq).toBeUndefined();
+    expect(error?.degradation?.source).toBe('uncertain');
+    expect(error?.degradation?.speechSeq).toBeUndefined();
+  },
+);
+
+it('AC4 · 移除诊断字段不改变同局整份终局快照', async () => {
+  const { buildReplaySnapshot } = await import('@server/replay/snapshot');
+  const { registry, record } = await archive();
+  const state = registry.stateOf(record);
+  const options = {
+    gameId: record.gameId,
+    seed: record.seed,
+    finishedAt: 42,
+    playerSeat: record.playerSeat,
+  };
+  const incoming = record.events.map((e) => ({
+    ...e,
+    reasoning_content: '诊断内容',
+    payload:
+      e.payload && typeof e.payload === 'object'
+        ? { ...e.payload, reasoning_content: '诊断内容' }
+        : e.payload,
+  }));
+  const clean = buildReplaySnapshot(state, record.events, options);
+  const snapshot = buildReplaySnapshot(state, incoming, options);
+  expect(snapshot).toEqual(clean);
+  expect(JSON.stringify(snapshot)).not.toContain('诊断内容');
+});

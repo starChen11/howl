@@ -1,4 +1,9 @@
-import { degradationDetailText, degradationSummaryText } from '@shared/degradation';
+import {
+  degradationDetailText,
+  degradationSummaryText,
+  degradationReasonLabel,
+  isPublicSpeechPhase,
+} from '@shared/degradation';
 import type { ReplaySnapshot, TimelineEntry } from '@shared/replay';
 import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { GameRecord } from '../store/game-registry';
@@ -17,6 +22,54 @@ function uncertain(entry: TimelineEntry): TimelineEntry {
   return row;
 }
 
+// 旧快照没有结构化故障字段。只解读旧渲染器的固定外壳，不回传诊断文字，
+// 也不从席号和同文推导出代发关联。
+function legacyFault(text: string) {
+  const parts =
+    /^([1-9]) 号(?:发言|投票|操作)降级：模型超时或调用失败，(?:系统已用短句替代（替代发言：([\s\S]+)）|系统已按该阶段合法默认动作补齐)$/.exec(
+      text,
+    );
+  if (!parts) return { text: '本轮降级（动作未知），原因未知，来源存疑' };
+  const short = parts[2];
+  const copy = {
+    seat: Number(parts[1]),
+    action: 'unknown',
+    reason: 'unknown',
+    source: 'uncertain',
+    ...(short?.trim() ? { fallbackText: short } : {}),
+  } as const;
+  return {
+    text: degradationSummaryText(copy),
+    degradation: {
+      ...copy,
+      reasonLabel: degradationReasonLabel(copy.reason),
+      detail: degradationDetailText(copy),
+    },
+  };
+}
+
+function consistentPair(speech: TimelineEntry, issue: TimelineEntry) {
+  const fault = issue.degradation;
+  if (
+    !fault ||
+    speech.day !== issue.day ||
+    speech.phase !== issue.phase ||
+    !isPublicSpeechPhase(speech.phase) ||
+    (fault.phase !== undefined && fault.phase !== speech.phase)
+  )
+    return false;
+  const title =
+    speech.phase === 'DAY_LAST_WORDS'
+      ? '遗言'
+      : speech.phase === 'DAY_SHERIFF_SPEECH' || speech.phase === 'DAY_SHERIFF_PK'
+        ? '竞选发言'
+        : '发言';
+  const prefix = `系统代发（${fault.seat} 号本轮${title}，未收到本人表态）：`;
+  if (!speech.text.startsWith(prefix)) return false;
+  const body = speech.text.slice(prefix.length);
+  return !!body.trim() && (fault.fallbackText === undefined || fault.fallbackText === body);
+}
+
 /** 事件已释放时，只认唯一、双向的代发索引。旧文本和席号都不能为原话作证。 */
 function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
   const faults = new Set(snapshot.degraded);
@@ -29,9 +82,11 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
   }
   function matches(seq: number, issue: number) {
     const row = rows[seq];
-    const problem = rows[issue]?.degradation;
+    const info = rows[issue];
+    const problem = info?.degradation;
     return (
-      seq < issue &&
+      // 旧版同刻先记降级，紧接着写短句。投影已核准时，双向引用仍须通过同轮检查。
+      (seq < issue || seq === issue + 1) &&
       faults.has(issue) &&
       !faults.has(seq) &&
       row?.speechSource === 'system' &&
@@ -39,14 +94,17 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
       pointers[seq] === issue &&
       problem?.action === 'speech' &&
       problem.source === 'system' &&
-      problem.speechSeq === seq
+      problem.speechSeq === seq &&
+      info !== null &&
+      info !== undefined &&
+      consistentPair(row, info)
     );
   }
   return snapshot.timeline.map((entry) => {
     const { seq, speechSource, degradedSeq } = entry;
     if (faults.has(seq) || entry.degradation !== undefined) {
       const row = { seq, day: entry.day, phase: entry.phase };
-      if (!entry.degradation) return { ...row, text: '本轮降级（动作未知），原因未知，来源存疑' };
+      if (!entry.degradation) return { ...row, ...legacyFault(entry.text) };
       const d = { ...entry.degradation };
       if (
         (d.speechSeq !== undefined || d.source === 'system') &&
@@ -58,10 +116,13 @@ function archivedTimeline(snapshot: ReplaySnapshot): TimelineEntry[] {
       d.detail = degradationDetailText(d);
       return { ...row, text: degradationSummaryText(d), degradation: d };
     }
-    if (speechSource === undefined && entry.evidence?.kind !== 'speech') return entry;
+    if (speechSource === undefined && entry.evidence?.kind !== 'speech') {
+      // 最早版本连 evidence 也没有。仅识别可能冒充个人发言的记录，保留原文。
+      return /^[1-9] 号(?:发言|竞选发言|遗言)：/.test(entry.text) ? uncertain(entry) : entry;
+    }
     if (rows[seq] === null || speechSource === undefined || speechSource === 'uncertain')
       return uncertain(entry);
-    if (pointers[seq] !== undefined || degradedSeq !== undefined) {
+    if (speechSource === 'system' || pointers[seq] !== undefined || degradedSeq !== undefined) {
       if (degradedSeq === undefined || !matches(seq, degradedSeq)) return uncertain(entry);
     }
     return entry;

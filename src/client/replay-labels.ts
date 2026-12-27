@@ -158,7 +158,8 @@ export function formatPerspectiveEvent(event: {
         typeof rawSpeechSeq === 'number' &&
         Number.isInteger(rawSpeechSeq) &&
         rawSpeechSeq > 0 &&
-        rawSpeechSeq < event.seq;
+        // 来自服务端投影的已核实关联可能是旧版先报错、紧跟一条代发。
+        (rawSpeechSeq < event.seq || rawSpeechSeq === event.seq + 1);
       const rawFallback =
         typeof payload['fallbackText'] === 'string' && payload['fallbackText'].trim() !== ''
           ? payload['fallbackText']
