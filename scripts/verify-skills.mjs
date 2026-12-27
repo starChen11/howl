@@ -148,9 +148,10 @@ function verifyAntigravityBridge() {
     }
   }
 
-  const agentPath = join(root, '.agents', 'plugins', 'howl-workflow', 'agents', 'rfc-reviewer.md');
+  const reviewer = '.agents/plugins/howl-workflow/agents/rfc-reviewer.md';
+  const agentPath = join(root, reviewer);
   if (!existsSync(agentPath)) {
-    issues.push('.agents/plugins/howl-workflow/agents/rfc-reviewer.md: 文件缺失');
+    issues.push(reviewer + ': 文件缺失');
   } else {
     const text = readFileSync(agentPath, 'utf8');
     const fmMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -170,10 +171,42 @@ function verifyAntigravityBridge() {
       if (!/^tools:\s*\[.+\]\s*$/m.test(fm)) {
         issues.push('rfc-reviewer.md: frontmatter 缺少 tools 列表');
       }
+      checkReviewerReferences(issues, reviewer, text.slice(fmMatch[0].length));
     }
   }
 
   return issues;
+}
+
+function checkReferences(issues, path, text, files, template) {
+  // 入口以反引号、空白或中文标点分隔路径。保留斜杠和点号，避免误认旧目录和备份文件。
+  const references = new Set(text.split(/[\s`"'，。、：；（）]+/u));
+  for (const target of [...files, template]) {
+    if (!references.has(target)) issues.push(`${path}: 缺少指向 ${target} 的入口`);
+    else if (
+      target !== template &&
+      !statSync(join(root, target), { throwIfNoEntry: false })?.isFile()
+    ) {
+      issues.push(`${path}: 找不到文件 ${target}`);
+    }
+  }
+}
+
+function checkReviewerReferences(issues, path, instructions) {
+  checkReferences(
+    issues,
+    path,
+    instructions,
+    [
+      'AGENTS.md',
+      'RFCS.md',
+      '.dsh/skills/review-rfc/SKILL.md',
+      'docs/process/REVIEW-PROMPT.md',
+      'docs/process/SUBAGENT-REVIEW.md',
+      'docs/process/TOOLING-TESTS.md',
+    ],
+    'reviews/REVIEW-RFC-<id>.md',
+  );
 }
 
 /** 只检查本仓库声明的入口和关键字段。完整的 TOML 解析与加载由 Codex 自身完成。 */
@@ -185,20 +218,6 @@ function verifyCodexBridge() {
     } catch (error) {
       issues.push(`${path}: 无法读取（${error.code}）`);
       return null;
-    }
-  }
-
-  function checkReferences(path, text, files, template) {
-    // 入口以反引号、空白或中文标点分隔路径。保留斜杠和点号，避免误认旧目录和备份文件。
-    const references = new Set(text.split(/[\s`"'，。、：；（）]+/u));
-    for (const target of [...files, template]) {
-      if (!references.has(target)) issues.push(`${path}: 缺少指向 ${target} 的入口`);
-      else if (
-        target !== template &&
-        !statSync(join(root, target), { throwIfNoEntry: false })?.isFile()
-      ) {
-        issues.push(`${path}: 找不到文件 ${target}`);
-      }
     }
   }
 
@@ -226,20 +245,7 @@ function verifyCodexBridge() {
     }
     const instructions = role.match(/^\s*developer_instructions\s*=\s*"""([\s\S]*?)"""\s*$/m)?.[1];
     if (!instructions?.trim()) issues.push(`${rolePath}: 缺少 developer_instructions`);
-    else
-      checkReferences(
-        rolePath,
-        instructions,
-        [
-          'AGENTS.md',
-          'RFCS.md',
-          '.dsh/skills/review-rfc/SKILL.md',
-          'docs/process/REVIEW-PROMPT.md',
-          'docs/process/SUBAGENT-REVIEW.md',
-          'docs/process/TOOLING-TESTS.md',
-        ],
-        'reviews/REVIEW-RFC-<id>.md',
-      );
+    else checkReviewerReferences(issues, rolePath, instructions);
   }
 
   const skillPath = '.agents/skills/howl-workflow/SKILL.md';
@@ -250,6 +256,7 @@ function verifyCodexBridge() {
       issues.push(`${skillPath}: 需要 name: howl-workflow 与 description`);
     }
     checkReferences(
+      issues,
       skillPath,
       skill,
       ['AGENTS.md', 'RFCS.md', 'docs/process/WORKFLOW.md', 'docs/process/SUBAGENT-REVIEW.md'],

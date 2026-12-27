@@ -1,6 +1,28 @@
 # Howl 开发流程与工具验证计划
 
-本计划覆盖 Codex 接入和跨平台开发工具。产品验收见[测试策略](../../TEST-STRATEGY.md)的 RFC-001 AC-15、RFC-002 AC-13 和 RFC-016 AC-1、AC-2。
+只按本次改动可能改变的结果选择下列检查。产品验收见[测试策略](../../TEST-STRATEGY.md)。工具维护不建产品 RFC、不迁移产品状态。
+
+## 复跑
+
+- **说明和链接**核对引用、示例和实际入口。改动技能或路由时跑 `node scripts/verify-skills.mjs`，涉及追踪时跑 `node scripts/trace-check.mjs .`，对比已有告警。
+- **授权、角色、审批和交付语义**从实际入口走到停止或同步。检查只问方案、已授权直接实施、明确指定正式工作及限制发布的反例。必要时请独立复核者只查权限或遗漏。没有影响产品执行链就不跑游戏全套。
+- **独立工具**用正常输入、失败例和相邻输入检查输出和副作用。选相关工程检查、类型、静态或格式。定位工具只提供线索，不判定授权、验收或免责。
+- **共用测试选取、断言、构建和运行配置**对照可信基线与实际执行结果，确认漏选、假绿或错误产物能被检出。涉及打包时查服务、敏感信息和实际消费端。影响广泛时在稳定版本集中跑一次 `pnpm verify`，见[验证顺序](WORKFLOW.md#实现与评审的验证顺序)。不要用被改的检查器单独证明自身正确。
+
+保留原失败和正常对照，按影响检查工作区差异。以实际命中的断言、结果和未验证项交付，已有同版检查无须重启。下列专项按需选用。
+
+- `pnpm exec vitest run --project unit tests/helpers/source-scan.test.ts tests/engine/rng.test.ts tests/tooling/ --maxWorkers=4`
+- `pnpm exec vitest run --project meta tests/meta/workflow.test.ts tests/meta/task-context.test.ts tests/meta/selfplay-entry.test.ts tests/meta/tsconfig.test.ts`。这组测试不启动浏览器或服务。
+
+## 环境预检与证据汇总
+
+同一环境只做一次，工具链或副本发生变化时重查相关部分。局部开发只检查所需依赖。完整验收先核对 [README](../../README.md#开发与测试环境) 的版本与本机 Chrome、端口和输出隔离。运行 `node --version`、`pnpm --version`、`pnpm exec vitest --version`。优先检查当前进程已配置的 `HOWL_PYTHON` 指向的解释器，未设置时 Windows 用 `py -3 --version`，macOS 用 `python3 --version`。用 `ffprobe -version` 和 `ffmpeg -hide_banner -encoders` 核对同套工具与 libmp3lame、aac 编码器。缺工具时先修复当前进程环境，禁止打印环境变量清单、修改全局配置或把预检当验收。
+
+**短输出只作定位。** 在仓库根目录可用 `rg -n "UI-8|SEC-6" RULES.md` 找相关原文，再按目标规则和冲突号查索引、报告和变更请求。按原命令保存本次独占的日志和真实退出码。复用已有验证脚本的分段结果，例如在本地用 `rg -n "\[verify\]|\[meta\]|Tests +[0-9]|All files|[0-9]+ passed|FAIL" <本轮验证日志>` 定位。核实是否漏跑、重试或有前置失败，保留失败原始输出。只交回必要的脱敏证据，禁止直接转发整份日志。筛选工具退出码不能代替测试退出码。
+
+---
+
+以下为历史维护计划与实测。各次审批、分级、复跑和环境仅说明当时的任务，不授予当前权限，也不作为日常执行要求。
 
 ## 按实际影响选择开发与复核范围（2026-12-27）
 
@@ -206,28 +228,3 @@ Windows，Node 22.24.0、pnpm 10.33.0、本机 Chrome 159。按 `git log 4daa6d1
 | 谢幕、复盘和拷问 | 39.4 | 9.7 |
 | 两处发牌提示 | 2.9 | 0.46 |
 | 语音队列、手机交票、自曝和狼票到期 | 37.2 | 13.2 |
-
-## 环境预检与证据汇总
-
-同一环境只做一次，工具链或副本发生变化时重查相关部分。局部开发只检查所需依赖。完整验收先核对 [README](../../README.md#开发与测试环境) 的版本与本机 Chrome、端口和输出隔离。运行 `node --version`、`pnpm --version`、`pnpm exec vitest --version`。优先检查当前进程已配置的 `HOWL_PYTHON` 指向的解释器，未设置时 Windows 用 `py -3 --version`，macOS 用 `python3 --version`。用 `ffprobe -version` 和 `ffmpeg -hide_banner -encoders` 核对同套工具与 libmp3lame、aac 编码器。缺工具时先修复当前进程环境，禁止打印环境变量清单、修改全局配置或把预检当验收。
-
-**短输出只作定位。** 在仓库根目录可用 `rg -n "UI-8|SEC-6" RULES.md` 找相关原文，再按目标规则和冲突号查索引、报告和变更请求。按原命令保存本次独占的日志和真实退出码。复用已有验证脚本的分段结果，例如在本地用 `rg -n "\[verify\]|\[meta\]|Tests +[0-9]|All files|[0-9]+ passed|FAIL" <本轮验证日志>` 定位。核实是否漏跑、重试或有前置失败，保留失败原始输出。只交回必要的脱敏证据，禁止直接转发整份日志。筛选工具退出码不能代替测试退出码。
-
-同一批按版本记一次命令与范围、耗时、退出码、用例数、覆盖率、构建摘要、失败重试和未验证原因。每个目标单列断言与结果。试点两批从实际派发到首次定位计时，对照相同角色和任务的启动材料、工具输出、重复执行次数及漏判。只用客户端实际回报的输入与缓存 token，不按字数猜费用，原始记录缺失时写未知。
-
-## 复跑
-
-以下分工仅用于开发流程与工具。实现和全新复核按实际影响执行同一档。先核对完整差异（含删除、改名、未跟踪及本批其他提交），有疑点先查证。未排除的风险、混合改动取最严。任何档都须执行第 3 步。
-
-| 范围 | 验证者各自执行 |
-|---|---|
-| A 纯说明 | 仅叙述、链接和排版，没有改变命令、权限、执行、审批或验收语义。核对链接和示例、原入口实际走读。无需启动产品服务 |
-| B 独立工具 | 除 A 外，跑工具专项及其正反例、相关工程检查、改动文件静态和格式，涉及类型加类型检查。验证行为隔离。无需运行不消费该工具的产品测试 |
-| D 完整 | 影响运行方式、角色指令、门禁、分级、共用验证、构建、配置或范围不明。按下列四步。未经确认不得以改后的规则为自身减项 |
-
-先跑相关失败例和对照。已在同轮同版完整检查中核实的同一命令、文件、用例、断言和执行条件可合并，单独隔离要求和探针除外。清单或总数不能单独证明。未覆盖则补跑缺项。本次修改流程本身，仍按基线分别执行四步。
-
-1. `pnpm exec vitest run --project unit tests/helpers/source-scan.test.ts tests/engine/rng.test.ts tests/tooling/ --maxWorkers=4`
-2. `pnpm exec vitest run --project meta tests/meta/workflow.test.ts tests/meta/task-context.test.ts tests/meta/selfplay-entry.test.ts tests/meta/tsconfig.test.ts`。这组测试不启动浏览器或服务。
-3. `node scripts/verify-skills.mjs`、`node scripts/trace-check.mjs .` 和 `git diff --check`。对比变更前的追踪结果，说明已有告警与新增问题。按 [流程](WORKFLOW.md) 复核文档和实际配置。
-4. 除上述适用例外，最后执行 `pnpm verify`，按[验证顺序](WORKFLOW.md#实现与评审的验证顺序)核对各项实际退出码、覆盖率、构建、首屏和完整 Chrome 结果。真实浏览器结果须与用例清单分开报告。记录未能实跑的平台和原因。

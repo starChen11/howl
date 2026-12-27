@@ -162,6 +162,8 @@ it('用调用目录的 HEAD，整批 D 与上轮以来的工具 B 分列，不�
   expect(delta).toMatch(/建议 B/);
   expect(delta).not.toContain('RULES.md');
   for (const path of [tool, regression]) expect(delta).toContain(path);
+  expect(delta).toContain('合入前看整批');
+  expect(out).not.toMatch(/独立全量与变异|全部步骤|按整批重评/);
 });
 
 it('白名单纯文案 A 要核对语义，改验收规则仍为 D', () => {
@@ -180,6 +182,8 @@ it('普通样式 C 提醒受影响场景，混合与结算为 D', () => {
   expect(out).toMatch(/整批.*建议 C/);
   for (const hint of ['pnpm test', 'Chrome', '本版证据', '构建', '类型', '专项'])
     expect(out).toContain(hint);
+  expect(out).toContain('日常');
+  expect(out).not.toMatch(/已 Reviewed|逐条复验历次|缺可信本版证据须亲跑/);
   const mixed = commit({ [tool]: 'v2' });
   expect(success()).toMatch(/整批.*建议 D/);
   commit({ 'src/engine/settle.ts': '结算' });
