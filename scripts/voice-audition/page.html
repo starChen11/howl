@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+    />
+    <title>Howl · 声音选秀</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <path
+            d="M5 14V19 M10.5 9V23 M16 4V28 M21.5 11V21 M27 14V18"
+            stroke="currentColor"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          />
+        </svg>
+        Howl
+      </div>
+      <h1>声音选秀</h1>
+      <button id="results">评分记录</button>
+    </header>
+    <main>
+      <section id="stage" aria-label="选择角色">
+        <div id="character"></div>
+        <img id="art" alt="" />
+        <div id="cast"></div>
+      </section>
+      <section class="panel">
+        <div class="bar">
+          <h2>同句对照</h2>
+          <button id="reveal">揭晓来源</button>
+        </div>
+        <div id="scenes" aria-label="场景"></div>
+        <blockquote id="line"></blockquote>
+        <div class="bar">
+          <span id="status" role="status"></span><button id="sequence">▶ 连续对比</button>
+        </div>
+        <div id="tracks"></div>
+        <div class="bar check">
+          <b>本句核对</b>
+          <div id="check"></div>
+        </div>
+        <div class="bar rate">
+          <h3 id="selected"></h3>
+          <span id="score"></span>
+        </div>
+        <div id="ratings"></div>
+      </section>
+    </main>
+    <footer><span id="count"></span><span id="save">本机保存评分</span></footer>
+    <dialog id="summary">
+      <div class="bar">
+        <h2>评分记录</h2>
+        <form method="dialog"><button>关闭</button></form>
+      </div>
+      <p>
+        每位角色的声线独立计分。甜美 30%、角色 25%、自然 20%、情绪 15%、辨识
+        10%。五句台词均核对一致才参与排名。
+      </p>
+      <div id="list"></div>
+      <button id="export">导出评分 CSV</button>
+    </dialog>
+    <script id="samples" type="application/json">
+      /*DATA*/
+    </script>
+    <script>
+      /*PLAYER*/
+    </script>
+  </body>
+</html>
