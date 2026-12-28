@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { LINES } from './cast.mjs';
 import { FINALS_DIR, VERSIONS, ORIGINAL, PICK, DIALOGUE, originalClip } from './finals.mjs';
-import { SUMIRE_DIR, SCENES, VOICES, takePath } from './sumire.mjs';
+import { SUMIRE_DIR, TAKES_DIR, SCENES, VOICES, TAKES, takePath } from './sumire.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -56,7 +56,7 @@ function wav(samples) {
 }
 const energy = (x) => x.reduce((sum, v) => sum + v * v, 0) / x.length;
 
-// 雪音只在句中连续安静超过 320 ms 的位置剪去中段，保留起音、呼吸和收尾。
+// 只在句中连续安静超过 320 ms 的位置剪去中段，保留起音、呼吸和收尾。
 function tighten(x) {
   let quiet = 0,
     from = 0,
@@ -78,13 +78,13 @@ function tighten(x) {
   x.copyWithin(written, from);
   return x.subarray(0, written + x.length - from);
 }
-function render(path, id, turn) {
+function render(path, id, turn, compact = false) {
   const { audio } = JSON.parse(readFileSync(path, 'utf8'));
   if (typeof audio !== 'string' || !/^[a-z0-9+/]+=*$/i.test(audio)) throw Error('无效录音 ' + path);
   if (!turn && !filters[id]) return 'data:audio/mpeg;base64,' + audio;
   const mp3 = Buffer.from(audio, 'base64');
   let pcm = decode(mp3, filters[id]);
-  if (id === 'Y2') pcm = tighten(pcm);
+  if (id === 'Y2' || compact) pcm = tighten(pcm);
   if (id === 'J1' || id === 'J2') pcm = pcm.subarray(0, decode(mp3).length);
   return turn ? balance(pcm) : url(pcm);
 }
@@ -165,27 +165,31 @@ export function prepareFinals() {
   return voices;
 }
 
-export function prepareSumire() {
+export function prepareSumire(refine = false) {
+  const candidates = refine ? TAKES : VOICES;
   // 桃奈和雪音每句只渲染一次。页面与整段导出共用完全相同的 PCM。
   const takes = SCENES.map(({ turns }, s) =>
     turns.map(([actor], i) =>
       actor === 2
-        ? VOICES.map((v) => render(takePath(s, i, v), v.voice, true))
+        ? candidates.map((v) => render(takePath(s, i, v), v.voice, true, v.compact))
         : [render(takePath(s, i), actor === 0 ? 'T3' : 'Y2', true)],
     ),
   );
-  const base = SUMIRE_DIR + '/Howl-JA-';
-  for (const n of VOICES.keys()) {
+  const base = (refine ? TAKES_DIR : SUMIRE_DIR) + '/Howl-JA-';
+  for (const [n, candidate] of candidates.entries()) {
     const scenes = takes.map((turns) =>
       joinAudio(turns.map((clips) => (clips.length === 1 ? clips[0] : clips[n]))),
     );
-    writeMix(base + String(n + 1).padStart(2, '0'), joinAudio(scenes, 100 * frame));
+    writeMix(
+      base + (candidate.take ?? String(n + 1).padStart(2, '0')),
+      joinAudio(scenes, 100 * frame),
+    );
   }
   // 短版保留桃奈和雪音的上下句，中间按盲听编号依次播放堇雾的同一句反问。
   const [opening, replies, response] = takes[1];
   writeMix(base + 'compare', joinAudio([opening[0], joinAudio(replies, 45 * frame), response[0]]));
   return {
-    voices: VOICES.map(({ name, preset }) => ({ name, preset })),
+    voices: candidates.map(({ name, preset, take }) => ({ name, preset, take })),
     scenes: SCENES.map(({ title, tag, turns }, s) => ({
       title,
       tag,

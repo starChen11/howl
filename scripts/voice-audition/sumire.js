@@ -1,10 +1,20 @@
 const el = (id) => document.getElementById(id);
 const { cast, scenes, voices, portrait } = JSON.parse(el('samples').textContent);
-const key = 'howl-sumire-favorite-v1';
-const number = (n) => '声线 ' + String(n + 1).padStart(2, '0');
+const refine = voices.some((v) => v.take);
+const key = refine ? 'howl-sumire-takes-favorite-v1' : 'howl-sumire-favorite-v1';
+const number = (n) =>
+  refine
+    ? n === 0
+      ? '原版 01'
+      : '版本 ' + voices[n].take
+    : '声线 ' + String(n + 1).padStart(2, '0');
+const choiceId = (v) => v.take ?? v.preset;
+const oneLine = (kind) => kind === 'line' || kind === 'compare' || kind === 'pair';
+document.body.classList.toggle('takes', refine);
 const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
 let scene = 1,
   voice = 0,
+  compareTo = 1,
   revealed = false,
   favorite = -1;
 let queue = [],
@@ -13,7 +23,7 @@ let queue = [],
   mode;
 try {
   const stored = localStorage.getItem(key);
-  favorite = voices.findIndex((v) => v.preset === stored);
+  favorite = voices.findIndex((v) => choiceId(v) === stored);
 } catch {
   el('save').textContent = '首选仅本次有效';
 }
@@ -43,12 +53,7 @@ const voiceButtons = voices.map((_, n) =>
     const start = queue[0]?.i;
     voice = n;
     if (start === undefined) update();
-    else
-      play(
-        mode === 'line' || mode === 'compare' ? 'line' : 'single',
-        start,
-        current.paused && !current.ended,
-      );
+    else play(oneLine(mode) ? 'line' : 'single', start, current.paused && !current.ended);
   }),
 );
 const sceneButtons = scenes.map(({ tag }, s) =>
@@ -72,8 +77,12 @@ function renderScene() {
     speaker.textContent = cast[actor].name;
     line.append(avatar(actor), speaker, text);
     if (actor === 2) {
-      const compare = addButton(row, '四声对比', () => play('compare', i));
-      compare.setAttribute('aria-label', '四声对比 · ' + text);
+      if (refine) {
+        const pair = addButton(row, '', () => play('pair', i));
+        pair.className = 'pair';
+      }
+      const compare = addButton(row, refine ? '五版对比' : '四声对比', () => play('compare', i));
+      compare.setAttribute('aria-label', compare.textContent + ' · ' + text);
     }
     el('turns').append(row);
   });
@@ -81,14 +90,15 @@ function renderScene() {
 }
 
 function update() {
+  if (voice !== 0) compareTo = voice;
   el('version').textContent = number(voice) + (revealed ? ' · ' + voices[voice].name : '');
-  el('reveal').textContent = revealed ? '返回盲听' : '揭晓音色';
+  el('reveal').textContent = revealed ? '返回盲听' : refine ? '揭晓侧重' : '揭晓音色';
   voiceButtons.forEach((b, n) => {
     pressed(b, n === voice);
     b.textContent = number(n) + (n === favorite ? ' ♥' : '');
     if (revealed) {
       const detail = document.createElement('small');
-      detail.textContent = voices[n].name + ' · ' + voices[n].preset;
+      detail.textContent = refine ? voices[n].name : voices[n].name + ' · ' + voices[n].preset;
       b.append(detail);
     }
   });
@@ -97,6 +107,12 @@ function update() {
   const active = queue[0];
   Array.from(el('turns').children).forEach((row, i) => {
     row.classList.toggle('active', active?.i === i);
+    const pair = row.querySelector('.pair');
+    if (pair) {
+      pair.textContent = '原版 → ' + voices[compareTo].take;
+      pair.setAttribute('aria-label', pair.textContent + ' · ' + scenes[scene].turns[i].text);
+      pressed(pair, mode === 'pair' && active?.i === i);
+    }
   });
   const paused = current && current.paused && !current.ended;
   el('play').textContent = !active ? '▶ 播放对话' : paused ? '▶ 继续' : 'Ⅱ 暂停';
@@ -107,7 +123,9 @@ function update() {
     0,
   );
   el('status').textContent = active
-    ? number(voice) + ' · ' + (mode === 'compare' ? '同句对比' : '第 ' + (active.i + 1) + ' 句')
+    ? number(voice) +
+      ' · ' +
+      (mode === 'compare' || mode === 'pair' ? '同句对比' : '第 ' + (active.i + 1) + ' 句')
     : scenes[scene].turns.length +
       ' 句 · 约 ' +
       Math.round(duration + (scenes[scene].turns.length - 1) * 0.15) +
@@ -144,7 +162,7 @@ function next(paused = false) {
   current.onended = () => {
     const following = queue[1];
     if (!following) return stop();
-    const gap = following.n === voice ? 150 : mode === 'compare' ? 450 : 900;
+    const gap = following.n === voice ? 150 : oneLine(mode) ? 450 : 900;
     timer = setTimeout(() => {
       queue.shift();
       next();
@@ -157,9 +175,14 @@ function next(paused = false) {
 function play(kind, start = 0, paused = false) {
   stop();
   mode = kind;
-  const candidates = kind === 'compare' || kind === 'all' ? voices.keys() : [voice];
+  const candidates =
+    kind === 'pair'
+      ? [0, compareTo]
+      : kind === 'compare' || kind === 'all'
+        ? voices.keys()
+        : [voice];
   for (const n of candidates) {
-    const end = kind === 'line' || kind === 'compare' ? start + 1 : scenes[scene].turns.length;
+    const end = oneLine(kind) ? start + 1 : scenes[scene].turns.length;
     for (let i = start; i < end; i++) queue.push({ n, i });
   }
   next(paused);
@@ -189,7 +212,7 @@ el('favorite').onclick = () => {
   favorite = favorite === voice ? -1 : voice;
   try {
     if (favorite === -1) localStorage.removeItem(key);
-    else localStorage.setItem(key, voices[favorite].preset);
+    else localStorage.setItem(key, choiceId(voices[favorite]));
   } catch {
     el('save').textContent = '首选仅本次有效';
   }

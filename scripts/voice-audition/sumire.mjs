@@ -2,6 +2,7 @@ import { CAST } from './cast.mjs';
 import { DIALOGUE, FINALS_DIR, dialogueTake } from './finals.mjs';
 
 export const SUMIRE_DIR = 'reports/voice-audition-sumire';
+export const TAKES_DIR = 'reports/voice-audition-sumire-takes';
 // 固定盲听顺序，让页面、音频文件和跨浏览器反馈中的编号一致。
 export const VOICES = [
   {
@@ -39,6 +40,56 @@ export const VOICES = [
     speed: 1.03,
     acting:
       '优雅而自信的大小姐，清透甜润的中高音。带着从容的笑意，有一点得意和腹黑，刻意停顿半拍再追问，句尾轻巧落下。',
+  },
+];
+
+// 同一个预置音色，原版直接使用第三轮 01 的录音。字母固定，避免盲听反馈错位。
+const original = VOICES[0];
+export const TAKES = [
+  original,
+  {
+    ...original,
+    take: 'A',
+    name: '含笑试探',
+    speed: 1.04,
+    compact: true,
+    // 这条的笑意靠轻笑和语气词带出来，保留原句的人名、座位号和投票方向。
+    phrase: (line) =>
+      line
+        .replace('あれ？　さっきまで', 'ふふっ、あれぇ？　さっきまで')
+        .replace('あれ？　ももな', 'あれれ？　ももな')
+        .replace('へえ、', 'へえ……？　')
+        .replace('三番さん、どうして', '三番さん？　どうして'),
+    acting:
+      '用甜润的中高音，保持小猫般的从容。你早已发现破绽，忍着笑故意逗朋友。前半句装无辜，重音俏皮，反问时笑意透出来，最后的尾音轻轻勾起。',
+  },
+  {
+    ...original,
+    take: 'B',
+    name: '甜中带冷',
+    pitch: 1,
+    speed: 1.09,
+    compact: true,
+    acting:
+      '清甜而自信的大小姐，先从容轻笑，点到破绽时突然收起笑意，轻压低声音，精准重读关键词，短停顿，问句干脆落下，有漂亮的性格反差。',
+  },
+  {
+    ...original,
+    take: 'C',
+    name: '轻声亲近',
+    speed: 0.98,
+    acting:
+      '带着柔软娇甜的气声，像凑近朋友耳边分享小秘密，声音轻而清透，连贯地小声说，语尾轻柔地滑下，吐字仍然清晰。',
+  },
+  {
+    ...original,
+    take: 'D',
+    name: '清甜灵动',
+    pitch: 3,
+    speed: 1.07,
+    compact: true,
+    acting:
+      '日系动画中机灵可爱的甜嗓，声音明亮有弹性，开头带夸张一点的小惊讶，语调跳跃有旋律，咬字灵巧，短停顿，反问时俏皮地上扬。',
   },
 ];
 
@@ -121,6 +172,7 @@ export const SCENES = [
 // 雪音 Y2 从 Y1 的原录音变速并缩短停顿。复用上轮质疑场景的三条固定录音。
 export function takePath(scene, i, voice) {
   const actor = SCENES[scene].turns[i][0];
+  if (voice?.take) return TAKES_DIR + '/' + voice.take + '-' + scene + '-' + i + '.json';
   if (actor === 2) return SUMIRE_DIR + '/' + voice.voice + '-' + scene + '-' + i + '.json';
   const source = actor === 0 ? 'T3' : 'Y1';
   return SCENES[scene].turns === DIALOGUE
@@ -128,10 +180,14 @@ export function takePath(scene, i, voice) {
     : SUMIRE_DIR + '/' + source + '-' + scene + '-' + i + '.json';
 }
 
-export function* sumireRequests(clones, sample) {
+export function* sumireRequests(clones, sample, refine = false) {
   for (const [s, scene] of SCENES.entries()) {
     for (const [i, turn] of scene.turns.entries()) {
       const [a, , line, cue] = turn;
+      if (refine) {
+        yield { path: takePath(s, i, a === 2 ? original : undefined), reuse: true };
+        if (a !== 2) continue;
+      }
       if (sample && !(scene.turns === DIALOGUE && i === 1)) continue;
       if (a !== 2) {
         const voiceId = a === 0 ? clones[0] : CAST[1].preset;
@@ -143,11 +199,15 @@ export function* sumireRequests(clones, sample) {
         };
         continue;
       }
-      for (const v of VOICES) {
+      for (const v of refine ? TAKES.slice(1) : VOICES) {
         yield {
           path: takePath(s, i, v),
           voiceId: 'multi_female_' + v.voice + '_v3_uranus_bigtts',
-          text: '……' + line,
+          text:
+            '……' +
+            (refine
+              ? (v.phrase ? v.phrase(line) : line).replaceAll('三番さん', 'さんばんさん')
+              : line),
           pitch: v.pitch,
           speed: v.speed,
           instruction:
