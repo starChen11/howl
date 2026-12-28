@@ -1,3 +1,4 @@
+import { studioRoutes } from './routes/studio';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import { registerGameRoutes } from './routes/games';
@@ -17,6 +18,7 @@ export interface BuildAppOptions {
   logger?: boolean;
   /** 注入存储（AC-11：存在第二个实现时全部会话测试仍通过）。 */
   store?: MetaStore;
+  studioStore?: MetaStore;
   /** 生产环境：cookie 加 `Secure`。 */
   production?: boolean;
   /** 流式事件总线（测试注入，默认新建）。 */
@@ -60,6 +62,11 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     voicePack,
   });
   registerStreamRoutes(app, { registry, bus, production });
+  app.register(
+    async (scope) =>
+      studioRoutes(scope, options.studioStore ?? new InMemoryMetaStore(), voicePack !== null),
+    { prefix: '/api/studio' },
+  );
 
   if (options.loop) app.addHook('preClose', async () => options.loop?.shutdown());
   return app;

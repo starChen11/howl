@@ -69,6 +69,7 @@ export async function synthesizeVoice(
     env?: NodeJS.ProcessEnv;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
+    signal?: AbortSignal;
     cache?: VoiceTtsCache;
   } = {},
 ): Promise<TtsResult> {
@@ -83,7 +84,12 @@ export async function synthesizeVoice(
   }
   const timeoutMs = options.timeoutMs ?? Number(env.HOWL_TTS_TIMEOUT_MS ?? 30_000);
   const fetchImpl = options.fetchImpl ?? fetch;
-  const result = await synthesizeSeedTts(request, { env, fetchImpl, timeoutMs });
+  const result = await synthesizeSeedTts(request, {
+    env,
+    fetchImpl,
+    timeoutMs,
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
   if (result.ok)
     options.cache?.set(cacheKey, { audio: result.audio, contentType: result.contentType });
   return result;

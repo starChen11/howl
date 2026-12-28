@@ -370,7 +370,7 @@ function speechLines(ctx: ProjectedContext): string[] {
 }
 
 /** 把知情清单渲染成用户消息。 */
-export function buildUserMessage(ctx: ProjectedContext): string {
+export function buildUserMessage(ctx: ProjectedContext, studio = false): string {
   const alive = ctx.aliveSeats.join('、');
   const dead = ctx.deadSeats.length === 0 ? '无' : ctx.deadSeats.join('、');
 
@@ -462,7 +462,10 @@ export function buildUserMessage(ctx: ProjectedContext): string {
   lines.push(
     `当前需要你做出：${ctx.pending ?? '无'} 决策${pendingHint === undefined ? '' : `（${pendingHint}）`}。`,
   );
-  if (ctx.pending === 'chat' || ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff') {
+  if (
+    !studio &&
+    (ctx.pending === 'chat' || ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff')
+  ) {
     lines.push(
       '狼队讨论和投票均限时。讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
     );

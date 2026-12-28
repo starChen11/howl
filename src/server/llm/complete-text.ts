@@ -56,7 +56,7 @@ export async function completeText(
     day: context.day ?? 0,
     phase: context.phase ?? ('POSTMORTEM' as const),
   };
-  logGame(context.gameId, 'llm-prompt', { ...baseContext, messages });
+  if (!config.studio) logGame(context.gameId, 'llm-prompt', { ...baseContext, messages });
 
   let lastError: LlmError | undefined;
   // 与 `decide` 一致：`timeoutMs` 是整轮总预算，重试只在剩余预算里发生。
@@ -67,6 +67,8 @@ export async function completeText(
       lastError = new LlmError('TIMEOUT', '调用超时');
       break;
     }
+    config.studio?.signal.throwIfAborted();
+    config.studio?.beforeRequest();
     const startedAt = Date.now();
     const baseMeta = {
       ...baseContext,
@@ -93,7 +95,7 @@ export async function completeText(
                 model: config.model,
                 messages,
                 temperature: config.temperature,
-                max_tokens: config.maxOutputTokens,
+                ...(config.studio ? {} : { max_tokens: config.maxOutputTokens }),
               },
               { signal },
             );

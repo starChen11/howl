@@ -48,16 +48,19 @@ export const PERSONAS: readonly Persona[] = [
 export const PERSONAS_PER_GAME = 8;
 
 /**
- * 从库里不重复地取 8 个，并洗牌成「哪个 AI 拿哪个」。
+ * 从库里按 AI 席位数不重复地取样，并洗牌成「哪个 AI 拿哪个」。
  *
  * 用**发牌之后的** rng 序列：换种子会换人格，但不影响身份（AC-3 的正交性）。
  */
-export function assignPersonas(rng: RngState): { personas: Persona[]; rng: RngState } {
+export function assignPersonas(
+  rng: RngState,
+  count: 8 | 9 = PERSONAS_PER_GAME,
+): { personas: Persona[]; rng: RngState } {
   const pool = [...PERSONAS];
   const picked: Persona[] = [];
   let cursor = rng;
 
-  for (let index = 0; index < PERSONAS_PER_GAME; index += 1) {
+  for (let index = 0; index < count; index += 1) {
     const drawn = nextInt(cursor, pool.length);
     cursor = drawn.rng;
     const [taken] = pool.splice(drawn.value, 1);

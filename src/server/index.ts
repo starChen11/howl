@@ -1,3 +1,4 @@
+import { StudioStore } from './store/studio-store';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -53,6 +54,7 @@ const loop = new GameLoop({
 
 const app = buildApp({
   logger: true,
+  studioStore: new StudioStore(),
   production: process.env.NODE_ENV === 'production',
   store,
   bus,

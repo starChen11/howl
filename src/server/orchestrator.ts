@@ -1,4 +1,5 @@
-import type { Delivery } from './voice/delivery';
+import { choiceOf } from './replay/choice';
+import type { Delivery } from './delivery';
 import type { Action } from '@shared/actions';
 import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { GameState, SpeechDirection } from '@shared/domain';
@@ -708,30 +709,6 @@ async function appendDecisionAudit(
   // 推理落盘（RFC-014 AC-3）：只写结构化 `reason`，供复盘逐条比对。
   if (decision.thought !== undefined && decision.action !== undefined) {
     const decided = decision.action;
-    const rawTarget = 'target' in decided ? decided.target : undefined;
-    // `AI_THOUGHT.target` 只接座位或弃权；`tear` 之类的选择走 `detail`（RFC-022 复盘）。
-    const thoughtTarget =
-      typeof rawTarget === 'number'
-        ? rawTarget
-        : rawTarget === 'abstain'
-          ? 'abstain'
-          : decided.type === 'SHERIFF_ORDER'
-            ? decided.startSeat
-            : undefined;
-    const detail =
-      decided.type === 'SHERIFF_SIGNUP'
-        ? decided.run
-          ? '上警'
-          : '不上警'
-        : decided.type === 'SHERIFF_WITHDRAW'
-          ? decided.withdraw
-            ? '退水'
-            : '留在警上'
-          : decided.type === 'BADGE_TRANSFER' && decided.target === 'tear'
-            ? '撕毁警徽'
-            : decided.type === 'SHERIFF_ORDER'
-              ? `方向：${decided.direction === 'clockwise' ? '顺时针' : '逆时针'}`
-              : undefined;
     next = await registry.appendEvents(next, [
       {
         gameId: next.gameId,
@@ -744,9 +721,7 @@ async function appendDecisionAudit(
           decisionSeq,
           seat,
           phase,
-          decisionAction: decided.type,
-          ...(thoughtTarget === undefined ? {} : { target: thoughtTarget }),
-          ...(detail === undefined ? {} : { detail }),
+          ...choiceOf(decided),
           ...(decision.thought.claim === undefined ? {} : { claim: decision.thought.claim }),
         },
       } as EventEnvelope,

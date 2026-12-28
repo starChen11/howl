@@ -1,4 +1,5 @@
-import { optionalDelivery, type Delivery } from './voice/delivery';
+import { REVIEW_QUESTION, STUDIO_TABLE } from './llm/prompts/studio';
+import { optionalDelivery, type Delivery } from './delivery';
 import type { LlmConfig } from './llm/config';
 import { z } from 'zod';
 
@@ -164,11 +165,20 @@ export async function answerPostmortem(
         {
           role: 'system',
           content:
-            postmortemSystemPrompt(snapshot, seat, extra) + (spoken ? '\n' + JAPANESE_LINE : ''),
+            postmortemSystemPrompt(snapshot, seat, extra) +
+            (config.studio ? '\n' + STUDIO_TABLE : '') +
+            (spoken ? '\n' + JAPANESE_LINE : ''),
         },
-        { role: 'user', content: postmortemContextText(snapshot) + '\n\n' + prompt },
+        {
+          role: 'user',
+          content: postmortemContextText(snapshot, !!config.studio) + '\n\n' + prompt,
+        },
       ],
-      { ...contextFor(seat), task: request.kind },
+      {
+        ...contextFor(seat),
+        task: request.kind,
+        ...(config.studio ? { signal: config.studio.signal } : {}),
+      },
     );
 
   if (request.kind === 'questions') {
@@ -179,7 +189,13 @@ export async function answerPostmortem(
         : pool;
     const text = await askModel(
       request.seat,
-      postmortemQuestionsPrompt(snapshot, request.seat, allowed, request.history),
+      postmortemQuestionsPrompt(
+        snapshot,
+        request.seat,
+        allowed,
+        request.history,
+        config.studio ? REVIEW_QUESTION : undefined,
+      ),
     );
     return { kind: 'questions', questions: parseQuestions(text, request.seat, allowed, record) };
   }
@@ -213,6 +229,7 @@ export async function answerPostmortem(
       postmortemVotePrompt(snapshot, request.seat, voteCandidates, request.history),
     );
     const target = Number(text.match(/\d+/)?.[0]);
+    if (config.studio && !voteCandidates.includes(target)) throw new Error('复盘投票无效');
     return {
       kind: 'vote',
       target: voteCandidates.includes(target) ? target : (voteCandidates[0] ?? request.seat),

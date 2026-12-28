@@ -50,7 +50,7 @@ export const ACTION_TYPES = [
  *   （方向必须写进事件，不靠位置猜，RFC-022 §3.2）。
  */
 export type Action =
-  | { type: 'START'; ts: number; seed: number; mode: WinMode; playerSeat: SeatId }
+  | { type: 'START'; ts: number; seed: number; mode: WinMode; playerSeat: SeatId | null }
   | { type: 'WOLF_CHAT'; ts: number; seat: SeatId; text: string }
   | { type: 'WOLF_READY'; ts: number; seat: SeatId }
   | { type: 'WOLF_KILL'; ts: number; seat: SeatId; target: SeatId }

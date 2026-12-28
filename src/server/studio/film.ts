@@ -1,0 +1,291 @@
+import { characterIdsBySeat } from '../../character-seats';
+import { SEAT_IDS, type SeatId } from '@shared/domain';
+import type { GameEvent } from '@shared/events';
+import type { ReplaySnapshot } from '@shared/replay';
+import { phaseLabel } from '@shared/phase-labels';
+import { ROLE_LABELS } from '@shared/terms';
+import { formatHalfVotes, tallyCountedVotes } from '@shared/votes';
+import {
+  ReelSchema,
+  type Reel,
+  type Scene,
+  type StudioActor,
+  type Viewpoint,
+} from '@shared/studio';
+import { project } from '../project';
+import { replayCalendar } from '../replay/calendar';
+import { buildReplaySnapshot } from '../replay/snapshot';
+import type { RecordedMatch, Take } from './match';
+import type { ReviewLine } from './review';
+
+interface Shot {
+  scene: Scene;
+  /** 公开、揭晓后，或仅可见席位和上帝。空数组表示仅上帝。 */
+  audience: 'public' | 'review' | SeatId[];
+}
+export interface Film {
+  cast: StudioActor[];
+  shots: Shot[];
+}
+export interface Recording {
+  scene: Scene;
+  phase: string;
+  take?: Take;
+}
+
+export function snapshotOf(match: RecordedMatch) {
+  const { state, events } = match;
+  if (state.phase !== 'FINISHED') throw new Error('只有结束的对局才能制作影片');
+  return buildReplaySnapshot(state, events, {
+    gameId: state.gameId,
+    seed: state.seed,
+    finishedAt: Date.now(),
+  });
+}
+
+// 让独白贴着当时的选择出现。每天每位选一次，优先保留真正改变局面的动作。
+function thoughtsOf(match: RecordedMatch) {
+  const choices = new Map<
+    string,
+    { at: number; audit: Extract<GameEvent, { type: 'AI_THOUGHT' }>; priority: number }
+  >();
+  for (const { at, thought, day } of match.decisions) {
+    const audit = match.events[thought - 1];
+    if (
+      audit?.type !== 'AI_THOUGHT' ||
+      audit.seq !== thought ||
+      audit.payload.decisionSeq !== thought - 1
+    )
+      continue;
+    const { seat, decisionAction: action } = audit.payload;
+    if (!action || action === 'WOLF_READY' || action === 'SPEECH_SKIP') continue;
+    const priority = [
+      'SEER_CHECK',
+      'WITCH_ACT',
+      'HUNTER_SHOOT',
+      'SELF_EXPOSE',
+      'BADGE_TRANSFER',
+    ].includes(action)
+      ? 4
+      : action === 'SPEECH'
+        ? 3
+        : action === 'WOLF_VOTE' || action === 'VOTE'
+          ? 2
+          : 1;
+    const key = day + '/' + seat;
+    if ((choices.get(key)?.priority ?? 0) < priority) choices.set(key, { at, audit, priority });
+  }
+  return new Map([...choices.values()].map(({ at, audit }) => [at, audit]));
+}
+
+function ballot(event: Extract<GameEvent, { type: 'VOTE_REVEALED' }>) {
+  const { votes, countedVotes, sheriffSeat } = event.payload;
+  const list = votes
+    .map((v) => v.seat + '→' + (v.target === 'abstain' ? '弃' : v.target))
+    .join('   ');
+  if (!countedVotes) return list;
+  const tally = tallyCountedVotes(countedVotes)
+    .map((v) => v.target + ' 号 ' + formatHalfVotes(v.halfVotes) + ' 票')
+    .join('　');
+  return list + (tally ? '\n' + tally : '') + (sheriffSeat ? '　' + sheriffSeat + ' 号为警长' : '');
+}
+
+const notices = new Set<GameEvent['type']>([
+  'WOLF_VOTE_REVEALED',
+  'WOLF_KILL_CHOSEN',
+  'SEER_CHECKED',
+  'WITCH_POTION_USED',
+  'DAY_STARTED',
+  'SHERIFF_ELECTION_STARTED',
+  'SHERIFF_CANDIDATES',
+  'SHERIFF_VOTE_REVEALED',
+  'SHERIFF_ELECTED',
+  'SHERIFF_ELECTION_FAILED',
+  'BADGE_TRANSFERRED',
+  'BADGE_DESTROYED',
+  'SHERIFF_ORDER_CHOSEN',
+  'SPEECH_SKIPPED',
+  'LAST_WORDS_SKIPPED',
+  'SHERIFF_SPEECH_SKIPPED',
+  'VOTE_REVEALED',
+  'HUNTER_SHOOT',
+  'SELF_EXPOSE',
+  'PLAYER_DIED',
+  'NIGHT_STARTED',
+]);
+
+/** 只保留制作需要的镜头、角色与本机音频索引，不把种子、事件流、提示、日文稿和密钥交给播放端。 */
+export function assembleFilm(
+  match: RecordedMatch,
+  snapshot: ReplaySnapshot,
+  review: ReviewLine[],
+  modelFor: (seat: SeatId) => string,
+) {
+  const { state, events, takes } = match;
+  if (state.phase !== 'FINISHED' || snapshot.gameId !== state.gameId)
+    throw new Error('对局尚未完成');
+  const characters = characterIdsBySeat(state.seed);
+  const views = SEAT_IDS.map((observer) => project({ state, events, observer, pending: null }));
+  const cast = views.map(({ self }) => ({
+    seat: self.seat,
+    character: characters[self.seat],
+    role: self.role,
+    model: modelFor(self.seat),
+  }));
+  const publicSeqs = new Set(views[0]?.publicEvents.map((e) => e.seq));
+  const privateSeqs = views.map((view) => ({
+    seat: view.self.seat,
+    seqs: new Set(view.privateEvents.map((e) => e.seq)),
+  }));
+  const timeline = new Map(snapshot.timeline.map((e) => [e.seq, e.text]));
+  const thoughts = thoughtsOf(match);
+  const shots: Shot[] = [];
+  const recordings: Recording[] = [];
+  const calendar = replayCalendar();
+  const out = new Set<SeatId>();
+  let sheriff: SeatId | undefined;
+  let day = 1,
+    night = true;
+  function add(
+    audience: Shot['audience'],
+    content: Omit<Scene, 'out' | 'sheriff' | 'day' | 'night'>,
+    phase: string,
+    take?: Take,
+  ) {
+    const scene: Scene = { ...content, day, night, out: [...out], ...(sheriff ? { sheriff } : {}) };
+    shots.push({ scene, audience });
+    if (scene.seat) recordings.push({ scene, phase, ...(take ? { take } : {}) });
+  }
+  add('public', { kind: 'opening', title: '第一夜', text: '九人入座，天黑请闭眼。' }, 'NIGHT');
+  let withdrew: SeatId[] = [];
+  for (const event of events) {
+    const moment = calendar(event);
+    day = moment.day;
+    night = moment.phase.startsWith('NIGHT');
+    const thought = thoughts.get(event.seq);
+    if (thought) {
+      const { seat, reason } = thought.payload;
+      add(
+        [seat],
+        { kind: 'thought', seat, text: reason, title: '内心独白' },
+        'MONOLOGUE',
+        takes.get(thought.seq),
+      );
+    }
+    const isPublic = publicSeqs.has(event.seq);
+    const audience = isPublic
+      ? 'public'
+      : privateSeqs.filter((v) => v.seqs.has(event.seq)).map((v) => v.seat);
+    if (
+      event.type === 'SPEECH' ||
+      event.type === 'LAST_WORDS' ||
+      event.type === 'SHERIFF_SPEECH' ||
+      event.type === 'WOLF_CHAT_POSTED'
+    ) {
+      const { seat, text } = event.payload;
+      add(
+        audience,
+        { kind: 'speech', title: phaseLabel(moment.phase), seat, text },
+        moment.phase,
+        takes.get(event.seq),
+      );
+      continue;
+    }
+    if (isPublic) {
+      if (event.type === 'SHERIFF_ELECTED') sheriff = event.payload.seat;
+      if (event.type === 'BADGE_TRANSFERRED') sheriff = event.payload.to;
+      if (event.type === 'BADGE_DESTROYED') sheriff = undefined;
+      if (event.type === 'DAY_STARTED')
+        for (const seat of event.payload.diedLastNight) out.add(seat);
+      if (event.type === 'HUNTER_SHOOT' && event.payload.target && !night)
+        out.add(event.payload.target);
+      if (event.type === 'PLAYER_DIED') out.add(event.payload.seat);
+      if (event.type === 'SHERIFF_WITHDRAWN' && event.payload.withdraw)
+        withdrew.push(event.payload.seat);
+      if (
+        event.type === 'PHASE_CHANGED' &&
+        event.payload.from === 'DAY_SHERIFF_WITHDRAW' &&
+        withdrew.length
+      ) {
+        add(
+          'public',
+          { kind: 'event', title: '竞选变动', text: withdrew.join('、') + ' 号退水。' },
+          'DAY_SHERIFF_WITHDRAW',
+        );
+        withdrew = [];
+      }
+    }
+    if (!notices.has(event.type)) continue;
+    // 未公布的死亡不会提前改变任何角色卡。夜间行动在对应的单人和全知视角另有镜头。
+    if (event.type === 'PLAYER_DIED' && !isPublic) continue;
+    let text = timeline.get(event.seq);
+    if (event.type === 'NIGHT_STARTED') text = '天黑请闭眼。';
+    if (event.type === 'HUNTER_SHOOT')
+      text =
+        event.payload.seat +
+        ' 号' +
+        (event.payload.target ? '开枪带走 ' + event.payload.target + ' 号。' : '选择不开枪。');
+    if (event.type === 'VOTE_REVEALED') text = ballot(event);
+    const title =
+      event.type === 'NIGHT_STARTED'
+        ? '入夜'
+        : event.type === 'HUNTER_SHOOT'
+          ? '开枪决定'
+          : event.type === 'PLAYER_DIED'
+            ? '出局公告'
+            : phaseLabel(moment.phase);
+    if (text) add(audience, { kind: 'event', title, text }, moment.phase);
+  }
+  night = false;
+  const lastOut = state.seats.filter((s) => !s.alive && !out.has(s.seat)).map((s) => s.seat);
+  for (const seat of lastOut) out.add(seat);
+  if (sheriff && out.has(sheriff)) sheriff = undefined;
+  const result = (lastOut.length ? lastOut.join('、') + ' 号出局 · ' : '') + snapshot.winCondition;
+  const winner = snapshot.result === 'wolf' ? ROLE_LABELS.wolf : '好人';
+  add('review', { kind: 'reveal', title: winner + '阵营获胜', text: result }, 'FINISHED');
+  const titles = {
+    question: '赛后提问',
+    answer: '赛后回应',
+    verdict: '全员票选',
+    closing: '收尾感言',
+  };
+  for (const entry of review) {
+    const { take, ...content } = entry;
+    add('review', { ...content, title: titles[entry.kind] }, 'POSTMORTEM', take);
+  }
+  return { film: { cast, shots } satisfies Film, recordings };
+}
+
+/** 模型的可见性不随结算改变。身份在 review 第一帧统一揭晓。 */
+export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'): Reel {
+  const focal = film.cast.find((actor) => actor.character === view)?.seat;
+  const god = view === 'roles' || view === 'all';
+  const reveal = part === 'review';
+  const cast = film.cast.map(({ seat, character, role, model }) => ({
+    seat,
+    character,
+    ...(reveal || god || focal === seat ? { role } : {}),
+    ...(view === 'audience' || view === 'all' || focal === seat ? { model } : {}),
+  }));
+  const scenes: Scene[] = [];
+  for (const { scene, audience } of film.shots) {
+    if (reveal) {
+      if (audience === 'review') scenes.push(scene);
+    } else if (
+      audience === 'public' ||
+      (Array.isArray(audience) && (god || (focal && audience.includes(focal))))
+    )
+      scenes.push(scene);
+  }
+  // 隐藏视角在翻牌后才补看同桌的几句心声，复用已有音频。
+  if (reveal && !god) {
+    const unseen = film.shots
+      .map((s) => s.scene)
+      .filter((s) => s.kind === 'thought' && s.seat !== focal);
+    const highlights = [
+      ...new Set([unseen[0], unseen[Math.floor(unseen.length / 2)], unseen.at(-1)]),
+    ].flatMap((scene) => (scene ? [{ ...scene, title: '当时的心声' }] : []));
+    scenes.splice(1, 0, ...highlights);
+  }
+  return ReelSchema.parse({ cast, scenes });
+}

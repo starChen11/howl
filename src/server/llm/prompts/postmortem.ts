@@ -22,16 +22,16 @@ export type PostmortemHistory = {
 const RULES =
   '所有身份已经公开。可以自由吐槽、甩锅、拷问，但不能编造对局里没发生的事实，也不能改称自己的身份（身份以给出的列表为准）。甩锅要讲道理：敌人正常发挥不是罪，输的一方先从自己阵营找责任。用简体中文，口语化，不超过 120 字。';
 
-export function postmortemContextText(snapshot: ReplaySnapshot): string {
+export function postmortemContextText(snapshot: ReplaySnapshot, full = false): string {
   const roles = snapshot.seats
     .map((seat) => `${seat.seat}号=${seat.roleLabel}${seat.alive ? '' : '（已出局）'}`)
     .join('、');
   const timeline = snapshot.timeline
-    .slice(-80)
+    .slice(full ? 0 : -80)
     .map((entry) => `第${entry.day}天 ${entry.text}`)
     .join('\n');
   const thoughts = snapshot.thoughts
-    .slice(-30)
+    .slice(full ? 0 : -30)
     .map(
       (thought) =>
         `${thought.seat}号 [${thought.kind}] ${thought.reason}${thought.chose === '' ? '' : `（${thought.chose}）`}`,
@@ -97,9 +97,10 @@ export function postmortemQuestionsPrompt(
   seat: number,
   allowed: number[],
   history: PostmortemHistory,
+  instruction = '你可以选择 0～2 个你认为该为失败负责的座位，向每个座位提一个问题；如果觉得没有可问的，返回空数组。',
 ): string {
   const others = allowed.map((entry) => postmortemSeatLabel(snapshot, entry)).join('、');
-  return `你现在是 ${postmortemSeatLabel(snapshot, seat)}，轮到你拷问。${blameRule(snapshot, seat)}可选座位：${others}。你可以选择 0～2 个你认为该为失败负责的座位，向每个座位提一个问题；如果觉得没有可问的，返回空数组。只返回 JSON 数组，每项格式为 {"target":2,"question":"中文问题","speechJa":"日语口语稿"}。\n\n已有问答：\n${historyText(history)}`;
+  return `你现在是 ${postmortemSeatLabel(snapshot, seat)}，轮到你拷问。${blameRule(snapshot, seat)}可选座位：${others}。${instruction}只返回 JSON 数组，每项格式为 {"target":2,"question":"中文问题","speechJa":"日语口语稿"}。\n\n已有问答：\n${historyText(history)}`;
 }
 
 export function postmortemAnswerPrompt(

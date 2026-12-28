@@ -1,4 +1,4 @@
-import type { Delivery } from './delivery';
+import type { Delivery } from '../delivery';
 import { ROLE_LABELS } from '@shared/terms';
 import type { EventEnvelope } from '@shared/events';
 import { SCRIPTED_LINES_JA } from '@shared/scripted-lines';

@@ -8,6 +8,8 @@ import type { LocalRuntime } from './local/protocol';
 
 export interface LlmConfig {
   local?: LocalRuntime;
+  /** 整局制作没有出手倒计时和应用层 token 限额。仍允许用户中止，保留故障超时。 */
+  studio?: { signal: AbortSignal; beforeRequest: () => void };
   apiKey: string;
   model: string;
   /** v1 恒为 true（RULES AI-9）；关闭需走 `/manage-changes`。 */
@@ -33,11 +35,19 @@ export const DEFAULT_LLM_CONFIG = {
 export const BILINGUAL_MULTIPLIER = 3;
 
 export function bilingualConfig(config: LlmConfig): LlmConfig {
+  if (config.studio) return config;
   return {
     ...config,
     maxOutputTokens: config.maxOutputTokens * BILINGUAL_MULTIPLIER,
     timeoutMs: config.timeoutMs * BILINGUAL_MULTIPLIER,
   };
+}
+
+export function studioConfig(
+  base: LlmConfig,
+  control: NonNullable<LlmConfig['studio']>,
+): LlmConfig {
+  return { ...base, studio: control, timeoutMs: 15 * 60_000 };
 }
 
 function readInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {

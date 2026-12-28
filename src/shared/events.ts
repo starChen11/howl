@@ -64,7 +64,8 @@ export interface EventEnvelope<T extends GameEventType = GameEventType, P = unkn
 export interface GameStartedPayload {
   seed: number;
   mode: WinMode;
-  playerSeat: SeatId;
+  /** 纯自动局没有真人席位。 */
+  playerSeat: SeatId | null;
   /** 按座位 1..9 排列：唯一权威的发牌结果。 */
   roles: Role[];
   /** 每席人格 id，AI 席非空。v1 由 RFC-009 填充。 */

@@ -1,4 +1,4 @@
-import { optionalDelivery } from '../voice/delivery';
+import { optionalDelivery } from '../delivery';
 import { z } from 'zod';
 
 /**
@@ -44,6 +44,8 @@ export const DecisionSchema = z.object({
   // 缺少配音或配音格式错误不能让中文发言重试，更不能改变动作。
   speechJa: z.string().trim().min(1).max(1000).optional().catch(undefined),
   delivery: optionalDelivery,
+  /** 仅自动局用于配音。明文独白始终取自同次决定的 reason。 */
+  reasonJa: z.string().trim().min(1).max(1000).optional().catch(undefined),
   claim: z
     .object({
       role: z.enum(['seer', 'witch', 'hunter', 'villager', 'wolf']).optional(),

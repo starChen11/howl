@@ -1,3 +1,4 @@
+import { MONOLOGUE_PROMPT } from './prompts/studio';
 import OpenAI from 'openai';
 
 import type { ProjectedContext } from '@shared/project';
@@ -118,9 +119,11 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
           personaId: input.personaId ?? null,
           mode: input.mode,
           ...(input.ctx.self.characterId ? { characterId: input.ctx.self.characterId } : {}),
-        }) + (input.bilingual ? '\n' + BILINGUAL_DECISION : ''),
+        }) +
+        (input.bilingual ? '\n' + BILINGUAL_DECISION : '') +
+        (config.studio ? '\n' + MONOLOGUE_PROMPT : ''),
     },
-    { role: 'user', content: buildUserMessage(input.ctx) },
+    { role: 'user', content: buildUserMessage(input.ctx, !!config.studio) },
   ];
   if (input.instruction !== undefined) {
     messages.push({ role: 'user', content: input.instruction });
@@ -132,12 +135,13 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
     });
   }
 
-  logGame(input.gameId, 'llm-prompt', {
-    seat: input.ctx.self.seat,
-    phase: input.ctx.phase,
-    day: input.ctx.day,
-    messages,
-  });
+  if (!config.studio)
+    logGame(input.gameId, 'llm-prompt', {
+      seat: input.ctx.self.seat,
+      phase: input.ctx.phase,
+      day: input.ctx.day,
+      messages,
+    });
 
   let lastError: LlmError | undefined;
   // NFR-1：`timeoutMs` 是**整轮的总预算**（含重试），不是每次尝试各给一份。
@@ -147,11 +151,13 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   for (let attempt = 1; attempt <= 1 + config.maxRetries; attempt += 1) {
     if (input.beforeRequest) await input.beforeRequest();
     if (input.signal?.aborted) break;
+    config.studio?.signal.throwIfAborted();
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
       lastError = new LlmError('TIMEOUT', '调用超时');
       break;
     }
+    config.studio?.beforeRequest();
     const startedAt = Date.now();
     const baseMeta = {
       gameId: input.gameId,
@@ -186,7 +192,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
         let draft = '';
         const local = await client.run({
           seat: input.ctx.self.seat,
-          task: 'decision',
+          task: config.studio ? 'scene' : 'decision',
           system: messages[0]?.content ?? '',
           data: messages.slice(1).map((m) => m.content),
           signal,
@@ -205,7 +211,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
             model: config.model,
             messages,
             temperature: config.temperature,
-            max_tokens: tokenBudget,
+            ...(config.studio ? {} : { max_tokens: tokenBudget }),
             stream: true,
             stream_options: { include_usage: true },
           },
@@ -227,7 +233,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
             model: config.model,
             messages,
             temperature: config.temperature,
-            max_tokens: tokenBudget,
+            ...(config.studio ? {} : { max_tokens: tokenBudget }),
           },
           { signal },
         );
@@ -239,7 +245,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
         console.warn('[llm] 模型返回空正文', {
           seat: input.ctx.self.seat,
           phase: input.ctx.phase,
-          maxTokens: maxTokensFor(config, input.personaId ?? null),
+          maxTokens: config.studio ? undefined : maxTokensFor(config, input.personaId ?? null),
         });
       }
       const parsed = DecisionSchema.safeParse(normalizeDecision(safeJson(content)));

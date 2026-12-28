@@ -77,7 +77,7 @@ export function replayEvidence(events: readonly EventEnvelope[], playerSeat?: nu
   )
     return proof;
   const start = log.find((e) => e.type === 'GAME_STARTED');
-  const refs = decisionRefs(log, playerSeat ?? start?.payload.playerSeat);
+  const refs = decisionRefs(log, playerSeat ?? start?.payload.playerSeat ?? undefined);
   let phase: string | undefined;
   let casts: Cast[] = [];
   let pending: { proof: BallotEvidence; seq: number } | undefined;
