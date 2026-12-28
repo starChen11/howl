@@ -1,6 +1,6 @@
 const el = (id) => document.getElementById(id);
 const library = JSON.parse(el('samples').textContent);
-const { cast, portrait, originals, recast, refinements, tempo } = library;
+const { cast, portrait, originals, recast, refinements, tempo, duo } = library;
 let { scenes, voices } = library;
 const refine = voices.some((v) => v.take);
 const key = originals
@@ -12,6 +12,7 @@ function number(n) {
   const id = String(n + 1).padStart(2, '0');
   if (originals) return id + ' ' + voices[n].name;
   if (tempo && voices[n].base === 'A') return '原版 A';
+  if (duo && voices[n].base && !voices[n].locked) return '原版 ' + voices[n].base;
   if (voices[n].base) return (voices[n].locked ? '定稿 ' : '上轮 ') + voices[n].base;
   if (recast) return voices[n].label === '原版' ? '原版' : '版本 ' + voices[n].label;
   if (refine) return n === 0 ? '原版 01' : '版本 ' + voices[n].take;
@@ -24,8 +25,9 @@ document.body.classList.toggle('takes', refine);
 document.body.classList.toggle('originals', !!originals);
 document.body.classList.toggle('recast', !!recast);
 const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-let scene = (originals || recast) && !tempo ? 0 : 1,
+let scene = (originals || recast) && !tempo && !duo ? 0 : 1,
   voice = 0,
+  reference = 0,
   compareTo = 1,
   revealed = false,
   favorite = -1;
@@ -100,7 +102,7 @@ function mountVoices() {
 let role;
 const roleButtons = [];
 const picks = [];
-const roundKey = tempo ? 'tempo' : refinements ? 'refinements' : 'recast';
+const roundKey = duo ? 'duo' : tempo ? 'tempo' : refinements ? 'refinements' : 'recast';
 const pickKey = (person) => 'howl-' + roundKey + '-v1-' + person.name;
 const versionCount = () => ({ 2: '两版', 4: '四版', 5: '五版' })[voices.length];
 
@@ -119,12 +121,20 @@ function selectRole(r) {
     ),
   }));
   const first = voices[0];
+  reference = 0;
+  const picker = el('reference');
+  picker.replaceChildren();
+  voices.forEach((v, n) => {
+    if (v.base && !v.locked) picker.add(new Option('对照原版 ' + v.base, String(n)));
+  });
+  picker.hidden = picker.options.length < 2;
   favorite = first.locked ? -1 : voices.findIndex((v) => v.label === picks[r]);
   voice = favorite >= 0 ? favorite : paired() ? 1 : 0;
   compareTo = 1;
   let subtitle = paired() ? '原声精修' : '新音色';
-  if (refinements || tempo) {
+  if (refinements || tempo || duo) {
     if (first.locked) subtitle = '已定稿';
+    else if (duo) subtitle = first.base === 'B' ? '轻柔带笑' : '轻快接话';
     else if (tempo) subtitle = first.base === 'A' ? '只调语速' : '自然对话';
     else if (first.processing) subtitle = 'C 与三条预置声';
     else subtitle = first.base ? '同音色精修' : '四种新风格';
@@ -132,7 +142,7 @@ function selectRole(r) {
   el('selection').textContent = person.name + ' · ' + subtitle;
   el('favorite').hidden = el('all').hidden = !!first.locked;
   el('processing').hidden = !first.processing;
-  el('guide').hidden = !!first.processing || !!first.locked;
+  el('guide').hidden = !picker.hidden || !!first.processing || !!first.locked;
   el('voices').setAttribute('aria-label', person.name + '的候选版本');
   el('voices').style.setProperty('--versions', voices.length);
   if (!first.locked) el('all').textContent = versionCount() + '连播';
@@ -233,7 +243,7 @@ function showOriginal() {
   });
 }
 function showVersions() {
-  if (voice !== 0) compareTo = voice;
+  if (voice !== reference) compareTo = voice;
   const v = voices[voice];
   el('version').textContent = number(voice) + (revealed ? ' · ' + (v.source ?? v.name) : '');
   el('reveal').textContent = revealed ? '返回盲听' : refine || recast ? '揭晓侧重' : '揭晓音色';
@@ -248,6 +258,13 @@ function showVersions() {
           ? voices[n].name
           : voices[n].name + ' · ' + voices[n].preset;
       b.append(detail);
+      if (duo && !v.locked) {
+        const lines = scenes[scene].turns.filter((t) => t.guest);
+        const seconds = lines.reduce((sum, t) => sum + t.clips[n].duration, 0);
+        const length = document.createElement('small');
+        length.textContent = (lines.length > 1 ? '共 ' : '') + seconds.toFixed(1) + ' 秒';
+        b.append(length);
+      }
     }
   });
   pressed(el('favorite'), favorite === voice);
@@ -262,7 +279,7 @@ function update() {
     row.classList.toggle('active', active?.i === i);
     const pair = row.querySelector('.pair');
     if (pair) {
-      pair.textContent = (voices[0].base ?? '原版') + ' → ' + choiceId(voices[compareTo]);
+      pair.textContent = (voices[reference].base ?? '原版') + ' → ' + choiceId(voices[compareTo]);
       pair.setAttribute('aria-label', pair.textContent + ' · ' + scenes[scene].turns[i].text);
       pressed(pair, mode === 'pair' && active?.i === i);
     }
@@ -336,7 +353,7 @@ function play(kind, start = 0, paused = false) {
   mode = kind;
   const candidates =
     kind === 'pair'
-      ? [0, compareTo]
+      ? [reference, compareTo]
       : kind === 'compare' || kind === 'all'
         ? voices.keys()
         : [voice];
@@ -362,6 +379,12 @@ el('play').onclick = () => {
   }
 };
 el('all').onclick = () => play('all');
+el('reference').onchange = (event) => {
+  stop();
+  reference = Number(event.target.value);
+  if (compareTo === reference) compareTo = voices.findIndex((v) => !v.base);
+  update();
+};
 el('processing').onclick = () => {
   stop();
   const i = scenes[scene].turns.findIndex((t) => t.guest);
@@ -405,7 +428,8 @@ if (recast) {
     }
     roleBadge(i);
   });
-  selectRole(recast.findIndex((p) => p.name === (tempo ? '薄荷' : '青岚')));
+  const initial = duo ? '星璃' : tempo ? '薄荷' : '青岚';
+  selectRole(recast.findIndex((p) => p.name === initial));
 } else {
   mountVoices();
   renderScene();

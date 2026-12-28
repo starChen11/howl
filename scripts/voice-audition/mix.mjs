@@ -6,6 +6,7 @@ import { SUMIRE_DIR, TAKES_DIR, SCENES, VOICES, TAKES, takePath } from './sumire
 import { GUEST, ORIGINALS, ORIGINALS_DIR, originalPath } from './originals.mjs';
 import { recastPath } from './recast.mjs';
 import { TEMPO_DIR } from './tempo.mjs';
+import { DUO_DIR } from './duo.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -71,8 +72,9 @@ function wav(samples) {
 }
 const energy = (x) => x.reduce((sum, v) => sum + v * v, 0) / x.length;
 
-// 只在句中连续安静超过 320 ms 的位置剪去中段，保留起音、呼吸和收尾。
-function tighten(x) {
+// 只剪句中连续安静的中段，保留起音、呼吸和收尾。双人新录音单独限制长停顿。
+function tighten(x, gapMs) {
+  const limit = gapMs ? (gapMs / 10) * frame : 32 * frame;
   let quiet = 0,
     from = 0,
     written = 0;
@@ -81,8 +83,8 @@ function tighten(x) {
       quiet += frame;
       continue;
     }
-    if (quiet > 32 * frame && i > quiet) {
-      const cut = Math.min(30 * frame, Math.round(quiet * 0.35));
+    if (quiet > limit && i > quiet) {
+      const cut = gapMs ? quiet - limit : Math.min(30 * frame, Math.round(quiet * 0.35));
       const at = i - Math.round((quiet + cut) / 2);
       x.copyWithin(written, from, at);
       written += at - from;
@@ -93,14 +95,14 @@ function tighten(x) {
   x.copyWithin(written, from);
   return x.subarray(0, written + x.length - from);
 }
-function render(path, id, turn, compact = false) {
+function render(path, id, turn, compact = false, gapMs) {
   const { audio } = JSON.parse(readFileSync(path, 'utf8'));
   if (typeof audio !== 'string' || !/^[a-z0-9+/]+=*$/i.test(audio)) throw Error('无效录音 ' + path);
   if (!turn && !filters[id]) return 'data:audio/mpeg;base64,' + audio;
   const mp3 = Buffer.from(audio, 'base64');
   let pcm = decode(mp3, filters[id]);
   if (id === 'J1' || id === 'J2' || id === 'qinglan') pcm = pcm.subarray(0, decode(mp3).length);
-  if (id === 'Y2' || compact) pcm = tighten(pcm);
+  if (id === 'Y2' || compact) pcm = tighten(pcm, gapMs);
   return turn ? balance(pcm) : url(pcm);
 }
 const url = (pcm) => 'data:audio/wav;base64,' + wav(pcm).toString('base64');
@@ -214,7 +216,13 @@ export function prepareOriginals(dir, candidates) {
           clips.push(decode(wav(original), 'atempo=' + v.tempo, 'wav'));
         } else {
           clips.push(
-            render(recastPath(v, s, i), v.clean ? 'qinglan' : null, true, v.compact ?? !v.reuse),
+            render(
+              recastPath(v, s, i),
+              v.clean ? 'qinglan' : null,
+              true,
+              v.compact ?? !v.reuse,
+              v.gapMs,
+            ),
           );
         }
       }
@@ -264,7 +272,8 @@ function exportDialogue(takes, candidates, dir, excerpt) {
       const group = compare(replies);
       writeMix(prefix + '-compare', shortMix(group));
       // 单独听完整的追问，方便判断提速后的节奏和薄荷的长句断句。
-      if (dir === TEMPO_DIR) writeMix(prefix + '-question', compare(takes[1][2]));
+      if (dir === TEMPO_DIR || dir === DUO_DIR)
+        writeMix(prefix + '-question', compare(takes[1][2]));
       return group;
     });
     writeMix(base + 'compare', shortMix(joinAudio(groups, 95 * frame)));
