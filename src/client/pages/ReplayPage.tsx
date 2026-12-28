@@ -345,7 +345,7 @@ export function ReplayPage({
           voiceEnabled={voiceEnabled}
           {...(voicePostmortemAudio === undefined ? {} : { voicePostmortemAudio })}
           session={interrogation}
-          onEntries={(entries) => setPostmortemEntries((previous) => [...previous, ...entries])}
+          onEntries={setPostmortemEntries}
           onPrev={() => nav.step(-1)}
           onNext={() => nav.step(1)}
         />

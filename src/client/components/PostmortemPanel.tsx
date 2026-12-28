@@ -14,7 +14,7 @@ import {
 import { PostmortemTurn } from './PostmortemTurn';
 
 export type PostmortemEntry = { seat: number; target: number; question: string; answer: string };
-type Entry = PostmortemEntry;
+type PendingQuestion = Omit<PostmortemEntry, 'answer'>;
 type Phase = 'questioning' | 'voting' | 'speech' | 'done';
 
 const SEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
@@ -38,7 +38,7 @@ export function PostmortemPanel({
 }) {
   const [phase, setPhase] = useState<Phase>('questioning');
   const [turnSeat, setTurnSeat] = useState(1);
-  const [history, setHistory] = useState<Entry[]>([]);
+  const [history, setHistory] = useState<PostmortemEntry[]>([]);
   const [target, setTarget] = useState<number | null>(null);
   const [question, setQuestion] = useState('');
   const [votes, setVotes] = useState<Record<number, number>>({});
@@ -48,11 +48,7 @@ export function PostmortemPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState<{ run: () => void } | null>(null);
-  const [pendingQuestion, setPendingQuestion] = useState<{
-    seat: number;
-    target: number;
-    question: string;
-  } | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [pendingAi, setPendingAi] = useState<{
     seat: number;
     remaining: { target: number; question: string }[];
@@ -62,28 +58,21 @@ export function PostmortemPanel({
   const askRef = useRef(ask);
   askRef.current = ask;
   const historyRef = useRef(history);
-  historyRef.current = history;
-  const reportedHistory = useRef(0);
   const characters = useMemo(() => assignCharacters(snapshot.seed), [snapshot.seed]);
   const { speak, current } = usePostmortemVoice(voiceEnabled, characters, voiceAudio);
 
-  useEffect(() => {
-    if (onEntries === undefined || history.length <= reportedHistory.current) return;
-    const next = history.slice(reportedHistory.current);
-    reportedHistory.current = history.length;
-    onEntries(next);
-  }, [history, onEntries]);
-
   const appendEntry = useCallback(
-    (entry: Entry) => {
+    (entry: PostmortemEntry) => {
+      // 下一轮请求和复盘列表使用同一份完整问答，连续返回也只追加一次。
       historyRef.current = [...historyRef.current, entry];
       setHistory(historyRef.current);
+      onEntries?.(historyRef.current);
       // 同步排队，避免后续直接问玩家的问题抢在前一组问答之前。玩家原话不配音。
       if (entry.target === playerSeat) return;
       if (entry.seat !== playerSeat) speak({ seat: entry.seat, text: entry.question, entry });
       speak({ seat: entry.target, text: entry.answer, entry });
     },
-    [playerSeat, speak],
+    [onEntries, playerSeat, speak],
   );
 
   const continueAiQuestions = useCallback(
