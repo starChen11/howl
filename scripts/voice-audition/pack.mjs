@@ -6,6 +6,7 @@ import { ORIGINALS, ORIGINALS_DIR } from './originals.mjs';
 import { RECAST, RECAST_DIR } from './recast.mjs';
 import { REFINEMENTS, REFINEMENTS_DIR } from './refinements.mjs';
 import { TEMPO, TEMPO_DIR } from './tempo.mjs';
+import { DUO, DUO_DIR } from './duo.mjs';
 import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
 const rounds = new Map([
@@ -16,6 +17,7 @@ const rounds = new Map([
   ['--recast', RECAST_DIR],
   ['--refinements', REFINEMENTS_DIR],
   ['--tempo', TEMPO_DIR],
+  ['--duo', DUO_DIR],
 ]);
 const round = process.argv.length === 3 && rounds.get(process.argv[2]);
 const finals = round === FINALS_DIR;
@@ -23,15 +25,19 @@ const refine = round === TAKES_DIR;
 const originals = round === ORIGINALS_DIR;
 const refinements = round === REFINEMENTS_DIR;
 const tempo = round === TEMPO_DIR;
-const recast = round === RECAST_DIR || refinements || tempo;
+const duo = round === DUO_DIR;
+const casts = new Map([
+  [ORIGINALS_DIR, ORIGINALS],
+  [RECAST_DIR, RECAST],
+  [REFINEMENTS_DIR, REFINEMENTS],
+  [TEMPO_DIR, TEMPO],
+  [DUO_DIR, DUO],
+]);
 const dialogue = round && !finals;
 const { japanese, groups, out } = round
   ? { japanese: true, groups: [], out: round }
   : auditionOptions(process.argv.slice(2));
-if (groups.length)
-  throw new Error(
-    '打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes、--originals、--recast、--refinements 或 --tempo',
-  );
+if (groups.length) throw new Error('打包仅支持可选参数 --ja、' + [...rounds.keys()].join('、'));
 
 const read = (path) => readFileSync(path, 'utf8');
 const asset = (path) => readFileSync('public/characters/' + path + '.webp').toString('base64');
@@ -85,20 +91,21 @@ function auditionData() {
 }
 function dialogueData() {
   const cast = CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) }));
-  if (originals || recast) {
+  if (casts.has(round)) {
     const people = ORIGINALS.map(({ name, portrait, slot }) => ({
       name,
       slot: originals ? slot : undefined,
       portrait: asset('portrait-' + portrait),
       avatar: asset('avatar-' + portrait),
     }));
-    const candidates = originals ? ORIGINALS : tempo ? TEMPO : refinements ? REFINEMENTS : RECAST;
+    const candidates = casts.get(round);
     const scenes = prepareOriginals(round, candidates);
     if (originals) return { originals, cast, voices: people, scenes };
     return {
       recast: people,
       refinements: refinements || undefined,
       tempo: tempo || undefined,
+      duo: duo || undefined,
       cast,
       scenes,
       voices: candidates.map(({ name, label, style, preset, base, locked, clean }) => ({
@@ -126,6 +133,7 @@ const labels = new Map([
   [RECAST_DIR, ['六人声线复选', '声线复选', '点台词单听 · 对比同一角色的版本', '版本连播']],
   [REFINEMENTS_DIR, ['五人声线精修', '声线精修', '点台词单听 · 日语配音', '四版连播']],
   [TEMPO_DIR, ['三人声线精修', '声线精修', '点台词单听 · 箭头对照基准', '版本连播']],
+  [DUO_DIR, ['双人声线精修', '声线精修', '点台词单听 · 箭头对照原版', '五版连播']],
 ]);
 const [title, badge, guide, playAll] = labels.get(out) ?? [];
 const html = source(dialogue ? 'sumire.html' : 'page.html')
@@ -151,6 +159,6 @@ console.log(
         ' · ' +
         data.voices.length +
         ' 版' +
-        (originals || recast ? ' · 桃奈 T3 · 雪音 Y2 · 堇雾 C' : ' · 桃奈 T3 · 雪音 Y2')
+        (casts.has(round) ? ' · 桃奈 T3 · 雪音 Y2 · 堇雾 C' : ' · 桃奈 T3 · 雪音 Y2')
     : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );

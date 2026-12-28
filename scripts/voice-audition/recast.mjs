@@ -163,7 +163,9 @@ export function* recastRequests(clones, sample, candidates = RECAST, sampleAt = 
         yield {
           path: recastPath(v, s, i),
           voiceId: v.voice ? 'multi_female_' + v.voice + '_v3_uranus_bigtts' : clones[v.slot - 1],
-          text: (v.voice ? '……' : '') + line.replaceAll('三番さん', thirdSeat),
+          text:
+            (v.voice ? '……' : '') +
+            (v.lines ? v.lines[s][i] : line).replaceAll('三番さん', thirdSeat),
           pitch: v.pitch,
           speed: v.speed,
           instruction:
