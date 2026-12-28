@@ -14,6 +14,22 @@
 
 堇雾的 C 指 `TAKES` 中的 `take: 'C'`。早期选秀的 C 组是文字设计音色，精修页的「推荐组合」是当轮候选，都与本次定选分开保留。
 
+## 六人原版初选
+
+打开 `reports/voice-audition-originals/index.html`。六位角色各试配一条现有克隆声，顺序固定为 01 星璃、02 柚希、03 薄荷、04 绯樱、05 铃兰、06 青岚。[试配表](originals.mjs)只用于本轮试听。每条声线读相同的五句日语，使用统一的自然对话提示，保留默认音高、语速、停顿和底噪。打包时只匹配音量。
+
+- 「六人对比」轮流播放同一句，「六组连播」按编号播放当前场景的六组三人对话。闲聊和推理的搭档是桃奈 T3 与雪音 Y2，质疑的搭档是桃奈 T3 与堇雾 C。
+- 可以分别标记「可直接用」「待精修」「换声线」，再点一次取消。标记只保存在当前浏览器。「揭晓来源」显示当前角色在项目克隆声池中的序号。
+- 同目录的 `Howl-JA-compare` 是第一句反问的六人短版。`Howl-JA-01` 至 `Howl-JA-06` 各含三段完整对话，均有 WAV 和 MP3。
+
+重做时保留第四轮使用的搭档录音和相同的克隆声配置顺序。前两条命令需经授权，消耗火山额度。可选的第一条只录六人的第一句。第二条跳过已录的句子，含试读共 30 次。第三条用 FFmpeg 离线打包。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --originals --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --originals
+node scripts/voice-audition/pack.mjs --originals
+```
+
 ## 试听
 
 用桌面 Chrome 打开本机 `reports/voice-audition/index.html`。样音、立绘和播放器已嵌在同一份文件里，播放不发网络请求。请把含克隆声音的页面和录音保留在本机。

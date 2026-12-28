@@ -231,6 +231,38 @@ h3 {
 .takes #voices {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
+.originals #voices {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.originals #voices button {
+  font-size: 14px;
+  padding: 9px 0;
+}
+.originals #voices button:not([aria-pressed='true']) small {
+  color: var(--muted);
+}
+.originals #voices [data-result='可直接用']:not([aria-pressed='true']) small {
+  color: #137354;
+  font-weight: 700;
+}
+#marks:not([hidden]) {
+  display: flex;
+  gap: 6px;
+}
+#marks button {
+  font-size: 13px;
+  padding: 6px 12px;
+}
+#marks [aria-pressed='true'] {
+  background: var(--wash);
+  border-color: var(--plum);
+  color: var(--plum);
+}
+#marks :first-child[aria-pressed='true'] {
+  background: #e2f6ee;
+  border-color: #508e78;
+  color: #11634b;
+}
 .takes #voices button:first-child:not([aria-pressed='true']) {
   background: var(--wash);
   border-color: #d4bcd5;
@@ -292,6 +324,9 @@ h3 {
 }
 #turns [data-actor='1'] {
   --person: #375f9c;
+}
+#turns [data-actor='3'] {
+  --person: #8a2f82;
 }
 #turns [data-actor='2'] {
   background: #fbf7fc;
@@ -517,6 +552,31 @@ footer {
   .takes #voices button {
     font-size: 12px;
     padding: 10px 0;
+  }
+  .originals #voices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .originals #voices button {
+    padding: 5px 0;
+    font-size: 13px;
+  }
+  .originals #voices small {
+    margin-top: 0;
+  }
+  #marks:not([hidden]) {
+    gap: 3px;
+  }
+  #marks button {
+    font-size: 12px;
+    padding: 6px 7px;
+  }
+  .originals #selection {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .originals #version {
+    font-size: 12px;
+    letter-spacing: 0;
   }
   #scenes {
     margin-bottom: 12px;

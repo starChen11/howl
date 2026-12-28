@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { LINES } from './cast.mjs';
 import { FINALS_DIR, VERSIONS, ORIGINAL, PICK, DIALOGUE, originalClip } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR, SCENES, VOICES, TAKES, takePath } from './sumire.mjs';
+import { GUEST, ORIGINALS, ORIGINALS_DIR, originalPath } from './originals.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -175,7 +176,25 @@ export function prepareSumire(refine = false) {
         : [render(takePath(s, i), actor === 0 ? 'T3' : 'Y2', true)],
     ),
   );
-  const base = (refine ? TAKES_DIR : SUMIRE_DIR) + '/Howl-JA-';
+  return {
+    voices: candidates.map(({ name, preset, take }) => ({ name, preset, take })),
+    scenes: exportDialogue(takes, candidates, refine ? TAKES_DIR : SUMIRE_DIR, 1),
+  };
+}
+
+export function prepareOriginals() {
+  const takes = SCENES.map(({ turns }, s) =>
+    turns.map(([actor], i) =>
+      actor === GUEST[s]
+        ? ORIGINALS.map(({ slot }) => render(originalPath(s, i, slot), null, true))
+        : [render(originalPath(s, i), ['T3', 'Y2', 'C'][actor], true)],
+    ),
+  );
+  return exportDialogue(takes, ORIGINALS, ORIGINALS_DIR, 0);
+}
+
+function exportDialogue(takes, candidates, dir, excerpt) {
+  const base = dir + '/Howl-JA-';
   for (const [n, candidate] of candidates.entries()) {
     const scenes = takes.map((turns) =>
       joinAudio(turns.map((clips) => (clips.length === 1 ? clips[0] : clips[n]))),
@@ -185,19 +204,16 @@ export function prepareSumire(refine = false) {
       joinAudio(scenes, 100 * frame),
     );
   }
-  // 短版保留桃奈和雪音的上下句，中间按盲听编号依次播放堇雾的同一句反问。
-  const [opening, replies, response] = takes[1];
+  // 短版保留桃奈和雪音的上下句，中间按页面顺序播放候选的同一句反问。
+  const [opening, replies, response] = takes[excerpt];
   writeMix(base + 'compare', joinAudio([opening[0], joinAudio(replies, 45 * frame), response[0]]));
-  return {
-    voices: candidates.map(({ name, preset, take }) => ({ name, preset, take })),
-    scenes: SCENES.map(({ title, tag, turns }, s) => ({
-      title,
-      tag,
-      turns: turns.map(([actor, text], i) => ({
-        actor,
-        text,
-        clips: takes[s][i].map((pcm) => ({ url: url(pcm), duration: pcm.length / rate })),
-      })),
+  return SCENES.map(({ title, tag, turns }, s) => ({
+    title,
+    tag,
+    turns: turns.map(([actor, text], i) => ({
+      actor,
+      text,
+      clips: takes[s][i].map((pcm) => ({ url: url(pcm), duration: pcm.length / rate })),
     })),
-  };
+  }));
 }

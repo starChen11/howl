@@ -10,19 +10,21 @@ import {
 import { auditionOptions, CAST, JAPANESE, LINES } from './cast.mjs';
 import { FINALS_DIR, finalRequests, originalClip } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR, sumireRequests } from './sumire.mjs';
+import { ORIGINALS_DIR, originalRequests } from './originals.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
 const refine = groups[0] === '--sumire-takes';
-const sumire =
+const dialogue =
   !japanese &&
-  (groups[0] === '--sumire' || refine) &&
+  (groups[0] === '--sumire' || refine || groups[0] === '--originals') &&
   (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'));
+const originals = dialogue && groups[0] === '--originals';
 
 async function synthesize(voiceId, request) {
   const body = seedTtsRequestBody(request);
-  if (japanese || finals || sumire) body.language_code = 'ja';
-  if (finals || sumire)
+  if (japanese || finals || dialogue) body.language_code = 'ja';
+  if (finals || (dialogue && !originals))
     Object.assign(body.voice_settings, { pitch: request.pitch, speed: request.speed });
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
@@ -62,9 +64,13 @@ async function synthesize(voiceId, request) {
 }
 
 async function main() {
-  if (!finals && !sumire && (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g)))) {
+  if (
+    !finals &&
+    !dialogue &&
+    (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g)))
+  ) {
     throw new Error(
-      '请指定要付费合成的组 A、B、C，或使用 --finals、--sumire [--sample] 或 --sumire-takes [--sample]',
+      '请指定要付费合成的组 A、B、C，或使用 --finals、--sumire、--sumire-takes、--originals（后三者可加 --sample）',
     );
   }
   const env = process.env;
@@ -73,12 +79,15 @@ async function main() {
   const clones = config.ok ? Object.values(config.map) : [];
   const designed = (env.VOLC_TTS_DESIGN_IDS ?? '').split(',').map((id) => id.trim());
   const selected = designed.filter(Boolean);
-  if ((finals || (sumire && !refine) || groups.includes('A')) && !config.ok)
+  if ((finals || (dialogue && !refine) || groups.includes('A')) && !config.ok)
     throw new Error('当前对局声线未配置齐全');
-  if (sumire) {
-    const jobs = [...sumireRequests(clones, groups[1] === '--sample', refine)];
+  if (dialogue) {
+    const sample = groups[1] === '--sample';
+    const jobs = originals
+      ? [...originalRequests(clones, sample)]
+      : [...sumireRequests(clones, sample, refine)];
     if (jobs.some((job) => job.reuse && !existsSync(job.path))) throw new Error('缺少前轮固定录音');
-    mkdirSync(refine ? TAKES_DIR : SUMIRE_DIR, { recursive: true });
+    mkdirSync(originals ? ORIGINALS_DIR : refine ? TAKES_DIR : SUMIRE_DIR, { recursive: true });
     for (const { path, reuse, ...request } of jobs) {
       if (reuse || existsSync(path)) continue;
       const clip = await synthesize(request.voiceId, request);
