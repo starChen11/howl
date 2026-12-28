@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { CHARACTER_IDS } from './characters';
 import { ROLES, SEAT_IDS } from './domain';
 import { LocalSelectionSchema } from './local-ai';
-import { winModeSchema } from './action-schemas';
+import { CountedVoteSchema, winModeSchema } from './schemas';
 
 const seat = z.literal(SEAT_IDS);
 const character = z.enum(CHARACTER_IDS);
@@ -54,6 +54,13 @@ export const StudioActorSchema = z.strictObject({
 });
 export type StudioActor = z.infer<typeof StudioActorSchema>;
 
+// 只携带已公开的席位与计票结果，头像、姓名取自当前视角的演员表。
+const BoardSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.enum(['candidates', 'withdrawn']), seats: z.array(seat).min(1).max(9) }),
+  z.strictObject({ kind: z.enum(['final', 'elected']) }),
+  z.strictObject({ kind: z.literal('vote'), votes: z.array(CountedVoteSchema).min(1).max(9) }),
+]);
+
 export const SceneSchema = z.strictObject({
   // 跨视角对齐同一幕，随机值不会暴露不可见动作的数量或时序。
   marker: z.uuid(),
@@ -76,6 +83,7 @@ export const SceneSchema = z.strictObject({
   target: seat.optional(),
   out: z.array(seat),
   sheriff: seat.optional(),
+  board: BoardSchema.optional(),
   audio: z.uuid().optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;

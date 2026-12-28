@@ -91,7 +91,8 @@ export async function exportFilm(
       const pcm = await soundtrack.get(s);
       const duration = durationOf(s.scene, pcm);
       const draw = createFrame(s, view, art);
-      const frames = Math.ceil(duration * (s.scene.seat ? 10 : 3));
+      const fps = s.scene.board ? 15 : s.scene.seat ? 10 : 3;
+      const frames = Math.ceil(duration * fps);
       const encodeVideo = async () => {
         for (let i = 0; i < frames; i++) {
           signal.throwIfAborted();
