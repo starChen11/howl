@@ -36,18 +36,18 @@ const channels = new ChannelRegistry(bus);
 const registry = new GameRegistry(store);
 const modes = aiModesResponse();
 if (!modes.modelAvailable) {
-  // 没有真实模型也可启动：首页只提供「离线演示」，不会把失败伪装成正常模型调用。
-  console.warn(`真实大模型暂不可用：${modes.unavailableReason ?? '未配置'}；仍可进入离线演示。`);
+  console.warn(`DeepSeek 暂不可用（${modes.unavailableReason ?? '未配置'}），仍可进入离线演示。`);
 }
 
 const loop = new GameLoop({
   registry,
   channels,
-  makeDecider: (gameId, aiMode) =>
+  makeDecider: (gameId, aiMode, mode, config) =>
     agentFor(aiMode === 'model' ? 'llm' : 'scripted', {
       gameId,
       seq: () => 0,
-      mode: 'slaughter-side',
+      mode,
+      ...(config ? { config } : {}),
     }),
 });
 
@@ -66,4 +66,11 @@ if (existsSync(CLIENT_DIST)) {
   await app.register(fastifyStatic, { root: CLIENT_DIST });
 }
 
-await app.listen({ port: API_PORT, host: '0.0.0.0' });
+await app.listen({ port: API_PORT, host: process.env.HOWL_HOST ?? '0.0.0.0' });
+
+const shutdown = async () => {
+  await loop.shutdown();
+  await app.close();
+};
+process.once('SIGINT', () => void shutdown());
+process.once('SIGTERM', () => void shutdown());

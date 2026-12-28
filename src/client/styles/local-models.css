@@ -1,0 +1,50 @@
+.local-models,
+.local-config {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.local-models strong {
+  font-size: 0.92rem;
+}
+.local-config {
+  grid-template-columns: 1.55fr 1fr;
+}
+.mode-picker .local-config label {
+  display: flex;
+  align-items: start;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px;
+  background: none;
+  border: 0;
+  font-size: 0.84rem;
+  min-width: 0;
+}
+.local-config select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #cfa687;
+  background: #fffdf9;
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  padding: 7px;
+}
+.local-note {
+  grid-column: 1/-1;
+  color: #714a5b;
+  font-size: 0.84rem;
+}
+@media (max-width: 460px) {
+  .local-models {
+    grid-template-columns: 1fr;
+  }
+  .mode-picker .local-models label {
+    grid-template-columns: auto auto 1fr;
+  }
+  .mode-picker .local-models label span {
+    grid-column: auto;
+    text-align: right;
+  }
+}

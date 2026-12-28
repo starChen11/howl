@@ -1,3 +1,7 @@
+import { useEffect } from 'react';
+import type { LocalSelection } from '@shared/local-ai';
+import { ResumeSchema, type ResumeGame } from '@shared/presence';
+import { LocalChoices } from '../components/LocalChoices';
 import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
 import type { AiMode, AiModesResponse, CreateGameResponse, SessionResponse } from '@shared/api';
@@ -82,6 +86,27 @@ function GiltFrame() {
 
 /** 点击「开始一局」后才读取模式。后续确认依次取得会话、建局、启动。 */
 export function Home({ seed }: { seed: number | null }) {
+  const [local, setLocal] = useState<LocalSelection | null>(null);
+  const [resume, setResume] = useState<ResumeGame>(null);
+  useEffect(() => {
+    if (!document.cookie.includes('howl_play=1')) return;
+    let mounted = true;
+    const check = () => {
+      void request<unknown>('/api/continue')
+        .then((r) => {
+          if (mounted) setResume(ResumeSchema.parse(r).game);
+        })
+        .catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 10000);
+    window.addEventListener('pageshow', check);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+      window.removeEventListener('pageshow', check);
+    };
+  }, []);
   const [modes, setModes] = useState<AiModesResponse | null>(null);
   const [selected, setSelected] = useState<AiMode | null>(null);
   const [winMode, setWinMode] = useState<WinMode>('slaughter-side');
@@ -134,6 +159,7 @@ export function Home({ seed }: { seed: number | null }) {
             body: JSON.stringify({
               mode: winMode,
               aiMode: selected,
+              ...(local ? { local } : {}),
               ...(seed === null ? {} : { seed }),
             }),
           });
@@ -170,7 +196,9 @@ export function Home({ seed }: { seed: number | null }) {
       ? '重试启动本局'
       : !selected
         ? '请先选择一种模式'
-        : `确认用「${selected === 'model' ? '真实大模型对战' : '离线演示'}」开局`;
+        : local
+          ? `使用 ${local.provider === 'codex' ? 'Codex' : 'agy'} 开局`
+          : `确认用「${selected === 'model' ? '真实大模型对战' : '离线演示'}」开局`;
 
   return (
     <main
@@ -184,6 +212,14 @@ export function Home({ seed }: { seed: number | null }) {
           <Invitation />
           <div className="home__entry">
             {notice}
+            {resume && (
+              <a className="home__continue" href={'?game=' + encodeURIComponent(resume.gameId)}>
+                <span>继续游戏</span>
+                <small>
+                  {resume.suspended ? '已暂停' : '进行中'} · {resume.model ?? '离线演示'}
+                </small>
+              </a>
+            )}
             <button
               type="button"
               className={busy || error ? 'home__start home__start--reading' : 'home__start'}
@@ -192,9 +228,15 @@ export function Home({ seed }: { seed: number | null }) {
               onClick={begin}
             >
               <GiltFrame />
-              <span>{busy ? '正在读取模式…' : error ? '重新读取模式' : '开始一局'}</span>
+              <span>
+                {busy ? '正在读取模式…' : error ? '重新读取模式' : resume ? '新开一局' : '开始一局'}
+              </span>
             </button>
-            <p>与 8 位 AI 同桌 · 下一步选择对手与胜利规则</p>
+            <p>
+              {resume
+                ? '离开 30 秒暂停，5 分钟未重连将结束本局'
+                : '与 8 位 AI 同桌 · 下一步选择对手与胜利规则'}
+            </p>
           </div>
         </>
       ) : (
@@ -204,7 +246,7 @@ export function Home({ seed }: { seed: number | null }) {
             <legend className="sr-only">AI 模式</legend>
             <label
               className={modes.modelAvailable ? 'mode-card' : 'mode-card mode-card--disabled'}
-              data-selected={selected === 'model'}
+              data-selected={selected === 'model' && !local}
             >
               <input
                 type="radio"
@@ -212,9 +254,12 @@ export function Home({ seed }: { seed: number | null }) {
                 value="model"
                 aria-labelledby="home-model-title"
                 aria-describedby="home-model-name home-model-availability"
-                checked={selected === 'model'}
+                checked={selected === 'model' && !local}
                 disabled={locked || !modes.modelAvailable}
-                onChange={() => setSelected('model')}
+                onChange={() => {
+                  setLocal(null);
+                  setSelected('model');
+                }}
               />
               <strong id="home-model-title">真实大模型对战</strong>
               <span id="home-model-name" className="mode-card__detail">
@@ -226,6 +271,16 @@ export function Home({ seed }: { seed: number | null }) {
                   : modes.unavailableReason?.trim() || '真实模型暂不可用'}
               </span>
             </label>
+            {modes.localAvailable && (
+              <LocalChoices
+                locked={locked}
+                value={local}
+                select={(v) => {
+                  setLocal(v);
+                  setSelected('model');
+                }}
+              />
+            )}
             <label className="mode-card" data-selected={selected === 'scripted'}>
               <input
                 type="radio"
@@ -235,7 +290,10 @@ export function Home({ seed }: { seed: number | null }) {
                 aria-describedby="home-scripted-type home-scripted-description"
                 checked={selected === 'scripted'}
                 disabled={locked}
-                onChange={() => setSelected('scripted')}
+                onChange={() => {
+                  setLocal(null);
+                  setSelected('scripted');
+                }}
               />
               <strong id="home-scripted-title">离线演示</strong>
               <span id="home-scripted-type" className="mode-card__detail">
@@ -271,6 +329,9 @@ export function Home({ seed }: { seed: number | null }) {
             </div>
           </fieldset>
           {notice}
+          {resume && !gameId && (
+            <p className="home__error">确认新开局将结束上一局，无法再继续。返回可继续游戏。</p>
+          )}
           <div className="mode-picker__actions">
             <button type="button" ref={confirm} disabled={busy || !selected} onClick={begin}>
               {action}
@@ -282,6 +343,7 @@ export function Home({ seed }: { seed: number | null }) {
                 onClick={() => {
                   returning.current = true;
                   setModes(null);
+                  setLocal(null);
                   setSelected(null);
                   setError(null);
                 }}

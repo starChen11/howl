@@ -65,6 +65,7 @@ export interface DecideInput {
   instruction?: string;
   /** 外部取消信号：新的调用会取消同一席位尚未完成的旧调用。 */
   signal?: AbortSignal;
+  beforeRequest?: () => Promise<void>;
   /** 白天发言：每收到一段 speech 文本就回调一次（token 级流式）。 */
   onDelta?: (text: string) => void;
 }
@@ -97,12 +98,14 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   if (deps.decisionLog !== undefined && deps.decisionLog.has(key)) {
     return { duplicate: true };
   }
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    baseURL: DEEPSEEK_BASE_URL,
-    ...(deps.fetchImpl === undefined ? {} : { fetch: deps.fetchImpl }),
-    maxRetries: 0, // 重试由本节控制，SDK 自带的重试会让 attempt 与本节的计数对不上
-  });
+  const client =
+    config.local ??
+    new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: DEEPSEEK_BASE_URL,
+      ...(deps.fetchImpl === undefined ? {} : { fetch: deps.fetchImpl }),
+      maxRetries: 0, // 重试由本节控制，SDK 自带的重试会让 attempt 与本节的计数对不上
+    });
 
   const messages: {
     role: 'system' | 'user' | 'assistant';
@@ -139,6 +142,8 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   const deadlineAt = Date.now() + config.timeoutMs;
 
   for (let attempt = 1; attempt <= 1 + config.maxRetries; attempt += 1) {
+    if (input.beforeRequest) await input.beforeRequest();
+    if (input.signal?.aborted) break;
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
       lastError = new LlmError('TIMEOUT', '调用超时');
@@ -173,7 +178,25 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
           }
         | undefined;
 
-      if (streamThis) {
+      if ('run' in client) {
+        const tracker = { emitted: 0 };
+        let draft = '';
+        const local = await client.run({
+          seat: input.ctx.self.seat,
+          task: 'decision',
+          system: messages[0]?.content ?? '',
+          data: messages.slice(1).map((m) => m.content),
+          signal,
+          delta: (part) => {
+            if (!streamThis) return;
+            draft += part;
+            const addition = extractSpeechIncrement(draft, tracker);
+            if (addition && !signal.aborted) input.onDelta?.(addition);
+          },
+        });
+        usage = local.usage;
+        content = local.content;
+      } else if (streamThis) {
         const stream = await client.chat.completions.create(
           {
             model: config.model,
@@ -306,7 +329,7 @@ function normalizeDecision(raw: unknown): unknown {
   if (typeof copy['target'] === 'string' && /^\d+$/.test(copy['target'].trim())) {
     copy['target'] = Number(copy['target']);
   }
-  for (const key of ['target', 'speech', 'claim', 'reason']) {
+  for (const key of ['target', 'speech', 'claim', 'reason', 'direction']) {
     if (copy[key] === null) delete copy[key];
   }
   if (typeof copy['reason'] === 'string') copy['reason'] = copy['reason'].slice(0, 200);

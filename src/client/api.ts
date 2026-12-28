@@ -1,3 +1,5 @@
+import type { LocalSelection } from '@shared/local-ai';
+import { PresenceSchema } from '@shared/presence';
 import type {
   ApiError,
   SessionResponse,
@@ -36,7 +38,7 @@ export interface GameViewResponse {
   seed?: number;
   view: ProjectedContext;
   /** 本局的 AI 来源与模型名；旧响应没有这个字段时按未知显示。 */
-  ai?: { mode: AiMode; model: string | null };
+  ai?: { mode: AiMode; model: string | null; local?: LocalSelection };
   /** 本阶段最长等待时间；自动结算相位没有。 */
   timer?: {
     phase: string;
@@ -212,7 +214,16 @@ export class ApiClient {
     });
   }
 
-  /** 到点仍未推进时的恢复入口；与开局入口同一接口，服务端保证幂等。 */
+  /** 只有整局心跳延长保留时间，视图轮询、播报与输入状态都不续期。 */
+  async presence(gameId: string, operation: 'heartbeat' | 'exit') {
+    const response = await this.fetchImpl(
+      `${this.baseUrl}/api/games/${encodeURIComponent(gameId)}/${operation}`,
+      { method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(8000) },
+    );
+    if (!response.ok) throw new Error('对局连接失败');
+    return PresenceSchema.parse(await response.json()).status;
+  }
+  /** 到点仍未推进时的恢复入口，与开局入口同一接口，服务端保证幂等。 */
   async resume(gameId: string): Promise<{ started: boolean }> {
     const response = await this.fetchImpl(`${this.baseUrl}/api/games/${gameId}/play`, {
       method: 'POST',
@@ -249,6 +260,7 @@ export class ApiClient {
   async restart(
     aiMode: AiMode,
     mode: 'slaughter-side' | 'slaughter-all' = 'slaughter-side',
+    local?: LocalSelection,
   ): Promise<string | null> {
     const created = await this.fetchImpl(`${this.baseUrl}/api/games`, {
       method: 'POST',
@@ -258,6 +270,7 @@ export class ApiClient {
       body: JSON.stringify({
         mode,
         aiMode,
+        ...(local ? { local } : {}),
         playerSeat: Math.floor(Math.random() * 9) + 1,
       }),
     });

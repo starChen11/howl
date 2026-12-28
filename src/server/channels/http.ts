@@ -31,6 +31,22 @@ export class HttpInputChannel implements InputChannel {
   private remainingMs = 0;
   private armedAt = 0;
   private paused = false;
+  private suspended = false;
+  setSuspended(frozen: boolean): void {
+    if (frozen === this.suspended) return;
+    if (frozen && !this.paused && this.pending) {
+      this.remainingMs = Math.max(0, this.remainingMs - (this.now() - this.armedAt));
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.suspended = frozen;
+    if (!frozen) this.armTimer();
+  }
+  cancel(): void {
+    const pending = this.pending;
+    this.close();
+    pending?.resolve({ kind: 'timeout', text: '' });
+  }
   /** 当前这一轮的草稿（客户端每敲几个字同步一次）。 */
   private draft = '';
 
@@ -57,7 +73,7 @@ export class HttpInputChannel implements InputChannel {
   }
 
   private armTimer(): void {
-    if (this.pending === undefined || this.paused) return;
+    if (this.pending === undefined || this.paused || this.suspended) return;
     this.armedAt = this.now();
     this.timer = setTimeout(() => this.expire(), this.remainingMs);
   }
@@ -83,7 +99,8 @@ export class HttpInputChannel implements InputChannel {
   /** 阻塞弹窗/语音出现时冻结这一轮计时；已输入的草稿保留。 */
   pause(): void {
     if (this.pending === undefined || this.paused) return;
-    this.remainingMs = Math.max(0, this.remainingMs - (this.now() - this.armedAt));
+    if (!this.suspended)
+      this.remainingMs = Math.max(0, this.remainingMs - (this.now() - this.armedAt));
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     this.paused = true;

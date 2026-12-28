@@ -1,3 +1,4 @@
+import type { MatchPresence } from '../presence';
 import { Dialogue } from '../voice/dialogue';
 import { HttpInputChannel } from './http';
 import { SseOutputChannel } from './sse';
@@ -20,6 +21,15 @@ export interface GameChannels {
 }
 
 export class ChannelRegistry {
+  readonly presence = new Map<string, MatchPresence>();
+  release(gameId: string, abandoned: boolean) {
+    this.byGame.get(gameId)?.input.cancel();
+    this.byGame.delete(gameId);
+    this.voiceGates.delete(gameId);
+    this.turnGates.delete(gameId);
+    this.presence.delete(gameId);
+    if (abandoned) this.bus.end(gameId);
+  }
   readonly dialogue = new Dialogue();
   private readonly byGame = new Map<string, GameChannels>();
   private readonly voiceGates = new Map<string, VoiceGate>();
@@ -54,7 +64,7 @@ export class ChannelRegistry {
   turnFor(gameId: string): TurnGate {
     const existing = this.turnGates.get(gameId);
     if (existing !== undefined) return existing;
-    const created = new TurnGate();
+    const created = new TurnGate({ now: () => this.presence.get(gameId)?.now() ?? Date.now() });
     this.turnGates.set(gameId, created);
     return created;
   }

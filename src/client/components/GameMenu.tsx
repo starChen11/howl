@@ -9,6 +9,7 @@ import { OnboardingHints } from './OnboardingHints';
 export function GameMenu({
   open,
   onClose,
+  onExit,
   role,
   phaseHint,
   voiceOn,
@@ -23,6 +24,7 @@ export function GameMenu({
 }: {
   open: boolean;
   onClose: () => void;
+  onExit?: () => void;
   role: Role;
   phaseHint: string;
   voiceOn: boolean;
@@ -106,6 +108,11 @@ export function GameMenu({
           <button type="button" className="button" onClick={onClose}>
             关闭
           </button>
+          {onExit && (
+            <button className="button menu__exit" type="button" onClick={onExit}>
+              退出本局
+            </button>
+          )}
         </header>
         <div className="menu__tabs" role="tablist">
           {(

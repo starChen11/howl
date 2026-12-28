@@ -1,3 +1,5 @@
+import { localCatalog, localConfig } from '../llm/local';
+import { presenceRoutes, isLocal } from './presence';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import {
@@ -85,6 +87,7 @@ function validationError(message: string, issues: string[] = []): ApiError {
 
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {
   const { registry, production, channels, loop, voicePack } = options;
+  presenceRoutes(app, options);
   const ttsCache = createVoiceTtsCache();
 
   async function sendDialogue(reply: FastifyReply, gameId: string, seq: number, line: VoiceLine) {
@@ -108,7 +111,16 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       .send(Buffer.from(result.audio));
   }
 
-  app.get('/api/ai-modes', async () => aiModesResponse() satisfies AiModesResponse);
+  app.get(
+    '/api/ai-modes',
+    async (request) =>
+      ({
+        ...aiModesResponse(),
+        ...(loop && isLocal(request) && process.env.HOWL_FAKE_AI !== '1'
+          ? { localAvailable: true }
+          : {}),
+      }) satisfies AiModesResponse,
+  );
 
   app.post('/api/games', async (request, reply) => {
     const parsed = CreateGameBodySchema.safeParse(request.body);
@@ -127,10 +139,22 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         .send(validationError('真实模型可用时必须明确选择 AI 模式，不能由服务端默认代替确认'));
     }
     const aiMode = parsed.data.aiMode ?? defaultAiMode();
-    if (aiMode === 'model' && !modes.modelAvailable) {
+    const choice = parsed.data.local;
+    if (choice) {
+      if (aiMode !== 'model' || !isLocal(request) || process.env.HOWL_FAKE_AI === '1')
+        return reply.code(400).send(validationError('本机登录模型不可用'));
+      const options = (await localCatalog()).find((c) => c.provider === choice.provider)?.options;
+      if (!options?.some((o) => o.model === choice.model && o.effort === choice.effort))
+        return reply.code(400).send(validationError('请重新检测本机模型'));
+    }
+    if (aiMode === 'model' && !choice && !modes.modelAvailable) {
       return reply.code(400).send(validationError(modes.unavailableReason ?? '真实模型当前不可用'));
     }
-    const record = await registry.createGame(session, { ...parsed.data, aiMode });
+    const current = (await registry.getSession(session.id)) ?? session;
+
+    const record = await registry.createGame(current, { ...parsed.data, aiMode });
+    // 建局成功才结束同一浏览器已启动的牌局。未启动的预建局没有会话资源。
+    if (loop) await loop.endOthers(current, record.gameId);
 
     const response: CreateGameResponse = {
       gameId: record.gameId,
@@ -193,7 +217,11 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         version: state.seq,
         seed: record.seed,
         view,
-        ai: { mode: record.aiMode, model: record.modelName ?? null },
+        ai: {
+          mode: record.aiMode,
+          model: record.modelName ?? null,
+          ...(record.local ? { local: record.local } : {}),
+        },
         timer,
         voiceTts: voicePack !== null && isVoiceTtsConfigured(),
       });
@@ -207,11 +235,17 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     if (record === undefined || !session.gameIds.includes(record.gameId)) {
       return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
     }
+    if (record.status !== 'active' || !record.events.length)
+      return reply.code(410).send({ error: 'GAME_EXPIRED', message: '对局已结束' });
+    if (record.local && !isLocal(request))
+      return reply.code(403).send(validationError('仅支持本机使用'));
     if (loop === null) {
       return reply.code(501).send({ error: 'NOT_IMPLEMENTED', message: '整局入口未启用' });
     }
 
+    if (!loop.isRunning(record.gameId)) await loop.endOthers(session, record.gameId);
     const started = loop.start(session, record.gameId);
+    reply.header('set-cookie', 'howl_play=1; Path=/; SameSite=Lax; Max-Age=604800');
     return reply.code(started ? 202 : 200).send({ started });
   });
 
@@ -258,6 +292,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
     }
 
+    if (record.events.length === 0)
+      return reply.code(410).send({ error: 'GAME_EXPIRED', message: '对局已释放' });
     const state = registry.stateOf(record);
     if (!canSeeTruth(state, record.playerSeat)) {
       return reply.code(403).send({
@@ -280,6 +316,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
       }
 
+      if (!record.events.length)
+        return reply.code(410).send({ error: 'GAME_EXPIRED', message: '对局已释放' });
       const text = typeof request.body?.text === 'string' ? request.body.text : '';
       // 草稿也是玩家输入，同样要过 300 字上限（SEC-4）；否则超时提交会绕过 AC-5。
       if (!isWithinLimit(text)) {
@@ -329,6 +367,7 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     if (record === undefined || !session.gameIds.includes(record.gameId)) {
       return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
     }
+    if (record.status === 'abandoned') return reply.code(410).send(validationError('对局已释放'));
     channels.voiceFor(record.gameId).status(body.status, body.seq);
     return reply.send({ ok: true });
   });
@@ -414,6 +453,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     if (record === undefined || !session.gameIds.includes(record.gameId)) {
       return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
     }
+    if (record.status === 'abandoned' || !record.events.length)
+      return reply.code(410).send(validationError('对局已释放'));
     const state = registry.stateOf(record);
     channels
       .turnFor(record.gameId)
@@ -422,6 +463,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
   });
 
   app.post<{ Params: { id: string } }>('/api/games/:id/actions', async (request, reply) => {
+    const life = channels.presence.get(request.params.id);
+    life?.check();
     const parsed = SubmitActionBodySchema.safeParse(request.body);
     if (!parsed.success) {
       const issues = parsed.error.issues.map(
@@ -486,6 +529,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       });
     }
 
+    if (life?.suspended || life?.signal.aborted)
+      return reply.code(409).send(validationError('请先继续游戏'));
     if (isLateWolfAction(parsed.data, record, registry, channels)) {
       return reply.code(400).send(validationError('本轮已到时，正在结算。'));
     }
@@ -601,6 +646,9 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
         ),
       );
     }
+    if (record.local && !isLocal(request))
+      return reply.code(403).send(validationError('仅支持本机使用'));
+    const config = record.local ? localConfig(record.local) : undefined;
     try {
       return reply.send(
         await answerPostmortem(
@@ -609,13 +657,19 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
           process.env,
           undefined,
           (seat, text, ja) => channels.dialogue.remember(record.gameId, 0, seat, text, ja),
+          config,
         ),
       );
     } catch (error) {
-      request.log.error({ err: error }, 'postmortem failed');
+      request.log.error(
+        { type: error instanceof Error ? error.name : 'unknown' },
+        'postmortem failed',
+      );
       return reply
         .code(503)
         .send({ error: 'POSTMORTEM_UNAVAILABLE', message: '赛后对话暂时不可用' });
+    } finally {
+      await config?.local.close();
     }
   });
 
@@ -630,6 +684,11 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     }
 
     // 快照在终局时生成并落盘；即便事件流被释放，它仍然在（AC-13）。
-    return reply.send(ReplaySnapshotSchema.parse(record.snapshot));
+    return reply.send(
+      ReplaySnapshotSchema.parse({
+        ...(record.snapshot as ReplaySnapshot),
+        ...(record.local ? { local: record.local } : {}),
+      }),
+    );
   });
 }

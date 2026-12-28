@@ -1,3 +1,4 @@
+import type { LocalRuntime } from './local/protocol';
 /**
  * LLM 配置（RFC-006 §2.1）。
  *
@@ -6,6 +7,7 @@
  */
 
 export interface LlmConfig {
+  local?: LocalRuntime;
   apiKey: string;
   model: string;
   /** v1 恒为 true（RULES AI-9）；关闭需走 `/manage-changes`。 */

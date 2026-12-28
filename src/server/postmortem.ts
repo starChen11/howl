@@ -1,3 +1,4 @@
+import type { LlmConfig } from './llm/config';
 import { z } from 'zod';
 
 import type { ReplaySnapshot } from '@shared/replay';
@@ -136,8 +137,9 @@ export async function answerPostmortem(
   env: NodeJS.ProcessEnv = process.env,
   complete: CompleteTextFn = completeText,
   record?: RecordLine,
+  local?: LlmConfig,
 ): Promise<PostmortemResponse> {
-  const base = loadLlmConfig(env);
+  const base = local ?? loadLlmConfig(env);
   const spoken = request.kind !== 'vote';
   const config = spoken ? bilingualConfig(base) : base;
   const last = snapshot.timeline[snapshot.timeline.length - 1];
@@ -159,7 +161,7 @@ export async function answerPostmortem(
         },
         { role: 'user', content: prompt },
       ],
-      contextFor(seat),
+      { ...contextFor(seat), task: request.kind },
     );
 
   if (request.kind === 'questions') {

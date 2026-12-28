@@ -363,3 +363,30 @@
     font-size: 0.9375rem;
   }
 }
+
+.home__continue {
+  display: grid;
+  gap: 2px;
+  text-decoration: none;
+  text-shadow: none;
+  justify-items: center;
+  color: #54163b;
+  padding: 9px 32px;
+  min-width: min(260px, 84vw);
+  border: 2px solid #efbd7e;
+  outline: 1px solid #e1aa75;
+  outline-offset: -5px;
+  background: linear-gradient(#fffdf2, #fbe6cc);
+  border-radius: 40px;
+  box-shadow: 0 6px 20px #291c4199;
+}
+.home__continue small {
+  font: 500 13px/1.4 system-ui;
+  letter-spacing: 0;
+  color: #755066;
+}
+.home__continue:hover,
+.home__continue:focus-visible {
+  filter: brightness(1.08);
+  outline-color: #8f1743;
+}

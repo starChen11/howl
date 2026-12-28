@@ -1,3 +1,4 @@
+import { usePresence } from './use-presence';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { PostmortemRequest } from '@shared/postmortem';
@@ -142,8 +143,9 @@ export function useGameSession(gameId: string, client?: ApiClient) {
   // 快照已接管页面。终局不再轮询局内视图，避免已释放的对局反复读取整份记录。
   const replayReady =
     replay?.gameId === gameId && (view === null || view.view.phase === 'FINISHED');
+  const { abandoned, exit } = usePresence(api, gameId, replayReady);
   useEffect(() => {
-    if (replayReady) return;
+    if (replayReady || abandoned) return;
     void refresh();
     const close = api.openStream(gameId, (message) =>
       setStream((previous) => streamReducer(previous, message, Date.now())),
@@ -153,7 +155,7 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       close();
       clearInterval(timer);
     };
-  }, [api, gameId, refresh, replayReady]);
+  }, [api, gameId, refresh, replayReady, abandoned]);
 
   useEffect(() => {
     if (remaining !== 0 || view === null || view.view.phase === 'FINISHED') {
@@ -190,14 +192,16 @@ export function useGameSession(gameId: string, client?: ApiClient) {
       return;
     }
     setRestarting(true);
-    void api.restart(aiMode).then((nextGameId) => {
+    const local = view?.ai?.local ?? replay?.local;
+    const next = local ? api.restart(aiMode, undefined, local) : api.restart(aiMode);
+    void next.then((nextGameId) => {
       if (nextGameId !== null) window.location.search = `?game=${nextGameId}`;
       else {
         setRestarting(false);
         reportError('再来一局失败，请重试');
       }
     });
-  }, [api, replay?.aiMode, reportError, view?.ai?.mode]);
+  }, [api, replay?.aiMode, reportError, view?.ai?.mode, view?.ai?.local, replay?.local]);
 
   const submitAction = useCallback(
     async (action: Record<string, unknown>) => {
@@ -337,6 +341,8 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     ballot,
     wolfTurn,
     released,
+    abandoned,
+    exit,
     refresh,
     view,
     stream,
@@ -355,44 +361,4 @@ export function useGameSession(gameId: string, client?: ApiClient) {
     expose,
     retrySettlement,
   };
-}
-
-/** 播报和结果都结束后才能上报可操作。狼队并行操作只等结果层。 */
-export function useTurnStatus({
-  api,
-  gameId,
-  deciding,
-  turnBlocked,
-  version,
-  wolfRound,
-  setRemaining,
-}: {
-  api: ApiClient;
-  gameId: string;
-  deciding: boolean;
-  turnBlocked: boolean;
-  version: number | undefined;
-  wolfRound: string | undefined;
-  setRemaining: React.Dispatch<React.SetStateAction<number | null>>;
-}) {
-  useEffect(() => {
-    if (!deciding) return;
-    const status = turnBlocked ? 'blocked' : 'ready';
-    const report = (): void => {
-      if (typeof api.turnStatus === 'function') void api.turnStatus(gameId, status);
-    };
-    report();
-    if (status === 'ready') return;
-    const timer = setInterval(report, 5_000);
-    return () => clearInterval(timer);
-  }, [api, gameId, deciding, turnBlocked, version]);
-
-  useEffect(() => {
-    if (deciding && turnBlocked) return;
-    const timer = setInterval(
-      () => setRemaining((value) => (value === null ? null : Math.max(0, value - 1))),
-      1_000,
-    );
-    return () => clearInterval(timer);
-  }, [turnBlocked, deciding, wolfRound, setRemaining]);
 }

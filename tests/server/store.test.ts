@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { collectTypeScriptFiles } from '../helpers/source-scan';
@@ -58,20 +59,41 @@ describe('AC-11 · MetaStore 返回副本', () => {
   });
 });
 
+// 席位进程、输入通道等对象各自拥有的运行时索引会随实例释放。检查真正的模块级存储，
+// 包括没有显式类型参数的 new Map()，避免靠逐文件豁免模拟作用域。
+function hasModuleMap(source: string): boolean {
+  const file = ts.createSourceFile('store.ts', source, ts.ScriptTarget.Latest);
+  function visit(node: ts.Node): boolean {
+    if (ts.isFunctionLike(node)) return false;
+    if (
+      ts.isPropertyDeclaration(node) &&
+      !node.modifiers?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword)
+    )
+      return false;
+    if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'Map'
+    )
+      return true;
+    return ts.forEachChild(node, (child) => visit(child) || undefined) ?? false;
+  }
+  return visit(file);
+}
+
 describe('AC-12 · 不自建存储', () => {
+  it('覆盖模块全局和静态属性，排除按局释放的实例字段', () => {
+    expect(hasModuleMap('export const games = new Map();')).toBe(true);
+    expect(hasModuleMap('class Game { static all = new Map<string, Game>(); }')).toBe(true);
+    expect(hasModuleMap('class Game { readonly seats = new Map<number, string>(); }')).toBe(false);
+  });
   it('除 meta-store.ts 外，src/server 没有模块级 Map 当存储', () => {
     const files = collectTypeScriptFiles('src/server');
     const offenders = files
       .filter((file) => file.relativePath !== 'store/meta-store.ts')
-      // 进程内事件总线不是存储：它不持久、进程重启即丢，也不充当任何真值来源。
-      .filter((file) => file.relativePath !== 'stream/bus.ts')
-      // 通道注册表同理：它持有挂起的 Promise，不是对局存储。
-      .filter((file) => file.relativePath !== 'channels/session.ts')
-      // 真相视图里的 Map 是「事件 → 每席动作」的临时聚合，不是存储。
-      .filter((file) => file.relativePath !== 'view/truth.ts')
       // 用量统计是运行时指标累加器，不是对局存储。
       .filter((file) => file.relativePath !== 'llm/usage.ts')
-      .filter((file) => /new Map</.test(file.source))
+      .filter((file) => hasModuleMap(file.source))
       .map((file) => file.relativePath);
 
     expect(offenders).toEqual([]);

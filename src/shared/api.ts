@@ -1,3 +1,4 @@
+import { LocalSelectionSchema } from './local-ai';
 import { z } from 'zod';
 
 import { SEAT_IDS, WIN_MODES } from './domain';
@@ -17,6 +18,7 @@ export type AiMode = (typeof AI_MODES)[number];
 
 /** 开局前给玩家看的 AI 模式说明；不含任何密钥，只给模型名与可用性。 */
 export interface AiModesResponse {
+  localAvailable?: boolean;
   defaultMode: AiMode;
   model: string;
   modelAvailable: boolean;
@@ -31,6 +33,7 @@ export const CreateGameBodySchema = z.object({
   seed: z.number().int().optional(),
   /** 真实大模型对战或离线演示；旧客户端省略时由服务端按可用性给默认。 */
   aiMode: z.enum(AI_MODES).optional(),
+  local: LocalSelectionSchema.optional(),
 });
 export type CreateGameBody = z.infer<typeof CreateGameBodySchema>;
 
@@ -43,7 +46,7 @@ export interface CreateGameResponse {
 
 export interface GameSummary {
   gameId: string;
-  status: 'active' | 'finished';
+  status: 'active' | 'finished' | 'abandoned';
   createdAt: number;
   finishedAt?: number;
 }

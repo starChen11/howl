@@ -1,3 +1,4 @@
+import { LocalSelectionSchema } from './local-ai';
 import { z } from 'zod';
 
 import { AI_MODES } from './api';
@@ -53,6 +54,7 @@ export const ReplaySnapshotSchema = z.object({
   winCondition: z.string(),
   // 旧快照没有这两个字段；新增快照从 GameRecord 复制，已释放局重开 / 拷问要用。
   aiMode: z.enum(AI_MODES).optional(),
+  local: LocalSelectionSchema.optional(),
   playerSeat: z.number().int().min(1).max(9).optional(),
   timeline: z.array(
     z.object({
