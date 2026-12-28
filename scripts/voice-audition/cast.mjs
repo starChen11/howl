@@ -49,4 +49,21 @@ export const LINES = [
   ],
 ];
 
-export const OUT = 'reports/voice-audition';
+// 日语只送去合成，展示和核对仍用 LINES 里的中文。
+export const JAPANESE = {
+  日常: 'ねえ、ちょっと待って。さっき七番さんが言ってたこと、なんか引っかかるんだよね。',
+  推理: 'ねえ、さんばんさん、さいしょは五番さんに投票したのに、二回目は急に九番さんに変えたよね。どうして？',
+  反击: 'えっ、何それ？　先にみんなを誘導したのはそっちでしょ？　なんで私がじんろうなの？',
+  遗言: 'そっか……結局、信じてもらえなかったか。明日はちゃんと、四番さんの話を聞いてね。',
+  查验: 'わたし、うらないしだよ。ゆうべ六番さんを占ったら、白だった。黒じゃないよ。今日は三番さんを吊ろう。七番さんには投票しないでね。',
+};
+
+export function auditionOptions(args) {
+  const japanese = args[0] === '--ja';
+  const groups = japanese ? args.slice(1) : args;
+  return {
+    japanese,
+    groups,
+    out: japanese ? 'reports/voice-audition-ja' : 'reports/voice-audition',
+  };
+}

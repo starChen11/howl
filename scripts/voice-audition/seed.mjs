@@ -7,9 +7,13 @@ import {
   seedTtsRequestBody,
   volcTtsVoiceConfig,
 } from '../../src/server/voice/volc-tts.ts';
-import { CAST, LINES, OUT } from './cast.mjs';
+import { auditionOptions, CAST, JAPANESE, LINES } from './cast.mjs';
+
+const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 
 async function synthesize(voiceId, request) {
+  const body = seedTtsRequestBody(request);
+  if (japanese) body.language_code = 'ja';
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const response = await fetch(
@@ -19,7 +23,7 @@ async function synthesize(voiceId, request) {
       redirect: 'error',
       signal: AbortSignal.timeout(30000),
       headers: { 'X-Api-Key': process.env.VOLC_TTS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify(seedTtsRequestBody(request)),
+      body: JSON.stringify(body),
     },
   );
   if (!response.ok || !response.body) {
@@ -48,7 +52,6 @@ async function synthesize(voiceId, request) {
 }
 
 async function main() {
-  const groups = process.argv.slice(2);
   if (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g))) {
     throw new Error('请指定要付费合成的组 A、B 或 C');
   }
@@ -70,17 +73,24 @@ async function main() {
     throw new Error('C 组按角色顺序填写已设计音色，空位留空，不能重复或使用对局声线');
   }
 
-  mkdirSync(OUT, { recursive: true });
+  mkdirSync(out, { recursive: true });
   for (const [actor, profile] of CAST.entries()) {
-    for (const [scene, [, text, phase, claim]] of LINES.entries()) {
-      const instruction = voiceDirection({ personaId: profile.personaId, phase, claim });
+    for (const [scene, [tag, chinese, phase, claim]] of LINES.entries()) {
+      const text = japanese ? JAPANESE[tag] : chinese;
+      if (!text) throw new Error('缺少试听台词 ' + tag);
+      const acting = voiceDirection({ personaId: profile.personaId, phase, claim });
+      const instruction = japanese
+        ? '用自然的东京标准日语和朋友玩人狼游戏，' + profile.style + '，像在接朋友的话。' + acting
+        : acting;
       for (const group of groups) {
         const name = group + actor + scene;
-        const path = OUT + '/' + name + '.json';
+        const path = out + '/' + name + '.json';
         if (existsSync(path)) continue;
         const voiceId = { A: clones[actor], B: profile.preset, C: designed[actor] }[group];
         if (group === 'C' && !voiceId) continue;
-        const clip = await synthesize(voiceId, { text, voiceId, instruction });
+        // 部分预置声音的日语开头会吞掉第一个假名，留一个起音停顿。
+        const speech = japanese && group === 'B' ? '……' + text : text;
+        const clip = await synthesize(voiceId, { text: speech, voiceId, instruction });
         writeFileSync(path, JSON.stringify(clip), { flag: 'wx' });
         console.log(name, clip.firstMs, clip.totalMs, 'ms');
       }
