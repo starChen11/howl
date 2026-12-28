@@ -3,23 +3,29 @@ import { auditionOptions, CAST, LINES } from './cast.mjs';
 import { FINALS_DIR, DIALOGUE, ORIGINAL, PICK } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR } from './sumire.mjs';
 import { ORIGINALS, ORIGINALS_DIR } from './originals.mjs';
+import { RECAST, RECAST_DIR } from './recast.mjs';
 import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
-const finals = process.argv.length === 3 && process.argv[2] === '--finals';
-const refine = process.argv.length === 3 && process.argv[2] === '--sumire-takes';
-const sumire = refine || (process.argv.length === 3 && process.argv[2] === '--sumire');
-const originals = process.argv.length === 3 && process.argv[2] === '--originals';
-const dialogue = originals || sumire;
-const { japanese, groups, out } =
-  finals || dialogue
-    ? {
-        japanese: true,
-        groups: [],
-        out: originals ? ORIGINALS_DIR : refine ? TAKES_DIR : sumire ? SUMIRE_DIR : FINALS_DIR,
-      }
-    : auditionOptions(process.argv.slice(2));
+const rounds = new Map([
+  ['--finals', FINALS_DIR],
+  ['--sumire', SUMIRE_DIR],
+  ['--sumire-takes', TAKES_DIR],
+  ['--originals', ORIGINALS_DIR],
+  ['--recast', RECAST_DIR],
+]);
+const round = process.argv.length === 3 && rounds.get(process.argv[2]);
+const finals = round === FINALS_DIR;
+const refine = round === TAKES_DIR;
+const originals = round === ORIGINALS_DIR;
+const recast = round === RECAST_DIR;
+const dialogue = round && !finals;
+const { japanese, groups, out } = round
+  ? { japanese: true, groups: [], out: round }
+  : auditionOptions(process.argv.slice(2));
 if (groups.length)
-  throw new Error('打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes 或 --originals');
+  throw new Error(
+    '打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes、--originals 或 --recast',
+  );
 
 const read = (path) => readFileSync(path, 'utf8');
 const asset = (path) => readFileSync('public/characters/' + path + '.webp').toString('base64');
@@ -73,18 +79,27 @@ function auditionData() {
 }
 function dialogueData() {
   const cast = CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) }));
-  if (originals)
+  if (originals || recast) {
+    const people = ORIGINALS.map(({ name, portrait, slot }) => ({
+      name,
+      slot: originals ? slot : undefined,
+      portrait: asset('portrait-' + portrait),
+      avatar: asset('avatar-' + portrait),
+    }));
+    const scenes = prepareOriginals(recast);
+    if (originals) return { originals, cast, voices: people, scenes };
     return {
-      originals,
+      recast: people,
       cast,
-      voices: ORIGINALS.map(({ name, portrait, slot }) => ({
-        name,
-        slot,
-        portrait: asset('portrait-' + portrait),
-        avatar: asset('avatar-' + portrait),
+      scenes,
+      voices: RECAST.map(({ name, label, style, preset }) => ({
+        role: people.findIndex((p) => p.name === name),
+        label,
+        style,
+        source: preset ?? '青岚原声',
       })),
-      scenes: prepareOriginals(),
     };
+  }
   return {
     ...prepareSumire(refine),
     cast,
@@ -92,21 +107,18 @@ function dialogueData() {
   };
 }
 const data = dialogue ? dialogueData() : auditionData();
+const labels = new Map([
+  [SUMIRE_DIR, ['堇雾专场选秀', '第三轮', '点台词单听 · 四声对比听同一句', '四组连播']],
+  [TAKES_DIR, ['堇雾 01 精修', '第四轮', '选 A–D，与原版逐句对照', '五组连播']],
+  [ORIGINALS_DIR, ['六人原版选秀', '原版初选', '点台词单听 · 六人对比听同一句', '六组连播']],
+  [RECAST_DIR, ['六人声线复选', '声线复选', '点台词单听 · 对比同一角色的版本', '版本连播']],
+]);
+const [title, badge, guide, playAll] = labels.get(out) ?? [];
 const html = source(dialogue ? 'sumire.html' : 'page.html')
-  .replaceAll(
-    '<!--SUMIRE-->',
-    originals ? '六人原版选秀' : refine ? '堇雾 01 精修' : '堇雾专场选秀',
-  )
-  .replace('<!--ROUND-->', originals ? '原版初选' : refine ? '第四轮' : '第三轮')
-  .replace(
-    '<!--GUIDE-->',
-    originals
-      ? '点台词单听 · 六人对比听同一句'
-      : refine
-        ? '选 A–D，与原版逐句对照'
-        : '点台词单听 · 四声对比听同一句',
-  )
-  .replace('<!--ALL-->', originals ? '六组连播' : refine ? '五组连播' : '四组连播')
+  .replaceAll('<!--SUMIRE-->', title)
+  .replace('<!--ROUND-->', badge)
+  .replace('<!--GUIDE-->', guide)
+  .replace('<!--ALL-->', playAll)
   .replace('<!--TITLE-->', finals ? '日语精修选秀' : japanese ? '日语配音选秀' : '声音选秀')
   .replace('<!--HEADING-->', finals ? '日语精修选秀' : '声音选秀')
   .replace('<!--COMPARISON-->', japanese ? '日语配音 · 中文台词' : '同句对照')
@@ -120,9 +132,11 @@ const html = source(dialogue ? 'sumire.html' : 'page.html')
 writeFileSync(out + '/index.html', html);
 console.log(
   out + '/index.html',
-  originals
-    ? '六人原版 · 桃奈 T3 · 雪音 Y2 · 堇雾 C'
-    : sumire
-      ? (refine ? '堇雾 01 原版 + A–D' : '堇雾 4 条新声线') + ' · 桃奈 T3 · 雪音 Y2'
-      : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
+  dialogue
+    ? title +
+        ' · ' +
+        data.voices.length +
+        ' 版' +
+        (originals || recast ? ' · 桃奈 T3 · 雪音 Y2 · 堇雾 C' : ' · 桃奈 T3 · 雪音 Y2')
+    : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );

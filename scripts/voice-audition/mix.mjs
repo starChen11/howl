@@ -4,6 +4,7 @@ import { LINES } from './cast.mjs';
 import { FINALS_DIR, VERSIONS, ORIGINAL, PICK, DIALOGUE, originalClip } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR, SCENES, VOICES, TAKES, takePath } from './sumire.mjs';
 import { GUEST, ORIGINALS, ORIGINALS_DIR, originalPath } from './originals.mjs';
+import { RECAST, RECAST_DIR, recastPath } from './recast.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -21,6 +22,9 @@ const notes = {
 // 给频域降噪留出尾部缓冲，再按原长裁掉补的静音。
 const filters = {
   Y2: 'atempo=1.06',
+  // 青岚的克隆声有持续低频风声。先削低频，再在停顿处衰减噪声，保留轻笑和气口。
+  qinglan:
+    'highpass=f=205,highpass=f=190,agate=threshold=0.045:ratio=3:range=0.03:attack=2:release=55,apad=pad_len=4800,afftdn=nr=16:nf=-28:tn=1,agate=threshold=0.020:ratio=2.2:range=0.08:attack=2:release=72',
   J1: 'volume=-4dB,highpass=f=115,apad=pad_len=4800,afftdn=nr=8:nf=-31:tn=0,agate=threshold=0.012:ratio=1.6:range=0.5:attack=4:release=120',
   J2: 'volume=-4dB,highpass=f=170,apad=pad_len=4800,afftdn=nr=16:nf=-28:tn=0,agate=threshold=0.017:ratio=2:range=0.28:attack=3:release=130',
 };
@@ -85,8 +89,8 @@ function render(path, id, turn, compact = false) {
   if (!turn && !filters[id]) return 'data:audio/mpeg;base64,' + audio;
   const mp3 = Buffer.from(audio, 'base64');
   let pcm = decode(mp3, filters[id]);
+  if (id === 'J1' || id === 'J2' || id === 'qinglan') pcm = pcm.subarray(0, decode(mp3).length);
   if (id === 'Y2' || compact) pcm = tighten(pcm);
-  if (id === 'J1' || id === 'J2') pcm = pcm.subarray(0, decode(mp3).length);
   return turn ? balance(pcm) : url(pcm);
 }
 const url = (pcm) => 'data:audio/wav;base64,' + wav(pcm).toString('base64');
@@ -182,15 +186,18 @@ export function prepareSumire(refine = false) {
   };
 }
 
-export function prepareOriginals() {
+export function prepareOriginals(recast = false) {
+  const candidates = recast ? RECAST : ORIGINALS;
   const takes = SCENES.map(({ turns }, s) =>
-    turns.map(([actor], i) =>
-      actor === GUEST[s]
-        ? ORIGINALS.map(({ slot }) => render(originalPath(s, i, slot), null, true))
-        : [render(originalPath(s, i), ['T3', 'Y2', 'C'][actor], true)],
-    ),
+    turns.map(([actor], i) => {
+      if (actor !== GUEST[s]) return [render(originalPath(s, i), ['T3', 'Y2', 'C'][actor], true)];
+      if (!recast) return ORIGINALS.map(({ slot }) => render(originalPath(s, i, slot), null, true));
+      return RECAST.map((v) =>
+        render(recastPath(v, s, i), v.clean ? 'qinglan' : null, true, !v.reuse),
+      );
+    }),
   );
-  return exportDialogue(takes, ORIGINALS, ORIGINALS_DIR, 0);
+  return exportDialogue(takes, candidates, recast ? RECAST_DIR : ORIGINALS_DIR, 0);
 }
 
 function exportDialogue(takes, candidates, dir, excerpt) {
@@ -199,14 +206,27 @@ function exportDialogue(takes, candidates, dir, excerpt) {
     const scenes = takes.map((turns) =>
       joinAudio(turns.map((clips) => (clips.length === 1 ? clips[0] : clips[n]))),
     );
-    writeMix(
-      base + (candidate.take ?? String(n + 1).padStart(2, '0')),
-      joinAudio(scenes, 100 * frame),
-    );
+    const suffix = candidate.label
+      ? recastNumber(candidate.name) +
+        '-' +
+        (candidate.reuse && !candidate.clean ? 'original' : candidate.label)
+      : (candidate.take ?? String(n + 1).padStart(2, '0'));
+    writeMix(base + suffix, joinAudio(scenes, 100 * frame));
   }
   // 短版保留桃奈和雪音的上下句，中间按页面顺序播放候选的同一句反问。
   const [opening, replies, response] = takes[excerpt];
-  writeMix(base + 'compare', joinAudio([opening[0], joinAudio(replies, 45 * frame), response[0]]));
+  const shortMix = (middle) => joinAudio([opening[0], middle, response[0]]);
+  if (dir === RECAST_DIR) {
+    const groups = ORIGINALS.map(({ name }) => {
+      const group = joinAudio(
+        replies.filter((_, n) => candidates[n].name === name),
+        45 * frame,
+      );
+      writeMix(base + recastNumber(name) + '-compare', shortMix(group));
+      return group;
+    });
+    writeMix(base + 'compare', shortMix(joinAudio(groups, 95 * frame)));
+  } else writeMix(base + 'compare', shortMix(joinAudio(replies, 45 * frame)));
   return SCENES.map(({ title, tag, turns }, s) => ({
     title,
     tag,
@@ -216,4 +236,8 @@ function exportDialogue(takes, candidates, dir, excerpt) {
       clips: takes[s][i].map((pcm) => ({ url: url(pcm), duration: pcm.length / rate })),
     })),
   }));
+}
+
+function recastNumber(name) {
+  return String(1 + ORIGINALS.findIndex((v) => v.name === name)).padStart(2, '0');
 }
