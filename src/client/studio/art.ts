@@ -1,0 +1,184 @@
+import { CHARACTERS, type CharacterId } from '@shared/characters';
+import type { Scene, StudioActor, Viewpoint } from '@shared/studio';
+import { ROLE_LABELS } from '@shared/terms';
+import { CHARACTER_ROSTER } from '../characters/roster';
+import type { Artwork } from './media';
+
+export const WIDTH = 1920,
+  HEIGHT = 1080;
+export const SERIF = '"Songti SC","STSong","SimSun",serif';
+export const SANS = '"Microsoft YaHei","PingFang SC",sans-serif';
+export const INK = '#42223b',
+  CREAM = '#fff2d9',
+  GOLD = '#ecc285',
+  WINE = '#8d244b';
+export type Pen = CanvasRenderingContext2D;
+export const profile = (id: CharacterId) => CHARACTER_ROSTER.find((c) => c.id === id);
+
+export function viewpointTitle(view: Viewpoint) {
+  if (view === 'roles') return '全知视角 · 只看身份';
+  if (view === 'all') return '全知视角 · 全部公开';
+  if (view === 'audience') return '观众视角 · 只看模型';
+  return CHARACTERS[view].name + '视角';
+}
+
+export function panel(
+  c: Pen,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill: string | CanvasGradient,
+  border?: string,
+  weight = 2,
+) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fillStyle = fill;
+  c.fill();
+  if (border) {
+    c.lineWidth = weight;
+    c.strokeStyle = border;
+    c.stroke();
+  }
+}
+export function text(
+  c: Pen,
+  s: string,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  options: { align?: CanvasTextAlign; family?: string; weight?: number; max?: number } = {},
+) {
+  c.textBaseline = 'middle';
+  c.textAlign = options.align ?? 'left';
+  c.font = (options.weight ?? 600) + ' ' + size + 'px ' + (options.family ?? SANS);
+  c.fillStyle = color;
+  c.fillText(s, x, y, options.max ?? WIDTH);
+}
+
+export function backdrop(c: Pen, art: Artwork, night: boolean) {
+  const image = art.get('/observatory/' + (night ? 'night' : 'day') + '.webp');
+  c.fillStyle = night ? '#231e3a' : '#d4b291';
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+  if (image) {
+    const scale = Math.max(WIDTH / image.naturalWidth, HEIGHT / image.naturalHeight);
+    const w = image.naturalWidth * scale,
+      h = image.naturalHeight * scale;
+    c.drawImage(image, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+  }
+  const shade = c.createRadialGradient(960, 530, 80, 960, 530, 1170);
+  shade.addColorStop(0, '#32132905');
+  shade.addColorStop(1, night ? '#160e2bc7' : '#280f3666');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+}
+
+export function avatar(c: Pen, art: Artwork, a: StudioActor, x: number, y: number, d: number) {
+  c.save();
+  c.beginPath();
+  c.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2);
+  c.fillStyle = '#f8dcc2';
+  c.fill();
+  c.strokeStyle = GOLD;
+  c.lineWidth = 3;
+  c.stroke();
+  c.clip();
+  const img = art.get(profile(a.character)?.avatar ?? '');
+  if (img) c.drawImage(img, x, y, d, d);
+  else text(c, String(a.seat), x + d / 2, y + d / 2, d * 0.48, WINE, { align: 'center' });
+  c.restore();
+}
+
+export function portrait(
+  c: Pen,
+  art: Artwork,
+  actor: StudioActor,
+  center: number,
+  y: number,
+  h: number,
+  expression?: 'confident' | 'sad' | 'smirk',
+) {
+  const p = profile(actor.character);
+  if (!p) return;
+  const img = (expression ? art.get(p.expressions[expression]) : undefined) ?? art.get(p.portrait);
+  if (!img) {
+    avatar(c, art, actor, center - h * 0.16, y + h * 0.15, h * 0.32);
+    return;
+  }
+  const w = (h * img.naturalWidth) / img.naturalHeight;
+  c.drawImage(img, center - w / 2, y, w, h);
+}
+
+export function gild(c: Pen, center: number, y: number, r: number) {
+  c.save();
+  c.translate(center, y);
+  c.fillStyle = GOLD;
+  c.beginPath();
+  for (let i = 0; i < 4; i++) {
+    c.lineTo(0, -r);
+    c.lineTo(r * 0.21, -r * 0.21);
+    c.rotate(Math.PI / 2);
+  }
+  c.closePath();
+  c.fill();
+  c.restore();
+}
+
+/** 上方固定座位带。角色身份与模型完全来自当前段落的投影。 */
+export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, view: Viewpoint) {
+  const { out, seat: speaker, sheriff } = scene;
+  for (const a of cast) {
+    const x = 32 + (a.seat - 1) * 207;
+    const focus = speaker === a.seat;
+    const mine = a.character === view;
+    const departed = out.includes(a.seat);
+    const y = focus ? 85 : 92;
+    const frame = focus ? '#ffdaa2' : mine ? '#f5aaca' : '#dab27f99';
+    panel(
+      c,
+      x,
+      y,
+      198,
+      130,
+      15,
+      focus ? '#842044f5' : mine ? '#53223ff0' : departed ? '#221b2de8' : '#211831e8',
+      frame,
+      focus || mine ? 4 : 1.6,
+    );
+    c.save();
+    if (departed && !focus) c.globalAlpha = 0.48;
+    avatar(c, art, a, x + 12, y + 13, 62);
+    c.restore();
+    text(c, a.seat + ' · ' + CHARACTERS[a.character].name, x + 84, y + 29, 26, CREAM, {
+      family: SERIF,
+      weight: 700,
+      max: 105,
+    });
+    const icon =
+      focus && scene.kind === 'thought'
+        ? '心声'
+        : sheriff === a.seat
+          ? '警长'
+          : departed
+            ? '出局'
+            : focus
+              ? '发言中'
+              : mine
+                ? '主视角'
+                : '在场';
+    text(c, icon, x + 85, y + 62, 20, focus || sheriff === a.seat ? GOLD : '#e4d8e8');
+    const role = a.role && ROLE_LABELS[a.role];
+    if (role) text(c, role, x + 99, y + (a.model ? 89 : 101), 23, GOLD, { align: 'center' });
+    if (a.model)
+      text(c, a.model, x + 99, y + (role ? 113 : 101), role ? 19 : 21, '#fff6ff', {
+        align: 'center',
+        weight: 500,
+        max: 182,
+      });
+    if (!a.model && !role)
+      text(c, '— 未揭晓 —', x + 99, y + 102, 19, '#e3d7e2', { align: 'center', weight: 400 });
+  }
+}

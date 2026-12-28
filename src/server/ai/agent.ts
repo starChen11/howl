@@ -1,3 +1,4 @@
+import type { Delivery } from '../delivery';
 import type { LlmConfig } from '../llm/config';
 import type { Action } from '@shared/actions';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
@@ -19,8 +20,9 @@ export interface AgentDecision {
   action: Action | undefined;
   speech?: string;
   speechJa?: string;
+  delivery?: Delivery;
   /** 这一轮的推理（只来自结构化 `reason`，AI-5）。 */
-  thought?: { reason: string; claim?: unknown } | undefined;
+  thought?: { reason: string; reasonJa?: string; claim?: unknown } | undefined;
   /** 模型失败后用了脚本兜底，复盘要标成降级。 */
   degraded?: boolean;
 }
@@ -324,18 +326,21 @@ export function createLlmAgent(input: {
             Date.now(),
           );
 
-          const thought: { reason: string; claim?: unknown } = {
+          const thought: { reason: string; reasonJa?: string; claim?: unknown } = {
             reason: outcome.decision.reason,
           };
+          if (config.studio && outcome.decision.reasonJa)
+            thought.reasonJa = outcome.decision.reasonJa;
           if (outcome.decision.claim !== undefined) thought.claim = outcome.decision.claim;
 
           if (!('reject' in translated)) {
-            logGame(input.gameId, 'llm-decision', {
-              seat,
-              phase,
-              action: translated.action,
-              reason: outcome.decision.reason,
-            });
+            if (!config.studio)
+              logGame(input.gameId, 'llm-decision', {
+                seat,
+                phase,
+                action: translated.action,
+                reason: outcome.decision.reason,
+              });
             const action = translated.action;
             // 超长中文会被截断，不能给截断后的发言配上未发出的后半句。
             const speechJa = outcome.decision.speechJa;
@@ -344,13 +349,15 @@ export function createLlmAgent(input: {
               action.text === outcome.decision.speech &&
               speechJa
             ) {
-              return { action, thought, speechJa };
+              const delivery = outcome.decision.delivery;
+              return { action, thought, speechJa, ...(delivery ? { delivery } : {}) };
             }
             return { action, thought };
           }
           lastFeedback = translated.reject;
         } catch (error) {
           if (controller.signal.aborted) return { action: undefined };
+          if (config.studio) throw error;
           console.warn('[llm] 模型调用失败，标记降级', {
             seat,
             phase,
@@ -363,6 +370,7 @@ export function createLlmAgent(input: {
       }
 
       // 两次都被拒：不替它选目标，交给编排层做可见降级；否则嘴上说刀 4、系统却悄悄投 8。
+      if (config.studio) throw new Error('连续两次行动不合法');
       console.warn('[llm] 动作连续被拒，标记降级', { seat, phase, reason: lastFeedback });
       return { action: undefined, degraded: true };
     } finally {

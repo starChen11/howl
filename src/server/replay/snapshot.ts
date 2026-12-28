@@ -4,7 +4,8 @@ import type { Claim } from '@shared/events';
 import type { AiMode } from '@shared/api';
 import { conditionLabel } from '@shared/phase-labels';
 import { ROLE_LABELS } from '@shared/terms';
-import { personaOf } from '@engine/personas';
+import { characterIdsBySeat } from '../../character-seats';
+import { CHARACTERS } from '@shared/characters';
 import type { ReplaySnapshot, ThoughtEntry } from '@shared/replay';
 import { buildTimeline } from './timeline';
 import { usageOf } from '../llm/usage';
@@ -31,6 +32,7 @@ export function buildReplaySnapshot(
     playerSeat?: number;
   },
 ): ReplaySnapshot {
+  const actors = characterIdsBySeat(input.seed);
   const timeline = buildTimeline(state, events, input.playerSeat);
   const ended = events.find((event) => event.type === 'GAME_ENDED');
   const endedPayload = ended?.payload as { result: 'wolf' | 'good'; condition: string } | undefined;
@@ -49,7 +51,7 @@ export function buildReplaySnapshot(
       role: seat.role,
       roleLabel: ROLE_LABELS[seat.role] ?? seat.role,
       personaId: seat.personaId ?? null,
-      personaLabel: seat.personaId === undefined ? null : personaOf(seat.personaId).label,
+      personaLabel: seat.personaId === undefined ? null : CHARACTERS[actors[seat.seat]].trait,
       alive: seat.alive,
     })),
     thoughts: buildThoughts(events),

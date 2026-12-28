@@ -1,0 +1,323 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify from 'fastify';
+import { describe, expect, it } from 'vitest';
+import { replay } from '@engine/replay';
+import { CHARACTERS, CHARACTER_IDS } from '@shared/characters';
+import { SEAT_IDS } from '@shared/domain';
+import { ReelSchema, StudioRequestSchema, type StudioRequest } from '@shared/studio';
+import { buildApp } from '@server/app';
+import { players } from '@server/studio/players';
+import { snapshotOf, assembleFilm, projectFilm } from '@server/studio/film';
+import { recordReview } from '@server/studio/review';
+import { initialProgress, dub } from '@server/studio/production';
+import { StudioStore } from '@server/store/studio-store';
+import { InMemoryMetaStore } from '@server/store/meta-store';
+import { studioRoutes } from '@server/routes/studio';
+
+function demo(): StudioRequest {
+  return { id: randomUUID(), mode: 'slaughter-side', source: { kind: 'demo' } };
+}
+
+async function record(seed = 17) {
+  const request = demo();
+  const signal = new AbortController().signal;
+  const cast = players(request, seed, {
+    signal,
+    beforeRequest() {
+      throw Error('离线不能请求模型');
+    },
+  });
+  const match = await cast.play(() => {});
+  await cast.close();
+  const snapshot = snapshotOf(match);
+  const review = await recordReview({ snapshot, signal, progress() {} });
+  const assembled = assembleFilm(match, snapshot, review, (s) => 'Model-' + s);
+  return { request, signal, match, review, ...assembled };
+}
+
+describe('自动局和影片视角', () => {
+  it('九席都经投影行动，事件能独立重放，九人问答与票选均在终局后', async () => {
+    const { match, review, film } = await record();
+    expect(match.state.phase).toBe('FINISHED');
+    expect(match.state.seats.every((s) => !s.isPlayer && s.personaId)).toBe(true);
+    expect(new Set(match.state.seats.map((s) => s.personaId)).size).toBe(9);
+    expect(replay(match.events)).toEqual(match.state);
+    expect(
+      new Set(match.events.flatMap((e) => (e.type === 'AI_THOUGHT' ? [e.payload.seat] : []))),
+    ).toEqual(new Set(SEAT_IDS));
+    expect(match.events.some((e) => e.type === 'REJECTED' || e.type === 'DEGRADED')).toBe(false);
+    expect(review.filter((l) => l.kind === 'question').map((l) => l.seat)).toEqual(SEAT_IDS);
+    expect(review.filter((l) => l.kind === 'answer').length).toBe(9);
+    expect(review.at(-1)?.kind).toBe('closing');
+    const full = projectFilm(film, 'all', 'game');
+    expect(full.scenes.some((s) => s.kind === 'thought')).toBe(true);
+    expect(full.scenes.some((s) => s.title === '狼队讨论')).toBe(true);
+    for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
+      const game = projectFilm(film, view, 'game');
+      const end = projectFilm(film, view, 'review');
+      const main = game.cast.find((a) => a.character === view);
+      const modelCount = main ? 1 : view === 'roles' ? 0 : 9;
+      expect(game.cast.filter((s) => s.model)).toHaveLength(modelCount);
+      expect(game.cast.filter((s) => s.role)).toHaveLength(main ? 1 : view === 'audience' ? 0 : 9);
+      expect(end.cast.filter((s) => s.model)).toHaveLength(modelCount);
+      expect(end.cast.filter((s) => s.role)).toHaveLength(9);
+      expect(end.scenes[0]?.kind).toBe('reveal');
+      expect(end.scenes.some((s) => s.kind === 'question')).toBe(true);
+      expect(JSON.stringify(game)).not.toMatch(
+        /"seed"|"reason"|"delivery"|reasoning_content|"audience"|speechJa|"reveal"/,
+      );
+      if (view === 'audience' || main) {
+        const privateThoughts = game.scenes.filter((s) => s.kind === 'thought');
+        if (main) {
+          expect(main.model).toBe('Model-' + main.seat);
+          expect(main.role).toBeDefined();
+          expect(privateThoughts.length).toBeGreaterThan(0);
+        }
+        expect(privateThoughts.every((s) => s.seat === main?.seat)).toBe(true);
+        if (main?.role !== 'wolf')
+          expect(game.scenes.some((s) => s.title === '狼队讨论')).toBe(false);
+        if (main?.role !== 'seer') expect(game.scenes.some((s) => s.title === '查验')).toBe(false);
+        if (main?.role !== 'witch') expect(game.scenes.some((s) => s.title === '用药')).toBe(false);
+      }
+    }
+  });
+
+  it('原位音频只录一次，保密视角收不到别人的独白链接，复盘重用同一份音频', async () => {
+    const { request, signal, match, recordings, film } = await record();
+    const progress = initialProgress(request);
+    const os = recordings.find((r) => r.scene.kind === 'thought');
+    if (!os) throw Error('测试局缺少独白');
+    os.take = { ja: '本当かな。' };
+    let calls = 0;
+    await dub(
+      recordings,
+      match.state.seed,
+      { progress, signal, async saveAudio() {} },
+      async (r) => {
+        calls++;
+        expect(r.text).toBe('本当かな。');
+        expect(r.instruction).toContain('心里的独白');
+        return { ok: true, audio: new Uint8Array([1]), contentType: 'audio/mpeg' };
+      },
+    );
+    const clip = os.scene.audio;
+    expect(clip).toBeTruthy();
+    expect(projectFilm(film, 'all', 'game').scenes.find((s) => s.audio === clip)).toBeDefined();
+    expect(projectFilm(film, 'audience', 'game').scenes.every((s) => s.audio !== clip)).toBe(true);
+    expect(projectFilm(film, 'audience', 'review').scenes.some((s) => s.audio === clip)).toBe(true);
+    for (const a of film.cast) {
+      expect(projectFilm(film, a.character, 'game').scenes.some((s) => s.audio === clip)).toBe(
+        a.seat === os.scene.seat,
+      );
+    }
+    expect(calls).toBe(1);
+    expect(progress.missing).toBe(recordings.length - 1);
+  });
+
+  it('知道配音编号也只能通过所属片库和获准的视角、段落播放', async () => {
+    const { request, film } = await record();
+    const first = film.shots.find((s) => s.scene.kind === 'thought')?.scene;
+    const focal = film.cast.find((actor) => actor.seat === first?.seat);
+    if (!first || !focal) throw Error('缺少心声');
+    const clip = randomUUID();
+    first.audio = clip;
+    const owner = randomUUID();
+    const store = new InMemoryMetaStore();
+    const key = owner + '/' + request.id;
+    await store.set(key + '.film', film);
+    await store.set(key + '.' + clip, Buffer.from([12, 34]).toString('base64'));
+    const app = buildApp({ studioStore: store });
+    const audio = async (view: string, part: string, browser = owner) =>
+      app.inject({
+        method: 'GET',
+        url: ['/api/studio', request.id, view, part, clip].join('/'),
+        headers: { cookie: 'howl_studio=' + browser },
+      });
+    try {
+      const own = await audio(focal.character, 'game');
+      expect(own.rawPayload).toEqual(Buffer.from([12, 34]));
+      expect(own.headers['cache-control']).toContain('no-store');
+      expect((await audio('audience', 'game')).statusCode).toBe(404);
+      expect((await audio('all', 'game', randomUUID())).statusCode).toBe(404);
+      expect((await audio('audience', 'review')).statusCode).toBe(200);
+      expect((await audio('all', 'game')).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('真实模式同一局调用同一席位的模型，不追加翻译调用', async () => {
+    const source = {
+      kind: 'models',
+      voice: false,
+      cast: Object.fromEntries(
+        CHARACTER_IDS.map((id) => [id, { provider: 'codex', model: 'gpt-test', effort: 'low' }]),
+      ),
+    };
+    const request = StudioRequestSchema.parse({ ...demo(), source });
+    let requests = 0;
+    const signal = new AbortController().signal;
+    const cast = players(request, 22, {
+      signal,
+      beforeRequest() {
+        requests++;
+      },
+    });
+    const cfg = cast.configFor(1);
+    const { result } = await import('@server/llm/local/protocol');
+    const { createLlmAgent } = await import('@server/ai/agent');
+    const { project } = await import('@server/project');
+    const { match } = await record(22);
+    const seat = match.state.seats[0]?.seat;
+    if (!seat) throw Error();
+    const ctx = project({
+      state: match.state,
+      observer: seat,
+      events: match.events,
+      pending: null,
+    });
+    const id = ctx.self.characterId;
+    if (!id) throw Error();
+    const agent = createLlmAgent({
+      gameId: request.id,
+      mode: request.mode,
+      seq: () => 1,
+      config: {
+        ...cfg,
+        local: {
+          async close() {},
+          async run(input) {
+            expect(input.system).toContain(CHARACTERS[id].name);
+            expect(input.task).toBe('scene');
+            return result(
+              JSON.stringify({
+                action: 'speak',
+                reason: '我的心声',
+                reasonJa: '本当かな。',
+                speech: '我投1号。',
+                speechJa: '2番に入れる。',
+                delivery: { emotion: 'firm', intensity: 2 },
+              }),
+            );
+          },
+        },
+      },
+    });
+    const decision = await agent({ ctx, seat, phase: 'DAY_SPEECH', signal });
+    expect(decision.thought?.reasonJa).toBe('本当かな。');
+    expect(decision.delivery?.emotion).toBe('firm');
+    expect(requests).toBe(1);
+    await cast.close();
+  });
+});
+
+it('自动局的 DeepSeek 决策和复盘均不附加应用 token 限额，普通对局保留原设置', async () => {
+  const { match } = await record(9);
+  const { decide } = await import('@server/llm/client');
+  const { completeText } = await import('@server/llm/complete-text');
+  const { DEFAULT_LLM_CONFIG, studioConfig } = await import('@server/llm/config');
+  const { project } = await import('@server/project');
+  const ctx = project({ state: match.state, events: match.events, observer: 1, pending: null });
+  const config = studioConfig(
+    { ...DEFAULT_LLM_CONFIG, apiKey: 'test' },
+    { signal: new AbortController().signal, beforeRequest() {} },
+  );
+  const bodies: Record<string, unknown>[] = [];
+  const fetchImpl: typeof fetch = async (req, init) => {
+    const body = req instanceof Request ? await req.text() : String(init?.body);
+    bodies.push(JSON.parse(body));
+    return Response.json({
+      choices: [{ message: { content: JSON.stringify({ action: 'none', reason: '本轮不用药' }) } }],
+    });
+  };
+  await decide({ config, fetchImpl }, { gameId: 'g', seq: 1, ctx, mode: 'slaughter-side' });
+  const context = { gameId: 'g', seat: 1, fetchImpl };
+  await completeText(config, [{ role: 'user', content: '复盘' }], context);
+  await completeText(
+    { ...DEFAULT_LLM_CONFIG, apiKey: 'test' },
+    [{ role: 'user', content: '复盘' }],
+    context,
+  );
+  expect(bodies).toHaveLength(3);
+  expect(bodies[0]).not.toHaveProperty('max_tokens');
+  expect(bodies[1]).not.toHaveProperty('max_tokens');
+  expect(bodies[2]).toHaveProperty('max_tokens', DEFAULT_LLM_CONFIG.maxOutputTokens);
+});
+
+describe('片库隔离与任务生命周期', () => {
+  it('同一制作单幂等，跨浏览器和非本机不可读，服务重开后同一片库仍可播放', async () => {
+    const path = await mkdtemp(join(tmpdir(), 'howl-studio-'));
+    const open = () => buildApp({ studioStore: new StudioStore(path) });
+    let app = open();
+    try {
+      const url = '/api/studio';
+      const library = await app.inject({ method: 'GET', url });
+      const cookie = String(library.headers['set-cookie']).split(';')[0] ?? '';
+      const payload = demo();
+      const create = () => app.inject({ method: 'POST', url, headers: { cookie }, payload });
+      const answers = await Promise.all([create(), create()]);
+      expect(answers.map((a) => a.statusCode).sort()).toEqual([200, 202]);
+      const game = url + '/' + payload.id + '/audience/game';
+      const get = () => app.inject({ method: 'GET', url: game, headers: { cookie } });
+      await expect.poll(async () => (await get()).statusCode).toBe(200);
+      const before = ReelSchema.parse((await get()).json());
+      await app.close();
+      app = open();
+      expect((await get()).json()).toEqual(before);
+      expect((await create()).statusCode).toBe(200);
+      expect((await app.inject({ method: 'GET', url: game })).statusCode).toBe(404);
+      expect(
+        (
+          await app.inject({
+            method: 'GET',
+            url: game,
+            headers: { cookie, origin: 'https://outside.invalid' },
+          })
+        ).statusCode,
+      ).toBe(403);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            headers: { cookie },
+            payload: { ...payload, seed: 1 },
+          })
+        ).statusCode,
+      ).toBe(400);
+    } finally {
+      await app.close();
+      await rm(path, { recursive: true, force: true });
+    }
+  });
+  it('取消未完成的制作会送达模型，并且相同请求不能再次开始', async () => {
+    const app = Fastify();
+    let requests = 0;
+    studioRoutes(app, new InMemoryMetaStore(), false, async (_request, job) => {
+      requests++;
+      await new Promise<void>((resolve) =>
+        job.signal.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      throw Error('cancelled');
+    });
+    try {
+      const cookie = 'howl_studio=' + randomUUID();
+      const payload = demo();
+      const submit = () => app.inject({ method: 'POST', url: '/', headers: { cookie }, payload });
+      expect((await submit()).statusCode).toBe(202);
+      const stopped = await app.inject({
+        method: 'POST',
+        url: '/' + payload.id + '/cancel',
+        headers: { cookie },
+      });
+      expect(stopped.json().status).toBe('cancelled');
+      expect((await submit()).json().status).toBe('cancelled');
+      expect(requests).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+});

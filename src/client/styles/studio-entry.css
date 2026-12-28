@@ -1,0 +1,40 @@
+.home__studio {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  right: max(22px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 7px 19px;
+  color: #fff5dc;
+  background: linear-gradient(130deg, #522544ed, #261b38ee);
+  box-shadow:
+    inset 0 0 0 3px #452742,
+    inset 0 0 0 4px #ddb68480,
+    0 4px 14px #2b143342;
+  border: 1px solid #e5be83;
+  border-radius: 28px;
+  text-decoration: none;
+  font: bold 1rem var(--serif);
+}
+.home__studio:hover,
+.home__studio:focus-visible {
+  background: #831d49;
+}
+.home__studio svg {
+  color: #f7ce8e;
+}
+@media (max-width: 660px), (max-height: 510px) {
+  .home__studio {
+    right: 10px;
+    top: max(7px, env(safe-area-inset-top));
+    font-size: 0.84rem;
+    min-height: 37px;
+    padding: 5px 13px;
+    gap: 6px;
+  }
+  .home:not(.home--setup) {
+    padding-top: max(55px, 7dvh, env(safe-area-inset-top));
+  }
+}

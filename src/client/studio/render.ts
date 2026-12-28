@@ -1,0 +1,277 @@
+import { CHARACTERS } from '@shared/characters';
+import { ROLE_LABELS } from '@shared/terms';
+import type { StudioActor, Viewpoint } from '@shared/studio';
+import {
+  avatar,
+  backdrop,
+  CREAM,
+  gild,
+  GOLD,
+  HEIGHT,
+  INK,
+  panel,
+  type Pen,
+  portrait,
+  profile,
+  roster,
+  SANS,
+  SERIF,
+  text,
+  viewpointTitle,
+  WIDTH,
+  WINE,
+} from './art';
+import type { Artwork, Segment } from './media';
+
+export function surface() {
+  const element = document.createElement('canvas');
+  element.width = WIDTH;
+  element.height = HEIGHT;
+  const c = element.getContext('2d', { alpha: false });
+  if (!c) throw new Error('此浏览器无法绘制影片');
+  return c;
+}
+
+const centered = { align: 'center', family: SERIF, weight: 700 } as const;
+const caption = { align: 'center', weight: 500 } as const;
+const seatName = (a: StudioActor) => a.seat + ' 号 · ' + CHARACTERS[a.character].name;
+
+function wrap(c: Pen, script: string, size: number, width: number) {
+  c.font = '500 ' + size + 'px ' + SANS;
+  const lines: string[] = [];
+  for (const paragraph of script.split('\n')) {
+    let row = '';
+    for (const letter of paragraph) {
+      if (
+        row &&
+        c.measureText(row + letter).width > width &&
+        !'，。！？、”；：）」』…'.includes(letter)
+      ) {
+        lines.push(row);
+        row = '';
+      }
+      row += letter;
+    }
+    if (row) lines.push(row);
+  }
+  return lines;
+}
+
+function header(c: Pen, s: Segment, view: Viewpoint) {
+  const { scene } = s;
+  const bar = c.createLinearGradient(0, 0, 0, 98);
+  bar.addColorStop(0, '#120c24fc');
+  bar.addColorStop(0.67, '#28122dcc');
+  bar.addColorStop(1, '#1f152d00');
+  c.fillStyle = bar;
+  c.fillRect(0, 0, WIDTH, 98);
+  text(c, 'Howl', 42, 43, 45, GOLD, { family: 'Georgia,serif', weight: 700 });
+  gild(c, 188, 42, 11);
+  const when = '第 ' + scene.day + (scene.night ? ' 夜' : ' 天');
+  const title =
+    s.part === 'game'
+      ? when
+      : scene.kind === 'reveal'
+        ? '终局揭晓'
+        : scene.kind === 'thought'
+          ? when + ' · 回望'
+          : '赛后复盘';
+  text(c, title, 224, 43, 30, CREAM, { family: SERIF });
+  if (scene.kind !== 'reveal' && scene.kind !== 'opening')
+    text(c, scene.title, 960, 43, 35, CREAM, centered);
+  text(c, viewpointTitle(view), 1874, 42, 27, '#fae0ba', { align: 'right', weight: 500 });
+}
+
+function ornament(c: Pen, y: number, width: number) {
+  for (const side of [-1, 1]) {
+    const edge = 960 + side * width;
+    const g = c.createLinearGradient(960, y, edge, y);
+    g.addColorStop(0, '#ebc27c');
+    g.addColorStop(1, '#f4b87000');
+    c.fillStyle = g;
+    c.fillRect(960 + side * 25, y, side * (width - 25), 2);
+  }
+  gild(c, 960, y, 15);
+}
+
+function opening(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
+  const focus = s.cast.find((a) => a.character === view) ?? s.cast[4];
+  if (!focus) return;
+  const others = s.cast.filter((a) => a !== focus);
+  const actors = [...others.slice(0, 4), focus, ...others.slice(4)];
+  for (const i of [0, 8, 1, 7, 2, 6, 3, 5, 4]) {
+    const actor = actors[i];
+    if (!actor) continue;
+    const dist = Math.abs(4 - i);
+    const h = 790 - dist * 68;
+    portrait(c, art, actor, 960 + (i - 4) * 206, 185 + dist * 27, h);
+  }
+  const gradient = c.createLinearGradient(0, 543, 0, HEIGHT);
+  gradient.addColorStop(0, '#1e122e00');
+  gradient.addColorStop(0.38, '#24102fe6');
+  gradient.addColorStop(1, '#1e102dff');
+  c.fillStyle = gradient;
+  c.fillRect(0, 543, WIDTH, HEIGHT - 543);
+  ornament(c, 722, 400);
+  text(c, '月 夜 九 人 局', 960, 804, 83, CREAM, centered);
+  text(c, s.scene.text, 960, 912, 38, GOLD, caption);
+  ornament(c, 992, 220);
+}
+
+function reveal(c: Pen, art: Artwork, s: Segment) {
+  c.fillStyle = '#23122fc7';
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+  text(c, s.scene.title, 960, 168, 76, CREAM, centered);
+  text(c, s.scene.text, 960, 251, 36, GOLD, caption);
+  ornament(c, 310, 680);
+  for (const actor of s.cast) {
+    const x = 186 + ((actor.seat - 1) % 3) * 526;
+    const y = 360 + Math.floor((actor.seat - 1) / 3) * 214;
+    panel(c, x, y, 494, 182, 24, actor.role === 'wolf' ? '#731c3de8' : '#20192ff2', GOLD);
+    avatar(c, art, actor, x + 30, y + 27, 128);
+    text(c, seatName(actor), x + 192, y + 43, 32, CREAM, { family: SERIF });
+    if (actor.role)
+      text(c, ROLE_LABELS[actor.role], x + 192, y + (actor.model ? 96 : 116), 41, GOLD, {
+        family: SERIF,
+      });
+    if (actor.model) text(c, actor.model, x + 192, y + 143, 27, CREAM, { max: 272, weight: 400 });
+  }
+  ornament(c, 1014, 340);
+}
+
+function notice(c: Pen, s: Segment) {
+  const lines = wrap(c, s.scene.text, 48, 1320);
+  const h = Math.max(340, 238 + lines.length * 75),
+    top = 615 - h / 2;
+  panel(c, 192, top, 1536, h, 30, '#1f132ff0', GOLD, 3);
+  panel(c, 202, top + 10, 1516, h - 20, 22, '#00000000', '#ffdc9577', 1);
+  text(c, s.scene.title, 960, top + 85, 44, GOLD, centered);
+  ornament(c, top + 146, 495);
+  lines.forEach((line, i) =>
+    text(c, line, 960, top + 215 + i * 75, 48, CREAM, { ...caption, max: 1416 }),
+  );
+}
+
+function dialogue(
+  c: Pen,
+  art: Artwork,
+  s: Segment,
+  actor: StudioActor,
+  partner: StudioActor | undefined,
+) {
+  const { scene } = s;
+  const thought = scene.kind === 'thought';
+  const style = profile(actor.character);
+  const color = style?.accentDay ?? WINE;
+  const expression =
+    scene.kind === 'closing' || scene.title.includes('遗言')
+      ? 'sad'
+      : scene.kind === 'question'
+        ? 'smirk'
+        : scene.kind === 'answer' || scene.title.includes('竞选')
+          ? 'confident'
+          : undefined;
+  if (thought) {
+    c.fillStyle = '#2115387a';
+    c.fillRect(0, 0, WIDTH, HEIGHT);
+    const glow = c.createRadialGradient(960, 480, 88, 960, 480, 540);
+    glow.addColorStop(0, (style?.accentNight ?? GOLD) + 'b3');
+    glow.addColorStop(1, '#39264700');
+    c.fillStyle = glow;
+    c.fillRect(0, 0, WIDTH, HEIGHT);
+  }
+  if (partner) {
+    c.save();
+    c.filter = 'brightness(0.84) saturate(0.88)';
+    portrait(c, art, partner, 1380, 249, 683);
+    c.restore();
+  }
+  portrait(c, art, actor, partner ? 745 : 960, 155, 977, expression);
+  const shadow = c.createLinearGradient(0, 615, 0, 1080);
+  shadow.addColorStop(0, '#1c0c2d00');
+  shadow.addColorStop(1, '#1c0c2dfe');
+  c.fillStyle = shadow;
+  c.fillRect(0, 615, WIDTH, 465);
+  const fill = c.createLinearGradient(0, 748, 0, 1060);
+  fill.addColorStop(0, thought ? '#361d4afe' : '#fffdf0fc');
+  fill.addColorStop(1, thought ? '#211736fc' : '#ffeddff7');
+  panel(c, 100, 743, 1720, 288, 32, fill, '#ae744e', 4);
+  panel(c, 108, 751, 1704, 272, 25, '#00000000', '#cc9b5f', 1.6);
+  panel(c, 146, 680, 385, 96, 48, thought ? '#5e3a73' : color, '#ffda98', 4);
+  avatar(c, art, actor, 158, 691, 75);
+  text(c, seatName(actor), 261, 729, 40, '#fffefa', { family: SERIF, max: 240 });
+  const context = partner
+    ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(partner)
+    : scene.title;
+  c.font = '600 29px ' + SANS;
+  const w = c.measureText(context).width + 78;
+  panel(c, 548, 695, w, 62, 31, thought ? '#432753f7' : '#321b36f5', GOLD);
+  text(c, context, 548 + w / 2, 728, 29, CREAM, { align: 'center' });
+  gild(c, 1753, 977, 17);
+  if (thought) {
+    text(c, '「', 145, 816, 47, GOLD);
+    text(c, '」', 1681, 974, 47, GOLD);
+  }
+  const size = 44;
+  const lines = wrap(c, scene.text, size, 1480);
+  const pages = Math.max(1, Math.ceil(lines.length / 3));
+  return (ctx: Pen, t: number, duration: number, still: boolean) => {
+    const time = (t / duration) * pages;
+    const page = Math.min(pages - 1, Math.floor(time));
+    const slice = lines.slice(page * 3, page * 3 + 3);
+    const n = Array.from(slice.join('')).length;
+    let remaining = still ? n : Math.ceil(n * Math.min(1, (time - page) / 0.76)) + 2;
+    const y = 892 - (slice.length - 1) * 34;
+    slice.forEach((line, i) => {
+      const letters = Array.from(line);
+      text(
+        ctx,
+        letters.slice(0, Math.max(0, remaining)).join(''),
+        203,
+        y + i * 68,
+        size,
+        thought ? '#fff4e1' : INK,
+        { weight: 500, max: 1560 },
+      );
+      remaining -= letters.length;
+    });
+    if (pages > 1) text(ctx, page + 1 + ' / ' + pages, 1630, 992, 22, thought ? GOLD : WINE);
+    if (scene.audio) {
+      for (let i = 0; i < 5; i++) {
+        const h = still ? 10 + 8 * (i % 3) : 9 + Math.abs(Math.sin(t * 9 + i * 1.2)) * 28;
+        panel(ctx, 1719 + i * 11, 801 - h / 2, 6, h, 3, thought ? GOLD : color);
+      }
+    }
+  };
+}
+
+/** 放映与导出使用同一画布。局内、赛后提问、回答和感言共用一张发言卡。 */
+export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
+  const base = surface();
+  const { scene, cast } = s;
+  backdrop(base, art, scene.night);
+  const actor = cast.find((a) => a.seat === scene.seat);
+  const partner = cast.find((a) => a.seat === scene.target);
+  let write: ReturnType<typeof dialogue> | undefined;
+  if (scene.kind === 'reveal') reveal(base, art, s);
+  else {
+    if (scene.kind === 'opening') opening(base, art, s, view);
+    else if (actor) write = dialogue(base, art, s, actor, partner);
+    else notice(base, s);
+    roster(base, art, cast, scene, view);
+  }
+  header(base, s, view);
+  return (ctx: Pen, elapsed: number, duration: number, still = false) => {
+    ctx.drawImage(base.canvas, 0, 0);
+    if (!still && !actor) {
+      // 轻微闪烁，保留完整的台词和投票画面。
+      for (let i = 0; i < 22; i++) {
+        ctx.save();
+        ctx.globalAlpha = 0.24 + 0.22 * Math.sin(i + elapsed * 2);
+        gild(ctx, (i % 2 ? 1798 : 44) + i * 3, 258 + ((i * 87) % 750), 5 + (i % 5) * 2);
+        ctx.restore();
+      }
+    }
+    write?.(ctx, elapsed, duration, still);
+  };
+}

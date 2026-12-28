@@ -1,3 +1,5 @@
+import type { CharacterId } from '@shared/characters';
+import { characterPrompt } from './character';
 import type { ProjectedContext } from '@shared/project';
 import { INJECTION_NOTICE } from '@shared/injection';
 import { escapeAngleBrackets, wrapPublicUtterance } from '@shared/injection';
@@ -16,6 +18,7 @@ import { NO_SELF_SAVE, RULES_TEXT, winConditionText } from './rules';
 export function buildSystemPrompt(input: {
   /** 人格 id（RFC-009）；`null` 表示玩家席位，不加风格段。 */
   personaId: string | null;
+  characterId?: CharacterId;
   mode: 'slaughter-side' | 'slaughter-all';
 }): string {
   const lines = [
@@ -32,7 +35,12 @@ export function buildSystemPrompt(input: {
   ];
 
   // 人格（RFC-009）：只约束**风格**，不改变合法性判断。
-  if (input.personaId !== null) {
+  if (input.characterId) {
+    lines.push(
+      characterPrompt(input.characterId, input.personaId),
+      '白天用一到三句短话把最在意的一点说清楚，通常 30 到 80 字。可以从反问、犹豫或反应说起。表态要有依据，归票时明确投向。别每轮照搬同一个句式，也别为了凑字数复述全场。',
+    );
+  } else if (input.personaId !== null) {
     const persona = personaOf(input.personaId);
     const style = styleOf(input.personaId);
     lines.push(
@@ -362,7 +370,7 @@ function speechLines(ctx: ProjectedContext): string[] {
 }
 
 /** 把知情清单渲染成用户消息。 */
-export function buildUserMessage(ctx: ProjectedContext): string {
+export function buildUserMessage(ctx: ProjectedContext, studio = false): string {
   const alive = ctx.aliveSeats.join('、');
   const dead = ctx.deadSeats.length === 0 ? '无' : ctx.deadSeats.join('、');
 
@@ -454,7 +462,10 @@ export function buildUserMessage(ctx: ProjectedContext): string {
   lines.push(
     `当前需要你做出：${ctx.pending ?? '无'} 决策${pendingHint === undefined ? '' : `（${pendingHint}）`}。`,
   );
-  if (ctx.pending === 'chat' || ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff') {
+  if (
+    !studio &&
+    (ctx.pending === 'chat' || ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff')
+  ) {
     lines.push(
       '狼队讨论和投票均限时。讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
     );

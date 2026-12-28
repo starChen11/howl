@@ -1,0 +1,125 @@
+import type { CharacterId } from '@shared/characters';
+import type { Reel, Scene } from '@shared/studio';
+import { mixDialogue } from '../voice-audio';
+import { CHARACTER_ROSTER } from '../characters/roster';
+
+export type Artwork = Map<string, HTMLImageElement>;
+export async function loadArtwork(): Promise<Artwork> {
+  const images: Artwork = new Map();
+  const paths = [
+    '/observatory/day.webp',
+    '/observatory/night.webp',
+    '/observatory/howl.svg',
+    ...CHARACTER_ROSTER.flatMap((c) => [c.avatar, c.portrait, ...Object.values(c.expressions)]),
+  ];
+  await Promise.all(
+    paths.map(async (path) => {
+      const img = new Image();
+      img.src = path;
+      try {
+        await img.decode();
+        images.set(path, img);
+      } catch {
+        /* 可用座号、名牌和底色观看。 */
+      }
+    }),
+  );
+  return images;
+}
+
+export const SAMPLE_RATE = 24000;
+
+/** 雪音原版在播放器上保调加速。影片需要可复用的 PCM，按波形相关度对齐短窗并交叠相加。 */
+export function compressSpeech(samples: Float32Array) {
+  const hop = 720,
+    overlap = 300,
+    search = 140;
+  const out = new Float32Array(Math.round(samples.length / 1.06));
+  if (samples.length < hop + overlap) return samples;
+  out.set(samples.subarray(0, Math.min(hop + overlap, out.length)));
+  for (let write = hop; write < out.length; write += hop) {
+    const size = Math.min(hop + overlap, out.length - write);
+    const start = Math.min(Math.round(write * 1.06), samples.length - size);
+    let best = start,
+      score = -Infinity;
+    const mix = Math.min(overlap, size);
+    for (
+      let read = Math.max(0, start - search);
+      read <= Math.min(start + search, samples.length - size);
+      read += 2
+    ) {
+      let dot = 0,
+        power = 1e-9;
+      for (let i = 0; i < mix; i += 4) {
+        const next = samples[read + i] ?? 0;
+        dot += (out[write + i] ?? 0) * next;
+        power += next * next;
+      }
+      const value = dot / Math.sqrt(power) - Math.abs(read - start) * 1e-7;
+      if (value > score) {
+        best = read;
+        score = value;
+      }
+    }
+    for (let i = 0; i < mix; i++) {
+      const x = (1 - Math.cos((Math.PI * i) / mix)) / 2;
+      out[write + i] = (out[write + i] ?? 0) * (1 - x) + (samples[best + i] ?? 0) * x;
+    }
+    out.set(samples.subarray(best + mix, best + size), write + mix);
+  }
+  return out;
+}
+
+export interface Segment {
+  scene: Scene;
+  cast: Reel['cast'];
+  part: 'game' | 'review';
+  path: string;
+}
+export function segments(reel: Reel, part: Segment['part'], path: string): Segment[] {
+  return reel.scenes.map((scene) => ({ scene, cast: reel.cast, part, path }));
+}
+
+export class Soundtrack {
+  private cache = new Map<string, Promise<AudioBuffer>>();
+  private decoder: OfflineAudioContext | undefined;
+  constructor(private signal: AbortSignal) {}
+  get({ scene, path, cast }: Segment) {
+    const id = scene.audio;
+    const actor = cast.find((a) => a.seat === scene.seat);
+    if (!id || !actor) return undefined;
+    const saved = this.cache.get(id);
+    if (saved) return saved;
+    const audio = this.read(path + '/' + id, actor.character);
+    this.cache.set(id, audio);
+    // 复用预加载的下一句，长片导出不在内存里保留整局未压缩音频。
+    if (this.cache.size > 4) this.cache.delete(this.cache.keys().next().value ?? '');
+    void audio.catch(() => this.cache.delete(id));
+    return audio;
+  }
+  private async read(path: string, id: CharacterId) {
+    const response = await fetch(path, { signal: this.signal });
+    if (!response.ok) throw new Error('未能读取本句录音，请重试');
+    this.decoder ??= new OfflineAudioContext(1, 1, SAMPLE_RATE);
+    const audio = await this.decoder.decodeAudioData(await response.arrayBuffer());
+    const pcm = mixDialogue(audio.getChannelData(0), id);
+    const mixed = id === 'char-05' ? compressSpeech(pcm) : pcm;
+    const result = this.decoder.createBuffer(1, mixed.length, SAMPLE_RATE);
+    result.getChannelData(0).set(mixed);
+    return result;
+  }
+}
+
+export const LEAD = 0.18;
+export function durationOf(scene: Scene, audio?: AudioBuffer) {
+  if (scene.kind === 'opening') return 3.2;
+  if (scene.kind === 'reveal') return 6;
+  const read = Array.from(scene.text).length;
+  const silent =
+    scene.kind === 'event' || scene.kind === 'verdict'
+      ? Math.max(2.4, read / 9)
+      : Math.max(2.75, read / 6);
+  const duration = audio ? Math.max(LEAD + audio.duration + 0.44, read / 11, 2.25) : silent;
+  // 以 24kHz 整数样本为时基，长片逐段相加不累积误差。
+  return Math.ceil(duration * 20) / 20;
+}

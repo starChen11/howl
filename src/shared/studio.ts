@@ -1,0 +1,88 @@
+import { z } from 'zod';
+import { CHARACTER_IDS } from './characters';
+import { ROLES, SEAT_IDS } from './domain';
+import { LocalSelectionSchema } from './local-ai';
+import { winModeSchema } from './action-schemas';
+
+const seat = z.literal(SEAT_IDS);
+const character = z.enum(CHARACTER_IDS);
+export const StudioModelSchema = z.union([z.literal('deepseek'), LocalSelectionSchema]);
+export type StudioModel = z.infer<typeof StudioModelSchema>;
+export const StudioRequestSchema = z.strictObject({
+  id: z.uuid(),
+  mode: winModeSchema,
+  source: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('demo') }),
+    z.strictObject({
+      kind: z.literal('models'),
+      cast: z.record(character, StudioModelSchema),
+      voice: z.boolean(),
+    }),
+  ]),
+});
+export type StudioRequest = z.infer<typeof StudioRequestSchema>;
+
+export const ViewpointSchema = z.union([character, z.enum(['audience', 'roles', 'all'])]);
+export type Viewpoint = z.infer<typeof ViewpointSchema>;
+
+export const StudioProgressSchema = z.object({
+  id: z.uuid(),
+  created: z.number().int(),
+  demo: z.boolean(),
+  voiced: z.boolean(),
+  status: z.enum(['game', 'review', 'dubbing', 'ready', 'failed', 'cancelled']),
+  day: z.number().int(),
+  stage: z.string(),
+  calls: z.number().int(),
+  recordings: z.number().int(),
+  missing: z.number().int(),
+  total: z.number().int(),
+});
+export type StudioProgress = z.infer<typeof StudioProgressSchema>;
+export const StudioLibrarySchema = z.object({
+  productions: z.array(StudioProgressSchema),
+  deepseek: z.string().nullable(),
+  voice: z.boolean(),
+});
+export type StudioLibrary = z.infer<typeof StudioLibrarySchema>;
+
+export const StudioActorSchema = z.strictObject({
+  seat,
+  character,
+  role: z.enum(ROLES).optional(),
+  model: z.string().optional(),
+});
+export type StudioActor = z.infer<typeof StudioActorSchema>;
+
+export const SceneSchema = z.strictObject({
+  // 跨视角对齐同一幕，随机值不会暴露不可见动作的数量或时序。
+  marker: z.uuid(),
+  kind: z.enum([
+    'opening',
+    'event',
+    'speech',
+    'thought',
+    'reveal',
+    'question',
+    'answer',
+    'verdict',
+    'closing',
+  ]),
+  title: z.string(),
+  day: z.number().int(),
+  night: z.boolean(),
+  text: z.string(),
+  seat: seat.optional(),
+  target: seat.optional(),
+  out: z.array(seat),
+  sheriff: seat.optional(),
+  audio: z.uuid().optional(),
+});
+export type Scene = z.infer<typeof SceneSchema>;
+
+/** 局内与揭晓分两份请求。保密视角在揭晓前不会预取全员身份。 */
+export const ReelSchema = z.strictObject({
+  cast: z.array(StudioActorSchema).length(9),
+  scenes: z.array(SceneSchema).min(1),
+});
+export type Reel = z.infer<typeof ReelSchema>;

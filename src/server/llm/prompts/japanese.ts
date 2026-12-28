@@ -1,3 +1,4 @@
+import { DELIVERY_PROMPT } from './character';
 import { ROLE_LABELS } from '@shared/terms';
 
 const terms =
@@ -19,6 +20,7 @@ export const JAPANESE_LINE = [
   'speechJa 是给人一口气说的短台词。只说结论、关键依据、投票意向。中文很长时，把铺垫和重复评价压掉。每句只说一个意思，通常每句 8 至 20 字，总共一到三句，目标 60 字以内。出局原因不明时别擅自说被吊或被刀。',
   '警上和警下分别说候補和投票する側，神职用役職，不跳神说役職は名乗らない，警徽流是之后的查验顺序，用占う順番，不照搬中文术语。轻哼用「ふん」，笑声用「ふふっ」。',
   ...examples,
+  DELIVERY_PROMPT,
   '写完核对两稿座号、否定、条件和结果。事实优先于长度。多人名单逐个保留数字和番，只有连续重复的同一主语可省略。',
 ].join('\n');
 
@@ -33,4 +35,5 @@ export const BILINGUAL_DECISION = [
   terms,
   '警徽流是接下来要验的顺序，说「まず…番、次に…番を占う」。警上说候補，警下说投票する側，神职说役職。轻哼用「ふん」，笑声用「ふふっ」。',
   ...examples,
+  DELIVERY_PROMPT,
 ].join('\n');

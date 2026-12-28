@@ -103,6 +103,7 @@ async function open(choice: LocalSelection, task: Task) {
   };
   return {
     proc,
+    task,
     async turn(input: TaskInput) {
       input.signal.throwIfAborted();
       if (done) throw new Error('席位正在行动');
@@ -131,6 +132,17 @@ export class AgyGame implements LocalRuntime {
   private closed = false;
   constructor(private choice: LocalSelection) {}
   async run(input: TaskInput) {
+    input.signal.throwIfAborted();
+    if (this.closed) throw new Error('对局已结束');
+    // agy 的输出格式在进程启动时固定。自动局进入提问、答辩或投票时更换格式。
+    const prior = this.seats.get(input.seat);
+    if (prior) {
+      const seat = await abortable(prior, input.signal);
+      if (seat.task !== input.task) {
+        await seat.proc.close();
+        this.seats.delete(input.seat);
+      }
+    }
     input.signal.throwIfAborted();
     if (this.closed) throw new Error('对局已结束');
     const active = this.seats.get(input.seat) ?? open(this.choice, input.task);

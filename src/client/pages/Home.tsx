@@ -210,6 +210,22 @@ export function Home({ seed }: { seed: number | null }) {
       {!modes ? (
         <>
           <Invitation />
+          <a className="home__studio" href="?studio=1">
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="M6 4v16M18 4v16M2 9h4M2 15h4M18 9h4M18 15h4" />
+              <path d="m10 9 5 3-5 3Z" fill="currentColor" stroke="none" />
+            </svg>
+            AI 对局剧场
+          </a>
           <div className="home__entry">
             {notice}
             {resume && (

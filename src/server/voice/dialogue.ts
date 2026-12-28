@@ -1,3 +1,4 @@
+import type { Delivery } from '../delivery';
 import { ROLE_LABELS } from '@shared/terms';
 import type { EventEnvelope } from '@shared/events';
 import { SCRIPTED_LINES_JA } from '@shared/scripted-lines';
@@ -143,22 +144,39 @@ export function checkedJapanese(
 
 /** 随服务实例存活的短期配音稿。局内按真实事件号，赛后只接受本局实际生成过的问答。 */
 export class Dialogue {
-  private readonly lines = new Map<string, string>();
+  private readonly lines = new Map<string, { ja: string; delivery?: Delivery }>();
 
-  record(event: EventEnvelope, ja?: string): void {
+  record(event: EventEnvelope, ja?: string, delivery?: Delivery): void {
     const line = event.payload as { seat: number; text: string };
-    this.remember(event.gameId, event.seq, line.seat, line.text, ja);
+    this.remember(event.gameId, event.seq, line.seat, line.text, ja, delivery);
   }
 
-  remember(gameId: string, seq: number, seat: number, text: string, ja?: string): void {
+  remember(
+    gameId: string,
+    seq: number,
+    seat: number,
+    text: string,
+    ja?: string,
+    delivery?: Delivery,
+  ): void {
     const checked = checkedJapanese(text, ja, seat);
     if (checked === undefined) return;
-    this.lines.set(JSON.stringify([gameId, seq, seat, text.trim()]), checked);
+    this.lines.set(JSON.stringify([gameId, seq, seat, text.trim()]), {
+      ja: checked,
+      ...(delivery ? { delivery } : {}),
+    });
     if (this.lines.size > 512) this.lines.delete(this.lines.keys().next().value as string);
   }
 
   lookup(gameId: string, seq: number, seat: number, text: string): string | undefined {
-    if (seq > 0 && Object.hasOwn(SCRIPTED_LINES_JA, text)) return SCRIPTED_LINES_JA[text];
-    return this.lines.get(JSON.stringify([gameId, seq, seat, text.trim()]));
+    return this.take(gameId, seq, seat, text)?.ja;
+  }
+
+  take(gameId: string, seq: number, seat: number, text: string) {
+    const recorded = this.lines.get(JSON.stringify([gameId, seq, seat, text.trim()]));
+    if (recorded) return recorded;
+    const ja =
+      seq > 0 && Object.hasOwn(SCRIPTED_LINES_JA, text) ? SCRIPTED_LINES_JA[text] : undefined;
+    return ja ? { ja, delivery: undefined } : undefined;
   }
 }

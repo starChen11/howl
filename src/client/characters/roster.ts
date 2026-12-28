@@ -1,5 +1,5 @@
 import { characterIdsBySeat } from '../../character-seats';
-import type { CharacterId } from '@shared/characters';
+import { CHARACTERS, type CharacterId } from '@shared/characters';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
 
 /**
@@ -49,7 +49,7 @@ function buildExpressions(num: string): CharacterProfile['expressions'] {
 export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   {
     id: 'char-01',
-    name: '桃奈',
+    name: CHARACTERS['char-01'].name,
     motif: '樱粉双马尾',
     accentDay: '#b82864',
     accentNight: '#ff8fba',
@@ -59,7 +59,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-02',
-    name: '星璃',
+    name: CHARACTERS['char-02'].name,
     motif: '星穹贝雷帽',
     accentDay: '#6b3fc2',
     accentNight: '#bfa3ff',
@@ -69,7 +69,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-03',
-    name: '柚希',
+    name: CHARACTERS['char-03'].name,
     motif: '蜂蜜元气短发',
     accentDay: '#a84c00',
     accentNight: '#ffb970',
@@ -79,7 +79,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-04',
-    name: '薄荷',
+    name: CHARACTERS['char-04'].name,
     motif: '圆框眼镜学霸',
     accentDay: '#0f755d',
     accentNight: '#72ebd0',
@@ -89,7 +89,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-05',
-    name: '雪音',
+    name: CHARACTERS['char-05'].name,
     motif: '冰晶长直发',
     accentDay: '#1f5eb8',
     accentNight: '#8cc6ff',
@@ -99,7 +99,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-06',
-    name: '绯樱',
+    name: CHARACTERS['char-06'].name,
     motif: '绯红高马尾',
     accentDay: '#b8253b',
     accentNight: '#ff8c9b',
@@ -109,7 +109,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-07',
-    name: '铃兰',
+    name: CHARACTERS['char-07'].name,
     motif: '奶油微卷花饰',
     accentDay: '#875808',
     accentNight: '#f6d06b',
@@ -119,7 +119,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-08',
-    name: '堇雾',
+    name: CHARACTERS['char-08'].name,
     motif: '莓果双侧麻花辫',
     accentDay: '#8a2f82',
     accentNight: '#e699e0',
@@ -129,7 +129,7 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
   {
     id: 'char-09',
-    name: '青岚',
+    name: CHARACTERS['char-09'].name,
     motif: '翡翠星夹短发',
     accentDay: '#207340',
     accentNight: '#7ce8a4',

@@ -60,7 +60,7 @@ export const ActionSchema = z.discriminatedUnion('type', [
     ts: timestampSchema,
     seed: z.number().int(),
     mode: winModeSchema,
-    playerSeat: seatIdSchema,
+    playerSeat: seatIdSchema.nullable(),
   }),
   z.object({
     type: z.literal('WOLF_CHAT'),

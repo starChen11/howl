@@ -1,3 +1,5 @@
+import { REVIEW_QUESTION, STUDIO_TABLE } from './llm/prompts/studio';
+import { optionalDelivery, type Delivery } from './delivery';
 import type { LlmConfig } from './llm/config';
 import { z } from 'zod';
 
@@ -9,6 +11,7 @@ import { completeText, type CompleteTextFn } from './llm/complete-text';
 import { loadLlmConfig, bilingualConfig } from './llm/config';
 import { JAPANESE_LINE } from './llm/prompts/japanese';
 import {
+  postmortemContextText,
   postmortemAnswerNote,
   postmortemAnswerPrompt,
   postmortemBlamePool,
@@ -77,16 +80,20 @@ export const PostmortemVoiceRequestSchema = z.strictObject({
   text: z.string().trim().min(1).max(POSTMORTEM_VOICE_MAX_CHARS),
 });
 
-type RecordLine = (seat: number, text: string, ja?: string) => void;
+type RecordLine = (seat: number, text: string, ja?: string, delivery?: Delivery) => void;
 const optionalJa = z.string().trim().max(1000).optional().catch(undefined);
-const ModelAnswerSchema = z.object({ text: z.string().trim().min(1), speechJa: optionalJa });
+const ModelAnswerSchema = z.object({
+  text: z.string().trim().min(1),
+  speechJa: optionalJa,
+  delivery: optionalDelivery,
+});
 
 function answerLine(raw: string, seat: number, record?: RecordLine): string {
   const start = raw.indexOf('{');
   // 保留仅返回中文正文的旧响应。不要将解析失败的 JSON 或日语稿展示为中文发言。
   if (start < 0 && !/[ぁ-んァ-ヴ]|speechJa/.test(raw)) return raw;
   const answer = ModelAnswerSchema.parse(JSON.parse(raw.slice(start, raw.lastIndexOf('}') + 1)));
-  record?.(seat, answer.text, answer.speechJa);
+  record?.(seat, answer.text, answer.speechJa, ...(answer.delivery ? [answer.delivery] : []));
   return answer.text;
 }
 
@@ -95,6 +102,7 @@ const ModelQuestionsSchema = z.array(
     target: z.coerce.number().int(),
     question: z.string(),
     speechJa: optionalJa,
+    delivery: optionalDelivery,
   }),
 );
 
@@ -121,8 +129,8 @@ function parseQuestions(
           entry.question !== '',
       )
       .slice(0, 2)
-      .map(({ target, question, speechJa }) => {
-        record?.(self, question, speechJa);
+      .map(({ target, question, speechJa, delivery }) => {
+        record?.(self, question, speechJa, ...(delivery ? [delivery] : []));
         return { target, question };
       });
   } catch {
@@ -157,11 +165,20 @@ export async function answerPostmortem(
         {
           role: 'system',
           content:
-            postmortemSystemPrompt(snapshot, seat, extra) + (spoken ? '\n' + JAPANESE_LINE : ''),
+            postmortemSystemPrompt(snapshot, seat, extra) +
+            (config.studio ? '\n' + STUDIO_TABLE : '') +
+            (spoken ? '\n' + JAPANESE_LINE : ''),
         },
-        { role: 'user', content: prompt },
+        {
+          role: 'user',
+          content: postmortemContextText(snapshot, !!config.studio) + '\n\n' + prompt,
+        },
       ],
-      { ...contextFor(seat), task: request.kind },
+      {
+        ...contextFor(seat),
+        task: request.kind,
+        ...(config.studio ? { signal: config.studio.signal } : {}),
+      },
     );
 
   if (request.kind === 'questions') {
@@ -172,7 +189,13 @@ export async function answerPostmortem(
         : pool;
     const text = await askModel(
       request.seat,
-      postmortemQuestionsPrompt(snapshot, request.seat, allowed, request.history),
+      postmortemQuestionsPrompt(
+        snapshot,
+        request.seat,
+        allowed,
+        request.history,
+        config.studio ? REVIEW_QUESTION : undefined,
+      ),
     );
     return { kind: 'questions', questions: parseQuestions(text, request.seat, allowed, record) };
   }
@@ -206,6 +229,7 @@ export async function answerPostmortem(
       postmortemVotePrompt(snapshot, request.seat, voteCandidates, request.history),
     );
     const target = Number(text.match(/\d+/)?.[0]);
+    if (config.studio && !voteCandidates.includes(target)) throw new Error('复盘投票无效');
     return {
       kind: 'vote',
       target: voteCandidates.includes(target) ? target : (voteCandidates[0] ?? request.seat),

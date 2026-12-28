@@ -77,6 +77,7 @@ export interface SeedTtsOptions {
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export function seedTtsModel(env: NodeJS.ProcessEnv = process.env): string {
@@ -247,7 +248,9 @@ export async function synthesizeSeedTts(
           'X-Api-Key': apiKey,
         },
         body: JSON.stringify(seedTtsRequestBody(request, env)),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: options.signal
+          ? AbortSignal.any([AbortSignal.timeout(timeoutMs), options.signal])
+          : AbortSignal.timeout(timeoutMs),
       },
     );
     if (!response.ok) {

@@ -1,3 +1,5 @@
+import { choiceOf } from './replay/choice';
+import type { Delivery } from './delivery';
 import type { Action } from '@shared/actions';
 import type { InputChannel, OutputChannel } from '@shared/channels';
 import type { GameState, SpeechDirection } from '@shared/domain';
@@ -37,6 +39,7 @@ export interface AgentDecision {
   /** 想说的话（speak 类动作时由编排层写进 action）。 */
   speech?: string;
   speechJa?: string;
+  delivery?: Delivery;
   /** 这一轮的推理；落成 `AI_THOUGHT` 事件供复盘展示（RFC-014）。 */
   thought?: { reason: string; claim?: unknown } | undefined;
   degraded?: boolean;
@@ -706,30 +709,6 @@ async function appendDecisionAudit(
   // 推理落盘（RFC-014 AC-3）：只写结构化 `reason`，供复盘逐条比对。
   if (decision.thought !== undefined && decision.action !== undefined) {
     const decided = decision.action;
-    const rawTarget = 'target' in decided ? decided.target : undefined;
-    // `AI_THOUGHT.target` 只接座位或弃权；`tear` 之类的选择走 `detail`（RFC-022 复盘）。
-    const thoughtTarget =
-      typeof rawTarget === 'number'
-        ? rawTarget
-        : rawTarget === 'abstain'
-          ? 'abstain'
-          : decided.type === 'SHERIFF_ORDER'
-            ? decided.startSeat
-            : undefined;
-    const detail =
-      decided.type === 'SHERIFF_SIGNUP'
-        ? decided.run
-          ? '上警'
-          : '不上警'
-        : decided.type === 'SHERIFF_WITHDRAW'
-          ? decided.withdraw
-            ? '退水'
-            : '留在警上'
-          : decided.type === 'BADGE_TRANSFER' && decided.target === 'tear'
-            ? '撕毁警徽'
-            : decided.type === 'SHERIFF_ORDER'
-              ? `方向：${decided.direction === 'clockwise' ? '顺时针' : '逆时针'}`
-              : undefined;
     next = await registry.appendEvents(next, [
       {
         gameId: next.gameId,
@@ -742,9 +721,7 @@ async function appendDecisionAudit(
           decisionSeq,
           seat,
           phase,
-          decisionAction: decided.type,
-          ...(thoughtTarget === undefined ? {} : { target: thoughtTarget }),
-          ...(detail === undefined ? {} : { detail }),
+          ...choiceOf(decided),
           ...(decision.thought.claim === undefined ? {} : { claim: decision.thought.claim }),
         },
       } as EventEnvelope,
@@ -1108,7 +1085,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
             if (retry.action.type === 'SPEECH') {
               const retrySpeechEvent = retryResult.events.find((event) => isSpeechEvent(event));
               if (retrySpeechEvent !== undefined) {
-                deps.dialogue?.record(retrySpeechEvent, retry.speechJa);
+                deps.dialogue?.record(retrySpeechEvent, retry.speechJa, retry.delivery);
                 deps.output.emit({
                   seat: seat as never,
                   id: retrySpeechEvent.seq,
@@ -1176,7 +1153,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       // 竞选发言的事件是 `SHERIFF_SPEECH`（RFC-022 §13.2），白天/归票仍是 `SPEECH`。
       const speechEvent = result.events.find((event) => isSpeechEvent(event));
       if (speechEvent !== undefined) {
-        deps.dialogue?.record(speechEvent, action.speechJa);
+        deps.dialogue?.record(speechEvent, action.speechJa, action.delivery);
         deps.output.emit({
           seat: seat as never,
           id: speechEvent.seq,
@@ -1664,7 +1641,12 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     ]);
   };
 
-  const submit = async (seat: number, action: Action, speechJa?: string): Promise<void> => {
+  const submit = async (
+    seat: number,
+    action: Action,
+    speechJa?: string,
+    delivery?: Delivery,
+  ): Promise<void> => {
     record = (await registry.getGame(record.gameId)) ?? record;
     const state = registry.stateOf(record);
     if (state.phase !== 'NIGHT_WOLF_CHAT') return;
@@ -1675,7 +1657,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         (event) =>
           event.type === 'WOLF_CHAT_POSTED' && (event.payload as { seat: number }).seat === seat,
       );
-      if (chat) deps.dialogue?.record(chat, speechJa);
+      if (chat) deps.dialogue?.record(chat, speechJa, delivery);
     }
   };
 
@@ -1698,7 +1680,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     }
     if (decision.degraded === true) await markDegraded(seat);
     if (decision.action?.type === 'WOLF_CHAT')
-      await submit(seat, decision.action, decision.speechJa);
+      await submit(seat, decision.action, decision.speechJa, decision.delivery);
     // 玩家还在讨论时，AI 不能靠一次 ready 决策提前收场；等玩家发过言或主动准备后再统一收尾。
     if (decision.action?.type === 'WOLF_READY' && aiReadyUnlocked) {
       await submit(seat, decision.action);
@@ -1759,7 +1741,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       }
       if (decision.degraded === true) await markDegraded(seat);
       if (decision.action?.type === 'WOLF_CHAT')
-        await submit(seat, decision.action, decision.speechJa);
+        await submit(seat, decision.action, decision.speechJa, decision.delivery);
       await markReady(seat);
     }
     return record;
@@ -1803,7 +1785,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (text === '' || text === lastSpeech[seat]) return;
     lastSpeech[seat] = text;
     aiMessages[seat] = (aiMessages[seat] ?? 0) + 1;
-    await submit(seat, decision.action, decision.speechJa);
+    await submit(seat, decision.action, decision.speechJa, decision.delivery);
   };
 
   try {
@@ -1884,7 +1866,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
           }
           if (decision.degraded === true) await markDegraded(seat);
           if (decision.action?.type === 'WOLF_CHAT')
-            await submit(seat, decision.action, decision.speechJa);
+            await submit(seat, decision.action, decision.speechJa, decision.delivery);
           await markReady(seat);
         }
         record = (await registry.getGame(record.gameId)) ?? record;

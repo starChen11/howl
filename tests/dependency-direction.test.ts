@@ -43,7 +43,7 @@ const ALLOWED_EXTERNALS: Record<Layer, readonly string[]> = {
   shared: ['zod'],
   engine: ['zod'],
   server: ['fastify', '@fastify/static', '@fastify/cookie', 'openai', 'zod'],
-  client: ['react', 'react-dom', 'zod'],
+  client: ['react', 'react-dom', 'zod', 'mediabunny'],
 };
 
 function walk(dir: string): string[] {
@@ -163,6 +163,15 @@ describe('AC-10 / AC-11 · 依赖方向', () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it('视频封装只由剧场的导出入口加载', () => {
+    const imports = files.filter(({ specifiers }) =>
+      specifiers.some((s) => packageNameOf(s) === 'mediabunny'),
+    );
+    expect(imports.map(({ file }) => relative(SRC, file))).toEqual([
+      join('client', 'studio', 'export.ts'),
+    ]);
   });
 
   it('shared 不引用任何其它层（AC-10）', () => {

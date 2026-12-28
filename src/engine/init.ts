@@ -16,7 +16,7 @@ export interface CreateInitialStateInput {
   gameId: string;
   seed: number;
   mode: WinMode;
-  playerSeat: SeatId;
+  playerSeat: SeatId | null;
 }
 
 /**
@@ -35,7 +35,7 @@ export function createInitialState(
   }
 
   // 人格在**发牌之后**独立分配：换种子会换人格，但不会影响身份（AC-3 正交性）。
-  const assigned = assignPersonas(dealt.rng);
+  const assigned = assignPersonas(dealt.rng, input.playerSeat === null ? 9 : 8);
   let personaCursor = 0;
 
   const seats: Seat[] = SEAT_IDS.map((seat, index) => {

@@ -38,6 +38,10 @@ export function usageOf(gameId: string): UsageTotals {
   return totals.get(gameId) ?? { calls: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
 }
 
+export function releaseUsage(gameId: string): void {
+  totals.delete(gameId);
+}
+
 /** 测试用：清空统计。 */
 export function resetUsage(): void {
   totals.clear();

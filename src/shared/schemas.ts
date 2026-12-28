@@ -24,7 +24,7 @@ export * from './action-schemas';
 export const GameStartedPayloadSchema = z.object({
   seed: z.number().int(),
   mode: winModeSchema,
-  playerSeat: seatIdSchema,
+  playerSeat: seatIdSchema.nullable(),
   roles: z.array(z.enum(ROLES)).length(SEAT_IDS.length),
   personas: z.array(z.string().nullable()).length(SEAT_IDS.length),
 });

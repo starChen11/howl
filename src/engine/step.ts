@@ -84,7 +84,7 @@ export interface Engine {
  * 的对局，重放时没人能说清该信谁。不一致时拒绝，不抛错（抛错会让一次坏请求变成 500）。
  */
 const startHandler: ActionHandlerFor<'START'> = (state, action) => {
-  const playerSeatInState = state.seats.find((seat) => seat.isPlayer)?.seat;
+  const playerSeatInState = state.seats.find((seat) => seat.isPlayer)?.seat ?? null;
 
   if (action.seed !== state.seed || action.mode !== state.mode) {
     return [
