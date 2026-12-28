@@ -8,6 +8,7 @@ import { recastPath } from './recast.mjs';
 import { TEMPO_DIR } from './tempo.mjs';
 import { DUO_DIR } from './duo.mjs';
 import { YUZU_DIR } from './yuzu.mjs';
+import { ENSEMBLE, ENSEMBLE_DIR, LANGUAGES, TURNS, ensemblePath } from './ensemble.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -142,6 +143,50 @@ function writeMix(path, mix) {
     path + '.mp3',
     ffmpeg(bytes, 'wav', ['-codec:a', 'libmp3lame', '-q:a', '2', '-f', 'mp3']),
   );
+  return bytes;
+}
+
+// 只渲染一次。播放器、整段导出和逐句对比使用同一批响度匹配后的录音。
+export function prepareEnsemble() {
+  const clips = TURNS.map(([seat], i) => {
+    const v = ENSEMBLE[seat - 1];
+    return LANGUAGES.map((lang) => ({
+      lang,
+      i,
+      pcm: render(ensemblePath(lang, i), v.label, true, v.compact ?? true, v.gapMs),
+    }));
+  });
+  function track(name, parts, gap) {
+    let offset = 0;
+    const cues = parts.map(({ lang, i, pcm }) => {
+      const start = offset / rate;
+      offset += pcm.length + gap;
+      return { lang, i, start };
+    });
+    const mix = joinAudio(
+      parts.map((p) => p.pcm),
+      gap,
+    );
+    const wav = writeMix(ENSEMBLE_DIR + '/Howl-' + name, mix);
+    return {
+      cues,
+      duration: mix.length / rate,
+      url: 'data:audio/wav;base64,' + wav.toString('base64'),
+    };
+  }
+  return {
+    zh: track(
+      'ZH',
+      clips.map(([zh]) => zh),
+      15 * frame,
+    ),
+    ja: track(
+      'JA',
+      clips.map(([, ja]) => ja),
+      15 * frame,
+    ),
+    pair: track('ZH-JA', clips.flat(), 45 * frame),
+  };
 }
 
 export function prepareFinals() {

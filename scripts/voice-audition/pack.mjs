@@ -8,7 +8,8 @@ import { REFINEMENTS, REFINEMENTS_DIR } from './refinements.mjs';
 import { TEMPO, TEMPO_DIR } from './tempo.mjs';
 import { DUO, DUO_DIR } from './duo.mjs';
 import { YUZU, YUZU_DIR } from './yuzu.mjs';
-import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
+import { ENSEMBLE, ENSEMBLE_DIR, TURNS } from './ensemble.mjs';
+import { prepareEnsemble, prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
 const rounds = new Map([
   ['--finals', FINALS_DIR],
@@ -20,6 +21,7 @@ const rounds = new Map([
   ['--tempo', TEMPO_DIR],
   ['--duo', DUO_DIR],
   ['--yuzu', YUZU_DIR],
+  ['--ensemble', ENSEMBLE_DIR],
 ]);
 const round = process.argv.length === 3 && rounds.get(process.argv[2]);
 const finals = round === FINALS_DIR;
@@ -28,6 +30,7 @@ const originals = round === ORIGINALS_DIR;
 const refinements = round === REFINEMENTS_DIR;
 const tempo = round === TEMPO_DIR;
 const duo = round === DUO_DIR;
+const ensemble = round === ENSEMBLE_DIR;
 const casts = new Map([
   [ORIGINALS_DIR, ORIGINALS],
   [RECAST_DIR, RECAST],
@@ -93,6 +96,18 @@ function auditionData() {
   return data;
 }
 function dialogueData() {
+  if (ensemble) {
+    return {
+      voices: ENSEMBLE.map(({ name, portrait, label }) => ({
+        name,
+        label,
+        portrait: asset('portrait-' + portrait),
+        avatar: asset('avatar-' + portrait),
+      })),
+      lines: TURNS.map(([seat, text]) => ({ seat, text })),
+      tracks: prepareEnsemble(),
+    };
+  }
   const cast = CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) }));
   if (casts.has(round)) {
     const people = ORIGINALS.map(({ name, portrait, slot }) => ({
@@ -141,7 +156,8 @@ const labels = new Map([
   [YUZU_DIR, ['柚希短句专场', '短句精修', '点台词单听 · 箭头对照原版', '五版连播']],
 ]);
 const [title, badge, guide, playAll] = labels.get(out) ?? [];
-const html = source(dialogue ? 'sumire.html' : 'page.html')
+const template = ensemble ? 'ensemble' : dialogue ? 'sumire' : 'page';
+const html = source(template + '.html')
   .replaceAll('<!--SUMIRE-->', title)
   .replace('<!--ROUND-->', badge)
   .replace('<!--GUIDE-->', guide)
@@ -149,21 +165,23 @@ const html = source(dialogue ? 'sumire.html' : 'page.html')
   .replace('<!--TITLE-->', finals ? '日语精修选秀' : japanese ? '日语配音选秀' : '声音选秀')
   .replace('<!--HEADING-->', finals ? '日语精修选秀' : '声音选秀')
   .replace('<!--COMPARISON-->', japanese ? '日语配音 · 中文台词' : '同句对照')
-  .replace('/*STYLE*/', () => source(dialogue ? 'sumire.css' : 'page.css'))
+  .replace('/*STYLE*/', () => source(template + '.css'))
   .replace('/*DATA*/', () => JSON.stringify(data).replaceAll('<', '\\u003c'))
   .replace('/*PLAYER*/', () =>
     dialogue
-      ? source('sumire.js')
+      ? source(template + '.js')
       : source('player.js') + (finals ? '\n' + source('dialogue.js') : ''),
   );
 writeFileSync(out + '/index.html', html);
 console.log(
   out + '/index.html',
-  dialogue
-    ? title +
+  ensemble
+    ? '九人定稿 · 中日双语 · ' + data.lines.length + ' 句'
+    : dialogue
+      ? title +
         ' · ' +
         data.voices.length +
         ' 版' +
         (casts.has(round) ? ' · 桃奈 T3 · 雪音 Y2 · 堇雾 C' : ' · 桃奈 T3 · 雪音 Y2')
-    : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
+      : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );

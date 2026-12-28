@@ -22,6 +22,22 @@
 
 本机 `reports/voice-audition-selected/` 留存定选时的三场对话，均有 WAV 和 MP3。前三人的组合用 `Howl-JA-T3-Y2-C`，星璃、柚希、薄荷、绯樱、铃兰、青岚依次用 `Howl-JA-01-X2`、`Howl-JA-02-V1`、`Howl-JA-03-M3`、`Howl-JA-04-B`、`Howl-JA-05-B1`、`Howl-JA-06-C3`。
 
+## 九人双语对话《谁来洗杯子？》
+
+用 Chrome 打开本机 `reports/voice-audition-ensemble/index.html`。默认选中中文，选「日语配音」从当前句重新开始，两版都显示中文台词。选「中日交替」逐句先听中文再听日语。点「中 → 日」只对比这一句，听完停在原模式的该句开头。点头像跳到该角色的下一次发言，点「从头播放」听当前模式的完整对话。
+
+同目录的 `Howl-ZH`、`Howl-JA`、`Howl-ZH-JA` 分别为中文、日语和逐句对比，每版均有 WAV 与 MP3。页面和导出的三版使用同一批录音。含克隆声的文件只保留在本机。
+
+[虚构台词与配音表](ensemble.mjs)中九位角色各有两句发言。按立绘编号安排这次的座位，中日两版沿用同一套定稿音色、音高、语速、演绎和停顿处理。桃奈使用项目克隆声池第一条，雪音从 Y1 合成结果制作 Y2。日语用简洁的口语表达，保持座位号、查验结果和发言顺序一致。
+
+前两条命令需火山合成授权和额度。第一条可选，试录开头两句的两种语言。第二条跳过已有录音，初次录制含试读共 36 条。第三条只需本地录音和 FFmpeg，不调用云端。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --ensemble --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --ensemble
+node scripts/voice-audition/pack.mjs --ensemble
+```
+
 ## 柚希短句专场
 
 打开 `reports/voice-audition-yuzu/index.html`，默认从「轻松闲聊」开始。点「五版对比」依次听原版 A、V1、V2、V3、上轮 U2。场景旁可切换 A 和 U2，点箭头逐句对照。点「揭晓侧重」看风格和本场柚希的发言时长。首选单独保存在本机，星璃 X2 等五位已定稿角色只供回听。
