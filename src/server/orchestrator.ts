@@ -15,6 +15,8 @@ import {
   HARD_TIMEOUT_MS,
   type DegradationState,
 } from './llm/degrade';
+import { BILINGUAL_MULTIPLIER } from './llm/config';
+import { isSpeechPhase } from './speech';
 import { project } from './project';
 import { turnKey } from './channels/turn';
 import type { GameRecord, GameRegistry, SessionRecord } from './store/game-registry';
@@ -34,6 +36,7 @@ export interface AgentDecision {
   action: Action | undefined;
   /** 想说的话（speak 类动作时由编排层写进 action）。 */
   speech?: string;
+  speechJa?: string;
   /** 这一轮的推理；落成 `AI_THOUGHT` 事件供复盘展示（RFC-014）。 */
   thought?: { reason: string; claim?: unknown } | undefined;
   degraded?: boolean;
@@ -63,7 +66,7 @@ export interface OrchestratorDeps {
   maxSteps?: number;
   /** 各阶段最长等待时间；不传时从环境变量读取（默认已翻倍）。 */
   phaseTimers?: PhaseTimers;
-  /** NFR-1 的单轮硬超时（含重试的总预算）。生产默认 30 秒；测试可注入更短值。 */
+  /** NFR-1 的单轮硬超时（含重试的总预算）。普通决定 30 秒，双语发言 90 秒，测试可注入更短值。 */
   hardTimeoutMs?: number;
   /** 狼队讨论时长（毫秒，RUL-14）。默认 100 秒。 */
   wolfChatMs?: number;
@@ -78,6 +81,8 @@ export interface OrchestratorDeps {
   now?: () => number;
   /** 真人回合前等待浏览器语音播报（RFC-025）；不传则不等。 */
   voiceGate?: import('./channels/voice').VoiceGate;
+  /** 只在动作被接受后，用真实发言序号关联同次生成的日语。 */
+  dialogue?: import('./voice/dialogue').Dialogue;
   /** 语音与阻塞弹窗都结束后才允许开始真人计时（RUL-23）；不传表示没有客户端门闸。 */
   turnGate?: import('./channels/turn').TurnGate;
 }
@@ -270,20 +275,7 @@ export function pendingForPhase(phase: string): PendingDecision | null {
   }
 }
 
-/** 需要「说一句话」的相位。AI 的流式输出与降级都按这一集合判断。 */
-const SPEECH_PHASES: ReadonlySet<string> = new Set<string>([
-  'DAY_SPEECH',
-  'DAY_LAST_WORDS',
-  'DAY_PK_SPEECH',
-  'DAY_SHERIFF_SPEECH',
-  'DAY_SHERIFF_PK',
-  'DAY_SHERIFF_FINAL_SPEECH',
-]);
-
-/** 该相位是否靠「发言」推进（含竞选发言与警长归票发言）。 */
-export function isSpeechPhase(phase: string): boolean {
-  return SPEECH_PHASES.has(phase);
-}
+export { isSpeechPhase } from './speech';
 
 /** 发言相位里 AI 失败 / 超时后的短句（PRD FR-21 / FEATURES F19 AC-2）。 */
 function degradedSpeechAction(seat: number, sentenceIndex: number): Action {
@@ -588,14 +580,10 @@ function phaseBudgetMs(phase: string, deps: OrchestratorDeps): number {
   return timeoutForPhase(phase, deps.phaseTimers ?? loadPhaseTimers()) ?? Number.POSITIVE_INFINITY;
 }
 
-/**
- * 一轮 AI 决策的总预算：阶段计时与 NFR-1 的 30 秒硬超时取较小者。
- *
- * RUL-17 的 120 秒是「阶段到点结算」的兜底；NFR-1 要求单轮 30 秒就必须降级。
- * 两者不是二选一：先到哪个都算截止点。
- */
+/** 双语输出放宽单轮模型预算。更早到期的游戏阶段、测试显式时限仍优先。 */
 function decisionBudgetMs(phase: string, deps: OrchestratorDeps): number {
-  return Math.min(phaseBudgetMs(phase, deps), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS);
+  const multiplier = isSpeechPhase(phase) || phase === 'NIGHT_WOLF_CHAT' ? BILINGUAL_MULTIPLIER : 1;
+  return Math.min(phaseBudgetMs(phase, deps), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS * multiplier);
 }
 
 type DeadlineResult<T> = { timedOut: true } | { timedOut: false; value: T };
@@ -1115,6 +1103,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
             if (retry.action.type === 'SPEECH') {
               const retrySpeechEvent = retryResult.events.find((event) => isSpeechEvent(event));
               if (retrySpeechEvent !== undefined) {
+                deps.dialogue?.record(retrySpeechEvent, retry.speechJa);
                 deps.output.emit({
                   seat: seat as never,
                   id: retrySpeechEvent.seq,
@@ -1182,6 +1171,7 @@ export async function runGame(deps: OrchestratorDeps): Promise<OrchestratorResul
       // 竞选发言的事件是 `SHERIFF_SPEECH`（RFC-022 §13.2），白天/归票仍是 `SPEECH`。
       const speechEvent = result.events.find((event) => isSpeechEvent(event));
       if (speechEvent !== undefined) {
+        deps.dialogue?.record(speechEvent, action.speechJa);
         deps.output.emit({
           seat: seat as never,
           id: speechEvent.seq,
@@ -1633,10 +1623,10 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     input: Parameters<typeof deps.decide>[0],
   ): Promise<AgentDecision | undefined> => {
     const elapsed = chatElapsed();
-    // NFR-1 的 30 秒硬超时同样约束单次狼聊模型调用：不能一轮把有限的讨论时间全吃掉。
+    // 双语夜聊也不能越过狼队剩余讨论时间。
     const outcome = await withDecisionDeadline(
       (signal) => deps.decide({ ...input, signal }),
-      Math.min(Math.max(0, chatMs - elapsed), deps.hardTimeoutMs ?? HARD_TIMEOUT_MS),
+      Math.min(Math.max(0, chatMs - elapsed), decisionBudgetMs('NIGHT_WOLF_CHAT', deps)),
     );
     return outcome.timedOut ? undefined : outcome.value;
   };
@@ -1657,12 +1647,19 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     ]);
   };
 
-  const submit = async (seat: number, action: Action): Promise<void> => {
+  const submit = async (seat: number, action: Action, speechJa?: string): Promise<void> => {
     record = (await registry.getGame(record.gameId)) ?? record;
     const state = registry.stateOf(record);
     if (state.phase !== 'NIGHT_WOLF_CHAT') return;
     const result = await registry.submit(session, record, action as never, state.seq);
-    if (result.ok) record = result.record;
+    if (result.ok) {
+      record = result.record;
+      const chat = result.events.find(
+        (event) =>
+          event.type === 'WOLF_CHAT_POSTED' && (event.payload as { seat: number }).seat === seat,
+      );
+      if (chat) deps.dialogue?.record(chat, speechJa);
+    }
   };
 
   const chatFromAi = async (seat: number): Promise<void> => {
@@ -1683,7 +1680,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
       return;
     }
     if (decision.degraded === true) await markDegraded(seat);
-    if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action);
+    if (decision.action?.type === 'WOLF_CHAT')
+      await submit(seat, decision.action, decision.speechJa);
     // 玩家还在讨论时，AI 不能靠一次 ready 决策提前收场；等玩家发过言或主动准备后再统一收尾。
     if (decision.action?.type === 'WOLF_READY' && aiReadyUnlocked) {
       await submit(seat, decision.action);
@@ -1741,7 +1739,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
         continue;
       }
       if (decision.degraded === true) await markDegraded(seat);
-      if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action);
+      if (decision.action?.type === 'WOLF_CHAT')
+        await submit(seat, decision.action, decision.speechJa);
       await markReady(seat);
     }
     return record;
@@ -1785,7 +1784,7 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
     if (text === '' || text === lastSpeech[seat]) return;
     lastSpeech[seat] = text;
     aiMessages[seat] = (aiMessages[seat] ?? 0) + 1;
-    await submit(seat, decision.action);
+    await submit(seat, decision.action, decision.speechJa);
   };
 
   try {
@@ -1862,7 +1861,8 @@ async function driveWolfChat(deps: OrchestratorDeps, initial: GameRecord): Promi
             continue;
           }
           if (decision.degraded === true) await markDegraded(seat);
-          if (decision.action?.type === 'WOLF_CHAT') await submit(seat, decision.action);
+          if (decision.action?.type === 'WOLF_CHAT')
+            await submit(seat, decision.action, decision.speechJa);
           await markReady(seat);
         }
         record = (await registry.getGame(record.gameId)) ?? record;

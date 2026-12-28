@@ -28,6 +28,39 @@ const snapshot = {
 const configEnv = { DEEPSEEK_API_KEY: 'test' };
 
 describe('RFC-023 · 赛后拷问模型调用', () => {
+  it('同轮提问和回答只公开中文，日语按真正的发言人关联', async () => {
+    const pairs: unknown[] = [];
+    const save = (...args: unknown[]) => {
+      pairs.push(args);
+    };
+    const questions = await answerPostmortem(
+      snapshot,
+      { kind: 'questions', seat: 1, history: [] },
+      configEnv,
+      async (config) => {
+        expect(config.maxOutputTokens).toBe(61440);
+        expect(config.timeoutMs).toBe(90000);
+        return '[{"target":2,"question":"怎么了？","speechJa":"どうしたの？"}]';
+      },
+      save,
+    );
+    const answer = await answerPostmortem(
+      snapshot,
+      { kind: 'answer', seat: 1, target: 2, question: '怎么了？', history: [] },
+      configEnv,
+      async () => '{"text":"没事。","speechJa":"なんでもない。"}',
+      save,
+    );
+    expect(questions).toEqual({
+      kind: 'questions',
+      questions: [{ target: 2, question: '怎么了？' }],
+    });
+    expect(answer).toEqual({ kind: 'answer', text: '没事。' });
+    expect(pairs).toEqual([
+      [1, '怎么了？', 'どうしたの？'],
+      [2, '没事。', 'なんでもない。'],
+    ]);
+  });
   it('questions 解析为合法目标', async () => {
     const calls: string[] = [];
     const complete = async (_config: unknown, messages: { content: string }[]) => {

@@ -2,10 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { POSTMORTEM_VOICE_MAX_CHARS } from '@shared/postmortem';
 import { GameRegistry, type GameRecord } from '@server/store/game-registry';
-import { voiceDirection } from '@server/voice/direction';
-import { SEED_TTS_MAPPED_VOICE_IDS, type SeedTtsMappedVoiceId } from '@server/voice/volc-tts';
-import { voiceAssignmentsForGame } from '@server/voice/voice-pack';
-import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
+import { characterIdsBySeat } from '../../src/character-seats';
+import { resolveSeedTtsVoiceId } from '@server/voice/volc-tts';
+import { TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
 
 import {
   AUDIO_BYTES,
@@ -16,9 +15,7 @@ import {
   finishGame,
   harness,
   postVoice,
-  realPack,
   seedIdFromUrl,
-  snapshotSeatView,
   stubCloudFetch,
   type CapturedCall,
 } from '../helpers/voice-postmortem-route';
@@ -31,12 +28,14 @@ afterEach(() => {
 
 describe('RFC-031 · 赛后语音端点契约', () => {
   it('AC1/7/8 · 云端 200 audio/mpeg + no-store、严格 body、POSTMORTEM instruction、缓存命中、不改记录', async () => {
-    const { app, store } = await harness();
+    const { app, store, dialogue } = await harness();
     const { gameId, cookie } = await createGame(app);
     const { state, snapshot } = await finishGame(store, gameId);
     enableCloud();
     const calls: CapturedCall[] = [];
     stubCloudFetch(calls);
+    dialogue.remember(gameId, 0, 2, '你为什么投我？', 'どうして私に入れたの？');
+    dialogue.remember(gameId, 0, 2, '这是另一句赛后台词', 'もう一つ聞いていい？');
     const before = await store.get<GameRecord>(`game:${gameId}`);
 
     const response = await postVoice(app, gameId, cookie, {
@@ -57,32 +56,15 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     expect(call).toBeDefined();
     if (call === undefined) return;
     expect(call.headers.get('x-api-key')).toBe(TEST_KEY);
-    expect(String(call.body['text'])).toBe('你为什么投我？');
-    expect(call.body['voice_settings']).toEqual({
-      instructions: [voiceDirection({ personaId: 'careful', phase: 'POSTMORTEM' })],
+    expect(String(call.body['text'])).toContain('どうして私に入れたの？');
+    expect(call.body.language_code).toBe('ja');
+    expect(call.body.voice_settings).toMatchObject({
+      instructions: [expect.stringContaining('赛后放松自然')],
     });
-    const instruction = String(
-      (call.body['voice_settings'] as { instructions?: string[] } | undefined)?.instructions?.[0],
-    );
-    expect(instruction).toContain('放松自然');
-    expect(instruction).toContain('谨慎观察');
-    expect(instruction).toContain('语气冷静');
-
-    const expectedAssignments = voiceAssignmentsForGame(
-      realPack,
-      snapshotSeatView(gameId, snapshot, 1),
-      SEED_TTS_MAPPED_VOICE_IDS,
-    );
-    const expectedSeat2 = expectedAssignments.find((item) => item.seat === 2)?.voiceId;
-    if (expectedSeat2 === undefined) throw new Error('座位 2 没有声线');
     expect(seedIdFromUrl(call.url)).toBe(
-      TEST_SEED_VOICE_MAP[expectedSeat2 as SeedTtsMappedVoiceId],
+      resolveSeedTtsVoiceId(characterIdsBySeat(snapshot.seed)[2]),
     );
-    expect(expectedAssignments.map((item) => item.seat)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(new Set(expectedAssignments.map((item) => item.voiceId)).size).toBe(8);
-    expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
-      expectedAssignments,
-    );
+    expect(state.seed).toBe(snapshot.seed);
 
     // 同 seat 同 text 第二次命中同一个 ttsCache，不再 fetch。
     const cached = await postVoice(app, gameId, cookie, {
@@ -104,88 +86,58 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     expect(await store.get<GameRecord>(`game:${gameId}`)).toEqual(before);
   });
 
-  it('AC5 · 同局同席 8 抽 8 与游戏内 voiceAssignmentsForGame 一致，全部是 10 条映射里的互异 S_', async () => {
-    const { app, store } = await harness();
+  it('赛后八名 AI 与游戏内立绘绑定一致，跨句不漂移，不能自带台词', async () => {
+    const { app, store, dialogue } = await harness();
     const { gameId, cookie } = await createGame(app);
-    const { state, snapshot } = await finishGame(store, gameId);
+    const { snapshot } = await finishGame(store, gameId);
     enableCloud();
     const calls: CapturedCall[] = [];
     stubCloudFetch(calls);
-
-    for (let seat = 2; seat <= 9; seat += 1) {
-      const response = await postVoice(app, gameId, cookie, {
-        seat,
-        text: `座位 ${seat} 的赛后语音`,
-      });
+    const ids = characterIdsBySeat(snapshot.seed);
+    for (let seat = 2; seat <= 9; seat++) {
+      const text = seat + '号怎么说？';
+      dialogue.remember(gameId, 0, seat, text, seat + '番はどう思う？');
+      const response = await postVoice(app, gameId, cookie, { seat, text });
       expect(response.statusCode).toBe(200);
     }
-    expect(calls).toHaveLength(8);
-    const seedIds = calls.map((call) => seedIdFromUrl(call.url));
-    expect(new Set(seedIds).size).toBe(8);
-    const mapped = new Set<string>(Object.values(TEST_SEED_VOICE_MAP));
-    for (const seedId of seedIds) {
-      expect(seedId).toMatch(/^S_/);
-      expect(mapped.has(seedId)).toBe(true);
-    }
-
-    const fromSnapshot = voiceAssignmentsForGame(
-      realPack,
-      snapshotSeatView(gameId, snapshot, 1),
-      SEED_TTS_MAPPED_VOICE_IDS,
+    const actual = calls.map((item) => seedIdFromUrl(item.url));
+    expect(new Set(actual).size).toBe(8);
+    expect(actual).toEqual(
+      Object.values(ids)
+        .slice(1)
+        .map((id) => resolveSeedTtsVoiceId(id)),
     );
-    const fromState = voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS);
-    expect(fromSnapshot).toEqual(fromState);
-    for (const assignment of fromState) {
-      const index = calls.findIndex((call) => {
-        // 每个席位各请求一句，sequentially；用 body.text 里的座位找回对应 URL。
-        return String(call.body['text']).startsWith(`座位 ${assignment.seat} `);
-      });
-      expect(index).toBeGreaterThanOrEqual(0);
-      const call = calls[index];
-      if (call === undefined) throw new Error('缺少请求');
-      expect(seedIdFromUrl(call.url)).toBe(
-        TEST_SEED_VOICE_MAP[assignment.voiceId as SeedTtsMappedVoiceId],
-      );
-    }
-
-    // 同席不同台词仍用同一个 S_（同局同席固定）。
-    const repeat = await postVoice(app, gameId, cookie, { seat: 5, text: '换一句但是同一个人' });
-    expect(repeat.statusCode).toBe(200);
-    const repeated = calls.at(-1);
-    if (repeated === undefined) throw new Error('缺少重复请求');
-    const seat5 = fromState.find((item) => item.seat === 5);
-    if (seat5 === undefined) throw new Error('座位 5 没有声线');
-    expect(seedIdFromUrl(repeated.url)).toBe(
-      TEST_SEED_VOICE_MAP[seat5.voiceId as SeedTtsMappedVoiceId],
+    dialogue.remember(gameId, 0, 5, '再来一句', 'もう一つね。');
+    expect((await postVoice(app, gameId, cookie, { seat: 5, text: '再来一句' })).statusCode).toBe(
+      200,
     );
+    expect(seedIdFromUrl(calls[8]?.url ?? '')).toBe(actual[3]);
+    expect((await postVoice(app, gameId, cookie, { seat: 4, text: '再来一句' })).statusCode).toBe(
+      503,
+    );
+    expect((await postVoice(app, gameId, cookie, { seat: 5, text: '伪造台词' })).statusCode).toBe(
+      503,
+    );
+    expect(calls).toHaveLength(9);
   });
 
   it('AC6 · events 已释放、只剩 snapshot 仍可合成；不调用 stateOf', async () => {
-    const { app, store } = await harness();
+    const { app, store, dialogue } = await harness();
     const { gameId, cookie } = await createGame(app);
     const { snapshot, state } = await finishGame(store, gameId, { releaseEvents: true });
     enableCloud();
     const calls: CapturedCall[] = [];
     stubCloudFetch(calls);
 
+    dialogue.remember(gameId, 0, 3, '已释放局也要有声', 'まだ聞こえるよ。');
     const stateOf = vi.spyOn(GameRegistry.prototype, 'stateOf');
     const response = await postVoice(app, gameId, cookie, { seat: 3, text: '已释放局也要有声' });
 
     expect(response.statusCode).toBe(200);
     expect(stateOf).not.toHaveBeenCalled();
     expect(calls).toHaveLength(1);
-    const fromSnapshot = voiceAssignmentsForGame(
-      realPack,
-      snapshotSeatView(gameId, snapshot, 1),
-      SEED_TTS_MAPPED_VOICE_IDS,
-    );
-    const seat3 = fromSnapshot.find((item) => item.seat === 3);
-    if (seat3 === undefined) throw new Error('座位 3 没有声线');
     expect(seedIdFromUrl(calls[0]?.url ?? '')).toBe(
-      TEST_SEED_VOICE_MAP[seat3.voiceId as SeedTtsMappedVoiceId],
-    );
-    expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
-      fromSnapshot,
+      resolveSeedTtsVoiceId(characterIdsBySeat(state.seed)[3]),
     );
     const after = await store.get<GameRecord>(`game:${gameId}`);
     expect(after?.events).toEqual([]);
@@ -193,7 +145,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
   });
 
   it('AC6 · snapshot 没有 playerSeat 时用 record.playerSeat，映射仍与游戏内一致，玩家座仍 400', async () => {
-    const { app, store } = await harness();
+    const { app, store, dialogue } = await harness();
     const playerSeat = 5;
     const { gameId, cookie } = await createGame(app, playerSeat);
     const { snapshot, state } = await finishGame(store, gameId, {
@@ -201,6 +153,7 @@ describe('RFC-031 · 赛后语音端点契约', () => {
       omitSnapshotPlayerSeat: true,
     });
     expect(snapshot.playerSeat).toBeUndefined();
+    dialogue.remember(gameId, 0, 2, '没有 playerSeat 的快照', 'いいかな？');
     enableCloud();
     const calls: CapturedCall[] = [];
     stubCloudFetch(calls);
@@ -211,20 +164,9 @@ describe('RFC-031 · 赛后语音端点契约', () => {
     });
     expect(response.statusCode).toBe(200);
     expect(calls).toHaveLength(1);
-    const fromSnapshot = voiceAssignmentsForGame(
-      realPack,
-      snapshotSeatView(gameId, snapshot, playerSeat),
-      SEED_TTS_MAPPED_VOICE_IDS,
-    );
-    const seat2 = fromSnapshot.find((item) => item.seat === 2);
-    if (seat2 === undefined) throw new Error('座位 2 没有声线');
     expect(seedIdFromUrl(calls[0]?.url ?? '')).toBe(
-      TEST_SEED_VOICE_MAP[seat2.voiceId as SeedTtsMappedVoiceId],
+      resolveSeedTtsVoiceId(characterIdsBySeat(state.seed)[2]),
     );
-    expect(voiceAssignmentsForGame(realPack, state, SEED_TTS_MAPPED_VOICE_IDS)).toEqual(
-      fromSnapshot,
-    );
-
     const player = await postVoice(app, gameId, cookie, { seat: playerSeat, text: '玩家自己' });
     expect(player.statusCode).toBe(400);
     expect(calls).toHaveLength(1);
@@ -268,7 +210,7 @@ describe('RFC-031 · 拒绝面、鉴权与失败', () => {
   });
 
   it('AC3/4 · 错误 seat、空文本、超长、额外 voiceId 字段都是 400 且不 fetch', async () => {
-    const { app, store } = await harness();
+    const { app, store, dialogue } = await harness();
     const { gameId, cookie } = await createGame(app);
     await finishGame(store, gameId);
     enableCloud();
@@ -291,20 +233,23 @@ describe('RFC-031 · 拒绝面、鉴权与失败', () => {
     }
     expect(calls).toHaveLength(0);
 
+    dialogue.remember(gameId, 0, 2, '字'.repeat(POSTMORTEM_VOICE_MAX_CHARS), '短く話すね。');
     const boundary = await postVoice(app, gameId, cookie, {
       seat: 2,
       text: '字'.repeat(POSTMORTEM_VOICE_MAX_CHARS),
     });
     expect(boundary.statusCode).toBe(200);
     expect(calls).toHaveLength(1);
-    expect(String(calls[0]?.body['text']).length).toBe(POSTMORTEM_VOICE_MAX_CHARS);
+    expect(String(calls[0]?.body['text'])).toContain('短く話すね。');
   });
 
   it('AC8 · provider 未配置 / 上游失败 / 超时均 503 脱敏，key 不进响应、console、stdout', async () => {
-    const { app, store } = await harness();
+    const { app, store, dialogue } = await harness();
     const { gameId, cookie } = await createGame(app);
     await finishGame(store, gameId);
 
+    dialogue.remember(gameId, 0, 2, '上游失败', '残念だね。');
+    dialogue.remember(gameId, 0, 2, '超时', '遅かったね。');
     // 1) 没有 API key：503 且不发 fetch（CR-028 起没有本地 provider 可回落）。
     const unusedFetch = vi.fn();
     vi.stubGlobal('fetch', unusedFetch);
@@ -358,7 +303,7 @@ describe('RFC-031 · 拒绝面、鉴权与失败', () => {
     const { gameId, cookie } = await createGame(app);
     await finishGame(store, gameId);
     enableCloud();
-    const ids = Object.values(TEST_SEED_VOICE_MAP);
+    const ids = TEST_VOLC_TTS_VOICE_IDS.split(',');
     const invalidValues = ['', 'S_TEST_ONLY,S_TEST_ONLY2', [...ids.slice(0, 9), ids[0]].join(',')];
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

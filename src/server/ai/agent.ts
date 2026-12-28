@@ -1,6 +1,7 @@
 import type { Action } from '@shared/actions';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 
+import { isSpeechPhase } from '../speech';
 import { decide } from '../llm/client';
 import { toAction } from '../llm/to-action';
 import { logGame } from '../diagnostics';
@@ -16,6 +17,7 @@ import { usageMetaLog } from '../llm/usage';
 export interface AgentDecision {
   action: Action | undefined;
   speech?: string;
+  speechJa?: string;
   /** 这一轮的推理（只来自结构化 `reason`，AI-5）。 */
   thought?: { reason: string; claim?: unknown } | undefined;
   /** 模型失败后用了脚本兜底，复盘要标成降级。 */
@@ -256,7 +258,7 @@ export function createLlmAgent(input: {
     controllers[seat] = controller;
 
     // 外层 deadline 和同席位新调用都必须能取消这条调用链；只 abort 自己的
-    // controller 不够——生产路径的 30 秒总预算在编排层（C-273）。
+    // controller 不够——单轮总预算在编排层（C-273）。
     const abortFromOutside = (): void => controller.abort();
     if (signal?.aborted === true) controller.abort();
     else signal?.addEventListener('abort', abortFromOutside, { once: true });
@@ -264,9 +266,11 @@ export function createLlmAgent(input: {
     try {
       if (controller.signal.aborted) return { action: undefined };
 
-      const { loadLlmConfig } = await import('../llm/config');
+      const { loadLlmConfig, bilingualConfig } = await import('../llm/config');
       if (controller.signal.aborted) return { action: undefined };
-      const config = loadLlmConfig(process.env);
+      const bilingual = isSpeechPhase(phase) || phase === 'NIGHT_WOLF_CHAT';
+      const base = loadLlmConfig(process.env);
+      const config = bilingual ? bilingualConfig(base) : base;
       const personaId = ctx.self.personaId ?? null;
       const runDecide = input.decideFn ?? decide;
 
@@ -282,6 +286,7 @@ export function createLlmAgent(input: {
               ctx,
               mode: input.mode,
               personaId,
+              bilingual,
               ...(lastFeedback === undefined ? {} : { feedback: lastFeedback }),
               ...(instruction === undefined ? {} : { instruction }),
               signal: controller.signal,
@@ -318,7 +323,17 @@ export function createLlmAgent(input: {
               action: translated.action,
               reason: outcome.decision.reason,
             });
-            return { action: translated.action, thought };
+            const action = translated.action;
+            // 超长中文会被截断，不能给截断后的发言配上未发出的后半句。
+            const speechJa = outcome.decision.speechJa;
+            if (
+              (action.type === 'SPEECH' || action.type === 'WOLF_CHAT') &&
+              action.text === outcome.decision.speech &&
+              speechJa
+            ) {
+              return { action, thought, speechJa };
+            }
+            return { action, thought };
           }
           lastFeedback = translated.reject;
         } catch (error) {

@@ -10,6 +10,18 @@ function event(type: string, visibleTo: string, payload: unknown): EventEnvelope
 }
 
 describe('RFC-025 · 语音可见性', () => {
+  it('存活狼可以听同伴的夜聊，观战后不再生成夜聊配音', () => {
+    const state = stateWithRoles(FIXTURE_ROLES, 'slaughter-side');
+    const events = [event('WOLF_CHAT_POSTED', 'wolves', { seat: 2, text: '今晚刀他' })];
+    const request = () => voiceSynthesisRequest({ playerSeat: 1, events }, state, 1);
+    expect(request()).toMatchObject({
+      ok: true,
+      request: { seat: 2, instruction: expect.stringContaining('夜聊') },
+    });
+    state.seats = state.seats.map((seat) => (seat.seat === 1 ? { ...seat, alive: false } : seat));
+    expect(request()).toMatchObject({ ok: false, status: 403 });
+  });
+
   it('狼聊事件只对狼可见，不会进入全村玩家的语音请求', () => {
     const state = stateWithRoles(FIXTURE_ROLES, 'slaughter-side');
     const wolfChat = event('WOLF_CHAT_POSTED', 'wolves', {
@@ -19,9 +31,7 @@ describe('RFC-025 · 语音可见性', () => {
     });
     expect(isVisibleTo(wolfChat, 1, state)).toBe(true);
     expect(isVisibleTo(wolfChat, 4, state)).toBe(false);
-    expect(
-      voiceSynthesisRequest({ playerSeat: 4, events: [wolfChat] }, state, 1, 'vpack-01'),
-    ).toMatchObject({
+    expect(voiceSynthesisRequest({ playerSeat: 4, events: [wolfChat] }, state, 1)).toMatchObject({
       ok: false,
       status: 403,
     });

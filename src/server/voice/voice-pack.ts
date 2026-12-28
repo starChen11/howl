@@ -2,16 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { GameState, SeatId } from '@shared/domain';
-
-/**
- * RFC-029：内置真人参考音频声线包（`voice-pack/`）的加载、校验与每局抽样。
- *
- * 只在服务端读取；转写与 WAV 路径不进事件流、投影、prompt、客户端或 HTTP 响应。
- * 抽样是 `gameId` 的纯函数，只读 `state.gameId` 与 `seats[].seat / isPlayer`，
- * 不写 `GameState`、不缓存。
- */
-
+/** 内置参考声线包的加载与校验。转写、音频与路径只在服务端使用。 */
 export const VOICE_PACK_IDS = [
   'vpack-01',
   'vpack-02',
@@ -310,100 +301,3 @@ export function loadVoicePack(dir: string): VoicePackLoadResult {
     },
   };
 }
-
-/**
- * 由 `gameId` 的 SHA-256 摘要派生出的确定性 Fisher–Yates 全排列。
- *
- * 随机数流来自摘要的连续 32-bit word；一个块用完继续对上一块做 SHA-256（哈希链）。
- * 不用 `Math.random`、不依赖调用顺序、不做模块级缓存。
- */
-export function deterministicVoiceOrder(
-  gameId: string,
-  ids: readonly VoicePackId[],
-): VoicePackId[] {
-  const order = [...ids];
-  let block = createHash('sha256').update(`howl-voice-pack-v1:${gameId}`).digest();
-  let offset = 0;
-  const nextUint32 = (): number => {
-    if (offset + 4 > block.length) {
-      block = createHash('sha256').update(block).digest();
-      offset = 0;
-    }
-    const word = block.readUInt32BE(offset);
-    offset += 4;
-    return word;
-  };
-  const randomBelow = (bound: number): number => {
-    // 拒绝采样去掉 modulo bias：bound ≤ len ≤ 20。
-    const limit = Math.floor(0x1_0000_0000 / bound) * bound;
-    let value = nextUint32();
-    while (value >= limit) value = nextUint32();
-    return value % bound;
-  };
-  for (let i = order.length - 1; i > 0; i -= 1) {
-    const j = randomBelow(i + 1);
-    const a = order[i];
-    const b = order[j];
-    if (a === undefined || b === undefined) throw new Error('voice shuffle 越界');
-    order[i] = b;
-    order[j] = a;
-  }
-  return order;
-}
-
-/** 抽样只看这三个输入；不读身份、人格、存活、阶段或任何隐藏状态。 */
-export interface VoicePackGameView {
-  gameId: string;
-  seats: readonly { seat: SeatId; isPlayer: boolean }[];
-}
-
-export interface VoiceAssignment {
-  seat: SeatId;
-  voiceId: VoicePackId;
-}
-
-/**
- * 每局为 `isPlayer === false` 的 8 个 AI 座位（按 seat 升序）抽 8 条不重复的声线。
- * 结果只由 `gameId`、包内固定顺序与座位序决定；纯函数、不写状态。
- *
- * `availableIds` 必填：CR-028 起云端是唯一 TTS 引擎，选择池只能是
- * `volcTtsVoicePool(env)` 解析出的 10 条已映射声线（`vpack-01`…`vpack-10`）。
- * 包内 `vpack-11`…`vpack-20` 只保留为声线包来源数据，不参与任何运行时抽样。
- */
-export function voiceAssignmentsForGame(
-  pack: Pick<VoicePack, 'entries'>,
-  state: VoicePackGameView,
-  availableIds: readonly VoicePackId[],
-): VoiceAssignment[] {
-  const aiSeats = state.seats
-    .filter((seat) => seat.isPlayer === false)
-    .map((seat) => seat.seat)
-    .sort((a, b) => a - b);
-  const packIds = new Set(pack.entries.map((entry) => entry.id));
-  const seen = new Set<VoicePackId>();
-  const ids = availableIds.filter((id) => {
-    if (!packIds.has(id) || seen.has(id)) return false;
-    seen.add(id);
-    return true;
-  });
-  if (ids.length < Math.min(aiSeats.length, 8)) throw new Error('voice assignment 越界');
-  const order = deterministicVoiceOrder(state.gameId, ids);
-  return aiSeats.slice(0, 8).map((seat, index) => {
-    const voiceId = order[index];
-    if (voiceId === undefined) throw new Error('voice assignment 越界');
-    return { seat, voiceId };
-  });
-}
-
-export function voiceIdForSeatInGame(
-  pack: Pick<VoicePack, 'entries'>,
-  state: VoicePackGameView,
-  seat: SeatId | number,
-  availableIds: readonly VoicePackId[],
-): VoicePackId | undefined {
-  return voiceAssignmentsForGame(pack, state, availableIds).find((item) => item.seat === seat)
-    ?.voiceId;
-}
-
-/** 供类型检查：GameState 结构上满足抽样所需的最小视图。 */
-export type VoicePackGameState = Pick<GameState, 'gameId' | 'seats'>;

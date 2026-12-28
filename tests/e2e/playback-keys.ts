@@ -88,7 +88,7 @@ export async function playBatch(page: Page, blocked: boolean | 'invalid') {
   await page.getByRole('alertdialog').getByRole('button', { name: '知道了' }).click();
   ready = true;
   const stage = page.getByRole('region', { name: '当前发言' });
-  await expect(stage).toContainText('还有 5 条');
+  if (blocked !== 'invalid') await expect(stage).toContainText('还有 5 条');
   return { stage, actions };
 }
 
@@ -174,13 +174,9 @@ export async function recoverInvalidAudio({ page }: { page: Page }) {
   await expect(marker).toHaveAttribute('data-play-attempt', 'blocked-error');
   const count = () =>
     page.evaluate(() => (window as Window & { __voiceCount?: number }).__voiceCount);
-  await expect.poll(count).toBe(1);
-  await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('2号');
-  await expect(stage).not.toContainText('开启声音');
-  await expect(stage.getByRole('button', { name: /开启声音/ })).toHaveCount(0);
-  await stage.getByRole('button', { name: '下一条' }).click();
-  await expect(stage.locator('.voice-stage__speaker strong')).toHaveText('3号');
-  await expect(stage).toContainText('还有 4 条');
-  await expect.poll(count).toBe(2);
+  await expect(stage).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /开启声音/ })).toHaveCount(0);
+  await expect(page.locator('.feed__line')).toHaveCount(6);
+  expect(await count()).toBe(0);
   expect(actions).toEqual([]);
 }

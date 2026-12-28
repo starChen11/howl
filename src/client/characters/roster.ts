@@ -1,3 +1,5 @@
+import { characterIdsBySeat } from '../../character-seats';
+import type { CharacterId } from '@shared/characters';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
 
 /**
@@ -10,16 +12,7 @@ import { SEAT_IDS, type SeatId } from '@shared/domain';
  * 4. 仅在进入对局后的懒加载 chunk 中引入，首页严禁加载角色图片（OPS-4）。
  */
 
-export type CharacterId =
-  | 'char-01'
-  | 'char-02'
-  | 'char-03'
-  | 'char-04'
-  | 'char-05'
-  | 'char-06'
-  | 'char-07'
-  | 'char-08'
-  | 'char-09';
+export type { CharacterId } from '@shared/characters';
 
 export interface CharacterProfile {
   readonly id: CharacterId;
@@ -146,38 +139,15 @@ export const CHARACTER_ROSTER: readonly CharacterProfile[] = [
   },
 ] as const;
 
-/** Mulberry32 确定性伪随机数生成器（纯函数，无全局状态）。 */
-function mulberry32(seed: number): () => number {
-  let state = (seed | 0) ^ 0x6d2b79f5;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/**
- * 按对局 `seed` 确定性洗牌 9 位原创萌系角色并映射到 1..9 号席位。
- *
- * 签名刻意只接收 `seed: number`：物理上杜绝读取任何身份、座位归属或私有状态。
- */
+/** 立绘与服务端配音均按同一份公开角色分配表查找。 */
 export function assignCharacters(seed: number): CharacterAssignment {
-  const normalized = Number.isFinite(seed) ? Math.trunc(seed) : 0;
-  const pool = [...CHARACTER_ROSTER];
-  const next = mulberry32(normalized);
-
-  for (let index = pool.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(next() * (index + 1));
-    const current = pool[index] as CharacterProfile;
-    pool[index] = pool[swap] as CharacterProfile;
-    pool[swap] = current;
-  }
-
+  const ids = characterIdsBySeat(seed);
   const assigned = {} as Record<SeatId, CharacterProfile>;
-  SEAT_IDS.forEach((seat, index) => {
-    assigned[seat] = pool[index] as CharacterProfile;
-  });
+  for (const seat of SEAT_IDS) {
+    const profile = CHARACTER_ROSTER.find((entry) => entry.id === ids[seat]);
+    if (!profile) throw new Error('角色立绘缺失');
+    assigned[seat] = profile;
+  }
   return assigned;
 }
 

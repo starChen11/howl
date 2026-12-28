@@ -8,11 +8,10 @@ import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
 import type { EventEnvelope } from '@shared/events';
-import { SEED_TTS_MAPPED_VOICE_IDS, resolveSeedTtsVoiceId } from '@server/voice/volc-tts';
-import { voiceIdForSeatInGame, loadVoicePack } from '@server/voice/voice-pack';
+import { resolveSeedTtsVoiceId } from '@server/voice/volc-tts';
+import { characterIdsBySeat } from '../../src/character-seats';
 import { FIXTURE_ROLES, stateWithRoles } from '../fixtures/states';
-import { VOICE_PACK_DIR } from '../helpers/voice-pack';
-import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
+import { TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
 
 async function harness() {
   const store = new InMemoryMetaStore();
@@ -49,10 +48,6 @@ function useSpeechState() {
   vi.spyOn(GameRegistry.prototype, 'stateOf').mockReturnValue(state);
   return state;
 }
-
-const loadedVoicePack = loadVoicePack(VOICE_PACK_DIR);
-if (!loadedVoicePack.ok) throw new Error(`real voice pack invalid: ${loadedVoicePack.reason}`);
-const realVoicePack = loadedVoicePack.pack;
 
 /** 在已有事件流后追加一条 2 号 AI 发言，返回它的 seq。 */
 async function appendSpeech(registry: GameRegistry, gameId: string, text: string): Promise<number> {
@@ -106,7 +101,7 @@ describe('RFC-030 · cloud Seed TTS route', () => {
       headers: { cookie },
     });
     expect(detail.json()).toMatchObject({ voiceTts: true });
-    const seq = await appendSpeech(registry, gameId, '云端路由测试');
+    const seq = await appendSpeech(registry, gameId, '我先过。');
     const post = () =>
       app.inject({
         method: 'POST',
@@ -122,19 +117,13 @@ describe('RFC-030 · cloud Seed TTS route', () => {
     expect((await post()).statusCode).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(1);
-    const voiceId = voiceIdForSeatInGame(realVoicePack, state, 2, SEED_TTS_MAPPED_VOICE_IDS);
-    expect(voiceId).toBeDefined();
-    const mappedSeedVoiceId = resolveSeedTtsVoiceId(voiceId ?? '', {
-      VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS,
-    });
-    expect(mappedSeedVoiceId).toBe(
-      TEST_SEED_VOICE_MAP[voiceId as keyof typeof TEST_SEED_VOICE_MAP],
-    );
+    const mappedSeedVoiceId = resolveSeedTtsVoiceId(characterIdsBySeat(state.seed)[2]);
     expect(calls[0]?.url).toBe(
       `https://voice.cn-beijing.volces.com/api/v3/text-to-speech/${mappedSeedVoiceId}/streaming`,
     );
     expect(calls[0]?.body).toMatchObject({
-      text: '云端路由测试',
+      text: expect.stringContaining('私はパスね。'),
+      language_code: 'ja',
       model_id: 'doubao-seed-tts-3.0',
       enable_subtitle: false,
     });
@@ -215,7 +204,7 @@ describe('RFC-030 · 云端超时/离线与既有校验', () => {
         throw error;
       }),
     );
-    const seq = await appendSpeech(registry, gameId, '云端超时测试');
+    const seq = await appendSpeech(registry, gameId, '我先过。');
     const response = await app.inject({
       method: 'POST',
       url: `/api/games/${gameId}/voice/synthesize`,
@@ -254,7 +243,7 @@ describe('RFC-030 · 云端超时/离线与既有校验', () => {
         throw new TypeError('fetch failed');
       }),
     );
-    const seq = await appendSpeech(registry, gameId, '云端离线测试');
+    const seq = await appendSpeech(registry, gameId, '我先过。');
     const response = await app.inject({
       method: 'POST',
       url: `/api/games/${gameId}/voice/synthesize`,

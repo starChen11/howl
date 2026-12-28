@@ -10,19 +10,12 @@ import { scriptedAgent } from '@server/ai/agent';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { StreamBus } from '@server/stream/bus';
-import { voiceDirection } from '@server/voice/direction';
-import { SEED_TTS_MAPPED_VOICE_IDS } from '@server/voice/volc-tts';
-import { loadVoicePack, voiceAssignmentsForGame, type VoicePack } from '@server/voice/voice-pack';
+import { resolveSeedTtsVoiceId } from '@server/voice/volc-tts';
+import { characterIdsBySeat } from '../../src/character-seats';
 import type { EventEnvelope } from '@shared/events';
 
-import { VOICE_PACK_DIR, copyVoicePack, readManifest, voiceGameState } from '../helpers/voice-pack';
-import { TEST_SEED_VOICE_MAP, TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
-
-function realPack(): VoicePack {
-  const loaded = loadVoicePack(VOICE_PACK_DIR);
-  if (!loaded.ok) throw new Error(`real voice pack invalid: ${loaded.reason}`);
-  return loaded.pack;
-}
+import { copyVoicePack, readManifest, voiceGameState } from '../helpers/voice-pack';
+import { TEST_VOLC_TTS_VOICE_IDS } from '../helpers/voice-seed-env';
 
 async function harness() {
   const store = new InMemoryMetaStore();
@@ -32,7 +25,7 @@ async function harness() {
   const loop = new GameLoop({ registry, channels, makeDecider: () => scriptedAgent });
   const app = buildApp({ store, bus, channels, loop });
   await app.ready();
-  return { app, registry };
+  return { app, registry, dialogue: channels.dialogue };
 }
 
 function cookieOf(response: { headers: Record<string, unknown> }): string {
@@ -129,17 +122,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const pack = realPack();
-
-describe('RFC-029 AC7 / RFC-030 · 合成路由把每局抽到的 vpack 映射成云端声线', () => {
-  it('POST {seq} → 200 audio/mpeg；请求声线=该席位抽样映射；instruction 与人格语境一致', async () => {
+describe('游戏配音按立绘选声线', () => {
+  it('按事件序号取同一次决定的日语稿，响应只带音频', async () => {
     enableCloud();
-    const { app, registry } = await harness();
+    const { app, registry, dialogue } = await harness();
     const { gameId, cookie } = await createGame(app);
     const state = useVoiceState(gameId);
     const calls = mockCloud();
     const seq = await appendSpeech(registry, gameId, 2, '这是 2 号的一句测试发言。');
 
+    expect((await synthesize(app, gameId, cookie, seq)).statusCode).toBe(503);
+    expect(calls).toHaveLength(0);
+    dialogue.remember(gameId, seq, 2, '这是 2 号的一句测试发言。', '2番から一言いいかな。');
     const response = await synthesize(app, gameId, cookie, seq);
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('audio/mpeg');
@@ -151,21 +145,18 @@ describe('RFC-029 AC7 / RFC-030 · 合成路由把每局抽到的 vpack 映射�
     expect(calls).toHaveLength(1);
     const call = calls[0];
     if (call === undefined) return;
-    const expectedVoiceId = voiceAssignmentsForGame(pack, state, SEED_TTS_MAPPED_VOICE_IDS).find(
-      (item) => item.seat === 2,
-    )?.voiceId;
-    if (expectedVoiceId === undefined) throw new Error('座位 2 没有声线');
-    expect(seedIdFromUrl(call.url)).toBe(
-      TEST_SEED_VOICE_MAP[expectedVoiceId as keyof typeof TEST_SEED_VOICE_MAP],
-    );
-    expect(call.body.text).toBe('这是 2 号的一句测试发言。');
+    expect(seedIdFromUrl(call.url)).toBe(resolveSeedTtsVoiceId(characterIdsBySeat(state.seed)[2]));
+    expect(call.body.text).toContain('2番から一言いいかな。');
+    expect(call.body.language_code).toBe('ja');
     expect(call.body.model_id).toBe('doubao-seed-tts-3.0');
-    expect(call.body.voice_settings).toEqual({
-      instructions: [voiceDirection({ personaId: 'careful', phase: 'DAY_SPEECH' })],
+    expect(call.body.voice_settings).toMatchObject({
+      instructions: [expect.stringContaining('闲聊')],
+      speed: expect.any(Number),
+      pitch: expect.any(Number),
     });
   });
 
-  it('同局 8 个 AI 是 8 条互异 S_TEST_；同席多句 / 跨阶段保持同一个 vpack → S_', async () => {
+  it('八名 AI 各用一种声线，遗言的演法和普通发言不同', async () => {
     enableCloud();
     const { app, registry } = await harness();
     const { gameId, cookie } = await createGame(app);
@@ -174,7 +165,7 @@ describe('RFC-029 AC7 / RFC-030 · 合成路由把每局抽到的 vpack 映射�
 
     const seqsBySeat: Array<{ seat: number; seq: number }> = [];
     for (let seat = 2; seat <= 9; seat += 1) {
-      const seq = await appendSpeech(registry, gameId, seat, `座位 ${seat} 的白天发言`);
+      const seq = await appendSpeech(registry, gameId, seat, '我先过。');
       seqsBySeat.push({ seat, seq });
     }
     // 让 2 号在另一个阶段再说一句（phase + claim 都不影响声线抽样）。
@@ -183,7 +174,7 @@ describe('RFC-029 AC7 / RFC-030 · 合成路由把每局抽到的 vpack 映射�
       to: 'DAY_LAST_WORDS',
     });
     expect(phaseSeq).toBeGreaterThan(0);
-    const secondSeq = await appendSpeech(registry, gameId, 2, '2 号的遗言。');
+    const secondSeq = await appendSpeech(registry, gameId, 2, '我先走了，后面靠你们了。');
 
     for (const item of seqsBySeat) {
       const response = await synthesize(app, gameId, cookie, item.seq);
@@ -195,21 +186,16 @@ describe('RFC-029 AC7 / RFC-030 · 合成路由把每局抽到的 vpack 映射�
 
     const seedIds = calls.map((call) => seedIdFromUrl(call.url));
     expect(new Set(seedIds.slice(0, 8)).size).toBe(8);
-    for (const seedId of seedIds) {
-      expect(seedId).toMatch(/^S_TEST_/);
-      expect(Object.values(TEST_SEED_VOICE_MAP)).toContain(seedId);
-    }
-    expect(seedIds[8]).toBe(seedIds[0]);
-    expect(calls[8]?.body.voice_settings).toEqual({
-      instructions: [voiceDirection({ personaId: 'careful', phase: 'DAY_LAST_WORDS' })],
-    });
-
-    const expectedSeedIds = new Set(
-      voiceAssignmentsForGame(pack, state, SEED_TTS_MAPPED_VOICE_IDS).map(
-        (item) => TEST_SEED_VOICE_MAP[item.voiceId as keyof typeof TEST_SEED_VOICE_MAP],
-      ),
+    const ids = characterIdsBySeat(state.seed);
+    expect(seedIds.slice(0, 8)).toEqual(
+      Object.values(ids)
+        .slice(1)
+        .map((id) => resolveSeedTtsVoiceId(id)),
     );
-    expect(new Set(seedIds.slice(0, 8))).toEqual(expectedSeedIds);
+    expect(seedIds[8]).toBe(seedIds[0]);
+    expect(calls[8]?.body.voice_settings).toMatchObject({
+      instructions: [expect.stringContaining('遗言')],
+    });
   });
 
   it('原 403 / 404 / 400 校验保持，且都不向云端发请求', async () => {
@@ -289,19 +275,14 @@ describe('RFC-029 AC4 / CR-028 · 声线包不可用时云端 TTS fail-safe', ()
     try {
       const { gameId, cookie } = await createGame(app);
       const state = useVoiceState(gameId);
-      const expectedVoiceId = voiceAssignmentsForGame(pack, state, SEED_TTS_MAPPED_VOICE_IDS).find(
-        (item) => item.seat === 2,
-      )?.voiceId;
-      if (expectedVoiceId === undefined) throw new Error('座位 2 没有声线');
+      const expectedVoiceId = resolveSeedTtsVoiceId(characterIdsBySeat(state.seed)[2]);
       const calls = mockCloud();
       rmSync(join(copy.dir, 'manifest.json'), { force: true });
       rmSync(join(copy.dir, 'wav'), { recursive: true, force: true });
-      const seq = await appendSpeech(registry, gameId, 2, '加载后不再重读磁盘');
+      const seq = await appendSpeech(registry, gameId, 2, '跳过。');
       const response = await synthesize(app, gameId, cookie, seq);
       expect(response.statusCode).toBe(200);
-      expect(seedIdFromUrl(calls[0]?.url ?? '')).toBe(
-        TEST_SEED_VOICE_MAP[expectedVoiceId as keyof typeof TEST_SEED_VOICE_MAP],
-      );
+      expect(seedIdFromUrl(calls[0]?.url ?? '')).toBe(expectedVoiceId);
     } finally {
       copy.cleanup();
     }
@@ -330,7 +311,7 @@ describe('RFC-030 · 云端失败路径沿用 503 回退链', () => {
     const { app, registry } = await harness();
     const { gameId, cookie } = await createGame(app);
     const state = useVoiceState(gameId);
-    const seq = await appendSpeech(registry, gameId, 2, '云端失败路径');
+    const seq = await appendSpeech(registry, gameId, 2, '跳过。');
     const recordBefore = await registry.getGame(gameId);
     const stateBefore = JSON.stringify(state);
 

@@ -7,6 +7,7 @@ import { styleOf } from '@engine/personas';
 import { DecisionLog, type DecisionKey } from './decision-log';
 import type { CallMeta, CallMetaSink } from './meta';
 import { DecisionSchema, type Decision } from './schema';
+import { BILINGUAL_DECISION } from './prompts/japanese';
 import { buildSystemPrompt, buildUserMessage } from './prompts/base';
 import { logGame } from '../diagnostics';
 import { extractSpeechIncrement } from './speech-increment';
@@ -55,6 +56,7 @@ export interface DecideInput {
   ctx: ProjectedContext;
   /** 人格 id（RFC-009）：决定风格段与 `maxOutputTokens`。 */
   personaId?: string | null;
+  bilingual?: boolean;
   /** 对局模式决定胜利条件的措辞，不能写死。 */
   mode: 'slaughter-side' | 'slaughter-all';
   /** 上一次动作被拒绝的原因，回喂给模型重试。 */
@@ -108,7 +110,9 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   }[] = [
     {
       role: 'system',
-      content: buildSystemPrompt({ personaId: input.personaId ?? null, mode: input.mode }),
+      content:
+        buildSystemPrompt({ personaId: input.personaId ?? null, mode: input.mode }) +
+        (input.bilingual ? '\n' + BILINGUAL_DECISION : ''),
     },
     { role: 'user', content: buildUserMessage(input.ctx) },
   ];

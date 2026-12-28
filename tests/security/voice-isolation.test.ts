@@ -77,7 +77,8 @@ describe('CR-028 · 本地 TTS 已删除，云端是唯一引擎', () => {
         .filter((file) => /\bVOLC_TTS_VOICE_ID\b/.test(file.source))
         .map((file) => file.relativePath),
     ).toEqual([]);
-    expect(findFilesContaining(server, 'audio/wav')).toEqual([]);
+    // 只有浏览器在本地把已返回的 MP3 做停顿和响度处理，服务端仍只合成 MP3。
+    expect(findFilesContaining(server, 'audio/wav')).toEqual(['client/voice-audio.ts']);
   });
 
   it('package.json 不含本地 voice:* 脚本；sidecar meta 测试已删除', () => {

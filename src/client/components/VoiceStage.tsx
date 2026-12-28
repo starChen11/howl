@@ -1,9 +1,11 @@
+import { SCRIPTED_LINES_JA } from '@shared/scripted-lines';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { ApiClient } from '../api';
-import type { CharacterAssignment } from '../characters/roster';
+import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { Announcement } from '../voice';
 import { speakAnnouncement } from '../voice';
+import { dialoguePlayer, prepareDialogue } from '../voice-audio';
 import { GalgameStage, type LiveStreamLine } from './GalgameStage';
 
 function isAutoplayBlocked(error: unknown): boolean {
@@ -20,12 +22,16 @@ function voiceAudioFor(
   cache: VoiceAudioCache,
   api: ApiClient,
   gameId: string,
-  seq: number,
+  line: Announcement,
+  characters: CharacterAssignment | undefined,
 ): Promise<Blob | null> {
+  const { seq } = line;
   let request = cache.get(seq);
   if (request === undefined) {
-    // 预取失败与前台请求失败一样走「null → 浏览器语音」回退，不留下未处理 rejection。
-    request = api.voiceAudio(gameId, seq).catch(() => null);
+    request = api
+      .voiceAudio(gameId, seq)
+      .then((blob) => prepareDialogue(blob, characterForSeat(characters, line.seat).id))
+      .catch(() => null);
     cache.set(seq, request);
   }
   return request;
@@ -46,6 +52,7 @@ export function VoiceStage({
   phaseHint,
   autoAdvance = true,
   ttsEnabled = false,
+  offlineDemo = true,
   characters,
   thinkingSeat = null,
   liveStream = null,
@@ -64,8 +71,10 @@ export function VoiceStage({
   phaseHint?: string;
   /** 默认播完自动去下一条；设置或舞台工具栏可以切换。 */
   autoAdvance?: boolean;
-  /** 服务端已启用云端 TTS；旧服务端/未配置时走浏览器 speechSynthesis。 */
+  /** 服务端启用角色日语配音。合成失败只跳过当前句。 */
   ttsEnabled?: boolean;
+  /** 仅无云端配置的离线演示保留浏览器语音。 */
+  offlineDemo?: boolean;
   /** 当前对局的 9 位萌系角色映射（缺省时按座位号确定性兜底）。 */
   characters?: CharacterAssignment;
   /** 当前正在思考的席位号，用于舞台空闲态展示萌系思考气泡。 */
@@ -96,7 +105,6 @@ export function VoiceStage({
   const latest = useRef(last);
   const [preparing, setPreparing] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
-  const [playbackKind, setPlaybackKind] = useState<'browser' | 'audio' | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCache = useRef<VoiceAudioCache>(new Map());
   const resume = useRef<(() => void) | null>(null);
@@ -136,7 +144,6 @@ export function VoiceStage({
     if (current === null) return;
     report('playing', current.seq);
     setPreparing(false);
-    setPlaybackKind(null);
     setAudioBlocked(false);
     const heartbeat = setInterval(() => report('playing', current.seq), 5_000);
     const local = ++token.current;
@@ -144,7 +151,6 @@ export function VoiceStage({
     let audio: HTMLAudioElement | null = null;
     let objectUrl: string | null = null;
     let utterance: SpeechSynthesisUtterance | null = null;
-    let browser = false;
     const finish = () => {
       if (live() && autoAdvanceRef.current) complete(current.seq);
     };
@@ -153,21 +159,27 @@ export function VoiceStage({
       report('off');
       complete(latest.current);
     };
-    const useBrowserSpeech = () => {
-      // 同一份坏音频可能同时触发 error 和 play() 的拒绝。
-      if (!live() || browser) return;
-      browser = true;
+    const skipFailed = () => {
+      if (!live()) return;
+      token.current++;
       resume.current = null;
       audio?.pause();
       setPreparing(false);
       setAudioBlocked(false);
-      setPlaybackKind('browser');
+      complete(current.seq);
+    };
+    const playOffline = () => {
       try {
+        const japanese = Object.hasOwn(SCRIPTED_LINES_JA, current.text)
+          ? SCRIPTED_LINES_JA[current.text]
+          : undefined;
+        const profile = characterForSeat(characters, current.seat);
         utterance = speakAnnouncement(
-          current.text,
-          current.seat,
+          japanese ?? current.text,
+          Number(profile.id.slice(-2)),
           window.speechSynthesis?.getVoices() ?? [],
           finish,
+          japanese === undefined ? 'zh' : 'ja',
         );
       } catch {
         utterance = null;
@@ -177,36 +189,33 @@ export function VoiceStage({
     };
     if (ttsEnabled && typeof api.voiceAudio === 'function') {
       setPreparing(true);
-      const request = voiceAudioFor(audioCache.current, api, gameId, current.seq);
+      const request = voiceAudioFor(audioCache.current, api, gameId, current, characters);
       audioCache.current.delete(current.seq);
       void request
         .then((blob) => {
           if (!live()) return;
           if (blob === null) {
-            useBrowserSpeech();
+            skipFailed();
             return;
           }
           objectUrl = URL.createObjectURL(blob);
-          const sound = new Audio(objectUrl);
+          const sound = dialoguePlayer(objectUrl, characterForSeat(characters, current.seat).id);
           audio = sound;
           audioRef.current = sound;
-          sound.onended = () => {
-            if (!browser) finish();
-          };
-          sound.onerror = useBrowserSpeech;
+          sound.onended = finish;
+          sound.onerror = skipFailed;
           setPreparing(false);
-          setPlaybackKind('audio');
           let starting = false;
           const play = async () => {
-            if (!live() || browser || starting) return;
+            if (!live() || starting) return;
             starting = true;
             try {
               await sound.play();
-              if (live() && !browser) setAudioBlocked(false);
+              if (live()) setAudioBlocked(false);
             } catch (error) {
-              if (!live() || browser) return;
+              if (!live()) return;
               if (isAutoplayBlocked(error)) setAudioBlocked(true);
-              else useBrowserSpeech();
+              else skipFailed();
             } finally {
               starting = false;
             }
@@ -214,8 +223,9 @@ export function VoiceStage({
           resume.current = () => void play();
           void play();
         })
-        .catch(useBrowserSpeech);
-    } else useBrowserSpeech();
+        .catch(skipFailed);
+    } else if (!ttsEnabled && offlineDemo) playOffline();
+    else skipFailed();
     return () => {
       token.current++;
       clearInterval(heartbeat);
@@ -229,24 +239,24 @@ export function VoiceStage({
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
       if (audioRef.current === audio) audioRef.current = null;
     };
-  }, [api, playing, gameId, ttsEnabled]);
+  }, [api, playing, gameId, ttsEnabled, offlineDemo]);
 
   useEffect(() => {
     if (!ttsEnabled || typeof api.voiceAudio !== 'function') return;
     const cache = audioCache.current;
     const next = pending.slice(1, 3);
     for (const seq of cache.keys()) if (!next.some((line) => line.seq === seq)) cache.delete(seq);
-    for (const line of next) void voiceAudioFor(cache, api, gameId, line.seq);
+    for (const line of next) void voiceAudioFor(cache, api, gameId, line, characters);
   }, [api, gameId, pending, ttsEnabled]);
 
   useEffect(() => {
     if (!autoAdvance || playing === undefined) return;
-    if (ttsEnabled && playbackKind !== 'browser') return;
+    if (ttsEnabled || !offlineDemo) return;
     const timer = setInterval(() => {
       if (window.speechSynthesis?.speaking !== true) complete(playing);
     }, 500);
     return () => clearInterval(timer);
-  }, [autoAdvance, playing, playbackKind, ttsEnabled]);
+  }, [autoAdvance, playing, ttsEnabled, offlineDemo]);
 
   useEffect(() => {
     return () => {

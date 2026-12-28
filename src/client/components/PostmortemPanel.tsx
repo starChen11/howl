@@ -60,8 +60,8 @@ export function PostmortemPanel({
   const historyRef = useRef(history);
   historyRef.current = history;
   const reportedHistory = useRef(0);
-  const speakPostmortem = usePostmortemVoice(voiceEnabled, voiceAudio);
   const characters = useMemo(() => assignCharacters(snapshot.seed), [snapshot.seed]);
+  const speakPostmortem = usePostmortemVoice(voiceEnabled, characters, voiceAudio);
 
   useEffect(() => {
     if (onEntries === undefined || history.length <= reportedHistory.current) return;
@@ -248,32 +248,36 @@ export function PostmortemPanel({
     }
   };
 
-  const runSpeeches = useCallback(async (targets: number[]) => {
-    if (targets.length === 0) return;
-    setBusy(true);
-    setError(null);
-    setRetry(null);
-    try {
-      const pairs = await Promise.all(
-        targets.map(async (seat) => {
-          const response = await askRef.current({
-            kind: 'speech',
-            seat,
-            reason: '被投为最大责任人',
-          });
-          return response.kind === 'speech' ? ([seat, response.text] as const) : null;
-        }),
-      );
-      const next: Record<number, string> = {};
-      for (const pair of pairs) if (pair !== null) next[pair[0]] = pair[1];
-      setSpeeches(next);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '赛后对话失败');
-      setRetry({ run: () => void runSpeeches(targets) });
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const runSpeeches = useCallback(
+    async (targets: number[]) => {
+      if (targets.length === 0) return;
+      setBusy(true);
+      setError(null);
+      setRetry(null);
+      try {
+        const pairs = await Promise.all(
+          targets.map(async (seat) => {
+            const response = await askRef.current({
+              kind: 'speech',
+              seat,
+              reason: '被投为最大责任人',
+            });
+            return response.kind === 'speech' ? ([seat, response.text] as const) : null;
+          }),
+        );
+        const next: Record<number, string> = {};
+        for (const pair of pairs) if (pair !== null) next[pair[0]] = pair[1];
+        setSpeeches(next);
+        for (const [seat, text] of Object.entries(next)) speakPostmortem(Number(seat), text);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : '赛后对话失败');
+        setRetry({ run: () => void runSpeeches(targets) });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [speakPostmortem],
+  );
 
   useEffect(() => {
     if (phase !== 'speech' || winners.length === 0) return;
@@ -288,22 +292,22 @@ export function PostmortemPanel({
     setSpeechDraft('');
   };
 
-  // RFC-031：赛后拷问也沿用同局同席的云端克隆声线；失败由 hook 回退浏览器语音。
-  // 触发时机与 seat 归属保持原样：pendingQuestion 用 asker，history 新 answer 用 target。
+  // 只播 AI 原话。玩家回答和界面上的“几号问几号”不进配音。
   useEffect(() => {
-    if (!voiceEnabled || pendingQuestion === null) return;
-    const text = `${pendingQuestion.seat} 号问 ${pendingQuestion.target} 号：${pendingQuestion.question}`;
-    speakPostmortem(pendingQuestion.seat, text);
-  }, [pendingQuestion, voiceEnabled, speakPostmortem]);
+    if (!voiceEnabled || pendingQuestion === null || pendingQuestion.seat === playerSeat) return;
+    speakPostmortem(pendingQuestion.seat, pendingQuestion.question);
+  }, [pendingQuestion, playerSeat, voiceEnabled, speakPostmortem]);
 
   useEffect(() => {
-    if (!voiceEnabled) return;
-    if (history.length <= spokenHistory.current) return;
-    const latest = history[history.length - 1];
+    const added = history.slice(spokenHistory.current);
     spokenHistory.current = history.length;
-    if (latest === undefined) return;
-    speakPostmortem(latest.target, latest.answer);
-  }, [history, voiceEnabled, speakPostmortem]);
+    if (!voiceEnabled) return;
+    for (const entry of added) {
+      if (entry.seat !== playerSeat && entry.target !== playerSeat)
+        speakPostmortem(entry.seat, entry.question);
+      if (entry.target !== playerSeat) speakPostmortem(entry.target, entry.answer);
+    }
+  }, [history, playerSeat, voiceEnabled, speakPostmortem]);
 
   const label = (seat: number) => {
     const info = snapshot.seats.find((entry) => entry.seat === seat);

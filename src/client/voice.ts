@@ -41,7 +41,7 @@ export function announcementsFrom(ctx: ProjectedContext, selfSeat: number): Anno
 
 /** 每个 AI 座位一个稳定的音色参数（浏览器合成器的音色/音高/语速）。 */
 export function voiceStyleFor(seat: number): { rate: number; pitch: number } {
-  const n = ((seat - 1) % 8) + 1;
+  const n = ((seat - 1) % 9) + 1;
   return {
     rate: 0.86 + ((n * 7) % 7) * 0.035,
     pitch: 0.82 + ((n * 5) % 9) * 0.035,
@@ -52,26 +52,27 @@ export function speakAnnouncement(
   text: string,
   seat: number,
   voices: SpeechSynthesisVoice[],
-  onEnd?: () => void,
+  onEnd: () => void,
+  language: 'ja' | 'zh',
 ): SpeechSynthesisUtterance | null {
   if (
     typeof window === 'undefined' ||
     !('speechSynthesis' in window) ||
     typeof SpeechSynthesisUtterance === 'undefined'
   ) {
-    onEnd?.();
+    onEnd();
     return null;
   }
   const style = voiceStyleFor(seat);
   const utterance = new SpeechSynthesisUtterance(text);
-  const chinese = voices.filter((voice) => voice.lang.toLowerCase().startsWith('zh'));
-  const voice = chinese.length === 0 ? undefined : chinese[(seat - 1) % chinese.length];
+  const available = voices.filter((voice) => voice.lang.toLowerCase().startsWith(language));
+  const voice = available.length === 0 ? undefined : available[(seat - 1) % available.length];
   if (voice !== undefined) utterance.voice = voice;
-  utterance.lang = voice?.lang ?? 'zh-CN';
+  utterance.lang = voice?.lang ?? (language === 'ja' ? 'ja-JP' : 'zh-CN');
   utterance.rate = style.rate;
   utterance.pitch = style.pitch;
-  utterance.onend = () => onEnd?.();
-  utterance.onerror = () => onEnd?.();
+  utterance.onend = () => onEnd();
+  utterance.onerror = () => onEnd();
   window.speechSynthesis.speak(utterance);
   return utterance;
 }

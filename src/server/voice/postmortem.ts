@@ -1,73 +1,27 @@
 import type { SeatId } from '@shared/domain';
 import type { ReplaySnapshot } from '@shared/replay';
 
-import { voiceDirection } from './direction';
-import type { TtsRequest } from './tts';
-import { voiceIdForSeatInGame, type VoicePack, type VoicePackId } from './voice-pack';
+import { characterLine, type VoiceLine } from './line';
 
 export type PostmortemVoiceResult =
-  { ok: true; request: TtsRequest } | { ok: false; status: 400 | 503; message: string };
+  { ok: true; request: VoiceLine } | { ok: false; status: 400; message: string };
 
-export interface PostmortemVoiceInput {
+/** 终局事件释放后，仍能从复盘立绘使用的同一份快照恢复声线。 */
+export function postmortemVoiceRequest(input: {
   snapshot: ReplaySnapshot;
-  gameId: string;
   recordPlayerSeat: number;
   seat: number;
   text: string;
-  voicePack: VoicePack | null;
-  /**
-   * 云端声线逻辑池（调用方用 `volcTtsVoicePool(env)` 解析）。
-   * `null` 表示云端声线配置不合法：不出声线，调用方按 503 回退浏览器语音。
-   */
-  voicePool: readonly VoicePackId[] | null;
-}
-
-/**
- * RFC-031：赛后拷问的 AI 问话 / 回答 → TTS 请求。
- *
- * 终局后 `record.events` 可能已被释放，所以只从 `record.snapshot` 的座位视图
- * 复用对局内同一条 `voiceAssignmentsForGame` 映射：`snapshot.playerSeat` 缺失时
- * 回退到 `record.playerSeat`。只接受本局 AI 席位；席位声线不从客户端读取。
- */
-export function postmortemVoiceRequest(input: PostmortemVoiceInput): PostmortemVoiceResult {
-  const { snapshot } = input;
-  const playerSeat = snapshot.playerSeat ?? input.recordPlayerSeat;
-  const speaker = snapshot.seats.find((candidate) => candidate.seat === input.seat);
-  if (speaker === undefined || speaker.seat === playerSeat) {
-    return { ok: false, status: 400, message: '赛后语音只能使用本局 AI 席位' };
-  }
-  if (speaker.personaId === null || speaker.personaId === undefined) {
-    return { ok: false, status: 400, message: '该席位没有音色档案' };
-  }
-  if (snapshot.seats.length !== 9) {
+}): PostmortemVoiceResult {
+  const { snapshot, seat, text } = input;
+  if (snapshot.seats.length !== 9 || !Number.isFinite(snapshot.seed)) {
     return { ok: false, status: 400, message: '赛后快照的座位不完整' };
   }
-  if (input.voicePool === null) {
-    return { ok: false, status: 503, message: '云端声线配置缺失或格式错误' };
+  if (
+    seat === (snapshot.playerSeat ?? input.recordPlayerSeat) ||
+    !snapshot.seats.some((entry) => entry.seat === seat)
+  ) {
+    return { ok: false, status: 400, message: '赛后语音只能使用本局 AI 席位' };
   }
-  if (input.voicePack === null) {
-    // CR-028：本地 TTS 与旧 12 档人格声线已删除；包不可用就没有声线可选。
-    return { ok: false, status: 503, message: '内置声线包不可用' };
-  }
-
-  const seatView = {
-    gameId: input.gameId,
-    seats: snapshot.seats.map((seat) => ({
-      seat: seat.seat as SeatId,
-      isPlayer: seat.seat === playerSeat,
-    })),
-  };
-  const voiceId = voiceIdForSeatInGame(input.voicePack, seatView, input.seat, input.voicePool);
-  if (voiceId === undefined) {
-    return { ok: false, status: 400, message: '该席位没有音色档案' };
-  }
-
-  return {
-    ok: true,
-    request: {
-      text: input.text,
-      voiceId,
-      instruction: voiceDirection({ personaId: speaker.personaId, phase: 'POSTMORTEM' }),
-    },
-  };
+  return { ok: true, request: characterLine(snapshot.seed, seat as SeatId, text, 'POSTMORTEM') };
 }

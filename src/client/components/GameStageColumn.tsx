@@ -122,6 +122,7 @@ export function GameStageColumn({
               phaseHint={phaseHintOf(display, board)}
               autoAdvance={autoAdvance}
               ttsEnabled={view.voiceTts === true}
+              offlineDemo={view.ai?.mode !== 'model'}
               characters={characters}
               thinkingSeat={thinkingSeat}
               liveStream={liveStream}

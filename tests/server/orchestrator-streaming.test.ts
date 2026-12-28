@@ -5,6 +5,7 @@ import type { ProjectedContext } from '@shared/project';
 import type { StreamMessage } from '@shared/stream';
 import { initialStreamState, streamReducer } from '@client/use-stream';
 import { createLlmAgent } from '@server/ai/agent';
+import { Dialogue } from '@server/voice/dialogue';
 import { SseOutputChannel } from '@server/channels/sse';
 import { runGame } from '@server/orchestrator';
 import { buildReplaySnapshot } from '@server/replay/snapshot';
@@ -127,8 +128,10 @@ describe('C-272 · 生产 token 流式：thinking → delta → done', () => {
   it('runGame 把 onSpeechDelta 与 thinking 接到真实 SSE 总线（id = SPEECH.seq）', async () => {
     const { registry, session, seen, output } = await reachDaySpeech();
     const decided: number[] = [];
+    const dialogue = new Dialogue();
 
     const result = await runGame({
+      dialogue,
       registry,
       session,
       input: skipInput(),
@@ -139,7 +142,10 @@ describe('C-272 · 生产 token 流式：thinking → delta → done', () => {
         // 没接线时这两个回调是 undefined → 不会出现 delta。
         onSpeechDelta?.('你');
         onSpeechDelta?.('好');
-        return { action: { type: 'SPEECH', ts: 1, seat: seat as never, text: '你好' } };
+        return {
+          action: { type: 'SPEECH', ts: 1, seat: seat as never, text: '你好' },
+          speechJa: 'こんにちは。',
+        };
       },
     });
 
@@ -148,6 +154,10 @@ describe('C-272 · 生产 token 流式：thinking → delta → done', () => {
       (event) => event.type === 'SPEECH' && (event.payload as { text?: string }).text === '你好',
     );
     expect(speech).toBeDefined();
+    expect(dialogue.lookup(result.record.gameId, speech?.seq ?? -1, 3, '你好')).toBe(
+      'こんにちは。',
+    );
+    expect(JSON.stringify([result.record.events, seen])).not.toContain('こんにちは');
     // thinking 由 runGame 在调用 decide 前发出（删掉 output.thinking 这一行就红）。
     expect(seen.map((message) => message.type)).toEqual(['thinking', 'delta', 'delta', 'done']);
     for (const message of seen) expect(message.id).toBe(speech?.seq);

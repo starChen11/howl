@@ -45,7 +45,7 @@ export function createVoiceTtsCache(): VoiceTtsCache {
 /**
  * 云端 TTS 是否已配置：必须同时有 `VOLC_TTS_API_KEY` 与合法的
  * `VOLC_TTS_VOICE_IDS`（恰好 10 个互异非空值）。缺任一项都 false，调用方走
- * 浏览器语音回退；不会退回任何本地引擎或单声线兜底。
+ * 文字回退；不会退回任何本地引擎或单声线兜底。
  */
 export function isVoiceTtsConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return (env.VOLC_TTS_API_KEY ?? '').trim() !== '' && volcTtsVoiceMap(env) !== null;

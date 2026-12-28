@@ -26,25 +26,20 @@ function event(seq: number, type: string, payload: unknown, visibleTo = 'public'
 }
 
 describe('RFC-027 · voice synthesis request', () => {
-  it('从公开的 SPEECH 事件取文本、声线和人格演绎指令', () => {
+  it('从公开的 SPEECH 事件取文本、声线和情境演绎指令', () => {
     const events = [
       event(1, 'PHASE_CHANGED', { from: 'DAY_ANNOUNCE', to: 'DAY_SPEECH' }),
       event(2, 'SPEECH', { seat: 2, text: '我觉得 3 号有问题。' }),
     ];
-    const result = voiceSynthesisRequest(
-      { playerSeat: 1, events },
-      stateWithVoice(),
-      2,
-      'vpack-01',
-    );
+    const result = voiceSynthesisRequest({ playerSeat: 1, events }, stateWithVoice(), 2);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.request.text).toBe('我觉得 3 号有问题。');
-    expect(result.request.voiceId).toBe('vpack-01');
-    expect(result.request.instruction).toContain('白天发言');
+    expect(result.request.voiceId).toMatch(/^char-0[1-9]$/);
+    expect(result.request.instruction).toContain('质疑');
   });
 
-  it('把紧邻的 AI_THOUGHT.claim 查杀写进演绎指令', () => {
+  it('只用可见原话判断查杀，去掉随后出现的私有推理不会改变演绎', () => {
     const events = [
       event(2, 'SPEECH', { seat: 3, text: '我查杀 2 号。' }),
       event(
@@ -58,14 +53,12 @@ describe('RFC-027 · voice synthesis request', () => {
         'self:3',
       ),
     ];
-    const result = voiceSynthesisRequest(
-      { playerSeat: 1, events },
-      stateWithVoice(),
-      2,
-      'vpack-02',
-    );
+    const result = voiceSynthesisRequest({ playerSeat: 1, events }, stateWithVoice(), 2);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.request.instruction).toContain('查杀');
+    expect(result).toEqual(
+      voiceSynthesisRequest({ playerSeat: 1, events: events.slice(0, 1) }, stateWithVoice(), 2),
+    );
   });
 
   it('拒绝别人的狼聊、玩家自己的发言和非发言事件', () => {
@@ -75,32 +68,30 @@ describe('RFC-027 · voice synthesis request', () => {
       event(2, 'WOLF_CHAT_POSTED', { seat: 2, text: '狼聊' }, 'self:2'),
       event(3, 'VOTE_REVEALED', { votes: [] }),
     ];
-    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 1, 'vpack-01')).toMatchObject({
+    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 1)).toMatchObject({
       ok: false,
       status: 400,
     });
-    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 2, 'vpack-01')).toMatchObject({
+    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 2)).toMatchObject({
       ok: false,
       status: 403,
     });
-    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 3, 'vpack-01')).toMatchObject({
+    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 3)).toMatchObject({
       ok: false,
       status: 400,
     });
-    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 999, 'vpack-01')).toMatchObject({
+    expect(voiceSynthesisRequest({ playerSeat: 1, events }, state, 999)).toMatchObject({
       ok: false,
       status: 404,
     });
   });
 
-  it('没有声线包分配出的 vpack id 时拒发，不再回退人格声线', () => {
-    const events = [event(2, 'SPEECH', { seat: 2, text: '没有声线' })];
-    expect(voiceSynthesisRequest({ playerSeat: 1, events }, stateWithVoice(), 2, '')).toMatchObject(
-      {
-        ok: false,
-        status: 400,
-      },
-    );
+  it('无效席位不能借用其他角色的声音', () => {
+    const events = [event(2, 'SPEECH', { seat: 12, text: '没有声线' })];
+    expect(voiceSynthesisRequest({ playerSeat: 1, events }, stateWithVoice(), 2)).toMatchObject({
+      ok: false,
+      status: 400,
+    });
   });
 });
 
