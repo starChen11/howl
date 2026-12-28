@@ -477,7 +477,7 @@ describe('RFC-025 · VoiceStage 队列', () => {
     }
   });
 
-  it('RFC-027：voiceAudio 失败/返回 null 时回退浏览器 speech', async () => {
+  it('日语语音失败时保留中文记录并放行，禁止突然换成浏览器中文语音', async () => {
     const { spoken, api } = setup();
     (api as unknown as { voiceAudio: () => Promise<null> }).voiceAudio = async () => null;
     const first = { seq: 1, seat: 2, text: '第一句', kind: 'wolf-chat' as const };
@@ -490,6 +490,7 @@ describe('RFC-025 · VoiceStage 队列', () => {
     };
     const view = render(<VoiceStage {...props} announcements={[]} />);
     view.rerender(<VoiceStage {...props} announcements={[first]} />);
-    await waitFor(() => expect(spoken.map((item) => item.text)).toEqual(['第一句']));
+    await waitFor(() => expect(api.voiceStatus).toHaveBeenLastCalledWith('g', 'played', 0));
+    expect(spoken).toEqual([]);
   });
 });

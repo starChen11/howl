@@ -12,9 +12,8 @@ import {
   volcTtsVoicePool,
 } from '@server/voice/volc-tts';
 import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '@server/voice/tts';
-import { loadVoicePack, voiceAssignmentsForGame } from '@server/voice/voice-pack';
+import { CHARACTER_IDS } from '@shared/characters';
 
-import { VOICE_PACK_DIR, voiceGameState } from '../helpers/voice-pack';
 import {
   TEST_SEED_VOICE_IDS,
   TEST_SEED_VOICE_MAP,
@@ -27,10 +26,6 @@ const CLOUD_ENV = {
 } as const;
 
 const REQUEST = { text: '你好，二号。', voiceId: 'vpack-01', instruction: '自然陈述' };
-
-const loadedPack = loadVoicePack(VOICE_PACK_DIR);
-if (!loadedPack.ok) throw new Error(`real voice pack invalid: ${loadedPack.reason}`);
-const realPack = loadedPack.pack;
 
 function streamOfChunks(chunks: readonly Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -260,7 +255,7 @@ describe('RFC-030 · 缓存与隔离', () => {
   });
 });
 
-describe('RFC-030 · env 配置的 10 条 Seed 声线映射与云端 10 抽 8 声线池', () => {
+describe('RFC-030 · env 配置的 10 条 Seed 声线映射与角色定稿声线', () => {
   const VALID_VOICE_ENV = { VOLC_TTS_VOICE_IDS: TEST_VOLC_TTS_VOICE_IDS } as const;
 
   function seedIdOf(voiceId: string): string {
@@ -365,36 +360,13 @@ describe('RFC-030 · env 配置的 10 条 Seed 声线映射与云端 10 抽 8 �
     expect(isVoiceTtsConfigured(CLOUD_ENV)).toBe(true);
   });
 
-  it('云端每局只从 10 条已配置声线抽 8：S_TEST_ 声线互异、无重复、同局稳定、跨局可换', () => {
-    const patterns = new Set<string>();
-    const mappedSeeds = new Set<string>(Object.values(TEST_SEED_VOICE_MAP));
-    const pool = volcTtsVoicePool(VALID_VOICE_ENV);
-    if (pool === null) throw new Error('env 声线池未配置');
-    for (let index = 0; index < 60; index += 1) {
-      const state = voiceGameState(`game-cloud-mapped-${index}`);
-      const assignments = voiceAssignmentsForGame(realPack, state, pool);
-      expect(assignments).toHaveLength(8);
-
-      const voiceIds = assignments.map((item) => item.voiceId);
-      expect(new Set(voiceIds).size).toBe(8);
-      for (const voiceId of voiceIds) {
-        expect(SEED_TTS_MAPPED_VOICE_IDS as readonly string[]).toContain(voiceId);
-        expect(voiceId).toMatch(/^vpack-(0[1-9]|10)$/);
-      }
-
-      const seedIds = voiceIds.map(seedIdOf);
-      expect(new Set(seedIds).size).toBe(8);
-      for (const seedId of seedIds) {
-        expect(seedId).toMatch(/^S_TEST_/);
-        expect(mappedSeeds.has(seedId)).toBe(true);
-      }
-
-      expect(voiceAssignmentsForGame(realPack, state, pool)).toEqual(assignments);
-      expect(voiceAssignmentsForGame(realPack, JSON.parse(JSON.stringify(state)), pool)).toEqual(
-        assignments,
-      );
-      patterns.add(assignments.map((item) => `${item.seat}:${item.voiceId}`).join(','));
+  it('九个角色各自固定，桃奈使用第一槽，拒绝借角色名传入任意供应商 ID', () => {
+    const voices = CHARACTER_IDS.map(seedIdOf);
+    expect(new Set(voices).size).toBe(9);
+    expect(voices[0]).toBe(TEST_SEED_VOICE_MAP['vpack-01']);
+    for (const id of voices.slice(1)) {
+      expect(id).toMatch(/^multi_female_.+_v3_uranus_bigtts$/);
+      expect(resolveSeedTtsVoiceId(id, VALID_VOICE_ENV)).toBeUndefined();
     }
-    expect(patterns.size).toBeGreaterThan(1);
   });
 });

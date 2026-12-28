@@ -92,7 +92,7 @@ export function postmortemQuestionsPrompt(
   history: PostmortemHistory,
 ): string {
   const others = allowed.map((entry) => postmortemSeatLabel(snapshot, entry)).join('、');
-  return `你现在是 ${postmortemSeatLabel(snapshot, seat)}，轮到你拷问。${blameRule(snapshot, seat)}可选座位：${others}。你可以选择 0～2 个你认为该为失败负责的座位，向每个座位提一个问题；如果觉得没有可问的，返回空数组。只返回 JSON 数组，格式 [{"target":2,"question":"..."}]。\n\n已有问答：\n${historyText(history)}`;
+  return `你现在是 ${postmortemSeatLabel(snapshot, seat)}，轮到你拷问。${blameRule(snapshot, seat)}可选座位：${others}。你可以选择 0～2 个你认为该为失败负责的座位，向每个座位提一个问题；如果觉得没有可问的，返回空数组。只返回 JSON 数组，每项格式为 {"target":2,"question":"中文问题","speechJa":"日语口语稿"}。\n\n已有问答：\n${historyText(history)}`;
 }
 
 export function postmortemAnswerPrompt(
@@ -102,7 +102,7 @@ export function postmortemAnswerPrompt(
   question: string,
   history: PostmortemHistory,
 ): string {
-  return `${postmortemSeatLabel(snapshot, seat)} 正在拷问你（${postmortemSeatLabel(snapshot, target)}）：“${question}”\n你现在是 ${postmortemSeatLabel(snapshot, target)}，请从 ${target} 号本人的角度回答，可以解释、反击或甩锅；不要以提问者的身份回答。${blameRule(snapshot, target)}只返回回答正文。\n\n已有问答：\n${historyText(history)}`;
+  return `${postmortemSeatLabel(snapshot, seat)} 正在拷问你（${postmortemSeatLabel(snapshot, target)}）：“${question}”\n你现在是 ${postmortemSeatLabel(snapshot, target)}，请从 ${target} 号本人的角度回答，可以解释、反击或甩锅；不要以提问者的身份回答。${blameRule(snapshot, target)}只返回 JSON 对象 {"text":"中文回答","speechJa":"日语口语稿"}。\n\n已有问答：\n${historyText(history)}`;
 }
 
 export function postmortemVotePrompt(
@@ -115,7 +115,7 @@ export function postmortemVotePrompt(
 }
 
 export function postmortemSpeechPrompt(snapshot: ReplaySnapshot, seat: number): string {
-  return `你现在是 ${postmortemSeatLabel(snapshot, seat)}，被大家投为“最大责任人”。请发表一句赛后感想，可以认错、辩解或甩锅；不超过 80 字。`;
+  return `你现在是 ${postmortemSeatLabel(snapshot, seat)}，被大家投为“最大责任人”。请发表一句赛后感想，可以认错、辩解或甩锅；不超过 80 字。只返回 JSON 对象 {"text":"中文感想","speechJa":"日语口语稿"}。`;
 }
 
 export function postmortemAnswerNote(snapshot: ReplaySnapshot, askerSeat: number): string {

@@ -37,7 +37,7 @@ export async function harness() {
   const loop = new GameLoop({ registry, channels, makeDecider: () => scriptedAgent });
   const app = buildApp({ store, bus, channels, loop });
   await app.ready();
-  return { app, store };
+  return { app, store, dialogue: channels.dialogue };
 }
 
 export function cookieOf(response: { headers: Record<string, unknown> }): string {

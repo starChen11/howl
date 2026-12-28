@@ -40,6 +40,8 @@ export const DecisionSchema = z.object({
   // 长度不在这里限制：超长由 `toAction` 截断（RFC §2.2）。在 schema 层拒绝会让
   // 整条决策作废——模型多说两句就把这一轮的行动弄丢了。
   speech: z.string().optional(),
+  // 缺少配音或配音格式错误不能让中文发言重试，更不能改变动作。
+  speechJa: z.string().trim().min(1).max(1000).optional().catch(undefined),
   claim: z
     .object({
       role: z.enum(['seer', 'witch', 'hunter', 'villager', 'wolf']).optional(),

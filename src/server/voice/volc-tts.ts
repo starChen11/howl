@@ -8,6 +8,7 @@
  * CR-028 起云端是唯一 TTS 引擎，本地 CosyVoice sidecar 已整体删除。只由服务端
  * 调用；VOLC_TTS_API_KEY 只放 X-Api-Key，不写日志、不进错误消息。
  */
+import { voiceProfile } from './cast';
 import type { TtsRequest, TtsResult } from './tts';
 import type { VoicePackId } from './voice-pack';
 
@@ -19,14 +20,7 @@ export const SEED_TTS_OUTPUT_FORMAT = {
   bit_rate: 64000,
 } as const;
 
-/**
- * 2026-12-18 CR-025 后续：10 条 Seed TTS 3.0 复刻声线全部成功
- * （voice_clone HTTP 200、status 2、model_type 5）。这里只是**云端声线池的逻辑顺序**；
- * 对应的 10 个 `S_...` 值由 `.env` 的 `VOLC_TTS_VOICE_IDS` 按这个顺序提供（CR-027）：
- * 逗号分隔、必须恰好 10 个互异非空值，运行时由 `volcTtsVoiceMap(env)` 解析。
- * 每局 8 个 AI 只从这 10 条里抽 8 条互异，不能抽到未映射的 vpack-11..20 再回退同一
- * 单声线；CR-028 起也不再有任何单声线兜底或本地 fallback。
- */
+/** 存量克隆槽位按原顺序校验。正式游戏只用首槽，离线选秀仍可使用完整配置。 */
 export const SEED_TTS_MAPPED_VOICE_IDS = [
   'vpack-01',
   'vpack-02',
@@ -89,27 +83,32 @@ export function seedTtsModel(env: NodeJS.ProcessEnv = process.env): string {
   return (env.VOLC_TTS_MODEL ?? '').trim() || SEED_TTS_DEFAULT_MODEL;
 }
 
-/**
- * 用 env 解析出的 vpack→Seed 映射。只有逻辑池 `vpack-01`…`vpack-10` 且 env 映射
- * 合法时才有结果；未映射 voiceId（`vpack-11`…`vpack-20` 或其他任何 id）一律
- * `undefined`，绝不落回同一单声线（CR-028 已删除旧的单声线兜底配置）。
- */
+/** 角色只从服务端定稿表解析。保留选秀工具原有的克隆槽位查询，拒绝任意外部 ID。 */
 export function resolveSeedTtsVoiceId(
   voiceId: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const mapped = volcTtsVoiceMap(env)?.[voiceId as SeedTtsMappedVoiceId]?.trim();
-  return mapped === undefined || mapped === '' ? undefined : mapped;
+  const map = volcTtsVoiceMap(env);
+  if (map === null) return undefined;
+  const profile = voiceProfile(voiceId);
+  if (profile) return profile.voiceId === 'vpack-01' ? map['vpack-01'] : profile.voiceId;
+  return Object.hasOwn(map, voiceId) ? map[voiceId as SeedTtsMappedVoiceId] : undefined;
 }
 
 export function seedTtsRequestBody(
   request: TtsRequest,
   env: NodeJS.ProcessEnv = process.env,
 ): Record<string, unknown> {
+  const profile = voiceProfile(request.voiceId);
   return {
-    text: request.text,
+    // 预设声线前留极短起音，沿用日语合录的做法。桃奈的克隆声不加前缀。
+    text: profile && profile.voiceId !== 'vpack-01' ? '……' + request.text : request.text,
     model_id: seedTtsModel(env),
-    voice_settings: { instructions: [request.instruction] },
+    ...(profile ? { language_code: 'ja' } : {}),
+    voice_settings: {
+      instructions: [request.instruction],
+      ...(profile ? { pitch: profile.pitch, speed: profile.speed } : {}),
+    },
     output_format: { ...SEED_TTS_OUTPUT_FORMAT },
     enable_subtitle: false,
   };
@@ -242,6 +241,7 @@ export async function synthesizeSeedTts(
       `${SEED_TTS_BASE_URL}/api/v3/text-to-speech/${encodeURIComponent(voiceId)}/streaming`,
       {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'content-type': 'application/json',
           'X-Api-Key': apiKey,

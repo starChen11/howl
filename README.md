@@ -35,10 +35,16 @@ pnpm test:e2e   # Playwright 使用本机 Google Chrome 跑完整端到端测试
 | 模式 | 启动方式 | 用的是什么 |
 |---|---|---|
 | **真实模型**（默认） | macOS/Linux：`cp .env.example .env`；Windows PowerShell：`Copy-Item .env.example .env`，填入 `DEEPSEEK_API_KEY`，再 `pnpm dev` | DeepSeek API，每个 AI 都在真推理；会产生费用 |
-| **脚本替身** | macOS/Linux：`HOWL_FAKE_AI=1 pnpm dev`；Windows PowerShell：`$env:HOWL_FAKE_AI='1'; pnpm dev` | 固定台词与规则动作，不花钱，适合先看界面 |
+| **脚本替身** | macOS/Linux：`HOWL_FAKE_AI=1 pnpm dev`；Windows PowerShell：`$env:HOWL_FAKE_AI='1'; pnpm dev` | 固定台词与规则动作，不调用决策模型。开启已配置的云端配音仍会调用语音服务 |
 
 `.env` 会在启动时自动读取（`dev` 与 `start` 都带 `--env-file-if-exists`）。
 没有 key 且没有开替身时，服务端会**直接退出并给出上面两种启动方式**，而不是起来后卡在对局中。
+
+### 中文台词与日语配音
+
+游戏菜单里的「语音播报」控制播放。九位角色沿用日语合录的定稿声线，每局随立绘换座位，赛后仍是同一个声音。真人自己的话不播。模型在原来的发言请求里同时给出中文和简短日语，界面、后续决策和复盘只用中文。双语发言的模型输出与超时预算是原来的三倍，仍受阶段剩余时间限制。静音不请求合成，生成双稿仍可能增加模型用量。
+
+火山 Seed TTS 3.0 沿用 `VOLC_TTS_API_KEY`、`VOLC_TTS_VOICE_IDS` 和内置声线包。保留十个互异槽位的原顺序，第一槽用于桃奈，其余角色使用各自的预设音色。未配置、缺稿、校验或播放失败时，正式模型对局保留文字并放行。脚本演示的固定台词自带日语稿，云端未配置时可用浏览器语音。
 
 ### 以固定身份开局（测试用）
 

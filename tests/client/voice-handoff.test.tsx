@@ -196,7 +196,7 @@ it('观战留下公开发言，移除当前和队列中的狼聊，不误跳下�
 });
 
 it.each(['直接失败', '重试失败', '等待开启期间解码失败'])(
-  '云端播放%s只回退一次，提示同步，不吞下一批',
+  '云端播放%s时逐句放行，旧音频的错误和结束事件不吞下一批',
   async (path) => {
     const blocked = path !== '直接失败';
     const { spoken } = speechOutput();
@@ -204,7 +204,7 @@ it.each(['直接失败', '重试失败', '等待开启期间解码失败'])(
     let signal: (() => void) | null = null;
     let reportEnded: (() => void) | null = null;
     const fail = new Error('无法解码');
-    const play = vi.fn(async () => {
+    const play = vi.fn(async (): Promise<void> => {
       throw fail;
     });
     if (blocked)
@@ -229,30 +229,26 @@ it.each(['直接失败', '重试失败', '等待开启期间解码失败'])(
     table.client.voiceAudio.mockResolvedValue(new Blob(['audio']));
     await table.update({ ...initial, voiceTts: true });
     closeResults();
-    expect(play).toHaveBeenCalledTimes(1);
     if (blocked) {
-      expect(spoken).toHaveLength(0);
+      expect(play).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('button', { name: '点击开启声音' })).toBeTruthy();
       if (path === '等待开启期间解码失败') act(() => signal?.());
       else click('点击开启声音');
       await poll(0);
-      expect(play).toHaveBeenCalledTimes(path === '等待开启期间解码失败' ? 1 : 2);
     }
-    expect(spoken.map((s) => s.text)).toEqual(['5号发言。']);
-    act(() => signal?.());
-    act(() => reportEnded?.());
+    expect(play).toHaveBeenCalledTimes(path === '重试失败' ? 6 : 5);
+    expect(spoken).toHaveLength(0);
+    const staleError = signal as (() => void) | null;
+    const staleEnd = reportEnded as (() => void) | null;
     expect(screen.queryByRole('button', { name: /开启声音/ })).toBeNull();
-    expect(screen.getByRole('button', { name: '下一条' })).toBeTruthy();
-    expect(spoken.map((s) => s.text)).toEqual(['5号发言。']);
-    expect(screen.queryByRole('button', { name: '投 8 号' })).toBeNull();
-    act(() => spoken[0]?.onerror?.());
-    expect(table.client.voiceStatus).toHaveBeenCalledWith(gameId, 'off', 0);
     expect(screen.getByRole('button', { name: '投 8 号' })).toBeTruthy();
     expect(table.container.querySelectorAll('.feed__line')).toHaveLength(5);
+    play.mockImplementation(async () => undefined);
     await table.update({ ...runoff, voiceTts: true });
     closeResults();
-    expect(spoken).toHaveLength(2);
-    act(() => spoken[0]?.onerror?.());
+    act(() => staleError?.());
+    act(() => staleEnd?.());
+    expect(spoken).toHaveLength(0);
     expect(table.container.querySelector('.voice-stage')?.textContent).toContain('还有 1 条');
     expect(table.client.submit).not.toHaveBeenCalled();
   },

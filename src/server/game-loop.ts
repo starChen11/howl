@@ -73,6 +73,7 @@ export class GameLoop {
         input,
         output,
         voiceGate: channels.voiceFor(gameId),
+        dialogue: channels.dialogue,
         turnGate: channels.turnFor(gameId),
         decide,
         // RUL-14 的时限：生产读环境变量（e2e 用极短时限），引擎本身不读时钟。

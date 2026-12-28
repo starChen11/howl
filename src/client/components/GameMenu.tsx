@@ -172,7 +172,8 @@ export function GameMenu({
               </label>
             )}
             <p className="menu__hint">
-              关闭语音播报后，AI 发言、狼队讨论、赛后拷问与界面音效将同步静音。
+              角色用日语说话，字幕保留中文。关闭语音播报后，AI
+              发言、狼队讨论、赛后拷问与界面音效将同步静音。
             </p>
           </div>
         ) : null}

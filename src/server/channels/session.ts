@@ -1,3 +1,4 @@
+import { Dialogue } from '../voice/dialogue';
 import { HttpInputChannel } from './http';
 import { SseOutputChannel } from './sse';
 import { TurnGate } from './turn';
@@ -19,6 +20,7 @@ export interface GameChannels {
 }
 
 export class ChannelRegistry {
+  readonly dialogue = new Dialogue();
   private readonly byGame = new Map<string, GameChannels>();
   private readonly voiceGates = new Map<string, VoiceGate>();
   private readonly turnGates = new Map<string, TurnGate>();

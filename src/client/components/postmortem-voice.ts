@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { speakAnnouncement } from '../voice';
+import { characterForSeat, type CharacterAssignment } from '../characters/roster';
+import { dialoguePlayer, prepareDialogue } from '../voice-audio';
 
 export type PostmortemVoiceAudio = (seat: number, text: string) => Promise<Blob | null>;
 
@@ -9,28 +10,27 @@ type VoiceLine = { id: number; seat: number; text: string };
 /**
  * RFC-031：赛后拷问的问答语音队列。
  *
- * 优先向服务端要同局同席的云端音频（voiceAudio），播放成功不碰浏览器语音；
- * 没有回调 / null / 抛错 / audio.onerror / 自动播放被拒都回退 speakAnnouncement。
+ * 按同局的角色分配播放，合成或播放失败则保留中文记录并继续下一句。
  * 一次只播一条，上一条结束才播下一条；卸载或关闭语音时取消并清理。
  */
 export function usePostmortemVoice(
   voiceEnabled: boolean,
+  characters: CharacterAssignment,
   voiceAudio?: PostmortemVoiceAudio,
 ): (seat: number, text: string) => void {
   const [queue, setQueue] = useState<VoiceLine[]>([]);
   const [current, setCurrent] = useState<VoiceLine | null>(null);
   const nextId = useRef(0);
+  const enabled = useRef(voiceEnabled);
+  enabled.current = voiceEnabled;
   const audioRequest = useRef(voiceAudio);
   audioRequest.current = voiceAudio;
 
-  const speak = useCallback(
-    (seat: number, text: string) => {
-      if (!voiceEnabled) return;
-      nextId.current += 1;
-      setQueue((previous) => [...previous, { id: nextId.current, seat, text }]);
-    },
-    [voiceEnabled],
-  );
+  const speak = useCallback((seat: number, text: string) => {
+    if (!enabled.current) return;
+    nextId.current += 1;
+    setQueue((previous) => [...previous, { id: nextId.current, seat, text }]);
+  }, []);
 
   useEffect(() => {
     if (!voiceEnabled) {
@@ -50,52 +50,27 @@ export function usePostmortemVoice(
     let cancelled = false;
     let audio: HTMLAudioElement | null = null;
     let objectUrl: string | null = null;
-    let utterance: SpeechSynthesisUtterance | null = null;
-    let fellBack = false;
-
     const finish = () => {
       if (!cancelled) setCurrent(null);
     };
-    const speakInBrowser = () => {
-      if (cancelled || fellBack) return;
-      fellBack = true;
-      try {
-        utterance = speakAnnouncement(
-          current.text,
-          current.seat,
-          window.speechSynthesis?.getVoices() ?? [],
-          finish,
-        );
-      } catch {
-        utterance = null;
-      }
-      if (utterance === null) finish();
-    };
-
     const request = audioRequest.current;
-    if (request === undefined) {
-      speakInBrowser();
-    } else {
-      void Promise.resolve()
-        .then(() => request(current.seat, current.text))
-        .catch(() => null)
-        .then((blob) => {
-          if (cancelled) return;
-          if (blob === null) {
-            speakInBrowser();
-            return;
-          }
-          objectUrl = URL.createObjectURL(blob);
-          audio = new Audio(objectUrl);
-          audio.onended = finish;
-          audio.onerror = speakInBrowser;
-          void audio.play().catch(() => speakInBrowser());
-        });
-    }
+    const id = characterForSeat(characters, current.seat).id;
+    void Promise.resolve()
+      .then(() => request?.(current.seat, current.text))
+      .then((blob) => (cancelled ? null : prepareDialogue(blob ?? null, id)))
+      .then((blob) => {
+        if (cancelled) return;
+        if (blob === null) return finish();
+        objectUrl = URL.createObjectURL(blob);
+        audio = dialoguePlayer(objectUrl, id);
+        audio.onended = finish;
+        audio.onerror = finish;
+        return audio.play();
+      })
+      .catch(finish);
 
     return () => {
       cancelled = true;
-      if (utterance !== null) window.speechSynthesis?.cancel();
       if (audio !== null) {
         audio.onended = null;
         audio.onerror = null;
@@ -103,7 +78,7 @@ export function usePostmortemVoice(
       }
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [current, voiceEnabled]);
+  }, [current, voiceEnabled, characters]);
 
   return speak;
 }

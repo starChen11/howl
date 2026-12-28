@@ -27,6 +27,17 @@ export const DEFAULT_LLM_CONFIG = {
   maxRetries: 1,
 } as const;
 
+/** 同一轮生成中文发言与日语口语稿。只放宽模型预算，中文台词与阶段时限不变。 */
+export const BILINGUAL_MULTIPLIER = 3;
+
+export function bilingualConfig(config: LlmConfig): LlmConfig {
+  return {
+    ...config,
+    maxOutputTokens: config.maxOutputTokens * BILINGUAL_MULTIPLIER,
+    timeoutMs: config.timeoutMs * BILINGUAL_MULTIPLIER,
+  };
+}
+
 function readInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;

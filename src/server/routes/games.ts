@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import {
   CreateGameBodySchema,
@@ -38,8 +38,8 @@ import { turnKey } from '../channels/turn';
 import { createVoiceTtsCache, isVoiceTtsConfigured, synthesizeVoice } from '../voice/tts';
 import { voiceSynthesisRequest } from '../voice/request';
 import { postmortemVoiceRequest } from '../voice/postmortem';
-import { voiceIdForSeatInGame, type VoicePack } from '../voice/voice-pack';
-import { volcTtsVoicePool } from '../voice/volc-tts';
+import type { VoicePack } from '../voice/voice-pack';
+import type { VoiceLine } from '../voice/line';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
 export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
@@ -75,7 +75,7 @@ export interface GameRoutesOptions {
   channels: ChannelRegistry;
   /** 整局入口；没有注入时 `POST /play` 返回 501。 */
   loop: GameLoop | null;
-  /** RFC-029：启动时加载校验过的内置声线包；null 表示降级走 A 阶段人格声线。 */
+  /** RFC-029：启动时加载校验过的内置声线包；null 表示禁用云端配音。 */
   voicePack: VoicePack | null;
 }
 
@@ -86,6 +86,27 @@ function validationError(message: string, issues: string[] = []): ApiError {
 export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOptions): void {
   const { registry, production, channels, loop, voicePack } = options;
   const ttsCache = createVoiceTtsCache();
+
+  async function sendDialogue(reply: FastifyReply, gameId: string, seq: number, line: VoiceLine) {
+    if (voicePack === null || !isVoiceTtsConfigured()) {
+      return reply.code(503).send({ error: 'TTS_UNAVAILABLE', message: '角色配音暂不可用' });
+    }
+    const text = channels.dialogue.lookup(gameId, seq, line.seat, line.text);
+    if (!text) {
+      return reply
+        .code(503)
+        .send({ error: 'VOICE_NOT_AVAILABLE', message: '这句没有可用的日语配音稿' });
+    }
+    const result = await synthesizeVoice(
+      { text, voiceId: line.voiceId, instruction: line.instruction },
+      { cache: ttsCache },
+    );
+    if (!result.ok) return reply.code(503).send({ error: result.code, message: result.message });
+    return reply
+      .header('content-type', result.contentType)
+      .header('cache-control', 'no-store')
+      .send(Buffer.from(result.audio));
+  }
 
   app.get('/api/ai-modes', async () => aiModesResponse() satisfies AiModesResponse);
 
@@ -327,54 +348,22 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       if (record === undefined || !session.gameIds.includes(record.gameId)) {
         return reply.code(404).send({ error: 'GAME_NOT_FOUND', message: '对局不存在' });
       }
-      const state = registry.stateOf(record);
-      const voicePool = volcTtsVoicePool();
-      // CR-028：无 API key、无 10 条合法声线列表、或声线包不可用 → 503 且不发 fetch，
-      // 客户端回退浏览器语音；不再有本地引擎或单声线兜底。
-      if (voicePack === null || voicePool === null || !isVoiceTtsConfigured()) {
-        return reply.code(503).send({
-          error: 'TTS_UNAVAILABLE',
-          message: '云端语音引擎未配置或声线数据不可用，已回退文字',
-        });
+      if (record.events.length === 0) {
+        return reply.code(404).send({ error: 'VOICE_NOT_AVAILABLE', message: '发言事件不存在' });
       }
-      // RFC-029 / RFC-030：有效包时由 gameId 的确定性抽样得到该席位本局的 vpack-NN。
-      // 只从 env 解析出的 10 条声线里抽 8（不抽 vpack-11..20）。声线 id 只用于服务端合成，
-      // 不进响应体/响应头。先校验当前请求可见性，再报告音色缺失。
-      const speech = record.events.find((candidate) => candidate.seq === seq);
-      const speaker = (speech?.payload as { seat?: unknown } | undefined)?.seat;
-      const packedVoiceId =
-        typeof speaker === 'number'
-          ? voiceIdForSeatInGame(voicePack, state, speaker, voicePool)
-          : undefined;
-      const built = voiceSynthesisRequest(record, state, seq, packedVoiceId ?? '');
+      const state = registry.stateOf(record);
+      const built = voiceSynthesisRequest(record, state, seq);
       if (!built.ok) {
         return reply.code(built.status).send({
           error: 'VOICE_NOT_AVAILABLE',
           message: built.message,
         });
       }
-      if (packedVoiceId === undefined) {
-        // 有效包时同一局不允许一部分 AI 用 vpack、一部分没有音色。
-        return reply.code(400).send({
-          error: 'VOICE_NOT_AVAILABLE',
-          message: '该发言没有音色档案',
-        });
-      }
-      const result = await synthesizeVoice(built.request, { cache: ttsCache });
-      if (!result.ok) {
-        // RFC-027 / RFC-030：TTS 超时与不可用统一回退 503，不泄露内部错误。
-        return reply.code(503).send({ error: result.code, message: result.message });
-      }
-      return reply
-        .header('content-type', result.contentType)
-        .header('cache-control', 'no-store')
-        .send(Buffer.from(result.audio));
+      return sendDialogue(reply, record.gameId, seq, built.request);
     },
   );
 
-  // RFC-031：赛后拷问的 AI 问话 / 回答也沿用同局同席的云端克隆声线。
-  // 终局后 events 可能已释放，只从 snapshot 的座位视图算 voiceId；请求体只有
-  // {seat,text}（已公开台词），声线、演绎指令与 provider 全由服务端决定。
+  // 赛后只能点播本局由服务端生成的 AI 台词，不能上传新的配音稿。
   app.post<{ Params: { id: string } }>(
     '/api/games/:id/voice/postmortem',
     async (request, reply) => {
@@ -403,30 +392,12 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
 
       const built = postmortemVoiceRequest({
         snapshot: record.snapshot as ReplaySnapshot,
-        gameId: record.gameId,
         recordPlayerSeat: record.playerSeat,
         seat: parsed.data.seat,
         text: parsed.data.text,
-        voicePack,
-        voicePool: volcTtsVoicePool(),
       });
-      if (!built.ok) {
-        if (built.status === 503) {
-          return reply.code(503).send({
-            error: 'TTS_UNAVAILABLE',
-            message: built.message,
-          });
-        }
-        return reply.code(400).send(validationError(built.message, ['seat']));
-      }
-      const result = await synthesizeVoice(built.request, { cache: ttsCache });
-      if (!result.ok) {
-        return reply.code(503).send({ error: result.code, message: result.message });
-      }
-      return reply
-        .header('content-type', result.contentType)
-        .header('cache-control', 'no-store')
-        .send(Buffer.from(result.audio));
+      if (!built.ok) return reply.code(built.status).send(validationError(built.message, ['seat']));
+      return sendDialogue(reply, record.gameId, 0, built.request);
     },
   );
 
@@ -631,7 +602,15 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       );
     }
     try {
-      return reply.send(await answerPostmortem(record.snapshot as ReplaySnapshot, parsed.data));
+      return reply.send(
+        await answerPostmortem(
+          record.snapshot as ReplaySnapshot,
+          parsed.data,
+          process.env,
+          undefined,
+          (seat, text, ja) => channels.dialogue.remember(record.gameId, 0, seat, text, ja),
+        ),
+      );
     } catch (error) {
       request.log.error({ err: error }, 'postmortem failed');
       return reply

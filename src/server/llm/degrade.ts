@@ -10,12 +10,7 @@ import type { SeatId } from '@shared/domain';
 /** 降级短句的长度上限（AC-7）。 */
 export const DEGRADE_SENTENCE_LIMIT = 10;
 
-/**
- * NFR-1 的单轮硬超时（总预算，含重试）：30 秒。
- *
- * 编排层用它给一轮 AI 决策封顶（`withDeadline`）；`decide` 内也用同一份总预算
- * 限制重试，所以「30 秒后必须降级」不再被阶段计时（120 秒）或重试拖长。
- */
+/** NFR-1 的基础硬超时包含重试。双语发言在编排层按配置放大，仍受阶段时限约束。 */
 export const HARD_TIMEOUT_MS = 30_000;
 
 /** 连续多少次降级后提示「模型不稳定」。 */

@@ -44,7 +44,7 @@ export interface GameViewResponse {
     remainingSeconds: number;
     startedAt?: number;
   } | null;
-  /** 服务端已配置云端 TTS 且声线包可用；旧响应无该字段时按浏览器语音处理。 */
+  /** 服务端已配置云端 TTS 且声线包可用；离线演示可以使用浏览器语音。 */
   voiceTts?: boolean;
 }
 
@@ -163,7 +163,7 @@ export class ApiClient {
     });
   }
 
-  /** RFC-027：按玩家可见的发言 seq 取一段声音；老服务端或失败返回 null，调用方回退浏览器语音。 */
+  /** RFC-027：按玩家可见的发言 seq 取一段声音；老服务端或失败返回 null，调用方保留中文文字。 */
   async voiceAudio(gameId: string, seq: number): Promise<Blob | null> {
     try {
       const response = await this.fetchImpl(
@@ -182,7 +182,7 @@ export class ApiClient {
     }
   }
 
-  /** RFC-031：赛后拷问的 AI 问话 / 回答沿用同局声线；失败或旧服务端返回 null，调用方回退浏览器语音。 */
+  /** RFC-031：赛后拷问的 AI 问话 / 回答沿用同局声线；失败或旧服务端返回 null，调用方保留中文文字。 */
   async voicePostmortemAudio(gameId: string, seat: number, text: string): Promise<Blob | null> {
     const body: PostmortemVoiceRequest = { seat, text };
     try {

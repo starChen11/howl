@@ -5,7 +5,8 @@ import { POSTMORTEM_VOICE_MAX_CHARS } from '@shared/postmortem';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 
 import { completeText, type CompleteTextFn } from './llm/complete-text';
-import { loadLlmConfig } from './llm/config';
+import { loadLlmConfig, bilingualConfig } from './llm/config';
+import { JAPANESE_LINE } from './llm/prompts/japanese';
 import {
   postmortemAnswerNote,
   postmortemAnswerPrompt,
@@ -75,10 +76,24 @@ export const PostmortemVoiceRequestSchema = z.strictObject({
   text: z.string().trim().min(1).max(POSTMORTEM_VOICE_MAX_CHARS),
 });
 
+type RecordLine = (seat: number, text: string, ja?: string) => void;
+const optionalJa = z.string().trim().max(1000).optional().catch(undefined);
+const ModelAnswerSchema = z.object({ text: z.string().trim().min(1), speechJa: optionalJa });
+
+function answerLine(raw: string, seat: number, record?: RecordLine): string {
+  const start = raw.indexOf('{');
+  // 保留仅返回中文正文的旧响应。不要将解析失败的 JSON 或日语稿展示为中文发言。
+  if (start < 0 && !/[ぁ-んァ-ヴ]|speechJa/.test(raw)) return raw;
+  const answer = ModelAnswerSchema.parse(JSON.parse(raw.slice(start, raw.lastIndexOf('}') + 1)));
+  record?.(seat, answer.text, answer.speechJa);
+  return answer.text;
+}
+
 const ModelQuestionsSchema = z.array(
   z.object({
     target: z.coerce.number().int(),
     question: z.string(),
+    speechJa: optionalJa,
   }),
 );
 
@@ -86,6 +101,7 @@ function parseQuestions(
   text: string,
   self: number,
   allowed: number[],
+  record?: RecordLine,
 ): { target: number; question: string }[] {
   const start = text.indexOf('[');
   const end = text.lastIndexOf(']');
@@ -94,7 +110,7 @@ function parseQuestions(
     const parsed = ModelQuestionsSchema.safeParse(JSON.parse(text.slice(start, end + 1)));
     if (!parsed.success) return [];
     return parsed.data
-      .map((entry) => ({ target: entry.target, question: entry.question.trim() }))
+      .map((entry) => ({ ...entry, question: entry.question.trim() }))
       .filter(
         (entry) =>
           entry.target >= 1 &&
@@ -103,7 +119,11 @@ function parseQuestions(
           allowed.includes(entry.target) &&
           entry.question !== '',
       )
-      .slice(0, 2);
+      .slice(0, 2)
+      .map(({ target, question, speechJa }) => {
+        record?.(self, question, speechJa);
+        return { target, question };
+      });
   } catch {
     return [];
   }
@@ -115,8 +135,11 @@ export async function answerPostmortem(
   request: PostmortemRequest,
   env: NodeJS.ProcessEnv = process.env,
   complete: CompleteTextFn = completeText,
+  record?: RecordLine,
 ): Promise<PostmortemResponse> {
-  const config = loadLlmConfig(env);
+  const base = loadLlmConfig(env);
+  const spoken = request.kind !== 'vote';
+  const config = spoken ? bilingualConfig(base) : base;
   const last = snapshot.timeline[snapshot.timeline.length - 1];
   const contextFor = (seat: number) => ({
     gameId: snapshot.gameId,
@@ -129,7 +152,11 @@ export async function answerPostmortem(
     complete(
       config,
       [
-        { role: 'system', content: postmortemSystemPrompt(snapshot, seat, extra) },
+        {
+          role: 'system',
+          content:
+            postmortemSystemPrompt(snapshot, seat, extra) + (spoken ? '\n' + JAPANESE_LINE : ''),
+        },
         { role: 'user', content: prompt },
       ],
       contextFor(seat),
@@ -145,7 +172,7 @@ export async function answerPostmortem(
       request.seat,
       postmortemQuestionsPrompt(snapshot, request.seat, allowed, request.history),
     );
-    return { kind: 'questions', questions: parseQuestions(text, request.seat, allowed) };
+    return { kind: 'questions', questions: parseQuestions(text, request.seat, allowed, record) };
   }
 
   if (request.kind === 'answer') {
@@ -158,7 +185,11 @@ export async function answerPostmortem(
     );
     return {
       kind: 'answer',
-      text: await askModel(request.target, prompt, postmortemAnswerNote(snapshot, request.seat)),
+      text: answerLine(
+        await askModel(request.target, prompt, postmortemAnswerNote(snapshot, request.seat)),
+        request.target,
+        record,
+      ),
     };
   }
 
@@ -181,6 +212,10 @@ export async function answerPostmortem(
 
   return {
     kind: 'speech',
-    text: await askModel(request.seat, postmortemSpeechPrompt(snapshot, request.seat)),
+    text: answerLine(
+      await askModel(request.seat, postmortemSpeechPrompt(snapshot, request.seat)),
+      request.seat,
+      record,
+    ),
   };
 }

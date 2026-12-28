@@ -11,7 +11,6 @@ import {
   originalCreateObjectURL,
   originalRevokeObjectURL,
 } from '../helpers/postmortem-audio';
-import { voiceStyleFor } from '@client/voice';
 
 import {
   askAsPlayer,
@@ -25,7 +24,7 @@ import {
  * RFC-031 · 赛后拷问的云端声线（客户端）。
  *
  * 这里只验证客户端行为：成功时走 voiceAudio 的 Blob 播放且不碰 speechSynthesis；
- * 没有回调 / null / 抛错 / 自动播放被拒 / onerror 时回退浏览器语音；队列串行与清理；
+ * 没有回调或播放失败时保留文字，不朗读中文；队列串行与清理；
  * ReplayPage 的回调接线。
  */
 
@@ -76,17 +75,17 @@ describe('RFC-031 · PostmortemPanel 云端音频优先', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '结束我的拷问' }));
 
-    await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith(2, '2 号问 1 号：你为什么投我？'));
+    await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith(2, '你为什么投我？'));
     await waitFor(() => expect(audioEnv.audios).toHaveLength(1));
     expect(audioEnv.audios[0]?.src).toBe('blob:postmortem-1');
-    expect(audioEnv.audios[0]?.play).toHaveBeenCalled();
+    await waitFor(() => expect(audioEnv.audios[0]?.play).toHaveBeenCalled());
     expect(speech.speak).not.toHaveBeenCalled();
 
     act(() => audioEnv.audios[0]?.onended?.());
     await user.type(screen.getByLabelText('你的回答'), '我怀疑 3 号');
     await user.click(screen.getByRole('button', { name: '回答' }));
-    await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith(1, '我怀疑 3 号'));
-    await waitFor(() => expect(audioEnv.audios).toHaveLength(2));
+    expect(voiceAudio).not.toHaveBeenCalledWith(1, '我怀疑 3 号');
+    expect(audioEnv.audios).toHaveLength(1);
     expect(speech.speak).not.toHaveBeenCalled();
   });
 
@@ -101,7 +100,7 @@ describe('RFC-031 · PostmortemPanel 云端音频优先', () => {
 
     await waitFor(() => expect(voiceAudio).toHaveBeenCalledWith(2, '回答 2 号'));
     await waitFor(() => expect(audioEnv.audios).toHaveLength(1));
-    expect(audioEnv.audios[0]?.play).toHaveBeenCalled();
+    await waitFor(() => expect(audioEnv.audios[0]?.play).toHaveBeenCalled());
   });
 
   it('AC9 · voiceEnabled=false 时不请求不播（两个触发点）', async () => {
@@ -145,19 +144,17 @@ describe('RFC-031 · PostmortemPanel 云端音频优先', () => {
   });
 });
 
-describe('RFC-031 · PostmortemPanel 浏览器语音回退', () => {
-  it('AC11 · 没有 voiceAudio 回退浏览器 speakAnnouncement（同 seat 的旋律）', async () => {
+describe('RFC-031 · PostmortemPanel 配音缺失', () => {
+  it('AC11 · 没有 voiceAudio 时只保留文字', async () => {
     const speech = installSpeech();
     installAudio();
     renderPanel();
     const user = userEvent.setup();
     await askAsPlayer(user, 2);
-    await waitFor(() => expect(speech.spoken[0]?.text).toBe('回答 2 号'));
-    expect(speech.spoken[0]?.rate).toBe(voiceStyleFor(2).rate);
-    expect(speech.spoken[0]?.pitch).toBe(voiceStyleFor(2).pitch);
+    expect(speech.speak).not.toHaveBeenCalled();
   });
 
-  it('AC11 · voiceAudio 返回 null / 抛错都回退浏览器语音', async () => {
+  it('AC11 · voiceAudio 返回 null / 抛错时不切换到中文声音', async () => {
     for (const voiceAudio of [
       vi.fn(async () => null),
       vi.fn(async () => {
@@ -169,25 +166,25 @@ describe('RFC-031 · PostmortemPanel 浏览器语音回退', () => {
       const view = renderPanel(voiceAudio);
       const user = userEvent.setup();
       await askAsPlayer(user, 2);
-      await waitFor(() => expect(speech.spoken[0]?.text).toBe('回答 2 号'));
+      expect(speech.speak).not.toHaveBeenCalled();
       expect(audioEnv.audios).toHaveLength(0);
       view.unmount();
       vi.unstubAllGlobals();
     }
   });
 
-  it('AC11 · audio.play() 被拒（NotAllowedError）回退浏览器语音', async () => {
+  it('AC11 · audio.play() 被拒（NotAllowedError）时不切换到中文声音', async () => {
     const speech = installSpeech();
     const audioEnv = installAudio(true);
     const voiceAudio = vi.fn(async () => new Blob(['mp3'], { type: 'audio/mpeg' }));
     renderPanel(voiceAudio);
     const user = userEvent.setup();
     await askAsPlayer(user, 2);
-    await waitFor(() => expect(speech.spoken[0]?.text).toBe('回答 2 号'));
-    expect(audioEnv.audios[0]?.play).toHaveBeenCalled();
+    expect(speech.speak).not.toHaveBeenCalled();
+    await waitFor(() => expect(audioEnv.audios[0]?.play).toHaveBeenCalled());
   });
 
-  it('AC11 · audio.onerror 回退浏览器语音', async () => {
+  it('AC11 · audio.onerror 时不切换到中文声音', async () => {
     const speech = installSpeech();
     const audioEnv = installAudio();
     const voiceAudio = vi.fn(async () => new Blob(['mp3'], { type: 'audio/mpeg' }));
@@ -196,7 +193,7 @@ describe('RFC-031 · PostmortemPanel 浏览器语音回退', () => {
     await askAsPlayer(user, 2);
     await waitFor(() => expect(audioEnv.audios).toHaveLength(1));
     act(() => audioEnv.audios[0]?.onerror?.());
-    await waitFor(() => expect(speech.spoken[0]?.text).toBe('回答 2 号'));
+    expect(speech.speak).not.toHaveBeenCalled();
   });
 });
 
