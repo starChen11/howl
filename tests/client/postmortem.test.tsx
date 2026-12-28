@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -317,7 +317,12 @@ describe('RFC-023 · 复盘页的唯一赛后入口（B5）', () => {
     await user.click(screen.getByRole('button', { name: '2 号·狼人' }));
     await user.type(screen.getByLabelText('拷问内容'), '你为什么投我？');
     await user.click(screen.getByRole('button', { name: '提问' }));
-    await waitFor(() => expect(screen.getByText('回答正文')).toBeTruthy());
+    const card = await screen.findByRole('status', { name: '赛后发言' });
+    expect(card.textContent).toContain('回答正文');
+    expect(card.textContent).toContain('回答 1 号');
+    const log = screen.getByRole('list', { name: '赛后拷问记录' });
+    expect(within(log).getByText('你为什么投我？')).toBeTruthy();
+    expect(within(log).getByText('回答正文')).toBeTruthy();
 
     // 再点菜单入口时仍只有同一个面板、同一组目标按钮。
     await user.click(screen.getByRole('button', { name: '赛后拷问' }));
@@ -326,10 +331,12 @@ describe('RFC-023 · 复盘页的唯一赛后入口（B5）', () => {
 
     await user.click(screen.getByRole('button', { name: '收起赛后拷问' }));
     expect(screen.queryByRole('region', { name: '赛后拷问' })).toBeNull();
+    expect(screen.getByRole('list', { name: '赛后拷问记录' })).toBe(log);
 
     await user.click(screen.getByRole('button', { name: '赛后拷问' }));
     expect(screen.getAllByRole('button', { name: '2 号·狼人' })).toHaveLength(1);
-    expect(screen.getByText('你为什么投我？')).toBeTruthy();
-    expect(screen.getByText('回答正文')).toBeTruthy();
+    expect(screen.getByRole('status', { name: '赛后发言' })).toBe(card);
+    expect(within(log).getAllByRole('listitem')).toHaveLength(1);
+    expect(requests).toHaveLength(1);
   });
 });

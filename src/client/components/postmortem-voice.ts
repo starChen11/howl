@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import { dialoguePlayer, prepareDialogue } from '../voice-audio';
+import type { PostmortemEntry } from './PostmortemPanel';
 
 export type PostmortemVoiceAudio = (seat: number, text: string) => Promise<Blob | null>;
 
-type VoiceLine = { id: number; seat: number; text: string };
+type VoiceLine = { seat: number; text: string; entry?: PostmortemEntry };
 
 /**
  * RFC-031：赛后拷问的问答语音队列。
@@ -17,41 +18,30 @@ export function usePostmortemVoice(
   voiceEnabled: boolean,
   characters: CharacterAssignment,
   voiceAudio?: PostmortemVoiceAudio,
-): (seat: number, text: string) => void {
+) {
   const [queue, setQueue] = useState<VoiceLine[]>([]);
-  const [current, setCurrent] = useState<VoiceLine | null>(null);
-  const nextId = useRef(0);
+  const current = voiceEnabled ? queue[0] : undefined;
   const enabled = useRef(voiceEnabled);
   enabled.current = voiceEnabled;
   const audioRequest = useRef(voiceAudio);
   audioRequest.current = voiceAudio;
 
-  const speak = useCallback((seat: number, text: string) => {
+  const speak = useCallback((line: VoiceLine) => {
     if (!enabled.current) return;
-    nextId.current += 1;
-    setQueue((previous) => [...previous, { id: nextId.current, seat, text }]);
+    setQueue((previous) => [...previous, line]);
   }, []);
 
   useEffect(() => {
-    if (!voiceEnabled) {
-      setQueue((previous) => (previous.length === 0 ? previous : []));
-      setCurrent(null);
-      return;
-    }
-    if (current === null && queue.length > 0) {
-      const [next, ...rest] = queue;
-      setCurrent(next ?? null);
-      setQueue(rest);
-    }
-  }, [current, queue, voiceEnabled]);
+    if (!voiceEnabled) setQueue([]);
+  }, [voiceEnabled]);
 
   useEffect(() => {
-    if (!voiceEnabled || current === null) return;
+    if (current === undefined) return;
     let cancelled = false;
     let audio: HTMLAudioElement | null = null;
     let objectUrl: string | null = null;
     const finish = () => {
-      if (!cancelled) setCurrent(null);
+      if (!cancelled) setQueue((lines) => (lines[0] === current ? lines.slice(1) : lines));
     };
     const request = audioRequest.current;
     const id = characterForSeat(characters, current.seat).id;
@@ -78,7 +68,7 @@ export function usePostmortemVoice(
       }
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [current, voiceEnabled, characters]);
+  }, [current, characters]);
 
-  return speak;
+  return { speak, current };
 }

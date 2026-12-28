@@ -9,6 +9,7 @@ import { assignCharacters, characterForSeat } from '../characters/roster';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import { CurtainCall } from '../components/CurtainCall';
 import type { PostmortemEntry } from '../components/PostmortemPanel';
+import { PostmortemHistory } from '../components/PostmortemStages';
 import type { PostmortemVoiceAudio } from '../components/postmortem-voice';
 import { ReplayDrawer, ReplayDrawerContent } from '../components/ReplayDrawer';
 import { ReplayInspector } from '../components/ReplayInspector';
@@ -289,7 +290,10 @@ export function ReplayPage({
 
       <main className="replay__main">
         <div ref={nav.workspace} className={`replay__workspace replay__workspace--${mobileTab}`}>
-          <section className="replay__col replay__col--timeline" aria-label="复盘消息记录">
+          <section
+            className={`replay__col replay__col--timeline${postmortemEntries.length ? ' replay__col--with-log' : ''}`}
+            aria-label="复盘消息记录"
+          >
             <ReplayMoments items={nav.items} activeSeq={activeSeq} select={nav.follow} />
             <Timeline
               entries={snapshot.timeline}
@@ -303,19 +307,11 @@ export function ReplayPage({
             {postmortemEntries.length === 0 ? null : (
               <div className="replay__pm-log">
                 <h3>赛后拷问记录</h3>
-                <ol className="feed__list">
-                  {postmortemEntries.map((entry, index) => (
-                    <li key={`pm-${index}`} className="feed__line">
-                      <span className="feed__tag">赛后拷问</span>
-                      <span className="feed__seat">
-                        {entry.seat} 号问 {entry.target} 号
-                      </span>
-                      <span className="feed__text">
-                        {entry.question}（答：{entry.answer}）
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                <PostmortemHistory
+                  history={postmortemEntries}
+                  characters={characters}
+                  label={(seat) => `${seat} 号 · ${characterForSeat(characters, seat).name}`}
+                />
               </div>
             )}
           </section>
