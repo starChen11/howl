@@ -55,6 +55,8 @@ export const StudioActorSchema = z.strictObject({
 export type StudioActor = z.infer<typeof StudioActorSchema>;
 
 export const SceneSchema = z.strictObject({
+  // 跨视角对齐同一幕，随机值不会暴露不可见动作的数量或时序。
+  marker: z.uuid(),
   kind: z.enum([
     'opening',
     'event',

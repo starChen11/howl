@@ -14,7 +14,7 @@ import './styles/global.css';
  * 4. 否则渲染**首页**——首屏不发起任何对局请求（AC-8）。
  */
 async function boot(): Promise<
-  { kind: 'home'; seed: number | null } | { kind: 'game'; gameId: string }
+  { kind: 'home'; seed: number | null } | { kind: 'game'; gameId: string } | { kind: 'studio' }
 > {
   const params = new URLSearchParams(window.location.search);
   const existing = params.get('game');
@@ -26,6 +26,7 @@ async function boot(): Promise<
     return { kind: 'home', seed: homeSeed === null ? null : Number(homeSeed) };
   }
 
+  if (params.has('studio')) return { kind: 'studio' };
   if (existing !== null) return { kind: 'game', gameId: existing };
 
   const seedParam = params.get('seed');
@@ -97,6 +98,10 @@ if (!capabilities.ok) {
 
   void boot()
     .then(async (entry) => {
+      if (entry.kind === 'studio') {
+        const { Studio } = await import('./studio/Studio');
+        return <Studio />;
+      }
       if (entry.kind === 'home')
         return <Home seed={seedParam === null ? null : Number(seedParam)} />;
       // 对局页懒加载：首屏（首页）的 chunk 不包含流式渲染与复盘（RFC-016 AC-6）。

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { characterIdsBySeat } from '../../character-seats';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
 import type { GameEvent } from '@shared/events';
@@ -148,11 +149,18 @@ export function assembleFilm(
     night = true;
   function add(
     audience: Shot['audience'],
-    content: Omit<Scene, 'out' | 'sheriff' | 'day' | 'night'>,
+    content: Omit<Scene, 'marker' | 'out' | 'sheriff' | 'day' | 'night'>,
     phase: string,
     take?: Take,
   ) {
-    const scene: Scene = { ...content, day, night, out: [...out], ...(sheriff ? { sheriff } : {}) };
+    const scene: Scene = {
+      marker: randomUUID(),
+      ...content,
+      day,
+      night,
+      out: [...out],
+      ...(sheriff ? { sheriff } : {}),
+    };
     shots.push({ scene, audience });
     if (scene.seat) recordings.push({ scene, phase, ...(take ? { take } : {}) });
   }

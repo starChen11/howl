@@ -54,6 +54,7 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | pnpm | **10.33.0** | `packageManager` 字段锁定，`COREPACK` 自动对齐 |
 | TypeScript | **6.0.3** | ⚠️ **不用最新的 7.0.2**：`typescript-eslint@8.73.0` 的 peer 是 `>=4.8.4 <6.1.0`，TS 7 会让 lint 全挂。升级触发条件见 OQ-R1 |
 | React / React DOM | **19.3.1** | 前端框架（PRD D22） |
+| mediabunny | **1.66.8** | 影片导出时按需加载，用浏览器 WebCodecs 封装本地 MP4 或 WebM。2026-12-28 经 npm 注册表核对版本、依赖、许可证与完整性值 |
 | Vite | **8.3.8** | 前端构建；engines `^20.19.0 \|\| >=22.12.0` |
 | @vitejs/plugin-react | **6.3.0** | peer `vite ^8.0.0` ✓；其余 peer（oxc-transform-react 等）均为 optional |
 | Fastify | **5.12.8** | 薄后端（PRD D21）；SSE 与 schema 原生支持 |

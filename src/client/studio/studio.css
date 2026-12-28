@@ -1,0 +1,266 @@
+.theatre {
+  --wine: #872046;
+  --ink: #401f37;
+  --dim: #725464;
+  --gold: #c99051;
+  --serif: 'STSong', 'SimSun', 'Songti SC', serif;
+  --thin: #e3c594;
+  min-height: 100dvh;
+  color: #fff2d8;
+  font:
+    16px/1.55 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+  background:
+    linear-gradient(180deg, #110d28a1, #2c17304a 47%, #100c24d6),
+    url('/observatory/night.webp') center / cover fixed,
+    #201630;
+}
+.theatre button,
+.theatre select {
+  font: inherit;
+  cursor: pointer;
+}
+.theatre button:disabled,
+.theatre select:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.theatre a {
+  color: inherit;
+  text-decoration: none;
+}
+.theatre :is(a, button, select, input):focus-visible {
+  outline: 3px solid #ffbb52;
+  outline-offset: 3px;
+}
+.theatre-paper :is(a, button, select, input):focus-visible {
+  outline-color: #7d2351;
+}
+.theatre h1,
+.theatre h2,
+.theatre p {
+  margin: 0;
+}
+.theatre-header {
+  display: flex;
+  align-items: center;
+  min-height: 76px;
+  gap: 20px;
+  padding: 10px max(4vw, 22px);
+  border-bottom: 1px solid #e5bd795e;
+  background: linear-gradient(90deg, #1b112be8, #39203ad6, #1b112be8);
+}
+.theatre-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font:
+    italic 700 36px Georgia,
+    serif;
+  letter-spacing: -1.5px;
+}
+.theatre-brand img {
+  width: 40px;
+  filter: brightness(0) saturate(100%) invert(87%) sepia(38%) saturate(430%) hue-rotate(327deg);
+}
+.theatre-title {
+  border-left: 1px solid #e8c7897a;
+  padding-left: 20px;
+  font: 700 20px var(--serif);
+  letter-spacing: 0.15em;
+}
+.theatre-header nav {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.theatre-header nav :is(a, button) {
+  height: 42px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #ffebd1;
+  border-radius: 40px;
+  font-size: 0.97rem;
+  font-weight: 600;
+}
+.theatre-header nav :is(a, button):hover,
+.theatre-header nav [aria-pressed='true'] {
+  background: #71425b73;
+  border-color: #e3bf7e;
+}
+.theatre-content {
+  width: min(1140px, 93vw);
+  margin: 0 auto;
+  padding: clamp(24px, 5.2dvh, 64px) 0 28px;
+}
+.theatre-paper {
+  position: relative;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse at 24% 0%, #fffef6 1%, transparent 68%),
+    linear-gradient(123deg, #fff1de, #fffbef 60%, #fae6d2);
+  border: 2px solid #bb8658;
+  border-radius: 26px;
+  box-shadow:
+    inset 0 0 0 4px #fff5df,
+    inset 0 0 0 5px #dcbd88,
+    0 15px 50px #0f08266b;
+}
+.theatre-paper p {
+  color: var(--dim);
+  line-height: 1.65;
+  font-size: 0.93rem;
+}
+.theatre :is(a, button).theatre-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 51px;
+  gap: 14px;
+  padding: 10px 22px;
+  color: #fff6e1;
+  background: linear-gradient(#b6375e, #811c46);
+  border: 2px solid #dfa869;
+  outline-offset: 2px;
+  box-shadow:
+    inset 0 0 0 3px #841b45,
+    inset 0 0 0 4px #f8bf8c80,
+    0 4px 8px #63184622;
+  border-radius: 32px;
+  font: 700 1.18rem var(--serif);
+}
+.theatre-action:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.theatre-minor {
+  color: var(--wine);
+  border: 1px solid #b3867e;
+  background: #fff9ef;
+  border-radius: 24px;
+  padding: 8px 16px;
+}
+.theatre-warning,
+.theatre-message {
+  margin: 0 auto 14px !important;
+  padding: 14px 18px;
+  color: #fffaf1;
+  background: #321932e8;
+  border-radius: 12px;
+  text-align: center;
+}
+.theatre-warning button {
+  background: transparent;
+  color: #ffdc93;
+  border: none;
+  text-decoration: underline;
+}
+.film-library {
+  width: min(100%, 990px);
+  padding: clamp(20px, 4vw, 48px);
+  margin: auto;
+}
+.film-library > p {
+  margin-top: 9px;
+}
+.film-library .library-empty {
+  padding: 55px 0;
+  text-align: center;
+}
+.film-library ol {
+  list-style: none;
+  margin: 25px 0 0;
+  padding: 0;
+}
+.film-library li {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  border-top: 1px solid #e4c18f;
+  padding: 20px 0;
+}
+.film-ticket {
+  width: 150px;
+  height: 99px;
+  display: grid;
+  justify-items: center;
+  place-content: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  background:
+    linear-gradient(130deg, #170e35aa, #481734a3),
+    url('/observatory/night.webp') center/cover;
+  color: #ffefcc;
+  border: 1px solid #bb894f;
+  border-radius: 13px;
+}
+.film-ticket img {
+  width: 46px;
+  filter: brightness(0) invert(0.92);
+}
+.film-description {
+  flex: 1;
+  min-width: 0;
+}
+.film-description h2 {
+  font: 700 1.2rem/1.5 var(--serif);
+}
+.film-description time,
+.film-description small {
+  font-size: 0.82rem;
+  color: var(--dim);
+}
+.film-description progress {
+  display: block;
+  width: min(380px, 100%);
+  height: 12px;
+  accent-color: var(--wine);
+  margin: 9px 0;
+}
+.film-description strong {
+  color: var(--wine);
+}
+@media (max-width: 750px) {
+  .theatre-header {
+    gap: 10px;
+    min-height: 62px;
+    padding: 9px 13px;
+  }
+  .theatre-brand {
+    font-size: 26px;
+  }
+  .theatre-brand img {
+    width: 28px;
+  }
+  .theatre-title {
+    display: none;
+  }
+  .theatre-header nav {
+    gap: 3px;
+  }
+  .theatre-header nav :is(a, button) {
+    font-size: 0.85rem;
+    height: 37px;
+    padding-inline: 10px;
+  }
+  .theatre-content {
+    padding-top: 16px;
+  }
+  .film-library li {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .film-ticket {
+    width: 75px;
+    height: 86px;
+  }
+  .film-description {
+    min-width: 165px;
+  }
+  .film-library .theatre-action {
+    width: 100%;
+  }
+}

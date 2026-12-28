@@ -117,6 +117,38 @@ describe('自动局和影片视角', () => {
     expect(progress.missing).toBe(recordings.length - 1);
   });
 
+  it('知道配音编号也只能通过所属片库和获准的视角、段落播放', async () => {
+    const { request, film } = await record();
+    const first = film.shots.find((s) => s.scene.kind === 'thought')?.scene;
+    const focal = film.cast.find((actor) => actor.seat === first?.seat);
+    if (!first || !focal) throw Error('缺少心声');
+    const clip = randomUUID();
+    first.audio = clip;
+    const owner = randomUUID();
+    const store = new InMemoryMetaStore();
+    const key = owner + '/' + request.id;
+    await store.set(key + '.film', film);
+    await store.set(key + '.' + clip, Buffer.from([12, 34]).toString('base64'));
+    const app = buildApp({ studioStore: store });
+    const audio = async (view: string, part: string, browser = owner) =>
+      app.inject({
+        method: 'GET',
+        url: ['/api/studio', request.id, view, part, clip].join('/'),
+        headers: { cookie: 'howl_studio=' + browser },
+      });
+    try {
+      const own = await audio(focal.character, 'game');
+      expect(own.rawPayload).toEqual(Buffer.from([12, 34]));
+      expect(own.headers['cache-control']).toContain('no-store');
+      expect((await audio('audience', 'game')).statusCode).toBe(404);
+      expect((await audio('all', 'game', randomUUID())).statusCode).toBe(404);
+      expect((await audio('audience', 'review')).statusCode).toBe(200);
+      expect((await audio('all', 'game')).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('真实模式同一局调用同一席位的模型，不追加翻译调用', async () => {
     const source = {
       kind: 'models',

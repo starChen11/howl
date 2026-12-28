@@ -1,0 +1,226 @@
+.theatre--screen .theatre-content {
+  width: min(95vw, max(900px, (100dvh - 323px) * 1.77778), 1520px);
+  padding: 16px 0 32px;
+}
+.theatre--screen .theatre-header {
+  min-height: 60px;
+  padding-block: 8px;
+}
+.theatre--screen .theatre-brand {
+  font-size: 29px;
+}
+.theatre--screen .theatre-brand img {
+  width: 34px;
+}
+.film-options,
+.film-footer,
+.film-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.film-options {
+  justify-content: space-between;
+  padding: 0 2px 14px;
+}
+.film-options > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.film-options p,
+.film-info p {
+  font-size: 0.85rem;
+  color: #ebd9c9;
+}
+.film-options p {
+  max-width: 400px;
+  text-wrap: pretty;
+}
+.film-options button,
+.film-controls button {
+  color: #fff3de;
+  background: #27132896;
+  padding: 8px 14px;
+  border: 1px solid #f6d7a675;
+  border-radius: 22px;
+  font-size: 0.9rem;
+}
+.film-options button:hover:not(:disabled):not([aria-pressed='true']),
+.film-controls button:hover:not(:disabled) {
+  border-color: #ffd287;
+  background: #634057;
+}
+.film-options button[aria-pressed='true'],
+.film-controls .film-play {
+  color: #451937;
+  background: linear-gradient(#ffe8bd, #f2c27d);
+  border-color: #fff2bd;
+  font-weight: 700;
+}
+.film-controls .film-play:hover:not(:disabled) {
+  background: #fff3cf;
+}
+.film-player {
+  overflow: hidden;
+  border: 1px solid #e9c492bd;
+  border-radius: 17px;
+  background: #130d1b;
+  box-shadow: 0 12px 35px #100a21a3;
+}
+.film-player canvas {
+  width: 100%;
+  aspect-ratio: 16/9;
+  display: block;
+  cursor: pointer;
+}
+.film-player:fullscreen {
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.film-player:fullscreen canvas {
+  height: 0;
+  flex: 1;
+  object-fit: contain;
+}
+.film-controls {
+  background: linear-gradient(120deg, #29152d, #1c1328);
+  padding: 13px 18px;
+  gap: 9px;
+  width: 100%;
+}
+.film-controls button {
+  font-size: 0.86rem;
+  padding: 7px 12px;
+  border: 1px solid #f0c68e66;
+  background-color: transparent;
+}
+.film-controls span {
+  font-size: 0.82rem;
+  color: #ffdb9b;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.film-controls input {
+  min-width: 24px;
+  flex: 1;
+  accent-color: #ffcc86;
+  cursor: pointer;
+}
+.film-footer {
+  padding: 17px 3px;
+  justify-content: space-between;
+}
+.film-info strong {
+  font: 700 19px/1.7 var(--serif);
+}
+.film-info {
+  flex: 1;
+}
+.film-footer button.theatre-action {
+  min-height: 46px;
+  font-size: 1.08rem;
+}
+.film-transcript {
+  border-top: 1px solid #e8c58b61;
+  padding: 14px 3px 0;
+}
+.film-transcript p {
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+.film-transcript strong {
+  margin-right: 1em;
+  color: #ffd997;
+}
+.film-transcript details {
+  font-size: 0.87rem;
+  margin-top: 0.8em;
+  color: #eed8bd;
+}
+.film-transcript summary {
+  cursor: pointer;
+}
+.film-transcript ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 940px) {
+  .film-options {
+    display: grid;
+    gap: 8px;
+  }
+  .film-options p {
+    max-width: 100%;
+  }
+  .film-controls {
+    flex-wrap: wrap;
+    gap: 5px;
+    justify-content: center;
+    padding: 8px;
+  }
+  .film-controls input {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .film-controls button {
+    font-size: 0.79rem;
+    padding: 6px 10px;
+  }
+  .film-options > div {
+    gap: 4px;
+  }
+  .film-options button {
+    padding-inline: 10px;
+    font-size: 0.82rem;
+  }
+  .film-footer {
+    padding: 14px 1px;
+  }
+  .film-footer button.theatre-action {
+    min-height: 42px;
+    font-size: 0.98rem;
+    padding: 7px 16px;
+    gap: 5px;
+  }
+  .film-info strong {
+    font-size: 0.95rem;
+    text-wrap: balance;
+  }
+  .film-info p,
+  .film-options p {
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 500px) {
+  .film-options > div {
+    justify-content: space-between;
+  }
+  .film-options select {
+    width: 100%;
+    height: 34px;
+    margin-top: 6px;
+  }
+  .film-options button {
+    padding: 7px;
+    font-size: 0.79rem;
+    flex: 1;
+    white-space: nowrap;
+  }
+  .film-controls button {
+    font-size: 0.77rem;
+    padding: 5px 6px;
+  }
+  .film-controls span {
+    font-size: 0.74rem;
+  }
+}
