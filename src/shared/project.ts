@@ -1,3 +1,4 @@
+import type { CharacterId } from './characters';
 import type { GameState, Phase, Role, SeatId, SheriffBadgeState, SpeechDirection } from './domain';
 import type { EventEnvelope } from './events';
 
@@ -110,7 +111,13 @@ export interface LastWordsView {
 }
 
 export interface ProjectedContext {
-  self: { seat: SeatId; role: Role; alive: boolean; personaId: string | null };
+  self: {
+    seat: SeatId;
+    role: Role;
+    alive: boolean;
+    personaId: string | null;
+    characterId?: CharacterId;
+  };
   /** 投影后的阶段：夜间的子阶段（seer / witch / hunter 开枪）全部折成 `'NIGHT'`。 */
   phase: ProjectedPhase;
   day: number;

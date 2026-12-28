@@ -114,8 +114,11 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
     {
       role: 'system',
       content:
-        buildSystemPrompt({ personaId: input.personaId ?? null, mode: input.mode }) +
-        (input.bilingual ? '\n' + BILINGUAL_DECISION : ''),
+        buildSystemPrompt({
+          personaId: input.personaId ?? null,
+          mode: input.mode,
+          ...(input.ctx.self.characterId ? { characterId: input.ctx.self.characterId } : {}),
+        }) + (input.bilingual ? '\n' + BILINGUAL_DECISION : ''),
     },
     { role: 'user', content: buildUserMessage(input.ctx) },
   ];

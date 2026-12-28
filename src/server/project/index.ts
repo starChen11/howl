@@ -1,3 +1,4 @@
+import { characterIdsBySeat } from '../../character-seats';
 import type { GameState, Phase, SeatId } from '@shared/domain';
 import { isVisibleTo } from '@shared/visibility';
 import type { ProjectedContext, ProjectedPhase, ProjectInput } from '@shared/project';
@@ -167,6 +168,7 @@ export function project(input: ProjectInput): ProjectedContext {
       role: self.role,
       alive: self.alive,
       personaId: self.personaId ?? null,
+      ...(!self.isPlayer ? { characterId: characterIdsBySeat(state.seed)[observer] } : {}),
     },
     phase: projectedPhaseOf(state.phase),
     day: state.day,

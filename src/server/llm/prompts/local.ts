@@ -1,3 +1,4 @@
+import { DeliverySchema } from '../../voice/delivery';
 import { DecisionSchema } from '../schema';
 
 export const seatRules = [
@@ -7,11 +8,11 @@ export const seatRules = [
 
 export const taskRules = {
   decision:
-    '按本轮的待办和合法选项选择一个行动。无关的 target、direction 填 null，没有台词时 speech、speechJa 置空，jaSeats 填 []。仅在需要发言时写台词。不要复述以前回合的回答。',
+    '按本轮的待办和合法选项选择一个行动。无关的 target、direction 填 null，没有台词时 speech、speechJa 置空，jaSeats 填 []。仅在需要发言时写台词，无台词时 delivery 填 natural 和 2。不要复述以前回合的回答。',
   questions: '用 questions 字段包装所要求的提问数组。',
   vote: '用 target 字段返回投票号码。',
-  answer: '只输出 text 和 speechJa。',
-  speech: '只输出 text 和 speechJa。',
+  answer: '只输出 text、speechJa 和 delivery。',
+  speech: '只输出 text、speechJa 和 delivery。',
 };
 export type Task = keyof typeof taskRules;
 const string = { type: 'string' },
@@ -24,6 +25,10 @@ function object(properties: Record<string, unknown>) {
     additionalProperties: false,
   };
 }
+const delivery = object({
+  emotion: { type: 'string', enum: DeliverySchema.shape.emotion.options },
+  intensity: { type: 'integer', enum: [1, 2, 3] },
+});
 export const formats = {
   decision: object({
     action: { type: 'string', enum: DecisionSchema.shape.action.options },
@@ -32,15 +37,16 @@ export const formats = {
     speech: string,
     jaSeats: { type: 'array', items: integer },
     speechJa: string,
+    delivery,
     reason: string,
   }),
-  answer: object({ text: string, speechJa: string }),
-  speech: object({ text: string, speechJa: string }),
+  answer: object({ text: string, speechJa: string, delivery }),
+  speech: object({ text: string, speechJa: string, delivery }),
   vote: object({ target: integer }),
   questions: object({
     questions: {
       type: 'array',
-      items: object({ target: integer, question: string, speechJa: string }),
+      items: object({ target: integer, question: string, speechJa: string, delivery }),
     },
   }),
 };

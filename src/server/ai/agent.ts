@@ -1,3 +1,4 @@
+import type { Delivery } from '../voice/delivery';
 import type { LlmConfig } from '../llm/config';
 import type { Action } from '@shared/actions';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
@@ -19,6 +20,7 @@ export interface AgentDecision {
   action: Action | undefined;
   speech?: string;
   speechJa?: string;
+  delivery?: Delivery;
   /** 这一轮的推理（只来自结构化 `reason`，AI-5）。 */
   thought?: { reason: string; claim?: unknown } | undefined;
   /** 模型失败后用了脚本兜底，复盘要标成降级。 */
@@ -344,7 +346,8 @@ export function createLlmAgent(input: {
               action.text === outcome.decision.speech &&
               speechJa
             ) {
-              return { action, thought, speechJa };
+              const delivery = outcome.decision.delivery;
+              return { action, thought, speechJa, ...(delivery ? { delivery } : {}) };
             }
             return { action, thought };
           }

@@ -42,6 +42,7 @@ import { voiceSynthesisRequest } from '../voice/request';
 import { postmortemVoiceRequest } from '../voice/postmortem';
 import type { VoicePack } from '../voice/voice-pack';
 import type { VoiceLine } from '../voice/line';
+import { deliveryCue } from '../voice/delivery';
 
 /** 白天投票权属于所有存活玩家；不以「轮到自己」的座位顺序为前提（CR-021）。 */
 export function playerCanCastDayVote(state: GameState, playerSeat: number): boolean {
@@ -94,14 +95,18 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
     if (voicePack === null || !isVoiceTtsConfigured()) {
       return reply.code(503).send({ error: 'TTS_UNAVAILABLE', message: '角色配音暂不可用' });
     }
-    const text = channels.dialogue.lookup(gameId, seq, line.seat, line.text);
-    if (!text) {
+    const take = channels.dialogue.take(gameId, seq, line.seat, line.text);
+    if (!take) {
       return reply
         .code(503)
         .send({ error: 'VOICE_NOT_AVAILABLE', message: '这句没有可用的日语配音稿' });
     }
     const result = await synthesizeVoice(
-      { text, voiceId: line.voiceId, instruction: line.instruction },
+      {
+        text: take.ja,
+        voiceId: line.voiceId,
+        instruction: line.instruction + deliveryCue(take.delivery),
+      },
       { cache: ttsCache },
     );
     if (!result.ok) return reply.code(503).send({ error: result.code, message: result.message });
@@ -656,7 +661,8 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
           parsed.data,
           process.env,
           undefined,
-          (seat, text, ja) => channels.dialogue.remember(record.gameId, 0, seat, text, ja),
+          (seat, text, ja, delivery) =>
+            channels.dialogue.remember(record.gameId, 0, seat, text, ja, delivery),
           config,
         ),
       );
