@@ -11,8 +11,28 @@
 | 桃奈 | [T3 · 日系萌音](finals.mjs) | 第一条克隆声，音高 +2，语速 1.02 倍，轻快、有弹性 |
 | 雪音 | [Y2 · 温柔小雅](mix.mjs) | 在 Y1 原录音上提速 6%，缩短部分句中长停顿 |
 | 堇雾 | [第四轮 C · 轻声亲近](sumire.mjs) | 沿用第三轮 01「温柔淑女」，音高 +2，语速 0.98 倍，轻柔气声，尾音自然下落，保留句中停顿 |
+| 绯樱 | [六人复选 B · 傲娇反问](recast.mjs) | 预置「俏皮女声」，音高 +2，语速 1.05 倍，反问带一点挑衅，收尾利落，缩短部分句中长停顿 |
 
 堇雾的 C 指 `TAKES` 中的 `take: 'C'`。早期选秀的 C 组是文字设计音色，精修页的「推荐组合」是当轮候选，都与本次定选分开保留。
+
+本机 `reports/voice-audition-selected/` 里的 `Howl-JA-T3-Y2-C` 和 `Howl-JA-04-B` 分别保留前三人的组合与绯樱的三场对话，均有 WAV 和 MP3。绯樱沿用复选时的录音。
+
+## 五人声线精修
+
+打开 `reports/voice-audition-refinements/index.html`。沿用六人复选编号、三场对话和固定搭档。点「四版对比」听同一句，点「四版连播」听当前场景。每个角色的首选单独存于本机，与复选页分开。绯樱 B 只供回听。点「揭晓侧重」可看[本轮版本](refinements.mjs)的风格和音色来源。
+
+- 星璃 A、柚希 A、铃兰 B 各保留一份上轮录音，用同一预置声新录三个版本。选中某一版后点台词旁的箭头，先听上轮，再听这一版。
+- 薄荷用四条不同的预置声重新试配，编号 01 至 04。上轮的 A 和 B 仍可在复选页回听。
+- 青岚上轮 C 用克隆声池第 6 条合成，音高 +1，语速 1.03 倍。点「听 C 首句降噪前后」，先听本场青岚第一句只匹配音量的合成结果，再听经过滤波、噪声门、频域降噪和停顿处理的上轮 C。C1 至 C3 均使用火山预置声，保留 C 的表演方向，只匹配音量。
+- `Howl-JA-compare` 按编号播放五位待选角色的第一句。单人对照如 `Howl-JA-06-compare`，顺序同页面。将 `compare` 换成版本号可听完整三场对话，如 `Howl-JA-06-C3`。`Howl-JA-06-processing` 单独对照青岚闲聊首句的处理前后。
+
+保留复选的五组录音和十句固定搭档录音。前两条命令需要火山合成授权和额度。第一条可选，每版先试读一句。第二条跳过已有录音，含试读共 16 版 × 5 句。第三条离线打包。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --refinements --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --refinements
+node scripts/voice-audition/pack.mjs --refinements
+```
 
 ## 六人原版初选
 

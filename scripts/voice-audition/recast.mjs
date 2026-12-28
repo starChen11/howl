@@ -139,19 +139,21 @@ export const RECAST = ORIGINALS.flatMap(({ name, slot }) => {
 
 export function recastPath(v, s, i) {
   if (v.reuse) return originalPath(s, i, v.slot);
+  if (v.file) return v.file + '-' + s + '-' + i + '.json';
   return RECAST_DIR + '/' + (v.voice ?? 'qinglan-' + v.label) + '-' + s + '-' + i + '.json';
 }
 
-export function* recastRequests(clones, sample) {
+export function* recastRequests(clones, sample, candidates = RECAST) {
   for (const [s, scene] of SCENES.entries()) {
     for (const [i, [actor, , line, cue]] of scene.turns.entries()) {
       if (actor !== GUEST[s]) {
         yield { path: originalPath(s, i), reuse: true };
         continue;
       }
-      for (const v of RECAST) {
-        if (v.reuse) {
-          if (!v.clean) yield { path: recastPath(v, s, i), reuse: true };
+      for (const v of candidates) {
+        if (v.reuse && v.clean) continue; // 复选青岚 A 与原版共用同一份输入。
+        if (v.base || v.reuse) {
+          yield { path: recastPath(v, s, i), reuse: true };
           continue;
         }
         if (sample && !(s === 0 && i === 1)) continue;

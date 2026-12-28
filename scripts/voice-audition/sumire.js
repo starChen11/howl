@@ -1,6 +1,6 @@
 const el = (id) => document.getElementById(id);
 const library = JSON.parse(el('samples').textContent);
-const { cast, portrait, originals, recast } = library;
+const { cast, portrait, originals, recast, refinements } = library;
 let { scenes, voices } = library;
 const refine = voices.some((v) => v.take);
 const key = originals
@@ -11,13 +11,14 @@ const key = originals
 function number(n) {
   const id = String(n + 1).padStart(2, '0');
   if (originals) return id + ' ' + voices[n].name;
+  if (voices[n].base) return (voices[n].locked ? '定稿 ' : '上轮 ') + voices[n].base;
   if (recast) return voices[n].label === '原版' ? '原版' : '版本 ' + voices[n].label;
   if (refine) return n === 0 ? '原版 01' : '版本 ' + voices[n].take;
   return '声线 ' + id;
 }
 const choiceId = (v) => v.label ?? v.take ?? v.preset;
-const paired = () => refine || voices[0].label === '原版';
-const oneLine = (kind) => kind === 'line' || kind === 'compare' || kind === 'pair';
+const paired = () => refine || voices[0].label === '原版' || (voices[0].base && !voices[0].locked);
+const oneLine = (kind) => ['line', 'compare', 'pair', 'processing'].includes(kind);
 document.body.classList.toggle('takes', refine);
 document.body.classList.toggle('originals', !!originals);
 document.body.classList.toggle('recast', !!recast);
@@ -98,7 +99,8 @@ function mountVoices() {
 let role;
 const roleButtons = [];
 const picks = [];
-const pickKey = (person) => 'howl-recast-v1-' + person.name;
+const pickKey = (person) =>
+  (refinements ? 'howl-refinements-v1-' : 'howl-recast-v1-') + person.name;
 
 // 只切换本角色的候选索引。固定搭档共用同一条录音，比较队列不会跨角色。
 function selectRole(r) {
@@ -111,23 +113,38 @@ function selectRole(r) {
   scenes = library.scenes.map((s) => ({
     ...s,
     turns: s.turns.map((t) =>
-      t.clips.length === 1 ? t : { ...t, clips: ids.map((i) => t.clips[i]) },
+      t.clips.length === 1 ? t : { ...t, guest: true, clips: ids.map((i) => t.clips[i]) },
     ),
   }));
-  favorite = voices.findIndex((v) => v.label === picks[r]);
+  const first = voices[0];
+  favorite = first.locked ? -1 : voices.findIndex((v) => v.label === picks[r]);
   voice = favorite >= 0 ? favorite : paired() ? 1 : 0;
   compareTo = 1;
-  el('selection').textContent = person.name + (paired() ? ' · 原声精修' : ' · 新音色');
+  let subtitle = paired() ? '原声精修' : '新音色';
+  if (refinements) {
+    if (first.locked) subtitle = '已定稿';
+    else if (first.processing) subtitle = 'C 与三条预置声';
+    else subtitle = first.base ? '同音色精修' : '四种新风格';
+  }
+  el('selection').textContent = person.name + ' · ' + subtitle;
+  el('favorite').hidden = el('all').hidden = !!first.locked;
+  el('processing').hidden = !first.processing;
+  el('guide').hidden = !!first.processing;
   el('voices').setAttribute('aria-label', person.name + '的候选版本');
   el('voices').style.setProperty('--versions', voices.length);
-  el('all').textContent = paired() ? '四版连播' : '两版连播';
+  el('all').textContent = voices.length === 4 ? '四版连播' : '两版连播';
   roleButtons.forEach((b, i) => pressed(b, i === r));
   mountVoices();
   renderScene();
 }
 
 function roleBadge(i) {
-  roleButtons[i].querySelector('small').textContent = picks[i] ? '♥ ' + picks[i] : '未选';
+  const fixed = library.voices.find((v) => v.role === i && v.locked);
+  roleButtons[i].querySelector('small').textContent = fixed
+    ? '定稿 ' + fixed.label
+    : picks[i]
+      ? '♥ ' + picks[i]
+      : '未选';
 }
 const sceneButtons = scenes.map(({ tag }, s) =>
   addButton(el('scenes'), tag, () => {
@@ -142,22 +159,21 @@ function renderScene() {
   el('title').textContent = title;
   el('partners').replaceChildren();
   ['T3', 'Y2', 'C'].forEach((id, a) => {
-    if (!turns.some((t) => t.actor === a && t.clips.length === 1)) return;
+    if (!turns.some((t) => t.actor === a && !t.guest && t.clips.length === 1)) return;
     const tag = document.createElement('span');
     tag.append(avatar(cast[a]), cast[a].name + ' · ' + id);
     el('partners').append(tag);
   });
   sceneButtons.forEach((b, s) => pressed(b, s === scene));
   el('turns').replaceChildren();
-  turns.forEach(({ actor, text, clips }, i) => {
+  turns.forEach(({ actor, text, clips, guest }, i) => {
     const row = document.createElement('div');
-    const candidate = clips.length > 1;
-    row.dataset.actor = candidate ? 2 : actor === 2 ? 3 : actor;
+    row.dataset.actor = guest || clips.length > 1 ? 2 : actor === 2 ? 3 : actor;
     const line = addButton(row, '', () => play('line', i));
     const speaker = document.createElement('strong');
     speaker.textContent = cast[actor].name;
     line.append(avatar(cast[actor]), speaker, text);
-    if (candidate) {
+    if (clips.length > 1) {
       if (paired()) {
         const pair = addButton(row, '', () => play('pair', i));
         pair.className = 'pair';
@@ -165,7 +181,7 @@ function renderScene() {
       const compare = addButton(
         row,
         recast
-          ? paired()
+          ? voices.length === 4
             ? '四版对比'
             : 'A/B 对比'
           : originals
@@ -243,7 +259,7 @@ function update() {
     row.classList.toggle('active', active?.i === i);
     const pair = row.querySelector('.pair');
     if (pair) {
-      pair.textContent = '原版 → ' + choiceId(voices[compareTo]);
+      pair.textContent = (voices[0].base ?? '原版') + ' → ' + choiceId(voices[compareTo]);
       pair.setAttribute('aria-label', pair.textContent + ' · ' + scenes[scene].turns[i].text);
       pressed(pair, mode === 'pair' && active?.i === i);
     }
@@ -252,18 +268,24 @@ function update() {
   el('play').textContent = !active ? '▶ 播放对话' : paused ? '▶ 继续' : 'Ⅱ 暂停';
   el('stop').disabled = !active;
   pressed(el('all'), mode === 'all');
+  pressed(el('processing'), mode === 'processing');
   const duration = scenes[scene].turns.reduce(
     (sum, t) => sum + t.clips[t.clips.length > 1 ? voice : 0].duration,
     0,
   );
-  el('status').textContent = active
-    ? number(voice) +
-      ' · ' +
-      (mode === 'compare' || mode === 'pair' ? '同句对比' : '第 ' + (active.i + 1) + ' 句')
-    : scenes[scene].turns.length +
-      ' 句 · 约 ' +
-      Math.round(duration + (scenes[scene].turns.length - 1) * 0.15) +
-      ' 秒';
+  el('status').textContent =
+    mode === 'processing'
+      ? active.before
+        ? 'C · 降噪前'
+        : 'C · 降噪后'
+      : active
+        ? number(voice) +
+          ' · ' +
+          (mode === 'compare' || mode === 'pair' ? '同句对比' : '第 ' + (active.i + 1) + ' 句')
+        : scenes[scene].turns.length +
+          ' 句 · 约 ' +
+          Math.round(duration + (scenes[scene].turns.length - 1) * 0.15) +
+          ' 秒';
 }
 
 function stop() {
@@ -292,11 +314,11 @@ function next(paused = false) {
   voice = item.n;
   const turn = scenes[scene].turns[item.i];
   const clip = turn.clips[turn.clips.length > 1 ? voice : 0];
-  current = new Audio(clip.url);
+  current = new Audio(item.before ? scenes[scene].before : clip.url);
   current.onended = () => {
     const following = queue[1];
     if (!following) return stop();
-    const gap = following.n === voice ? 150 : oneLine(mode) ? 450 : 900;
+    const gap = oneLine(mode) ? 450 : following.n === voice ? 150 : 900;
     timer = setTimeout(() => {
       queue.shift();
       next();
@@ -337,6 +359,16 @@ el('play').onclick = () => {
   }
 };
 el('all').onclick = () => play('all');
+el('processing').onclick = () => {
+  stop();
+  const i = scenes[scene].turns.findIndex((t) => t.guest);
+  mode = 'processing';
+  queue = [
+    { n: 0, i, before: true },
+    { n: 0, i },
+  ];
+  next();
+};
 el('stop').onclick = stop;
 el('reveal').onclick = () => {
   revealed = !revealed;

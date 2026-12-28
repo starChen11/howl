@@ -12,6 +12,7 @@ import { FINALS_DIR, finalRequests, originalClip } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR, sumireRequests } from './sumire.mjs';
 import { ORIGINALS_DIR, originalRequests } from './originals.mjs';
 import { RECAST_DIR, recastRequests } from './recast.mjs';
+import { REFINEMENTS_DIR, refinementRequests } from './refinements.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
@@ -20,6 +21,7 @@ const rounds = new Map([
   ['--sumire-takes', { dir: TAKES_DIR, jobs: (ids, sample) => sumireRequests(ids, sample, true) }],
   ['--originals', { dir: ORIGINALS_DIR, jobs: originalRequests }],
   ['--recast', { dir: RECAST_DIR, jobs: recastRequests }],
+  ['--refinements', { dir: REFINEMENTS_DIR, jobs: refinementRequests }],
 ]);
 const dialogue =
   !japanese && (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'))
@@ -75,7 +77,7 @@ async function main() {
     (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g)))
   ) {
     throw new Error(
-      '请指定要付费合成的组 A、B、C，或使用 --finals、--sumire、--sumire-takes、--originals、--recast（后四种可加 --sample）',
+      '请指定要付费合成的组 A、B、C，或使用 --finals、--sumire、--sumire-takes、--originals、--recast、--refinements（后五种可加 --sample）',
     );
   }
   const env = process.env;
@@ -84,7 +86,12 @@ async function main() {
   const clones = config.ok ? Object.values(config.map) : [];
   const designed = (env.VOLC_TTS_DESIGN_IDS ?? '').split(',').map((id) => id.trim());
   const selected = designed.filter(Boolean);
-  if ((finals || (dialogue && dialogue.dir !== TAKES_DIR) || groups.includes('A')) && !config.ok)
+  if (
+    (finals ||
+      (dialogue && ![TAKES_DIR, REFINEMENTS_DIR].includes(dialogue.dir)) ||
+      groups.includes('A')) &&
+    !config.ok
+  )
     throw new Error('当前对局声线未配置齐全');
   if (dialogue) {
     const sample = groups[1] === '--sample';
