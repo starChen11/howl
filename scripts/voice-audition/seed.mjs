@@ -13,6 +13,7 @@ import { SUMIRE_DIR, TAKES_DIR, sumireRequests } from './sumire.mjs';
 import { ORIGINALS_DIR, originalRequests } from './originals.mjs';
 import { RECAST_DIR, recastRequests } from './recast.mjs';
 import { REFINEMENTS_DIR, refinementRequests } from './refinements.mjs';
+import { TEMPO_DIR, tempoRequests } from './tempo.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
@@ -22,6 +23,7 @@ const rounds = new Map([
   ['--originals', { dir: ORIGINALS_DIR, jobs: originalRequests }],
   ['--recast', { dir: RECAST_DIR, jobs: recastRequests }],
   ['--refinements', { dir: REFINEMENTS_DIR, jobs: refinementRequests }],
+  ['--tempo', { dir: TEMPO_DIR, jobs: tempoRequests }],
 ]);
 const dialogue =
   !japanese && (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'))
@@ -77,7 +79,7 @@ async function main() {
     (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g)))
   ) {
     throw new Error(
-      '请指定要付费合成的组 A、B、C，或使用 --finals、--sumire、--sumire-takes、--originals、--recast、--refinements（后五种可加 --sample）',
+      '请指定要付费合成的组 A、B、C，或使用 --finals、--sumire、--sumire-takes、--originals、--recast、--refinements、--tempo（后六种可加 --sample）',
     );
   }
   const env = process.env;
@@ -88,7 +90,7 @@ async function main() {
   const selected = designed.filter(Boolean);
   if (
     (finals ||
-      (dialogue && ![TAKES_DIR, REFINEMENTS_DIR].includes(dialogue.dir)) ||
+      (dialogue && ![TAKES_DIR, REFINEMENTS_DIR, TEMPO_DIR].includes(dialogue.dir)) ||
       groups.includes('A')) &&
     !config.ok
   )

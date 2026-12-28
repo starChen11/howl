@@ -12,10 +12,28 @@
 | 雪音 | [Y2 · 温柔小雅](mix.mjs) | 在 Y1 原录音上提速 6%，缩短部分句中长停顿 |
 | 堇雾 | [第四轮 C · 轻声亲近](sumire.mjs) | 沿用第三轮 01「温柔淑女」，音高 +2，语速 0.98 倍，轻柔气声，尾音自然下落，保留句中停顿 |
 | 绯樱 | [六人复选 B · 傲娇反问](recast.mjs) | 预置「俏皮女声」，音高 +2，语速 1.05 倍，反问带一点挑衅，收尾利落，缩短部分句中长停顿 |
+| 铃兰 | [五人精修 B1 · 暖甜陪伴](refinements.mjs) | 预置「心灵鸡汤」，音高 +2，语速 0.99 倍，温婉连贯，缩短部分句中长停顿 |
+| 青岚 | [五人精修 C3 · 轻甜含笑](refinements.mjs) | 预置「流畅女声」，音高 +1，语速 1.02 倍，清爽带笑，只匹配音量，保留自然停顿 |
 
 堇雾的 C 指 `TAKES` 中的 `take: 'C'`。早期选秀的 C 组是文字设计音色，精修页的「推荐组合」是当轮候选，都与本次定选分开保留。
 
-本机 `reports/voice-audition-selected/` 里的 `Howl-JA-T3-Y2-C` 和 `Howl-JA-04-B` 分别保留前三人的组合与绯樱的三场对话，均有 WAV 和 MP3。绯樱沿用复选时的录音。
+本机 `reports/voice-audition-selected/` 留存定选时的三场对话，均有 WAV 和 MP3。前三人的组合用 `Howl-JA-T3-Y2-C`，绯樱、铃兰、青岚依次用 `Howl-JA-04-B`、`Howl-JA-05-B1`、`Howl-JA-06-C3`。
+
+## 三人声线精修
+
+用 Chrome 打开 `reports/voice-audition-tempo/index.html`。默认从薄荷在「互相质疑」中的长句开始。点台词旁的箭头，对照基准和当前版本。点「四版对比」或「五版对比」听同一句，点「揭晓侧重」看变速比例或演绎方向。绯樱 B、铃兰 B1、青岚 C3 只供回听。本轮首选单独保存在本机。
+
+- 星璃和柚希各用六人复选 A。S1、S2、S3 分别提速 6%、12%、18%。用 FFmpeg 的 `atempo` 对页面里 A 的同一份音频变速，保留音高，不重新合成或另剪停顿。两人的 S 编号与五人精修时的 A1 至 A3 分开。
+- 薄荷保留五人精修 02。M1 沿用其音色，音高由 +3 调到 +1，调整语速和表演。M2 至 M4 改用三种其他预置音色。四条新录音保留句中气口，只匹配音量。[版本表](tempo.mjs)记录试听顺序和参数。
+- 按角色编号 01、02、03 导出长句对照，如 `Howl-JA-03-question`。同编号的 `-compare` 用闲聊首句并保留搭档的上下句，`Howl-JA-compare` 串起三人的闲聊短版。用版本号替换 `question` 可听三场完整对话，如 `Howl-JA-01-S2`。
+
+保留六组基准和十句固定搭档录音。前两条命令需要火山合成授权和额度，仅为薄荷录音。第一条可选，先听四条长句。第二条跳过已有片段，含试读共 20 句。第三条用 FFmpeg 离线打包。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --tempo --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --tempo
+node scripts/voice-audition/pack.mjs --tempo
+```
 
 ## 五人声线精修
 

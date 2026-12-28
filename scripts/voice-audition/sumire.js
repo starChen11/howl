@@ -1,6 +1,6 @@
 const el = (id) => document.getElementById(id);
 const library = JSON.parse(el('samples').textContent);
-const { cast, portrait, originals, recast, refinements } = library;
+const { cast, portrait, originals, recast, refinements, tempo } = library;
 let { scenes, voices } = library;
 const refine = voices.some((v) => v.take);
 const key = originals
@@ -11,6 +11,7 @@ const key = originals
 function number(n) {
   const id = String(n + 1).padStart(2, '0');
   if (originals) return id + ' ' + voices[n].name;
+  if (tempo && voices[n].base === 'A') return '原版 A';
   if (voices[n].base) return (voices[n].locked ? '定稿 ' : '上轮 ') + voices[n].base;
   if (recast) return voices[n].label === '原版' ? '原版' : '版本 ' + voices[n].label;
   if (refine) return n === 0 ? '原版 01' : '版本 ' + voices[n].take;
@@ -23,7 +24,7 @@ document.body.classList.toggle('takes', refine);
 document.body.classList.toggle('originals', !!originals);
 document.body.classList.toggle('recast', !!recast);
 const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-let scene = originals || recast ? 0 : 1,
+let scene = (originals || recast) && !tempo ? 0 : 1,
   voice = 0,
   compareTo = 1,
   revealed = false,
@@ -99,8 +100,9 @@ function mountVoices() {
 let role;
 const roleButtons = [];
 const picks = [];
-const pickKey = (person) =>
-  (refinements ? 'howl-refinements-v1-' : 'howl-recast-v1-') + person.name;
+const roundKey = tempo ? 'tempo' : refinements ? 'refinements' : 'recast';
+const pickKey = (person) => 'howl-' + roundKey + '-v1-' + person.name;
+const versionCount = () => ({ 2: '两版', 4: '四版', 5: '五版' })[voices.length];
 
 // 只切换本角色的候选索引。固定搭档共用同一条录音，比较队列不会跨角色。
 function selectRole(r) {
@@ -121,18 +123,19 @@ function selectRole(r) {
   voice = favorite >= 0 ? favorite : paired() ? 1 : 0;
   compareTo = 1;
   let subtitle = paired() ? '原声精修' : '新音色';
-  if (refinements) {
+  if (refinements || tempo) {
     if (first.locked) subtitle = '已定稿';
+    else if (tempo) subtitle = first.base === 'A' ? '只调语速' : '自然对话';
     else if (first.processing) subtitle = 'C 与三条预置声';
     else subtitle = first.base ? '同音色精修' : '四种新风格';
   }
   el('selection').textContent = person.name + ' · ' + subtitle;
   el('favorite').hidden = el('all').hidden = !!first.locked;
   el('processing').hidden = !first.processing;
-  el('guide').hidden = !!first.processing;
+  el('guide').hidden = !!first.processing || !!first.locked;
   el('voices').setAttribute('aria-label', person.name + '的候选版本');
   el('voices').style.setProperty('--versions', voices.length);
-  el('all').textContent = voices.length === 4 ? '四版连播' : '两版连播';
+  if (!first.locked) el('all').textContent = versionCount() + '连播';
   roleButtons.forEach((b, i) => pressed(b, i === r));
   mountVoices();
   renderScene();
@@ -181,9 +184,9 @@ function renderScene() {
       const compare = addButton(
         row,
         recast
-          ? voices.length === 4
-            ? '四版对比'
-            : 'A/B 对比'
+          ? voices.length === 2
+            ? 'A/B 对比'
+            : versionCount() + '对比'
           : originals
             ? '六人对比'
             : refine
@@ -402,7 +405,7 @@ if (recast) {
     }
     roleBadge(i);
   });
-  selectRole(recast.findIndex((p) => p.name === '青岚'));
+  selectRole(recast.findIndex((p) => p.name === (tempo ? '薄荷' : '青岚')));
 } else {
   mountVoices();
   renderScene();
