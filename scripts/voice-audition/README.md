@@ -30,6 +30,22 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --or
 node scripts/voice-audition/pack.mjs --originals
 ```
 
+## 六人声线复选
+
+打开 `reports/voice-audition-recast/index.html`。沿用初选的角色编号、三人对话和定稿搭档。点头像切换角色，点台词旁的对比按钮听同一句，点「两版连播」或「四版连播」听当前角色在本场景的所有版本。每位角色单独保存一个首选，再点一次取消。标记与前几轮分开保存，不会改变正式对局。
+
+- 01 星璃、02 柚希、03 薄荷、04 绯樱、05 铃兰各有 A、B 两条不同的[火山预置音色](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)。点「揭晓侧重」看演绎方向和来源。[复选表](recast.mjs)记录了具体参数。
+- 06 青岚默认试听 A。原版复用初选录音，A 用同一录音降噪并保留原时长。B、C 用同一克隆声重新演绎并降噪。新录音会缩短部分句中长停顿。选中 A、B 或 C 后，可逐句对照原版。
+- 同目录的 `Howl-JA-compare` 按编号播放六人的第一句，角色之间留有较长停顿。`Howl-JA-01-compare` 至 `Howl-JA-06-compare` 是单角色对比。用版本字母替换 `compare` 可听完整三场对话，青岚原版用 `06-original`。均有 WAV 和 MP3。
+
+保留初选的青岚五句原声、十句搭档录音和相同的克隆声配置顺序。前两条命令经授权才运行。第一条可选，每个新版本试读一句，共 12 次。第二条跳过已录的句子，含试读共 60 次合成。打包完全离线，需使用支持下文滤镜的 FFmpeg。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --recast --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --recast
+node scripts/voice-audition/pack.mjs --recast
+```
+
 ## 试听
 
 用桌面 Chrome 打开本机 `reports/voice-audition/index.html`。样音、立绘和播放器已嵌在同一份文件里，播放不发网络请求。请把含克隆声音的页面和录音保留在本机。

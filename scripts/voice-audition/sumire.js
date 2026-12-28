@@ -1,25 +1,28 @@
 const el = (id) => document.getElementById(id);
-const { cast, scenes, voices, portrait, originals } = JSON.parse(el('samples').textContent);
+const library = JSON.parse(el('samples').textContent);
+const { cast, portrait, originals, recast } = library;
+let { scenes, voices } = library;
 const refine = voices.some((v) => v.take);
 const key = originals
   ? 'howl-originals-v1-'
   : refine
     ? 'howl-sumire-takes-favorite-v1'
     : 'howl-sumire-favorite-v1';
-const number = (n) =>
-  originals
-    ? String(n + 1).padStart(2, '0') + ' ' + voices[n].name
-    : refine
-      ? n === 0
-        ? '原版 01'
-        : '版本 ' + voices[n].take
-      : '声线 ' + String(n + 1).padStart(2, '0');
-const choiceId = (v) => v.take ?? v.preset;
+function number(n) {
+  const id = String(n + 1).padStart(2, '0');
+  if (originals) return id + ' ' + voices[n].name;
+  if (recast) return voices[n].label === '原版' ? '原版' : '版本 ' + voices[n].label;
+  if (refine) return n === 0 ? '原版 01' : '版本 ' + voices[n].take;
+  return '声线 ' + id;
+}
+const choiceId = (v) => v.label ?? v.take ?? v.preset;
+const paired = () => refine || voices[0].label === '原版';
 const oneLine = (kind) => kind === 'line' || kind === 'compare' || kind === 'pair';
 document.body.classList.toggle('takes', refine);
 document.body.classList.toggle('originals', !!originals);
+document.body.classList.toggle('recast', !!recast);
 const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-let scene = originals ? 0 : 1,
+let scene = originals || recast ? 0 : 1,
   voice = 0,
   compareTo = 1,
   revealed = false,
@@ -70,7 +73,7 @@ if (originals) {
   } catch {
     el('save').textContent = '标记仅本次有效';
   }
-} else {
+} else if (!recast) {
   el('portrait').src = 'data:image/webp;base64,' + portrait;
   try {
     const stored = localStorage.getItem(key);
@@ -80,14 +83,52 @@ if (originals) {
   }
 }
 
-const voiceButtons = voices.map((_, n) =>
-  addButton(el('voices'), number(n), () => {
-    const start = queue[0]?.i;
-    voice = n;
-    if (start === undefined) update();
-    else play(oneLine(mode) ? 'line' : 'single', start, current.paused && !current.ended);
-  }),
-);
+let voiceButtons = [];
+function mountVoices() {
+  el('voices').replaceChildren();
+  voiceButtons = voices.map((_, n) =>
+    addButton(el('voices'), number(n), () => {
+      const start = queue[0]?.i;
+      voice = n;
+      if (start === undefined) update();
+      else play(oneLine(mode) ? 'line' : 'single', start, current.paused && !current.ended);
+    }),
+  );
+}
+let role;
+const roleButtons = [];
+const picks = [];
+const pickKey = (person) => 'howl-recast-v1-' + person.name;
+
+// 只切换本角色的候选索引。固定搭档共用同一条录音，比较队列不会跨角色。
+function selectRole(r) {
+  if (role === r) return;
+  if (role !== undefined) stop();
+  role = r;
+  const person = recast[r];
+  const ids = [...library.voices.keys()].filter((i) => library.voices[i].role === r);
+  voices = ids.map((i) => library.voices[i]);
+  scenes = library.scenes.map((s) => ({
+    ...s,
+    turns: s.turns.map((t) =>
+      t.clips.length === 1 ? t : { ...t, clips: ids.map((i) => t.clips[i]) },
+    ),
+  }));
+  favorite = voices.findIndex((v) => v.label === picks[r]);
+  voice = favorite >= 0 ? favorite : paired() ? 1 : 0;
+  compareTo = 1;
+  el('selection').textContent = person.name + (paired() ? ' · 原声精修' : ' · 新音色');
+  el('voices').setAttribute('aria-label', person.name + '的候选版本');
+  el('voices').style.setProperty('--versions', voices.length);
+  el('all').textContent = paired() ? '四版连播' : '两版连播';
+  roleButtons.forEach((b, i) => pressed(b, i === r));
+  mountVoices();
+  renderScene();
+}
+
+function roleBadge(i) {
+  roleButtons[i].querySelector('small').textContent = picks[i] ? '♥ ' + picks[i] : '未选';
+}
 const sceneButtons = scenes.map(({ tag }, s) =>
   addButton(el('scenes'), tag, () => {
     stop();
@@ -117,40 +158,52 @@ function renderScene() {
     speaker.textContent = cast[actor].name;
     line.append(avatar(cast[actor]), speaker, text);
     if (candidate) {
-      if (refine) {
+      if (paired()) {
         const pair = addButton(row, '', () => play('pair', i));
         pair.className = 'pair';
       }
       const compare = addButton(
         row,
-        originals ? '六人对比' : refine ? '五版对比' : '四声对比',
+        recast
+          ? paired()
+            ? '四版对比'
+            : 'A/B 对比'
+          : originals
+            ? '六人对比'
+            : refine
+              ? '五版对比'
+              : '四声对比',
         () => play('compare', i),
       );
       compare.setAttribute('aria-label', compare.textContent + ' · ' + text);
     }
     el('turns').append(row);
   });
+  if (recast) showActor(recast[role]);
   update();
 }
 
-function showOriginal() {
-  const v = voices[voice];
-  const id = String(voice + 1).padStart(2, '0');
+function showActor(v) {
   if (el('portrait').alt !== v.name) {
     el('portrait').src = 'data:image/webp;base64,' + v.portrait;
     el('portrait').alt = v.name;
   }
   el('character').textContent = v.name;
-  el('selection').textContent = v.name + ' · 原版';
-  el('version').textContent = '原版 ' + id + (revealed ? ' · 克隆池第 ' + v.slot + ' 条' : '');
-  el('reveal').textContent = revealed ? '返回盲听' : '揭晓来源';
-  Array.from(el('marks').children).forEach((b) => pressed(b, b.textContent === marks[voice]));
   for (const row of el('turns').querySelectorAll('[data-actor="2"]')) {
     const speaker = row.querySelector('strong');
     if (speaker.textContent === v.name) continue;
     speaker.textContent = v.name;
     row.querySelector('img').replaceWith(avatar(v));
   }
+}
+function showOriginal() {
+  const v = voices[voice];
+  const id = String(voice + 1).padStart(2, '0');
+  showActor(v);
+  el('selection').textContent = v.name + ' · 原版';
+  el('version').textContent = '原版 ' + id + (revealed ? ' · 克隆池第 ' + v.slot + ' 条' : '');
+  el('reveal').textContent = revealed ? '返回盲听' : '揭晓来源';
+  Array.from(el('marks').children).forEach((b) => pressed(b, b.textContent === marks[voice]));
   voiceButtons.forEach((b, n) => {
     pressed(b, n === voice);
     b.textContent = number(n);
@@ -160,16 +213,21 @@ function showOriginal() {
     b.append(detail);
   });
 }
-function showSumire() {
+function showVersions() {
   if (voice !== 0) compareTo = voice;
-  el('version').textContent = number(voice) + (revealed ? ' · ' + voices[voice].name : '');
-  el('reveal').textContent = revealed ? '返回盲听' : refine ? '揭晓侧重' : '揭晓音色';
+  const v = voices[voice];
+  el('version').textContent = number(voice) + (revealed ? ' · ' + (v.source ?? v.name) : '');
+  el('reveal').textContent = revealed ? '返回盲听' : refine || recast ? '揭晓侧重' : '揭晓音色';
   voiceButtons.forEach((b, n) => {
     pressed(b, n === voice);
     b.textContent = number(n) + (n === favorite ? ' ♥' : '');
     if (revealed) {
       const detail = document.createElement('small');
-      detail.textContent = refine ? voices[n].name : voices[n].name + ' · ' + voices[n].preset;
+      detail.textContent = recast
+        ? voices[n].style
+        : refine
+          ? voices[n].name
+          : voices[n].name + ' · ' + voices[n].preset;
       b.append(detail);
     }
   });
@@ -179,13 +237,13 @@ function showSumire() {
 
 function update() {
   if (originals) showOriginal();
-  else showSumire();
+  else showVersions();
   const active = queue[0];
   Array.from(el('turns').children).forEach((row, i) => {
     row.classList.toggle('active', active?.i === i);
     const pair = row.querySelector('.pair');
     if (pair) {
-      pair.textContent = '原版 → ' + voices[compareTo].take;
+      pair.textContent = '原版 → ' + choiceId(voices[compareTo]);
       pair.setAttribute('aria-label', pair.textContent + ' · ' + scenes[scene].turns[i].text);
       pressed(pair, mode === 'pair' && active?.i === i);
     }
@@ -286,12 +344,34 @@ el('reveal').onclick = () => {
 };
 el('favorite').onclick = () => {
   favorite = favorite === voice ? -1 : voice;
+  const storageKey = recast ? pickKey(recast[role]) : key;
+  if (recast) {
+    picks[role] = favorite === -1 ? null : choiceId(voices[favorite]);
+    roleBadge(role);
+  }
   try {
-    if (favorite === -1) localStorage.removeItem(key);
-    else localStorage.setItem(key, choiceId(voices[favorite]));
+    if (favorite === -1) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, choiceId(voices[favorite]));
   } catch {
     el('save').textContent = '首选仅本次有效';
   }
   update();
 };
-renderScene();
+if (recast) {
+  el('roles').hidden = false;
+  recast.forEach((person, i) => {
+    const b = addButton(el('roles'), '', () => selectRole(i));
+    b.append(avatar(person), person.name, document.createElement('small'));
+    roleButtons.push(b);
+    try {
+      picks[i] = localStorage.getItem(pickKey(person));
+    } catch {
+      el('save').textContent = '首选仅本次有效';
+    }
+    roleBadge(i);
+  });
+  selectRole(recast.findIndex((p) => p.name === '青岚'));
+} else {
+  mountVoices();
+  renderScene();
+}

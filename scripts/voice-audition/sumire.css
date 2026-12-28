@@ -234,6 +234,48 @@ h3 {
 .originals #voices {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
+.recast #voices {
+  grid-template-columns: repeat(var(--versions), minmax(0, 1fr));
+  margin: 8px 0 12px;
+}
+.recast #voices button {
+  padding: 9px 1px;
+}
+#roles:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding-bottom: 14px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+#roles button {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+  column-gap: 7px;
+  padding: 7px 0;
+  line-height: 1.4;
+}
+#roles img {
+  grid-row: span 2;
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+}
+#roles small {
+  font-size: 11px;
+}
+#roles [aria-pressed='true'] {
+  border-color: var(--plum);
+  color: var(--plum);
+  background: var(--wash);
+  box-shadow: inset 0 0 0 1px var(--plum);
+}
+.recast #scenes {
+  margin-bottom: 12px;
+}
 .originals #voices button {
   font-size: 14px;
   padding: 9px 0;
@@ -391,6 +433,17 @@ footer {
   padding: 17px 3px;
 }
 @media (min-width: 761px) and (max-height: 810px) {
+  .recast #roles {
+    margin-bottom: 5px;
+    padding-bottom: 7px;
+  }
+  .recast #voices button {
+    padding-block: 5px;
+  }
+  .recast #turns button:first-child {
+    min-height: 51px;
+    padding-block: 6px;
+  }
   header {
     height: 58px;
   }
@@ -410,6 +463,14 @@ footer {
   }
 }
 @media (max-width: 970px) {
+  #roles button {
+    column-gap: 3px;
+    font-size: 13px;
+  }
+  #roles img {
+    width: 28px;
+    height: 28px;
+  }
   body {
     padding: 0 14px;
   }
@@ -444,6 +505,24 @@ footer {
   }
 }
 @media (max-width: 760px) {
+  #roles:not([hidden]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 7px;
+    padding-bottom: 9px;
+  }
+  #roles button {
+    padding: 3px 0;
+    column-gap: 7px;
+  }
+  .recast #voices button {
+    font-size: 12px;
+    padding: 7px 0;
+  }
+  .recast #version {
+    letter-spacing: 0;
+    font-size: 12px;
+  }
   body {
     padding: 0 10px;
     max-width: 610px;
