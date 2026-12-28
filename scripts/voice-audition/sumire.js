@@ -1,6 +1,6 @@
 const el = (id) => document.getElementById(id);
 const library = JSON.parse(el('samples').textContent);
-const { cast, portrait, originals, recast, refinements, tempo, duo } = library;
+const { cast, portrait, originals, recast, refinements, tempo, duo, yuzu } = library;
 let { scenes, voices } = library;
 const refine = voices.some((v) => v.take);
 const key = originals
@@ -11,7 +11,7 @@ const key = originals
 function number(n) {
   const id = String(n + 1).padStart(2, '0');
   if (originals) return id + ' ' + voices[n].name;
-  if (tempo && voices[n].base === 'A') return '原版 A';
+  if ((tempo || yuzu) && voices[n].base === 'A') return '原版 A';
   if (duo && voices[n].base && !voices[n].locked) return '原版 ' + voices[n].base;
   if (voices[n].base) return (voices[n].locked ? '定稿 ' : '上轮 ') + voices[n].base;
   if (recast) return voices[n].label === '原版' ? '原版' : '版本 ' + voices[n].label;
@@ -102,7 +102,7 @@ function mountVoices() {
 let role;
 const roleButtons = [];
 const picks = [];
-const roundKey = duo ? 'duo' : tempo ? 'tempo' : refinements ? 'refinements' : 'recast';
+const roundKey = ['yuzu', 'duo', 'tempo', 'refinements', 'recast'].find((k) => library[k]);
 const pickKey = (person) => 'howl-' + roundKey + '-v1-' + person.name;
 const versionCount = () => ({ 2: '两版', 4: '四版', 5: '五版' })[voices.length];
 
@@ -125,15 +125,16 @@ function selectRole(r) {
   const picker = el('reference');
   picker.replaceChildren();
   voices.forEach((v, n) => {
-    if (v.base && !v.locked) picker.add(new Option('对照原版 ' + v.base, String(n)));
+    if (v.base && !v.locked) picker.add(new Option('对照' + number(n), String(n)));
   });
   picker.hidden = picker.options.length < 2;
   favorite = first.locked ? -1 : voices.findIndex((v) => v.label === picks[r]);
   voice = favorite >= 0 ? favorite : paired() ? 1 : 0;
   compareTo = 1;
   let subtitle = paired() ? '原声精修' : '新音色';
-  if (refinements || tempo || duo) {
+  if (refinements || tempo || duo || yuzu) {
     if (first.locked) subtitle = '已定稿';
+    else if (yuzu) subtitle = '原声与短句';
     else if (duo) subtitle = first.base === 'B' ? '轻柔带笑' : '轻快接话';
     else if (tempo) subtitle = first.base === 'A' ? '只调语速' : '自然对话';
     else if (first.processing) subtitle = 'C 与三条预置声';
@@ -258,7 +259,7 @@ function showVersions() {
           ? voices[n].name
           : voices[n].name + ' · ' + voices[n].preset;
       b.append(detail);
-      if (duo && !v.locked) {
+      if ((duo || yuzu) && !v.locked) {
         const lines = scenes[scene].turns.filter((t) => t.guest);
         const seconds = lines.reduce((sum, t) => sum + t.clips[n].duration, 0);
         const length = document.createElement('small');
@@ -428,7 +429,7 @@ if (recast) {
     }
     roleBadge(i);
   });
-  const initial = duo ? '星璃' : tempo ? '薄荷' : '青岚';
+  const initial = yuzu ? '柚希' : duo ? '星璃' : tempo ? '薄荷' : '青岚';
   selectRole(recast.findIndex((p) => p.name === initial));
 } else {
   mountVoices();

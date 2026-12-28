@@ -15,10 +15,29 @@
 | 铃兰 | [五人精修 B1 · 暖甜陪伴](refinements.mjs) | 预置「心灵鸡汤」，音高 +2，语速 0.99 倍，温婉连贯，缩短部分句中长停顿 |
 | 青岚 | [五人精修 C3 · 轻甜含笑](refinements.mjs) | 预置「流畅女声」，音高 +1，语速 1.02 倍，清爽带笑，只匹配音量，保留自然停顿 |
 | 薄荷 | [三人精修 M3 · 灵巧推理](tempo.mjs) | 预置「活力小满」，音高 +2，语速 1.02 倍，发现线索时语气变亮，保留自然停顿 |
+| 星璃 | [双人精修 X2 · 轻声耳语](duo.mjs) | 预置「团子」，音高 +2，语速 1.12 倍，轻声带笑，用日语短句，句中连续安静段最多保留 160 毫秒 |
 
 堇雾的 C 指 `TAKES` 中的 `take: 'C'`。早期选秀的 C 组是文字设计音色，精修页的「推荐组合」是当轮候选，都与本次定选分开保留。
 
-本机 `reports/voice-audition-selected/` 留存定选时的三场对话，均有 WAV 和 MP3。前三人的组合用 `Howl-JA-T3-Y2-C`，薄荷、绯樱、铃兰、青岚依次用 `Howl-JA-03-M3`、`Howl-JA-04-B`、`Howl-JA-05-B1`、`Howl-JA-06-C3`。
+本机 `reports/voice-audition-selected/` 留存定选时的三场对话，均有 WAV 和 MP3。前三人的组合用 `Howl-JA-T3-Y2-C`，星璃、薄荷、绯樱、铃兰、青岚依次用 `Howl-JA-01-X2`、`Howl-JA-03-M3`、`Howl-JA-04-B`、`Howl-JA-05-B1`、`Howl-JA-06-C3`。
+
+## 柚希短句专场
+
+打开 `reports/voice-audition-yuzu/index.html`，默认从「轻松闲聊」开始。点「五版对比」依次听原版 A、V1、V2、V3、上轮 U2。场景旁可切换 A 和 U2，点箭头逐句对照。点「揭晓侧重」看风格和本场柚希的发言时长。首选单独保存在本机，星璃 X2 等五位已定稿角色只供回听。
+
+五版都用「儿童绘本」。A 和 U2 复用原录音。[三条新录音](yuzu.mjs)都用 U2 的日语短句和 A 的音高 +1，中文台词不变。
+
+- V1 沿用 A 的元气演绎、1.09 倍语速和停顿处理，只换台词。
+- V2 沿用 A 的演绎，改用 U2 的 1.22 倍语速和句中最多 120 毫秒的安静段。末句的三号用平假名标音。
+- V3 沿用 U2 的演绎、语速和停顿处理，只把音高从 0 调回 +1。
+
+同目录的 `Howl-JA-02-compare` 是闲聊首句对比，`Howl-JA-02-question` 是追问对比。将后缀换成版本号听三场完整对话，例如 `Howl-JA-02-V2`。保留两组对照、五组定稿和十句固定搭档录音。前两条命令需火山合成授权和额度。第一条可选，先试读三条闲聊首句，第二条跳过已有片段，含试读共 15 句。第三条用 FFmpeg 离线打包。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --yuzu --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --yuzu
+node scripts/voice-audition/pack.mjs --yuzu
+```
 
 ## 双人声线精修
 

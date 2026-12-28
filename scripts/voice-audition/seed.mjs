@@ -15,6 +15,7 @@ import { RECAST_DIR, recastRequests } from './recast.mjs';
 import { REFINEMENTS_DIR, refinementRequests } from './refinements.mjs';
 import { TEMPO_DIR, tempoRequests } from './tempo.mjs';
 import { DUO_DIR, duoRequests } from './duo.mjs';
+import { YUZU_DIR, yuzuRequests } from './yuzu.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
@@ -26,6 +27,7 @@ const rounds = new Map([
   ['--refinements', { dir: REFINEMENTS_DIR, jobs: refinementRequests }],
   ['--tempo', { dir: TEMPO_DIR, jobs: tempoRequests }],
   ['--duo', { dir: DUO_DIR, jobs: duoRequests }],
+  ['--yuzu', { dir: YUZU_DIR, jobs: yuzuRequests }],
 ]);
 const dialogue =
   !japanese && (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'))

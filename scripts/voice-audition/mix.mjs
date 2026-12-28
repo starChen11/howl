@@ -7,6 +7,7 @@ import { GUEST, ORIGINALS, ORIGINALS_DIR, originalPath } from './originals.mjs';
 import { recastPath } from './recast.mjs';
 import { TEMPO_DIR } from './tempo.mjs';
 import { DUO_DIR } from './duo.mjs';
+import { YUZU_DIR } from './yuzu.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -272,7 +273,7 @@ function exportDialogue(takes, candidates, dir, excerpt) {
       const group = compare(replies);
       writeMix(prefix + '-compare', shortMix(group));
       // 单独听完整的追问，方便判断提速后的节奏和薄荷的长句断句。
-      if (dir === TEMPO_DIR || dir === DUO_DIR)
+      if (dir === TEMPO_DIR || dir === DUO_DIR || dir === YUZU_DIR)
         writeMix(prefix + '-question', compare(takes[1][2]));
       return group;
     });
