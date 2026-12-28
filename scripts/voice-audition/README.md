@@ -81,3 +81,18 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --su
 node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --sumire
 node scripts/voice-audition/pack.mjs --sumire
 ```
+
+## 堇雾 01 精修
+
+打开 `reports/voice-audition-sumire-takes/index.html`。这一轮沿用专场的三个场景、中文台词和日语配音。桃奈 T3、雪音 Y2 和堇雾原版 01 直接复用上轮录音。四个新版本都用 01 的预置音色，分别调整演绎提示、音高、语速和停顿。含笑版还在反问时加了短促的轻笑。
+
+- 选 A 后，点堇雾台词旁的「原版 → A」先听 01，再听 A。换成其他版本时按钮会跟着变。「五版对比」按 01、A、B、C、D 的顺序播放同一句，「五组连播」按同一顺序播放所选场景的完整对话。
+- 字母与音频文件固定对应。点「揭晓侧重」看演绎方向，本轮首选与上轮分开保存。同目录的 `Howl-JA-compare` 是反问短版，`Howl-JA-01` 和 `Howl-JA-A` 至 `Howl-JA-D` 各含三个完整场景，均有 WAV 和 MP3。
+
+保留第三轮 01 组合的 15 条原始录音 JSON（含上文日语精修目录的三条）。前两条命令会消耗火山额度，需事先授权。第一条可选，每版试读同一句，共 4 次。第二条跳过已录的句子，四版各六句，含试读共 24 次。最后一条用上文的 FFmpeg 离线打包。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --sumire-takes --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --sumire-takes
+node scripts/voice-audition/pack.mjs --sumire-takes
+```

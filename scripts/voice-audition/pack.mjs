@@ -1,16 +1,17 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { auditionOptions, CAST, LINES } from './cast.mjs';
 import { FINALS_DIR, DIALOGUE, ORIGINAL, PICK } from './finals.mjs';
-import { SUMIRE_DIR } from './sumire.mjs';
+import { SUMIRE_DIR, TAKES_DIR } from './sumire.mjs';
 import { prepareFinals, prepareSumire } from './mix.mjs';
 
 const finals = process.argv.length === 3 && process.argv[2] === '--finals';
-const sumire = process.argv.length === 3 && process.argv[2] === '--sumire';
+const refine = process.argv.length === 3 && process.argv[2] === '--sumire-takes';
+const sumire = refine || (process.argv.length === 3 && process.argv[2] === '--sumire');
 const { japanese, groups, out } =
   finals || sumire
-    ? { japanese: true, groups: [], out: sumire ? SUMIRE_DIR : FINALS_DIR }
+    ? { japanese: true, groups: [], out: refine ? TAKES_DIR : sumire ? SUMIRE_DIR : FINALS_DIR }
     : auditionOptions(process.argv.slice(2));
-if (groups.length) throw new Error('打包仅支持可选参数 --ja、--finals 或 --sumire');
+if (groups.length) throw new Error('打包仅支持可选参数 --ja、--finals、--sumire 或 --sumire-takes');
 
 const read = (path) => readFileSync(path, 'utf8');
 const asset = (path) => readFileSync('public/characters/' + path + '.webp').toString('base64');
@@ -64,12 +65,16 @@ function auditionData() {
 }
 const data = sumire
   ? {
-      ...prepareSumire(),
+      ...prepareSumire(refine),
       cast: CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) })),
       portrait: asset('portrait-' + CAST[2].portrait + '-smirk'),
     }
   : auditionData();
 const html = source(sumire ? 'sumire.html' : 'page.html')
+  .replaceAll('<!--SUMIRE-->', refine ? '堇雾 01 精修' : '堇雾专场选秀')
+  .replace('<!--ROUND-->', refine ? '第四轮' : '第三轮')
+  .replace('<!--GUIDE-->', refine ? '选 A–D，与原版逐句对照' : '点台词单听 · 四声对比听同一句')
+  .replace('<!--ALL-->', refine ? '五组连播' : '四组连播')
   .replace('<!--TITLE-->', finals ? '日语精修选秀' : japanese ? '日语配音选秀' : '声音选秀')
   .replace('<!--HEADING-->', finals ? '日语精修选秀' : '声音选秀')
   .replace('<!--COMPARISON-->', japanese ? '日语配音 · 中文台词' : '同句对照')
@@ -84,6 +89,6 @@ writeFileSync(out + '/index.html', html);
 console.log(
   out + '/index.html',
   sumire
-    ? '堇雾 4 条新声线 · 桃奈 T3 · 雪音 Y2'
+    ? (refine ? '堇雾 01 原版 + A–D' : '堇雾 4 条新声线') + ' · 桃奈 T3 · 雪音 Y2'
     : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );
