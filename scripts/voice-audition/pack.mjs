@@ -7,6 +7,7 @@ import { RECAST, RECAST_DIR } from './recast.mjs';
 import { REFINEMENTS, REFINEMENTS_DIR } from './refinements.mjs';
 import { TEMPO, TEMPO_DIR } from './tempo.mjs';
 import { DUO, DUO_DIR } from './duo.mjs';
+import { YUZU, YUZU_DIR } from './yuzu.mjs';
 import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
 const rounds = new Map([
@@ -18,6 +19,7 @@ const rounds = new Map([
   ['--refinements', REFINEMENTS_DIR],
   ['--tempo', TEMPO_DIR],
   ['--duo', DUO_DIR],
+  ['--yuzu', YUZU_DIR],
 ]);
 const round = process.argv.length === 3 && rounds.get(process.argv[2]);
 const finals = round === FINALS_DIR;
@@ -32,6 +34,7 @@ const casts = new Map([
   [REFINEMENTS_DIR, REFINEMENTS],
   [TEMPO_DIR, TEMPO],
   [DUO_DIR, DUO],
+  [YUZU_DIR, YUZU],
 ]);
 const dialogue = round && !finals;
 const { japanese, groups, out } = round
@@ -106,6 +109,7 @@ function dialogueData() {
       refinements: refinements || undefined,
       tempo: tempo || undefined,
       duo: duo || undefined,
+      yuzu: round === YUZU_DIR || undefined,
       cast,
       scenes,
       voices: candidates.map(({ name, label, style, preset, base, locked, clean }) => ({
@@ -134,6 +138,7 @@ const labels = new Map([
   [REFINEMENTS_DIR, ['五人声线精修', '声线精修', '点台词单听 · 日语配音', '四版连播']],
   [TEMPO_DIR, ['三人声线精修', '声线精修', '点台词单听 · 箭头对照基准', '版本连播']],
   [DUO_DIR, ['双人声线精修', '声线精修', '点台词单听 · 箭头对照原版', '五版连播']],
+  [YUZU_DIR, ['柚希短句专场', '短句精修', '点台词单听 · 箭头对照原版', '五版连播']],
 ]);
 const [title, badge, guide, playAll] = labels.get(out) ?? [];
 const html = source(dialogue ? 'sumire.html' : 'page.html')
