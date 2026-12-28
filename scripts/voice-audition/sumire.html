@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+    />
+    <title>Howl · 堇雾专场选秀</title>
+    <style>
+      /*STYLE*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+          <path
+            d="M5 14V19 M10.5 9V23 M16 4V28 M21.5 11V21 M27 14V18"
+            stroke="currentColor"
+            stroke-width="3.5"
+            stroke-linecap="round"
+          /></svg
+        >Howl
+      </div>
+      <h1>堇雾专场选秀</h1>
+      <button id="reveal">揭晓音色</button>
+    </header>
+    <main>
+      <aside>
+        <div id="art"><img id="portrait" alt="堇雾" /></div>
+        <div class="caption">
+          <small>第三轮 · 日语配音</small>
+          <h2>堇雾</h2>
+          <strong id="version"></strong>
+        </div>
+        <div class="fixed">
+          <small
+            ><svg
+              width="12"
+              height="14"
+              viewBox="0 0 14 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              aria-hidden="true"
+            >
+              <rect x="1" y="7" width="12" height="8" rx="2" />
+              <path d="M3.5 7V5a3.5 3.5 0 0 1 7 0v2M7 10v2" /></svg
+            >固定搭档</small
+          >
+          <div id="partners"></div>
+        </div>
+      </aside>
+      <section>
+        <div class="row">
+          <h2>选择声线</h2>
+          <button id="favorite">♡ 标为首选</button>
+        </div>
+        <div id="voices" role="group" aria-label="堇雾的候选声线"></div>
+        <div id="scenes" role="group" aria-label="对话场景"></div>
+        <div class="row">
+          <h3 id="title"></h3>
+          <small>点台词单听 · 四声对比听同一句</small>
+        </div>
+        <div id="turns"></div>
+        <div class="actions">
+          <button id="play">▶ 播放对话</button>
+          <button id="all">四组连播</button>
+          <button id="stop" disabled>■ 停止</button>
+          <small id="status" role="status"></small>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <span>AI 合成 · 日语配音 · 中文台词</span><span id="save">首选保存在本机 · 离线播放</span>
+    </footer>
+    <script id="samples" type="application/json">
+      /*DATA*/
+    </script>
+    <script>
+      /*PLAYER*/
+    </script>
+  </body>
+</html>

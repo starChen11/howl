@@ -1,6 +1,6 @@
 # Howl 声音选秀
 
-这是手工试听工具。它使用 [cast.mjs](cast.mjs) 中三位角色的五句虚构台词，精修版另有一段[三人对话](finals.mjs)。它不连接任何对局，也不修改游戏里的声音分配。
+这是手工试听工具。它使用 [cast.mjs](cast.mjs) 中三位角色的五句虚构台词、[精修版三人对话](finals.mjs)和[堇雾专场](sumire.mjs)。它不连接任何对局，也不修改游戏里的声音分配。
 
 ## 试听
 
@@ -65,3 +65,19 @@ node scripts/voice-audition/pack.mjs --finals
 ```
 
 仅第二条命令需要可执行的 `ffmpeg`，也可以通过 `HOWL_FFMPEG` 指定路径。需支持 `atempo`、`afftdn`、`agate` 和 `libmp3lame`。打包会在精修目录生成独立试听页，并导出原版组合 `Howl-JA-original`、推荐组合 T2 / Y2 / J2 的 `Howl-JA-dialogue`，均有 WAV 和 MP3 两种格式。单句原版保留上轮的原始音频。对话使用新台词，所有组合都做了音量平衡。
+
+## 堇雾专场
+
+打开 `reports/voice-audition-sumire/index.html`。桃奈固定 T3，雪音固定 Y2。每个场景只有堇雾更换声线。候选来自四个不同的[火山预置音色](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)，编号 01–04 在三个场景、不同浏览器和音频文件中保持一致。
+
+- 选场景后点「四组连播」依次听四组完整对话，也可以点堇雾台词旁的「四声对比」只比较这一句。播放时点声线编号会从当前句切换。
+- 点「标为首选」在当前浏览器记住一条声线，点「揭晓音色」查看每个编号的风格与音色名。
+- 同目录的 `Howl-JA-compare` 短版保留桃奈的开场和雪音的接话，中间依次播放堇雾的四种反问。`Howl-JA-01` 至 `Howl-JA-04` 分别串联闲聊、质疑和推理，都有 WAV 与 MP3。
+
+重做时保留上轮精修的 `T3-d0.json`、`Y1-d2.json`、`T3-d3.json` 及相同的项目克隆声顺序。前两条命令会消耗火山额度，需事先授权。第一条可选，每个候选试读一句。第二条跳过已有文件，完整一轮共需 24 句堇雾和 6 句固定搭档的新录音。最后一条用上文的 FFmpeg 离线打包，不调用云端。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --sumire --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --sumire
+node scripts/voice-audition/pack.mjs --sumire
+```
