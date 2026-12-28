@@ -8,12 +8,15 @@ import {
   volcTtsVoiceConfig,
 } from '../../src/server/voice/volc-tts.ts';
 import { auditionOptions, CAST, JAPANESE, LINES } from './cast.mjs';
+import { FINALS_DIR, finalRequests, originalClip } from './finals.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
+const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
 
 async function synthesize(voiceId, request) {
   const body = seedTtsRequestBody(request);
-  if (japanese) body.language_code = 'ja';
+  if (japanese || finals) body.language_code = 'ja';
+  if (finals) Object.assign(body.voice_settings, { pitch: request.pitch, speed: request.speed });
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const response = await fetch(
@@ -52,8 +55,8 @@ async function synthesize(voiceId, request) {
 }
 
 async function main() {
-  if (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g))) {
-    throw new Error('请指定要付费合成的组 A、B 或 C');
+  if (!finals && (!groups.length || groups.some((g) => !['A', 'B', 'C'].includes(g)))) {
+    throw new Error('请指定要付费合成的组 A、B、C 或单独使用 --finals');
   }
   const env = process.env;
   if (!env.VOLC_TTS_API_KEY?.trim()) throw new Error('缺少火山密钥');
@@ -61,7 +64,24 @@ async function main() {
   const clones = config.ok ? Object.values(config.map) : [];
   const designed = (env.VOLC_TTS_DESIGN_IDS ?? '').split(',').map((id) => id.trim());
   const selected = designed.filter(Boolean);
-  if (groups.includes('A') && !config.ok) throw new Error('当前对局声线未配置齐全');
+  if ((finals || groups.includes('A')) && !config.ok) throw new Error('当前对局声线未配置齐全');
+  if (finals) {
+    for (const a of CAST.keys()) {
+      for (const s of LINES.keys()) {
+        if (!existsSync(originalClip(a, s)))
+          throw new Error('缺少上一轮日语原版样音：' + CAST[a].name);
+      }
+    }
+    mkdirSync(FINALS_DIR, { recursive: true });
+    for (const { name, ...request } of finalRequests(clones)) {
+      const path = FINALS_DIR + '/' + name + '.json';
+      if (existsSync(path)) continue;
+      const clip = await synthesize(request.voiceId, request);
+      writeFileSync(path, JSON.stringify(clip), { flag: 'wx' });
+      console.log(name, clip.firstMs, clip.totalMs, 'ms');
+    }
+    return;
+  }
   if (
     groups.includes('C') &&
     (!config.ok ||

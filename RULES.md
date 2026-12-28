@@ -74,6 +74,8 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | tsx | **4.23.15** | 直接运行 TS 的服务端与 selfplay |
 | concurrently | **10.0.7** | dev 同时起前后端 |
 
+仅离线打包日语精修试听需要外部工具 FFmpeg。2026-12-28 核对本机 npm 注册表缓存，实测 `@ffmpeg-installer/win32-x64@4.1.0` 提供的 FFmpeg（`N-92722-gf22fcd4483`）可完成变速、降噪及音频导出。游戏、普通盲听打包和播放均无需安装它。
+
 **DeepSeek 侧**（来自官方文档，非 npm）：
 - 模型：`deepseek-flash`（默认）、`deepseek-v4-pro`
 - 模式：**全部思考模式**（PRD D36）
@@ -99,8 +101,8 @@ Howl 是浏览器里与 AI 对战的狼人杀：单机、文字与可选语音�
 | `pnpm test:e2e:all` | 与 `pnpm test:e2e` 相同的兼容入口，唯一项目为 `chromium`，通道为 `chrome` |
 | `pnpm test:perf` | 本机 Google Chrome 的首屏预算与打包产物断言（RFC-016） |
 | `pnpm selfplay --games=N --seed=S` | 无 UI 批量对局（F39） |
-| `node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs A B` | 手工选秀专用，使用火山合成固定示例，会消耗额度。组别前加 `--ja` 合成日语，见[声音选秀](scripts/voice-audition/README.md) |
-| `node scripts/voice-audition/pack.mjs` | 用本机样音生成独立盲听页，加 `--ja` 单独打包日语配音和中文台词。不联网，不进入游戏构建 |
+| `node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs A B` | 手工选秀专用，使用火山合成固定示例，会消耗额度。组别前加 `--ja` 合成日语，或用 `--finals` 替换组别补录日语精修和对话，见[声音选秀](scripts/voice-audition/README.md) |
+| `node scripts/voice-audition/pack.mjs` | 用本机样音生成独立盲听页。加 `--ja` 打包日语配音和中文台词，或加 `--finals` 用 FFmpeg 打包精修试听和对话。不联网，不进入游戏构建 |
 | `node scripts/review-context.mjs --base <sha>` | 加 `--batch` 只读定位重复路径，或加 `--replay <sha>` 只读比较历史，不作验收。正式评审不用该参数，可加 `--previous <sha>`、`--rfc 013` 核对总差异、增量及分级建议 |
 | `node scripts/review-sandbox.mjs prepare 1` | 建立并核对独占副本，也可用 verify、cleanup |
 | `node scripts/review-probe.mjs <计划文件>` | 在探针副本定向变异，按断言核对和还原 |
