@@ -343,3 +343,16 @@
     }
   }
 }
+
+.status__exit,
+.menu__exit {
+  white-space: nowrap;
+}
+.menu__exit {
+  margin-left: auto;
+}
+@media (max-width: 1050px) {
+  .app .button.status__exit {
+    display: none;
+  }
+}

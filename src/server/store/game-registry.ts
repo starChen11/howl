@@ -1,3 +1,5 @@
+import type { LocalSelection } from '@shared/local-ai';
+import type { MatchPresence } from '../presence';
 import { randomInt, randomUUID } from 'node:crypto';
 
 import type { Action } from '@shared/actions';
@@ -34,8 +36,9 @@ export interface GameRecord {
   aiMode: AiMode;
   /** 真实模型对战时给玩家显示的具体模型名；离线演示不带。 */
   modelName?: string;
+  local?: LocalSelection;
   playerSeat: SeatId;
-  status: 'active' | 'finished';
+  status: 'active' | 'finished' | 'abandoned';
   events: EventEnvelope[];
   createdAt: number;
   finishedAt?: number;
@@ -71,10 +74,27 @@ const gameKey = (id: string): string => `game:${id}`;
 export class GameRegistry {
   private readonly store: MetaStore;
 
-  constructor(store: MetaStore) {
+  constructor(
+    store: MetaStore,
+    private life?: MatchPresence,
+  ) {
     this.store = store;
   }
 
+  forRun(life: MatchPresence) {
+    return new GameRegistry(this.store, life);
+  }
+  async abandon(gameId: string) {
+    const record = await this.getGame(gameId);
+    if (record?.status !== 'active') return;
+    await this.store.set(gameKey(gameId), {
+      ...record,
+      events: [],
+      applied: [],
+      status: 'abandoned',
+      finishedAt: Date.now(),
+    });
+  }
   async createSession(): Promise<SessionRecord> {
     const session: SessionRecord = { id: randomUUID(), createdAt: Date.now(), gameIds: [] };
     await this.store.set(sessionKey(session.id), session);
@@ -118,7 +138,11 @@ export class GameRegistry {
       seed,
       mode: body.mode,
       aiMode: body.aiMode ?? 'scripted',
-      ...(body.aiMode === 'model' ? { modelName: aiModesResponse().model } : {}),
+      ...(body.local
+        ? { local: body.local, modelName: body.local.model }
+        : body.aiMode === 'model'
+          ? { modelName: aiModesResponse().model }
+          : {}),
       playerSeat,
       status: start.state.phase === 'FINISHED' ? 'finished' : 'active',
       events: start.events,
@@ -194,6 +218,7 @@ export class GameRegistry {
     | { ok: true; record: GameRecord; events: EventEnvelope[]; version: number }
     | { ok: false; code: 'ALREADY_APPLIED' | 'VERSION_MISMATCH'; version: number }
   > {
+    if (this.life) await this.life.wait();
     const state = this.stateOf(record);
     logGame(record.gameId, 'action', {
       version: state.seq,
@@ -266,6 +291,7 @@ export class GameRegistry {
    * 所以需要一个不经过动作校验的入口（C-87）。`seq` 已由调用方保证连续。
    */
   async appendEvents(record: GameRecord, events: EventEnvelope[]): Promise<GameRecord> {
+    if (this.life) await this.life.wait();
     const updated: GameRecord = { ...record, events: [...record.events, ...events] };
 
     // 终局之后还可能追加事件（例如最后一条 AI_THOUGHT，C-176）：快照必须跟着重建，

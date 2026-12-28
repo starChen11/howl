@@ -30,9 +30,11 @@ export function StatusBar({
   onToggleIdCard,
   selfSeat,
   onMenu,
+  onExit,
 }: {
   selfSeat?: number;
   onMenu?: () => void;
+  onExit?: () => void;
   day: number;
   phase: string;
   aliveCount: number;
@@ -124,6 +126,11 @@ export function StatusBar({
           <p className="status__timer" role="timer" aria-live="off">
             {countdownText(remaining)}
           </p>
+        )}
+        {onExit && (
+          <button type="button" className="button status__exit" onClick={onExit}>
+            退出本局
+          </button>
         )}
         {onMenu ? (
           <button

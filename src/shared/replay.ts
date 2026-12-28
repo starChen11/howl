@@ -1,3 +1,4 @@
+import type { LocalSelection } from './local-ai';
 import type { Phase } from './domain';
 import type { Claim } from './events';
 import type { AiMode } from './api';
@@ -56,6 +57,7 @@ export interface ReplaySnapshot {
   winCondition: string;
   /** 本局开局的 AI 模式；已释放局重开时用它，旧快照可能没有。 */
   aiMode?: AiMode;
+  local?: LocalSelection;
   /** 本局玩家座位；已释放局也要能直接进入同一套复盘 / 赛后拷问入口。 */
   playerSeat?: number;
   timeline: TimelineEntry[];

@@ -30,15 +30,25 @@ pnpm verify     # 完整检查、首屏性能和 Chrome 端到端
 pnpm test:e2e   # Playwright 使用本机 Google Chrome 跑完整端到端测试
 ```
 
-### 两种 AI 模式
+### 选择 AI
 
 | 模式 | 启动方式 | 用的是什么 |
 |---|---|---|
 | **真实模型**（默认） | macOS/Linux：`cp .env.example .env`；Windows PowerShell：`Copy-Item .env.example .env`，填入 `DEEPSEEK_API_KEY`，再 `pnpm dev` | DeepSeek API，每个 AI 都在真推理；会产生费用 |
+| **OpenAI Codex** | 在本机安装官方 Codex，用 ChatGPT 登录，确保能运行 `codex` | 每局一个本机 App Server，每个 AI 席位独立使用临时对话 |
+| **Google Antigravity** | 在本机安装官方 agy，运行 `agy login` 完成登录 | 每个 AI 席位各用一个常驻的 agy 进程 |
 | **脚本替身** | macOS/Linux：`HOWL_FAKE_AI=1 pnpm dev`；Windows PowerShell：`$env:HOWL_FAKE_AI='1'; pnpm dev` | 固定台词与规则动作，不调用决策模型。开启已配置的云端配音仍会调用语音服务 |
 
 `.env` 会在启动时自动读取（`dev` 与 `start` 都带 `--env-file-if-exists`）。
-没有 key 且没有开替身时，服务端会**直接退出并给出上面两种启动方式**，而不是起来后卡在对局中。
+未配置 DeepSeek 时，仍可选择本机已登录的客户端或离线演示。通过 `localhost` 或 `127.0.0.1` 打开游戏，点「开始一局」后选择本机模型和思考强度。本机登录使用对应服务的线上模型和账号额度。选择「离线演示」不会调用决策模型。以 `HOWL_FAKE_AI=1` 启动时只提供离线演示。
+
+每局单独建立会话。各席只接收自己的可见信息，正常结算会关闭局内会话。复盘提问使用本局选定的模型，基于复盘记录单独生成，完成后释放。
+
+### 断线与继续游戏
+
+对局页每 10 秒发送心跳。从最后一次有效心跳起，满 30 秒暂停推进和玩家倒计时，满 5 分钟仍未重连就终止本局并释放会话。在同一浏览器、同一地址的首页点击「继续游戏」可恢复，停在首页不会延长保留时间。对局保存在服务端内存中，重启服务后无法恢复。
+
+确认「退出本局」或成功新建一局会结束之前的未完成对局，不计胜负，也不生成结算复盘。
 
 ### 中文台词与日语配音
 

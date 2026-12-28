@@ -1,3 +1,4 @@
+import type { LlmConfig } from '../llm/config';
 import type { Action } from '@shared/actions';
 import type { PendingDecision, ProjectedContext } from '@shared/project';
 
@@ -37,6 +38,7 @@ export type Decider = (input: {
   onSpeechDelta?: (text: string) => void;
   /** 本轮决策的取消信号：由编排层的 deadline（或同席位的新调用）触发。 */
   signal?: AbortSignal;
+  beforeRequest?: () => Promise<void>;
 }) => Promise<AgentDecision>;
 
 export type AgentKind = 'llm' | 'scripted';
@@ -248,11 +250,21 @@ export function createLlmAgent(input: {
   mode: 'slaughter-side' | 'slaughter-all';
   /** 测试缝：生产不传，走真实 `decide`。 */
   decideFn?: typeof decide;
+  config?: LlmConfig;
 }): Decider {
   // 同一席位同时只保留一条在途调用：新触发到来时取消旧的，避免多路结果互相覆盖。
   const controllers: Record<number, AbortController> = {};
 
-  return async ({ seat, ctx, phase, feedback, instruction, onSpeechDelta, signal }) => {
+  return async ({
+    seat,
+    ctx,
+    phase,
+    feedback,
+    instruction,
+    onSpeechDelta,
+    signal,
+    beforeRequest,
+  }) => {
     controllers[seat]?.abort();
     const controller = new AbortController();
     controllers[seat] = controller;
@@ -269,7 +281,7 @@ export function createLlmAgent(input: {
       const { loadLlmConfig, bilingualConfig } = await import('../llm/config');
       if (controller.signal.aborted) return { action: undefined };
       const bilingual = isSpeechPhase(phase) || phase === 'NIGHT_WOLF_CHAT';
-      const base = loadLlmConfig(process.env);
+      const base = input.config ?? loadLlmConfig(process.env);
       const config = bilingual ? bilingualConfig(base) : base;
       const personaId = ctx.self.personaId ?? null;
       const runDecide = input.decideFn ?? decide;
@@ -290,6 +302,7 @@ export function createLlmAgent(input: {
               ...(lastFeedback === undefined ? {} : { feedback: lastFeedback }),
               ...(instruction === undefined ? {} : { instruction }),
               signal: controller.signal,
+              ...(beforeRequest ? { beforeRequest } : {}),
               ...(onSpeechDelta === undefined ? {} : { onDelta: onSpeechDelta }),
             },
           );

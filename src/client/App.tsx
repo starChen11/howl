@@ -39,17 +39,14 @@ import { useDialogInput } from './use-dialog-input';
 import { useMobileIdentity } from './use-mobile-identity';
 import { useKeyResult } from './use-key-result';
 import { initialTruthState, toggleTruth } from './state/truth-view';
-import { useGameSession, useTurnStatus } from './use-game-session';
+import { useGameSession } from './use-game-session';
+import { EndedMatch, useTurnStatus } from './use-presence';
 import { shouldPlayActionTap, useGameSfx } from './use-game-sfx';
 import { useVoiceHandoff } from './use-voice-handoff';
 
 export { currentNightWolfEvents };
 
-/**
- * 对局界面（RFC-012 / RFC-032 / RFC-033）。
- *
- * 数据只来自 `GET /api/games/:id` 投影与 SSE 增量；不推进引擎状态（ARCH-9）。
- */
+/** 数据只来自对局投影与 SSE，界面不推进引擎状态。 */
 interface GameProps {
   gameId: string;
   client?: ApiClient;
@@ -64,6 +61,8 @@ function GameTable({ gameId, client }: GameProps) {
     ballot,
     wolfTurn,
     released,
+    abandoned,
+    exit,
     refresh,
     view,
     stream,
@@ -203,6 +202,7 @@ function GameTable({ gameId, client }: GameProps) {
   );
   const wolfLines = useMemo(() => buildWolfLines(safeView, eventTimes), [eventTimes, safeView]);
 
+  if (abandoned) return <EndedMatch />;
   if (replay !== null && (view === null || board === null || view.view.phase === 'FINISHED')) {
     const resolvedPlayerSeat = view?.view.self.seat ?? replay.playerSeat;
     return (
@@ -282,6 +282,7 @@ function GameTable({ gameId, client }: GameProps) {
                   : '暂不可开枪'
                 : undefined
           }
+          onExit={exit}
           onMenu={() => setMenuOpen(true)}
           idCardOpen={mobileIdCardOpen}
           onToggleIdCard={toggle}
@@ -357,6 +358,7 @@ function GameTable({ gameId, client }: GameProps) {
       </p>
       <GameMenu
         open={menuOpen}
+        onExit={exit}
         onClose={() => setMenuOpen(false)}
         role={ctx.self.role}
         phaseHint={

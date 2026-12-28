@@ -61,5 +61,6 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   });
   registerStreamRoutes(app, { registry, bus, production });
 
+  if (options.loop) app.addHook('preClose', async () => options.loop?.shutdown());
   return app;
 }

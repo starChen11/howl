@@ -1,3 +1,4 @@
+import type { Task } from './prompts/local';
 import OpenAI from 'openai';
 
 import type { SeatId } from '@shared/domain';
@@ -11,6 +12,7 @@ import { DEEPSEEK_BASE_URL, LlmError, RETRYABLE, mapError } from './client';
 export type TextMessage = { role: 'system' | 'user'; content: string };
 
 export interface CompleteTextContext {
+  task?: Task;
   gameId: string;
   seat: number;
   seq?: number;
@@ -38,12 +40,14 @@ export async function completeText(
   messages: TextMessage[],
   context: CompleteTextContext,
 ): Promise<string> {
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    baseURL: DEEPSEEK_BASE_URL,
-    ...(context.fetchImpl === undefined ? {} : { fetch: context.fetchImpl }),
-    maxRetries: 0,
-  });
+  const client =
+    config.local ??
+    new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: DEEPSEEK_BASE_URL,
+      ...(context.fetchImpl === undefined ? {} : { fetch: context.fetchImpl }),
+      maxRetries: 0,
+    });
   const metaLog = context.metaLog ?? usageMetaLog;
   const baseContext = {
     gameId: context.gameId,
@@ -75,15 +79,24 @@ export async function completeText(
         context.signal === undefined
           ? AbortSignal.timeout(remainingMs)
           : AbortSignal.any([AbortSignal.timeout(remainingMs), context.signal]);
-      const response = await client.chat.completions.create(
-        {
-          model: config.model,
-          messages,
-          temperature: config.temperature,
-          max_tokens: config.maxOutputTokens,
-        },
-        { signal },
-      );
+      const response =
+        'run' in client
+          ? await client.run({
+              seat: context.seat,
+              task: context.task ?? 'answer',
+              system: messages[0]?.content ?? '',
+              data: messages.slice(1).map((m) => m.content),
+              signal,
+            })
+          : await client.chat.completions.create(
+              {
+                model: config.model,
+                messages,
+                temperature: config.temperature,
+                max_tokens: config.maxOutputTokens,
+              },
+              { signal },
+            );
       const usage = response.usage;
       const tokens = {
         latencyMs: Date.now() - startedAt,
@@ -91,7 +104,10 @@ export async function completeText(
         outputTokens: usage?.completion_tokens ?? 0,
         cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
       };
-      const content = response.choices[0]?.message.content?.trim() ?? '';
+      const content =
+        'content' in response
+          ? response.content.trim()
+          : (response.choices[0]?.message.content?.trim() ?? '');
       if (content === '') {
         lastError = new LlmError('INVALID_OUTPUT', '模型返回空正文');
         metaLog.record({ ...baseMeta, ...tokens, ok: false, errorCode: 'INVALID_OUTPUT' });

@@ -39,13 +39,20 @@ export function viewTimer(
   channels: ChannelRegistry,
 ): PhaseTimer | null {
   const now = Date.now();
+  const life = channels.presence.get(record.gameId);
+  const time = life?.now() ?? now;
   const start =
     viewerActionActor(state, record.playerSeat) === record.playerSeat
       ? (channels
           .turnFor(record.gameId)
-          .startedAtFor(turnKey(state.phase, state.day, record.playerSeat), now) ?? now)
+          .startedAtFor(turnKey(state.phase, state.day, record.playerSeat), time) ?? time)
       : undefined;
-  return phaseTimer(record, state.phase, loadPhaseTimers(), now, start);
+  const timer = phaseTimer(record, state.phase, loadPhaseTimers(), now, start);
+  if (!timer || !life) return timer;
+  const delay = life.elapsedPause(start === undefined ? timer.startedAt : 0, now);
+  return delay
+    ? phaseTimer(record, state.phase, loadPhaseTimers(), now, timer.startedAt + delay)
+    : timer;
 }
 
 /** 真人请求按收件时间判定。编排层到时确认已有意向仍直接走 registry.submit。 */
