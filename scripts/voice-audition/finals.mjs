@@ -72,13 +72,14 @@ const cues = {
 
 const common = '用自然的东京标准日语，像和朋友当面玩人狼游戏一样接话。';
 
-export function dialogueTake(id, [actor, , line, cue]) {
+export function dialogueTake(id, [actor, , line, cue], language = 'ja') {
   const [acting, pitch, speed] = peach[id] ?? [CAST[actor].style + '。', 0, 1];
+  const intro = language === 'zh' ? '用自然的普通话，像和朋友当面玩狼人杀一样接话。' : common;
   return {
     pitch,
     speed,
-    text: id === 'Y1' ? '……' + line : line,
-    instruction: common + acting + cue,
+    text: id === 'Y1' && language === 'ja' ? '……' + line : line,
+    instruction: intro + acting + cue,
   };
 }
 

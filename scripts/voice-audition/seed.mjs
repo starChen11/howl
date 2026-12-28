@@ -16,6 +16,7 @@ import { REFINEMENTS_DIR, refinementRequests } from './refinements.mjs';
 import { TEMPO_DIR, tempoRequests } from './tempo.mjs';
 import { DUO_DIR, duoRequests } from './duo.mjs';
 import { YUZU_DIR, yuzuRequests } from './yuzu.mjs';
+import { ENSEMBLE_DIR, ensembleRequests } from './ensemble.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
@@ -28,6 +29,7 @@ const rounds = new Map([
   ['--tempo', { dir: TEMPO_DIR, jobs: tempoRequests }],
   ['--duo', { dir: DUO_DIR, jobs: duoRequests }],
   ['--yuzu', { dir: YUZU_DIR, jobs: yuzuRequests }],
+  ['--ensemble', { dir: ENSEMBLE_DIR, jobs: ensembleRequests }],
 ]);
 const dialogue =
   !japanese && (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'))
@@ -36,7 +38,7 @@ const dialogue =
 
 async function synthesize(voiceId, request) {
   const body = seedTtsRequestBody(request);
-  if (japanese || finals || dialogue) body.language_code = 'ja';
+  if (japanese || finals || dialogue) body.language_code = request.language ?? 'ja';
   if (finals || (dialogue && dialogue.dir !== ORIGINALS_DIR))
     Object.assign(body.voice_settings, { pitch: request.pitch, speed: request.speed });
   const started = performance.now();
@@ -96,7 +98,7 @@ async function main() {
   const selected = designed.filter(Boolean);
   if (
     (finals ||
-      (dialogue && [SUMIRE_DIR, ORIGINALS_DIR, RECAST_DIR].includes(dialogue.dir)) ||
+      (dialogue && [SUMIRE_DIR, ORIGINALS_DIR, RECAST_DIR, ENSEMBLE_DIR].includes(dialogue.dir)) ||
       groups.includes('A')) &&
     !config.ok
   )
