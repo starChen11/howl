@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { LINES } from './cast.mjs';
 import { FINALS_DIR, VERSIONS, ORIGINAL, PICK, DIALOGUE, originalClip } from './finals.mjs';
+import { SUMIRE_DIR, SCENES, VOICES, takePath } from './sumire.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -106,16 +107,17 @@ function balance(pcm) {
   return pcm.map((v) => Math.round(v * gain));
 }
 
-function exportMix(turns, ids, name) {
-  const parts = DIALOGUE.map(([a], i) => turns[ids[a]][i]);
-  const pause = 15 * frame;
+function joinAudio(parts, pause = 15 * frame) {
   const mix = new Int16Array(parts.reduce((n, x) => n + x.length, 0) + (parts.length - 1) * pause);
   let offset = 0;
   for (const x of parts) {
     mix.set(x, offset);
     offset += x.length + pause;
   }
-  const path = FINALS_DIR + '/Howl-JA-' + name;
+  return mix;
+}
+
+function writeMix(path, mix) {
   const bytes = wav(mix);
   writeFileSync(path + '.wav', bytes);
   writeFileSync(
@@ -151,7 +153,47 @@ export function prepareFinals() {
     }
     return group;
   });
-  exportMix(turns, ORIGINAL, 'original');
-  exportMix(turns, PICK, 'dialogue');
+  for (const [ids, name] of [
+    [ORIGINAL, 'original'],
+    [PICK, 'dialogue'],
+  ]) {
+    writeMix(
+      FINALS_DIR + '/Howl-JA-' + name,
+      joinAudio(DIALOGUE.map(([a], i) => turns[ids[a]][i])),
+    );
+  }
   return voices;
+}
+
+export function prepareSumire() {
+  // 桃奈和雪音每句只渲染一次。页面与整段导出共用完全相同的 PCM。
+  const takes = SCENES.map(({ turns }, s) =>
+    turns.map(([actor], i) =>
+      actor === 2
+        ? VOICES.map((v) => render(takePath(s, i, v), v.voice, true))
+        : [render(takePath(s, i), actor === 0 ? 'T3' : 'Y2', true)],
+    ),
+  );
+  const base = SUMIRE_DIR + '/Howl-JA-';
+  for (const n of VOICES.keys()) {
+    const scenes = takes.map((turns) =>
+      joinAudio(turns.map((clips) => (clips.length === 1 ? clips[0] : clips[n]))),
+    );
+    writeMix(base + String(n + 1).padStart(2, '0'), joinAudio(scenes, 100 * frame));
+  }
+  // 短版保留桃奈和雪音的上下句，中间按盲听编号依次播放堇雾的同一句反问。
+  const [opening, replies, response] = takes[1];
+  writeMix(base + 'compare', joinAudio([opening[0], joinAudio(replies, 45 * frame), response[0]]));
+  return {
+    voices: VOICES.map(({ name, preset }) => ({ name, preset })),
+    scenes: SCENES.map(({ title, tag, turns }, s) => ({
+      title,
+      tag,
+      turns: turns.map(([actor, text], i) => ({
+        actor,
+        text,
+        clips: takes[s][i].map((pcm) => ({ url: url(pcm), duration: pcm.length / rate })),
+      })),
+    })),
+  };
 }

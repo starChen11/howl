@@ -70,6 +70,18 @@ const cues = {
   查验: '认真笃定，数字和肯定、否定逐个讲清楚，不要拖长语气。',
 };
 
+const common = '用自然的东京标准日语，像和朋友当面玩人狼游戏一样接话。';
+
+export function dialogueTake(id, [actor, , line, cue]) {
+  const [acting, pitch, speed] = peach[id] ?? [CAST[actor].style + '。', 0, 1];
+  return {
+    pitch,
+    speed,
+    text: id === 'Y1' ? '……' + line : line,
+    instruction: common + acting + cue,
+  };
+}
+
 export function* finalRequests(clones) {
   const sources = {
     T0: clones[0],
@@ -79,7 +91,6 @@ export function* finalRequests(clones) {
     Y1: CAST[1].preset,
     J0: clones[2],
   };
-  const common = '用自然的东京标准日语，像和朋友当面玩人狼游戏一样接话。';
   for (const [id, voiceId] of Object.entries(sources)) {
     const [acting, pitch, speed] = peach[id] ?? ['', 0, 1];
     const base = { voiceId, pitch, speed };
@@ -93,15 +104,9 @@ export function* finalRequests(clones) {
         };
       }
     }
-    for (const [i, [actor, , line, cue]] of DIALOGUE.entries()) {
-      if (!(id in VERSIONS[actor])) continue;
-      const text = id === 'Y1' ? '……' + line : line;
-      yield {
-        ...base,
-        name: id + '-d' + i,
-        text,
-        instruction: common + (acting || CAST[actor].style + '。') + cue,
-      };
+    for (const [i, turn] of DIALOGUE.entries()) {
+      if (!(id in VERSIONS[turn[0]])) continue;
+      yield { voiceId, name: id + '-d' + i, ...dialogueTake(id, turn) };
     }
   }
 }

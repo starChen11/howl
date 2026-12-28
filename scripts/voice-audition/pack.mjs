@@ -1,13 +1,16 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { auditionOptions, CAST, LINES } from './cast.mjs';
 import { FINALS_DIR, DIALOGUE, ORIGINAL, PICK } from './finals.mjs';
-import { prepareFinals } from './mix.mjs';
+import { SUMIRE_DIR } from './sumire.mjs';
+import { prepareFinals, prepareSumire } from './mix.mjs';
 
 const finals = process.argv.length === 3 && process.argv[2] === '--finals';
-const { japanese, groups, out } = finals
-  ? { japanese: true, groups: [], out: FINALS_DIR }
-  : auditionOptions(process.argv.slice(2));
-if (groups.length) throw new Error('打包仅支持可选参数 --ja 或 --finals');
+const sumire = process.argv.length === 3 && process.argv[2] === '--sumire';
+const { japanese, groups, out } =
+  finals || sumire
+    ? { japanese: true, groups: [], out: sumire ? SUMIRE_DIR : FINALS_DIR }
+    : auditionOptions(process.argv.slice(2));
+if (groups.length) throw new Error('打包仅支持可选参数 --ja、--finals 或 --sumire');
 
 const read = (path) => readFileSync(path, 'utf8');
 const asset = (path) => readFileSync('public/characters/' + path + '.webp').toString('base64');
@@ -40,31 +43,47 @@ function auditionVoices(name, presetName, a) {
   if (Object.keys(voices).length < 2) throw Error(name + '需要至少两组完整样音');
   return voices;
 }
-const refined = finals ? prepareFinals() : null;
-const cast = CAST.map(({ name, style, portrait, presetName }, a) => ({
-  name,
-  style,
-  portrait: asset('portrait-' + portrait),
-  avatar: asset('avatar-' + portrait),
-  voices: refined ? refined[a] : auditionVoices(name, presetName, a),
-}));
+function auditionData() {
+  const refined = finals ? prepareFinals() : null;
+  const cast = CAST.map(({ name, style, portrait, presetName }, a) => ({
+    name,
+    style,
+    portrait: asset('portrait-' + portrait),
+    avatar: asset('avatar-' + portrait),
+    voices: refined ? refined[a] : auditionVoices(name, presetName, a),
+  }));
 
-const data = { japanese, cast, lines: LINES.map(([tag, text]) => ({ tag, text })) };
-if (finals)
-  data.dialogue = {
-    turns: DIALOGUE.map(([actor, text]) => ({ actor, text })),
-    original: ORIGINAL,
-    pick: PICK,
-  };
-const html = source('page.html')
+  const data = { japanese, cast, lines: LINES.map(([tag, text]) => ({ tag, text })) };
+  if (finals)
+    data.dialogue = {
+      turns: DIALOGUE.map(([actor, text]) => ({ actor, text })),
+      original: ORIGINAL,
+      pick: PICK,
+    };
+  return data;
+}
+const data = sumire
+  ? {
+      ...prepareSumire(),
+      cast: CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) })),
+      portrait: asset('portrait-' + CAST[2].portrait + '-smirk'),
+    }
+  : auditionData();
+const html = source(sumire ? 'sumire.html' : 'page.html')
   .replace('<!--TITLE-->', finals ? '日语精修选秀' : japanese ? '日语配音选秀' : '声音选秀')
   .replace('<!--HEADING-->', finals ? '日语精修选秀' : '声音选秀')
   .replace('<!--COMPARISON-->', japanese ? '日语配音 · 中文台词' : '同句对照')
-  .replace('/*STYLE*/', () => source('page.css'))
+  .replace('/*STYLE*/', () => source(sumire ? 'sumire.css' : 'page.css'))
   .replace('/*DATA*/', () => JSON.stringify(data).replaceAll('<', '\\u003c'))
-  .replace('/*PLAYER*/', () => source('player.js') + (finals ? '\n' + source('dialogue.js') : ''));
+  .replace('/*PLAYER*/', () =>
+    sumire
+      ? source('sumire.js')
+      : source('player.js') + (finals ? '\n' + source('dialogue.js') : ''),
+  );
 writeFileSync(out + '/index.html', html);
 console.log(
   out + '/index.html',
-  cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
+  sumire
+    ? '堇雾 4 条新声线 · 桃奈 T3 · 雪音 Y2'
+    : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );
