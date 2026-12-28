@@ -1,12 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { charCount } from '@shared/speech';
 
 import type { SpeechInputEngine } from '../audio/speech-input';
+import { expressionForPublicState } from '../characters/expression';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { VoteBarItem } from '../replay-helpers';
 import { useVoiceInput } from '../use-voice-input';
-import { CharacterAvatar } from './CharacterAvatar';
+import { CharacterAvatar, CharacterPortrait } from './CharacterAvatar';
 import type { PostmortemEntry } from './PostmortemPanel';
 import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
 import { VoteBarSummary } from './VoteBarSummary';
@@ -203,6 +204,51 @@ export function PostmortemResult({
   );
 }
 
+export function PostmortemCard({
+  entry,
+  speaker,
+  characters,
+  playerSeat,
+}: {
+  entry: PostmortemEntry;
+  speaker: number;
+  characters: CharacterAssignment;
+  playerSeat: number;
+}) {
+  const card = useRef<HTMLDivElement>(null);
+  const profile = characterForSeat(characters, speaker);
+  const answering = speaker === entry.target;
+  useLayoutEffect(() => {
+    // 窄屏发问时可能已滚到输入框。仅自己的提问带回回答，不打断翻看复盘。
+    if (entry.seat === playerSeat) card.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [entry, playerSeat]);
+  return (
+    <div
+      ref={card}
+      className="postmortem__card"
+      data-char={profile.id}
+      role="status"
+      aria-label="赛后发言"
+    >
+      <CharacterPortrait
+        seat={speaker}
+        character={profile}
+        expression={expressionForPublicState({ phase: 'FINISHED', isPostmortem: true })}
+      />
+      <div>
+        <div className="postmortem__speaker-head">
+          <strong>
+            {speaker} 号 · {profile.name}
+          </strong>
+          <span>{answering ? `回答 ${entry.seat} 号` : `向 ${entry.target} 号提问`}</span>
+        </div>
+        {answering ? <blockquote>{entry.question}</blockquote> : null}
+        <p>{answering ? entry.answer : entry.question}</p>
+      </div>
+    </div>
+  );
+}
+
 export function PostmortemHistory({
   history,
   label,
@@ -212,9 +258,23 @@ export function PostmortemHistory({
   label: (seat: number) => string;
   characters?: CharacterAssignment;
 }) {
+  const list = useRef<HTMLOListElement>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (node && following.current) node.scrollTop = node.scrollHeight;
+  }, [history.length]);
   if (history.length === 0) return null;
   return (
-    <ol className="postmortem__history">
+    <ol
+      className="postmortem__history"
+      aria-label="赛后拷问记录"
+      ref={list}
+      onScroll={({ currentTarget }) => {
+        following.current =
+          currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 2;
+      }}
+    >
       {history.map((entry, index) => {
         const askerProfile =
           characters === undefined ? undefined : characterForSeat(characters, entry.seat);

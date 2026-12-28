@@ -98,12 +98,105 @@
   height: 98px;
 }
 
+.postmortem__card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--char-accent, var(--accent));
+  border-radius: var(--radius-sm);
+  background: linear-gradient(115deg, var(--accent-soft), var(--surface) 55%);
+  overflow-wrap: anywhere;
+}
+
+.postmortem__card .postmortem__speaker-head {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.postmortem__card .postmortem__speaker-head strong {
+  color: var(--accent);
+  font-size: 1.08rem;
+}
+
+.postmortem__card .postmortem__speaker-head span,
+.postmortem__card blockquote {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.postmortem__card blockquote {
+  margin: 0 0 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.postmortem__card p {
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+@media (min-width: 960px) {
+  .postmortem--dialogue {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    column-gap: 12px;
+  }
+
+  .postmortem--dialogue > :is(.postmortem__error, .postmortem__history) {
+    grid-column: 1 / -1;
+  }
+
+  .postmortem__card {
+    margin: 0;
+  }
+
+  .postmortem__card .char-portrait {
+    width: clamp(96px, 11vw, 160px);
+    height: clamp(128px, 15vw, 216px);
+  }
+
+  .postmortem--dialogue .postmortem__targets {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .postmortem--dialogue .postmortem__targets .button {
+    padding-inline: 6px;
+    font-size: 0.92rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .postmortem__card {
+    gap: 8px;
+    padding: 10px 8px;
+  }
+
+  .postmortem__card .char-portrait {
+    width: 62px;
+    height: 88px;
+  }
+}
+
 .postmortem__dialog-line,
 .postmortem__dialog-reply {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.postmortem__dialog-reply {
+  flex-wrap: nowrap;
+  align-items: flex-start;
 }
 
 .postmortem__directed strong {
@@ -155,6 +248,7 @@
 }
 
 .postmortem__history > li {
+  flex: none;
   background-color: var(--surface-2);
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
@@ -162,10 +256,8 @@
   overflow-wrap: anywhere;
 }
 
-.postmortem__history > li > strong {
-  display: block;
+.postmortem__dialog-line strong {
   color: var(--accent);
-  margin-bottom: 2px;
 }
 
 .postmortem__history > li > p,
@@ -198,10 +290,6 @@
   border: 0;
   box-shadow: none;
   padding: 0;
-}
-
-.postmortem--embedded .postmortem__history {
-  display: none;
 }
 
 .postmortem--embedded h3 {

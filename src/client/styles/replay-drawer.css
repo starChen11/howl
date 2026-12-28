@@ -219,6 +219,11 @@
   padding: 10px 12px;
 }
 
+.replay__pm-log .postmortem__history {
+  max-height: min(36dvh, 22rem);
+  overflow-y: auto;
+}
+
 .replay-voice__return {
   position: sticky;
   top: 0;
@@ -239,8 +244,13 @@
 }
 
 @media (max-width: 1023px) {
-  .replay .postmortem--embedded .postmortem__history {
+  /* 手机切到发言对照时，仍可在对照下方翻看同一份赛后问答。 */
+  .replay__workspace--compare .replay__col--timeline.replay__col--with-log {
     display: flex;
+    order: 1;
+  }
+  .replay__workspace--compare .replay__col--with-log > :not(.replay__pm-log) {
+    display: none;
   }
 }
 @media (max-width: 610px) {

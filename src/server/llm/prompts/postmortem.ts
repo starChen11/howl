@@ -1,6 +1,8 @@
 import type { ReplaySnapshot } from '@shared/replay';
 import { ROLE_LABELS } from '@shared/terms';
 
+import { TABLE_RULES } from './rules';
+
 /**
  * RFC-023 · 赛后拷问的全部提示词模板（AI-6：不内联在调用处）。
  *
@@ -82,7 +84,7 @@ function historyText(history: PostmortemHistory): string {
 }
 
 export function postmortemSystemPrompt(snapshot: ReplaySnapshot, seat: number, extra = ''): string {
-  return `你是身份推理游戏赛后复盘中的一名玩家。\n${identityText(snapshot, seat)}${extra}\n${RULES}\n\n${postmortemContextText(snapshot)}`;
+  return `你是身份推理游戏赛后复盘中的一名玩家。\n${identityText(snapshot, seat)}${extra}\n${TABLE_RULES}\n${RULES}\n\n${postmortemContextText(snapshot)}`;
 }
 
 export function postmortemQuestionsPrompt(

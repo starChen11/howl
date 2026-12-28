@@ -57,17 +57,25 @@ test.describe('赛后拷问（RFC-023）', () => {
     await panel.getByRole('button', { name: /^2 号/ }).click();
     await panel.getByLabel('拷问内容').fill('你为什么投我？');
     await panel.getByRole('button', { name: '提问' }).click();
-    // 嵌入式面板的问答历史在复盘消息记录里展示（CSS 隐藏面板内的重复列表）。
-    await expect(
-      page
-        .getByRole('region', { name: '复盘消息记录' })
-        .getByText('你为什么投我？（答：我会说清楚。）', { exact: true }),
-    ).toBeVisible();
+    const card = panel.getByRole('status', { name: '赛后发言' });
+    await expect(card).toContainText('2 号');
+    await expect(card.getByText('我会说清楚。')).toBeInViewport();
+    const log = page
+      .getByRole('region', { name: '复盘消息记录' })
+      .getByRole('list', { name: '赛后拷问记录' });
+    await expect(log.getByRole('listitem')).toHaveCount(1);
+    await expect(log).toContainText('你为什么投我？');
+    await expect(log).toContainText('我会说清楚。');
+    // 子项自身有高度仍可能被零高的滚动容器裁掉，必须验证列表和实际可读区域。
+    await expect(log).toBeVisible();
+    await log.scrollIntoViewIfNeeded();
+    await expect(log.getByText('我会说清楚。')).toBeInViewport();
 
     expect(requests).toEqual(['answer']);
     const collapse = page.getByRole('button', { name: '收起赛后拷问' });
     await collapse.click();
     await expect(page.getByRole('button', { name: '继续拷问' })).toBeFocused();
+    await expect(log).toBeVisible();
     const menu = page.getByRole('button', { name: '赛后拷问', exact: true });
     for (const viewport of [
       { width: 1280, height: 800 },
@@ -80,6 +88,9 @@ test.describe('赛后拷问（RFC-023）', () => {
       await expect(page.locator('.postmortem')).toHaveCount(1);
       await expect(selectedControl).toBeInViewport({ ratio: 0.95 });
       await expect(selectedControl).toBeEnabled();
+      await expect(card.getByText('我会说清楚。')).toBeInViewport();
+      await expect(log).toBeVisible();
+      await expect(log.getByRole('listitem')).toHaveCount(1);
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await collapse.click();
       await expect(menu).toBeFocused();

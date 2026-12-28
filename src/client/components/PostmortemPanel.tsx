@@ -5,7 +5,12 @@ import type { ReplaySnapshot } from '@shared/replay';
 
 import { assignCharacters } from '../characters/roster';
 import { usePostmortemVoice, type PostmortemVoiceAudio } from './postmortem-voice';
-import { PostmortemHistory, PostmortemResult, PostmortemVoting } from './PostmortemStages';
+import {
+  PostmortemCard,
+  PostmortemHistory,
+  PostmortemResult,
+  PostmortemVoting,
+} from './PostmortemStages';
 import { PostmortemTurn } from './PostmortemTurn';
 
 export type PostmortemEntry = { seat: number; target: number; question: string; answer: string };
@@ -54,14 +59,13 @@ export function PostmortemPanel({
   } | null>(null);
   const [humanAnswer, setHumanAnswer] = useState('');
   const aiTurn = useRef('');
-  const spokenHistory = useRef(0);
   const askRef = useRef(ask);
   askRef.current = ask;
   const historyRef = useRef(history);
   historyRef.current = history;
   const reportedHistory = useRef(0);
   const characters = useMemo(() => assignCharacters(snapshot.seed), [snapshot.seed]);
-  const speakPostmortem = usePostmortemVoice(voiceEnabled, characters, voiceAudio);
+  const { speak, current } = usePostmortemVoice(voiceEnabled, characters, voiceAudio);
 
   useEffect(() => {
     if (onEntries === undefined || history.length <= reportedHistory.current) return;
@@ -70,10 +74,17 @@ export function PostmortemPanel({
     onEntries(next);
   }, [history, onEntries]);
 
-  const appendEntries = useCallback((entries: Entry[]) => {
-    historyRef.current = [...historyRef.current, ...entries];
-    setHistory(historyRef.current);
-  }, []);
+  const appendEntry = useCallback(
+    (entry: Entry) => {
+      historyRef.current = [...historyRef.current, entry];
+      setHistory(historyRef.current);
+      // 同步排队，避免后续直接问玩家的问题抢在前一组问答之前。玩家原话不配音。
+      if (entry.target === playerSeat) return;
+      if (entry.seat !== playerSeat) speak({ seat: entry.seat, text: entry.question, entry });
+      speak({ seat: entry.target, text: entry.answer, entry });
+    },
+    [playerSeat, speak],
+  );
 
   const continueAiQuestions = useCallback(
     async (seat: number, questions: { target: number; question: string }[]) => {
@@ -100,9 +111,12 @@ export function PostmortemPanel({
             history: historyRef.current,
           });
           if (answer.kind === 'answer') {
-            appendEntries([
-              { seat, target: item.target, question: item.question, answer: answer.text },
-            ]);
+            appendEntry({
+              seat,
+              target: item.target,
+              question: item.question,
+              answer: answer.text,
+            });
           }
         }
         setPendingAi(null);
@@ -116,7 +130,7 @@ export function PostmortemPanel({
         setBusy(false);
       }
     },
-    [appendEntries, playerSeat],
+    [appendEntry, playerSeat],
   );
 
   const runAiQuestioning = useCallback(async () => {
@@ -167,9 +181,7 @@ export function PostmortemPanel({
         history,
       });
       if (response.kind === 'answer') {
-        appendEntries([
-          { seat: turnSeat, target, question: question.trim(), answer: response.text },
-        ]);
+        appendEntry({ seat: turnSeat, target, question: question.trim(), answer: response.text });
         setQuestion('');
         setTarget(null);
       }
@@ -189,14 +201,7 @@ export function PostmortemPanel({
 
   const answerHuman = () => {
     if (pendingQuestion === null || humanAnswer.trim() === '') return;
-    appendEntries([
-      {
-        seat: pendingQuestion.seat,
-        target: pendingQuestion.target,
-        question: pendingQuestion.question,
-        answer: humanAnswer.trim(),
-      },
-    ]);
+    appendEntry({ ...pendingQuestion, answer: humanAnswer.trim() });
     const seat = pendingQuestion.seat;
     const remaining = pendingAi?.remaining ?? [];
     setPendingQuestion(null);
@@ -268,7 +273,7 @@ export function PostmortemPanel({
         const next: Record<number, string> = {};
         for (const pair of pairs) if (pair !== null) next[pair[0]] = pair[1];
         setSpeeches(next);
-        for (const [seat, text] of Object.entries(next)) speakPostmortem(Number(seat), text);
+        for (const [seat, text] of Object.entries(next)) speak({ seat: Number(seat), text });
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : '赛后对话失败');
         setRetry({ run: () => void runSpeeches(targets) });
@@ -276,7 +281,7 @@ export function PostmortemPanel({
         setBusy(false);
       }
     },
-    [speakPostmortem],
+    [speak],
   );
 
   useEffect(() => {
@@ -295,19 +300,18 @@ export function PostmortemPanel({
   // 只播 AI 原话。玩家回答和界面上的“几号问几号”不进配音。
   useEffect(() => {
     if (!voiceEnabled || pendingQuestion === null || pendingQuestion.seat === playerSeat) return;
-    speakPostmortem(pendingQuestion.seat, pendingQuestion.question);
-  }, [pendingQuestion, playerSeat, voiceEnabled, speakPostmortem]);
+    speak({ seat: pendingQuestion.seat, text: pendingQuestion.question });
+  }, [pendingQuestion, playerSeat, voiceEnabled, speak]);
 
-  useEffect(() => {
-    const added = history.slice(spokenHistory.current);
-    spokenHistory.current = history.length;
-    if (!voiceEnabled) return;
-    for (const entry of added) {
-      if (entry.seat !== playerSeat && entry.target !== playerSeat)
-        speakPostmortem(entry.seat, entry.question);
-      if (entry.target !== playerSeat) speakPostmortem(entry.target, entry.answer);
-    }
-  }, [history, playerSeat, voiceEnabled, speakPostmortem]);
+  // 播放中跟随队首。静音、合成失败或播完时仍能读到最近的回答。
+  // 直接问玩家的问题和最终感想由各自的表单展示。
+  const latest = history.at(-1);
+  const cardEntry =
+    current !== undefined
+      ? current.entry
+      : phase === 'questioning' && pendingQuestion === null && latest?.target !== playerSeat
+        ? latest
+        : undefined;
 
   const label = (seat: number) => {
     const info = snapshot.seats.find((entry) => entry.seat === seat);
@@ -316,7 +320,7 @@ export function PostmortemPanel({
 
   return (
     <section
-      className={`postmortem${embedded ? ' postmortem--embedded' : ''}`}
+      className={`postmortem${embedded ? ' postmortem--embedded' : ''}${embedded && cardEntry ? ' postmortem--dialogue' : ''}`}
       aria-label="赛后拷问"
       tabIndex={-1}
       aria-busy={busy}
@@ -338,6 +342,15 @@ export function PostmortemPanel({
           )}
         </div>
       )}
+
+      {embedded && cardEntry ? (
+        <PostmortemCard
+          entry={cardEntry}
+          speaker={current?.seat ?? cardEntry.target}
+          characters={characters}
+          playerSeat={playerSeat}
+        />
+      ) : null}
 
       {phase === 'questioning' ? (
         <PostmortemTurn
@@ -388,7 +401,9 @@ export function PostmortemPanel({
 
       {phase === 'done' ? <p className="postmortem__status">赛后环节结束。</p> : null}
 
-      <PostmortemHistory history={history} label={label} characters={characters} />
+      {embedded ? null : (
+        <PostmortemHistory history={history} label={label} characters={characters} />
+      )}
     </section>
   );
 }

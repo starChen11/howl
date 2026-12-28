@@ -5,7 +5,7 @@ import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes } from '@shared/votes';
 import { personaOf, styleOf } from '@engine/personas';
 
-import { RULES_TEXT, winConditionText } from './rules';
+import { NO_SELF_SAVE, RULES_TEXT, winConditionText } from './rules';
 
 /**
  * 提示组装（RFC-006 §2.4）。
@@ -258,7 +258,6 @@ const PENDING_HINTS: Readonly<Record<string, string>> = {
   'wolf-vote': '狼队投票用 kill + target 投给存活非狼席位，不要用 vote',
   'wolf-runoff': '狼队重投用 kill + target 投给并列者，不能弃权',
   check: '查验用 check + target',
-  witch: '用药用 heal 或 poison + target，也可以 none',
   vote: '放逐投票用 vote + target，也可以 abstain 弃权',
   shoot: '开枪用 shoot + target，也可以不给 target 表示不开枪',
   speak: '普通发言用 speak（正文写 speech），也可以 skip',
@@ -273,6 +272,25 @@ const PENDING_HINTS: Readonly<Record<string, string>> = {
   'sheriff-final-speech': '警长归票发言用 speak 或 skip',
   'last-words': '发表遗言用 speak；放弃遗言用 skip',
 };
+
+/** 用本阶段的实际选项覆盖通用动作提示。 */
+function pendingHintFor(ctx: ProjectedContext): string | undefined {
+  if (ctx.pending === null) return undefined;
+  if (ctx.pending === 'vote' && ctx.phase === 'DAY_VOTE_RUNOFF') {
+    return '放逐重投用 vote + target，只能投并列者，不能弃权';
+  }
+  if (ctx.pending !== 'witch') return PENDING_HINTS[ctx.pending];
+
+  // 通用目标列表也含可毒的席位，解药提示只指向当晚能救的人。
+  const { knownKillTarget: victim, potions } = ctx.knowledge;
+  const choices = ['不用药选 none'];
+  if (potions.heal === 'available' && victim !== null && victim !== ctx.self.seat) {
+    choices.push(`救人选 heal + target=${victim}`);
+  }
+  if (potions.poison === 'available') choices.push('用毒选 poison + target');
+  const warning = victim === ctx.self.seat ? '今晚被刀的是你，不能自救。' : '';
+  return warning + choices.join('，或');
+}
 
 /** 把竞选状态渲染成一行（候选 / 警下 / 自己的身份）。 */
 function sheriffLines(ctx: ProjectedContext): string[] {
@@ -359,13 +377,15 @@ export function buildUserMessage(ctx: ProjectedContext): string {
     .reverse()
     .find((event) => event.type === 'DAY_STARTED');
   if (lastDayStarted !== undefined) {
-    const payload = lastDayStarted.payload as { diedLastNight: number[] };
+    const payload = lastDayStarted.payload as { day: number; diedLastNight: number[] };
     if (payload.diedLastNight.length > 0) {
       lines.push(
         `天亮摘要：${payload.diedLastNight.join('、')} 号出局${
           payload.diedLastNight.length > 1 ? '（多人死亡；必须分别讨论刀/毒/枪可能）' : ''
         }。`,
       );
+    } else if (payload.day === ctx.day) {
+      lines.push(`天亮摘要：平安夜。${NO_SELF_SAVE}仅凭无人出局不能确定谁被救过。`);
     }
   }
   const lastBadge = [...ctx.publicEvents]
@@ -406,7 +426,7 @@ export function buildUserMessage(ctx: ProjectedContext): string {
   }
   if (ctx.knowledge.potions.heal !== 'used' || ctx.knowledge.potions.poison !== 'used') {
     lines.push(
-      `你的药：解药${ctx.knowledge.potions.heal === 'used' ? '已用' : '可用'}，毒药${ctx.knowledge.potions.poison === 'used' ? '已用' : '可用'}。`,
+      `你的药：解药${ctx.knowledge.potions.heal === 'used' ? '已用' : '未用'}，毒药${ctx.knowledge.potions.poison === 'used' ? '已用' : '未用'}。`,
     );
   }
   if (ctx.knowledge.knownKillTarget !== null) {
@@ -430,13 +450,15 @@ export function buildUserMessage(ctx: ProjectedContext): string {
         .join('；')}。`,
     );
   }
-  const pendingHint = ctx.pending === null ? undefined : PENDING_HINTS[ctx.pending];
+  const pendingHint = pendingHintFor(ctx);
   lines.push(
     `当前需要你做出：${ctx.pending ?? '无'} 决策${pendingHint === undefined ? '' : `（${pendingHint}）`}。`,
   );
-  lines.push(
-    '狼队讨论限时 50 秒、投票限时 10 秒。讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
-  );
+  if (ctx.pending === 'chat' || ctx.pending === 'wolf-vote' || ctx.pending === 'wolf-runoff') {
+    lines.push(
+      '狼队讨论和投票均限时。讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
+    );
+  }
   lines.push(
     '可选动作：kill、check、heal、poison、none、vote、abstain、speak、skip、shoot、expose、chat、ready。',
   );
