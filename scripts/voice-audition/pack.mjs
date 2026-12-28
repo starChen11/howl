@@ -1,5 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { CAST, LINES, OUT } from './cast.mjs';
+import { auditionOptions, CAST, LINES } from './cast.mjs';
+
+const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
+if (groups.length) throw new Error('打包仅支持可选参数 --ja');
 
 const read = (path) => readFileSync(path, 'utf8');
 const asset = (path) => readFileSync('public/characters/' + path + '.webp').toString('base64');
@@ -15,7 +18,7 @@ const cast = CAST.map(({ name, style, portrait, presetName }, a) => {
   };
   const voices = {};
   for (const [id, label] of Object.entries(labels)) {
-    const paths = LINES.map((_, s) => OUT + '/' + id + a + s + '.json');
+    const paths = LINES.map((_, s) => out + '/' + id + a + s + '.json');
     if (!paths.every(existsSync)) continue;
     const clips = paths.map((path) => {
       const { audio, firstMs, totalMs, format } = JSON.parse(read(path));
@@ -39,13 +42,15 @@ const cast = CAST.map(({ name, style, portrait, presetName }, a) => {
   };
 });
 
-const data = { cast, lines: LINES.map(([tag, text]) => ({ tag, text })) };
+const data = { japanese, cast, lines: LINES.map(([tag, text]) => ({ tag, text })) };
 const html = source('page.html')
+  .replace('<!--TITLE-->', japanese ? '日语配音选秀' : '声音选秀')
+  .replace('<!--COMPARISON-->', japanese ? '日语配音 · 中文台词' : '同句对照')
   .replace('/*STYLE*/', () => source('page.css'))
   .replace('/*DATA*/', () => JSON.stringify(data).replaceAll('<', '\\u003c'))
   .replace('/*PLAYER*/', () => source('player.js'));
-writeFileSync(OUT + '/index.html', html);
+writeFileSync(out + '/index.html', html);
 console.log(
-  OUT + '/index.html',
+  out + '/index.html',
   cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );

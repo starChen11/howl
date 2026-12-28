@@ -6,6 +6,8 @@
 
 用桌面 Chrome 打开本机 `reports/voice-audition/index.html`。样音、立绘和播放器已嵌在同一份文件里，播放不发网络请求。请把含克隆声音的页面和录音保留在本机。
 
+日语版打开 `reports/voice-audition-ja/index.html`。配音使用日语，界面和五句台词保留中文。两种语言独立排序、评分和导出，跨页比较同一来源时先点「揭晓来源」。日语的「占い師」「白」「黒」「吊る」分别对应预言家、金水、查杀和投票出局。
+
 1. 选角色和场景，点「连续对比」。编号在同一角色的五句台词里保持一致，各角色分别随机排序。点波形可跳转，点声线名可切换要评分的对象。播放器按同场样音的均方根电平调低较响的录音。
 2. 逐句标记「一致」或「有误」，尤其核对座位号、身份、否定词和投票指向。每条声线综合打一次分，甜美度、角色感、自然度、情绪和辨识度依次占 30%、25%、20%、15%、10%。五句都一致且五项都打分才参与该角色排名。
 3. 到「评分记录」查看结果。默认导出匿名 CSV，点「揭晓来源」后导出会附带来源。顺序和分数保存在当前浏览器的本地存储里，换文件路径或浏览器前先导出。
@@ -34,4 +36,13 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs A B
 
 ```sh
 node scripts/voice-audition/pack.mjs
+```
+
+## 日语配音
+
+生成和打包时都把 `--ja` 作为第一个参数。第一条命令同样消耗火山额度。手工导入的日语片段放在 `reports/voice-audition-ja/`，命名沿用上表。服务端用 `cast.mjs` 中按场景编写的日语台词和明确的日语语种参数合成，不会在浏览器里调用翻译。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --ja A B
+node scripts/voice-audition/pack.mjs --ja
 ```
