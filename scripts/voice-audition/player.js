@@ -1,7 +1,7 @@
 const el = (id) => document.getElementById(id);
-const { cast, lines, japanese } = JSON.parse(el('samples').textContent);
+const { cast, lines, japanese, dialogue } = JSON.parse(el('samples').textContent);
 const weights = { 甜美度: 30, 角色感: 25, 自然度: 20, 情绪: 15, 辨识度: 10 };
-const key = japanese ? 'howl-audition-ja-v1' : 'howl-audition-v1';
+const key = dialogue ? 'howl-finals-v1' : japanese ? 'howl-audition-ja-v1' : 'howl-audition-v1';
 let saved = {};
 try {
   saved = JSON.parse(localStorage.getItem(key) ?? '{}');
@@ -23,7 +23,7 @@ const order = cast.map(({ voices }, a) => {
 });
 function save() {
   try {
-    localStorage.setItem(key, JSON.stringify({ records, order }));
+    localStorage.setItem(key, JSON.stringify({ records, order, mix: saved.mix }));
   } catch {
     el('save').textContent = '仅本次有效，请导出评分';
   }
@@ -90,12 +90,14 @@ function update() {
     playBtn.textContent = audio.paused ? '▶' : 'Ⅱ';
     playBtn.setAttribute('aria-label', (audio.paused ? '播放' : '暂停') + label.textContent);
     meta.textContent = revealed
-      ? clip.totalMs === null
-        ? '预制样片，未测合成延时'
-        : (clip.firstMs === null ? '' : '首包 ' + clip.firstMs + ' ms · ') +
-          '整段 ' +
-          clip.totalMs +
-          ' ms'
+      ? dialogue
+        ? cast[actor].voices[order[actor][n]].note
+        : clip.totalMs === null
+          ? '预制样片，未测合成延时'
+          : (clip.firstMs === null ? '' : '首包 ' + clip.firstMs + ' ms · ') +
+            '整段 ' +
+            clip.totalMs +
+            ' ms'
       : ['未核对', '一致', '有误'][record(actor, n).checks[scene]];
   });
   const r = record(actor, selected);
@@ -331,7 +333,11 @@ el('results').onclick = () => {
         type: 'text/csv;charset=utf-8',
       }),
     );
-    link.download = japanese ? 'Howl-日语配音选秀.csv' : 'Howl-声音选秀.csv';
+    link.download = dialogue
+      ? 'Howl-日语精修选秀.csv'
+      : japanese
+        ? 'Howl-日语配音选秀.csv'
+        : 'Howl-声音选秀.csv';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };

@@ -1,6 +1,6 @@
 # Howl 声音选秀
 
-这是手工试听工具。它只用 [cast.mjs](cast.mjs) 中的三位角色和五句虚构台词，不连接任何对局，也不修改游戏里的声音分配。
+这是手工试听工具。它使用 [cast.mjs](cast.mjs) 中三位角色的五句虚构台词，精修版另有一段[三人对话](finals.mjs)。它不连接任何对局，也不修改游戏里的声音分配。
 
 ## 试听
 
@@ -46,3 +46,22 @@ node scripts/voice-audition/pack.mjs
 node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --ja A B
 node scripts/voice-audition/pack.mjs --ja
 ```
+
+## 日语精修与三人对话
+
+打开 `reports/voice-audition-finals/index.html`。这轮单独保存盲听编号、评分和对话搭配。点「三人对话」可选择原版、推荐组合或分别更换声线，点某一句只听该句。点「揭晓来源」后，单人试听和对话会显示相同的版本代号。
+
+| 角色 | 上轮日语原版 | 精修候选 |
+| --- | --- | --- |
+| 桃奈 | T0，A 组第一条克隆声 | 同音色重新演绎。T1 自然元气，T2 清甜可爱，T3 日系萌音 |
+| 雪音 | Y1，B 组温柔小雅 | Y2 用同一录音加快 6%，另缩短部分句中长停顿 |
+| 堇雾 | J0，A 组第三条克隆声 | J1 与 J2 用同一录音分别做轻度、中度降噪 |
+
+生成前确认克隆声顺序与上轮相同，并保留上轮日语的 `A0`、`B1`、`A2` 各五条 MP3 样音 JSON。第一条命令经授权才运行，最多调用火山合成 26 次，包含桃奈的 15 条单句和三人对话的 11 条新录音。已有文件会跳过。其余处理均在本机完成。
+
+```sh
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --finals
+node scripts/voice-audition/pack.mjs --finals
+```
+
+仅第二条命令需要可执行的 `ffmpeg`，也可以通过 `HOWL_FFMPEG` 指定路径。需支持 `atempo`、`afftdn`、`agate` 和 `libmp3lame`。打包会在精修目录生成独立试听页，并导出原版组合 `Howl-JA-original`、推荐组合 T2 / Y2 / J2 的 `Howl-JA-dialogue`，均有 WAV 和 MP3 两种格式。单句原版保留上轮的原始音频。对话使用新台词，所有组合都做了音量平衡。

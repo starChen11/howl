@@ -25,7 +25,8 @@
         </svg>
         Howl
       </div>
-      <h1>声音选秀</h1>
+      <h1><!--HEADING--></h1>
+      <button id="openMix" hidden>三人对话</button>
       <button id="results">评分记录</button>
     </header>
     <main>
@@ -68,6 +69,26 @@
       </p>
       <div id="list"></div>
       <button id="export">导出评分 CSV</button>
+    </dialog>
+    <dialog id="mix" aria-labelledby="mixTitle">
+      <div class="bar">
+        <h2 id="mixTitle">三人对话</h2>
+        <div>
+          <button id="mixReveal">揭晓来源</button>
+          <button id="closeMix">关闭</button>
+        </div>
+      </div>
+      <p>日语配音 · 中文台词。为每位角色选一条声线，点台词可单独试听。</p>
+      <div id="choices"></div>
+      <div class="bar controls">
+        <div>
+          <button id="baseline">原版组合</button>
+          <button id="suggested">推荐组合</button>
+        </div>
+        <button id="playMix">▶ 播放对话</button>
+      </div>
+      <div id="turns"></div>
+      <small id="mixStatus" role="status"></small>
     </dialog>
     <script id="samples" type="application/json">
       /*DATA*/
