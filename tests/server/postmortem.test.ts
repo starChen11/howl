@@ -94,6 +94,7 @@ describe('RFC-023 · 赛后拷问模型调用', () => {
     );
     expect(calls[0]?.[0]?.content).toContain('你的座位：2 号（狼人）');
     expect(calls[0]?.[0]?.content).toContain('1 号（村民）的拷问');
+    expect(calls[0]?.[0]?.content).toContain('女巫任何一晚都不能自救，首夜也不例外');
     expect(calls[0]?.[1]?.content).toContain('你现在是 2 号（狼人）');
     expect(result).toEqual({ kind: 'answer', text: '因为我判断错了。' });
   });

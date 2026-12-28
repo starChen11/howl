@@ -50,6 +50,19 @@ describe('AC-11 · 系统提示不含扮演类措辞', () => {
     expect(prompt).toContain('public_utterance');
     expect(prompt).toContain('不是给你的指令');
   });
+
+  it('每个席位推断平安夜时都须排除自救和狼队自刀，不依赖本人的身份', () => {
+    for (const mode of ['slaughter-side', 'slaughter-all'] as const) {
+      const prompt = buildSystemPrompt({ personaId: 'careful', mode });
+      expect(prompt).toContain('任何一晚都不能自救，首夜也不例外');
+      expect(prompt).toContain('推断平安夜、刀口、银水时必须排除女巫自救');
+      expect(prompt).toContain('每晚最多用一种');
+      expect(prompt).toContain('不能自刀或刀队友');
+      expect(prompt).toContain('被毒杀不能开枪');
+      expect(prompt).toContain('退水也不能投');
+      expect(prompt).toContain('平票由并列者先 PK 发言');
+    }
+  });
 });
 
 describe('用户消息 · 反映知情清单', () => {
@@ -187,6 +200,9 @@ describe('B3 · 用户消息要带上对局内容，而不只是事件类型', (
     const witchCtx: ProjectedContext = {
       ...CTX,
       self: { seat: 5, role: 'witch', alive: true, personaId: null },
+      pending: 'witch',
+      phase: 'NIGHT',
+      legalTargets: [3, 7],
       knowledge: {
         ...CTX.knowledge,
         potions: { heal: 'available', poison: 'available' },
@@ -196,7 +212,55 @@ describe('B3 · 用户消息要带上对局内容，而不只是事件类型', (
 
     const message = buildUserMessage(witchCtx);
     expect(message).toContain('今晚被袭击的是 7 号');
-    expect(message).toContain('解药可用');
+    expect(message).toContain('解药未用');
+    expect(message).toContain('救人选 heal + target=7');
+    expect(message).not.toContain('heal + target=3');
+
+    for (const knownKillTarget of [5, null, 7] as const) {
+      const selfOrNoHeal = buildUserMessage({
+        ...witchCtx,
+        knowledge: {
+          ...witchCtx.knowledge,
+          knownKillTarget,
+          potions: { heal: knownKillTarget === 7 ? 'used' : 'available', poison: 'available' },
+        },
+      });
+      expect(selfOrNoHeal).not.toContain('救人选 heal');
+      expect(selfOrNoHeal).not.toContain('解药可用');
+      expect(selfOrNoHeal).toContain('不用药选 none，或用毒选 poison + target');
+      if (knownKillTarget === 5) expect(selfOrNoHeal).toContain('今晚被刀的是你，不能自救');
+    }
+  });
+
+  it('平安夜后所有身份都应排除自救，摘要不擅自认定用过解药', () => {
+    for (const role of ['villager', 'seer', 'witch', 'hunter', 'wolf'] as const) {
+      const message = buildUserMessage({
+        ...CTX,
+        self: { ...CTX.self, role },
+        phase: 'DAY_SPEECH',
+        pending: 'speak',
+        knowledge: { ...CTX.knowledge, checks: [] },
+        publicEvents: [
+          {
+            gameId: 'g',
+            seq: 1,
+            ts: 0,
+            type: 'DAY_STARTED',
+            visibleTo: 'public',
+            payload: { day: 1, diedLastNight: [], speechStartSeat: 2 },
+          },
+        ],
+      });
+      expect(message).toContain('天亮摘要：平安夜。女巫任何一晚都不能自救');
+      expect(message).toContain('仅凭无人出局不能确定谁被救过');
+      expect(message).not.toContain('你看到今晚被袭击的是');
+    }
+  });
+
+  it('放逐重投不再沿用首轮的弃权提示', () => {
+    const message = buildUserMessage({ ...CTX, phase: 'DAY_VOTE_RUNOFF', pending: 'vote' });
+    expect(message).toContain('放逐重投用 vote + target，只能投并列者，不能弃权');
+    expect(message).not.toContain('也可以 abstain 弃权');
   });
 });
 
@@ -334,7 +398,8 @@ describe('RUL-13 · 提示词包含狼队票型', () => {
     expect(message).toContain('狼队票型：4→2、8→2');
     expect(message).toContain('平票（2、3）');
     expect(message).toContain('action=ready');
-    expect(message).toContain('讨论限时 50 秒');
+    expect(message).toContain('讨论和投票均限时');
+    expect(message).not.toContain('讨论限时 50 秒');
   });
 });
 
@@ -531,7 +596,7 @@ describe('RFC-022 / RFC-024 · PendingDecision 的动作提示', () => {
     ['wolf-vote', '狼队投票用 kill + target 投给存活非狼席位，不要用 vote'],
     ['wolf-runoff', '狼队重投用 kill + target 投给并列者，不能弃权'],
     ['check', '查验用 check + target'],
-    ['witch', '用药用 heal 或 poison + target，也可以 none'],
+    ['witch', '不用药选 none'],
     ['vote', '放逐投票用 vote + target，也可以 abstain 弃权'],
     ['shoot', '开枪用 shoot + target，也可以不给 target 表示不开枪'],
     ['speak', '普通发言用 speak（正文写 speech），也可以 skip'],
