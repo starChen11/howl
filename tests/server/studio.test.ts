@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { replay } from '@engine/replay';
 import { CHARACTERS, CHARACTER_IDS } from '@shared/characters';
 import { SEAT_IDS } from '@shared/domain';
+import { countVotes } from '@shared/votes';
 import { ReelSchema, StudioRequestSchema, type StudioRequest } from '@shared/studio';
 import { buildApp } from '@server/app';
 import { players } from '@server/studio/players';
@@ -53,7 +54,6 @@ describe('自动局和影片视角', () => {
     expect(review.filter((l) => l.kind === 'answer').length).toBe(9);
     expect(review.at(-1)?.kind).toBe('closing');
     const full = projectFilm(film, 'all', 'game');
-    expect(full.scenes.some((s) => s.kind === 'thought')).toBe(true);
     expect(full.scenes.some((s) => s.title === '狼队讨论')).toBe(true);
     for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
       const game = projectFilm(film, view, 'game');
@@ -65,7 +65,9 @@ describe('自动局和影片视角', () => {
       expect(end.cast.filter((s) => s.model)).toHaveLength(modelCount);
       expect(end.cast.filter((s) => s.role)).toHaveLength(9);
       expect(end.scenes[0]?.kind).toBe('reveal');
-      expect(end.scenes.some((s) => s.kind === 'question')).toBe(true);
+      expect(end.scenes[1]?.kind).toBe('question');
+      expect(end.scenes.some((s) => s.kind === 'thought')).toBe(false);
+      if (!main) expect(game.scenes.some((s) => s.kind === 'thought')).toBe(false);
       expect(JSON.stringify(game)).not.toMatch(
         /"seed"|"reason"|"delivery"|reasoning_content|"audience"|speechJa|"reveal"/,
       );
@@ -85,7 +87,49 @@ describe('自动局和影片视角', () => {
     }
   });
 
-  it('原位音频只录一次，保密视角收不到别人的独白链接，复盘重用同一份音频', async () => {
+  it('归票提示跟随警徽，投票头像只取自公开的首次计票与重投事件', async () => {
+    const { match, film, recordings } = await record();
+    const { scenes } = projectFilm(film, 'audience', 'game');
+    const boards = scenes.filter((s) => s.board);
+    expect(boards.slice(0, 4).map((s) => s.board?.kind)).toEqual([
+      'candidates',
+      'withdrawn',
+      'vote',
+      'elected',
+    ]);
+    expect(boards.every((s) => !s.seat && !s.audio)).toBe(true);
+    expect(recordings.some((r) => r.scene.board)).toBe(false);
+    const stages = boards.filter((s) => s.board?.kind === 'final');
+    const starts = match.events.filter(
+      (e) => e.type === 'PHASE_CHANGED' && e.payload.to === 'DAY_SHERIFF_FINAL_SPEECH',
+    );
+    expect(stages).toHaveLength(starts.length);
+    expect(new Set(stages.map((s) => s.sheriff)).size).toBeGreaterThan(1);
+    for (const s of stages) {
+      const next = scenes[scenes.indexOf(s) + 1];
+      expect(next).toMatchObject({
+        title: '警长归票',
+        seat: s.sheriff,
+        kind: 'speech',
+        day: s.day,
+      });
+    }
+    const votes = boards.filter((s) => s.board?.kind === 'vote');
+    expect(votes.some((s) => s.title.includes('平票重投'))).toBe(true);
+    const shown = votes.map((s) => (s.board?.kind === 'vote' ? s.board.votes : []));
+    const announced = match.events.flatMap((e) => {
+      if (e.type === 'SHERIFF_VOTE_REVEALED') return [countVotes(e.payload.votes, null)];
+      if (e.type === 'VOTE_REVEALED') return [e.payload.countedVotes];
+      return [];
+    });
+    expect(shown).toEqual(announced);
+    expect(shown.flat().some((v) => v.halfVotes === 3)).toBe(true);
+    for (const view of [...CHARACTER_IDS, 'roles', 'all'] as const) {
+      expect(projectFilm(film, view, 'game').scenes.filter((s) => s.board)).toEqual(boards);
+    }
+  });
+
+  it('同一段心声仅录一次，只能从当事人的局内视角听见', async () => {
     const { request, signal, match, recordings, film } = await record();
     const progress = initialProgress(request);
     const os = recordings.find((r) => r.scene.kind === 'thought');
@@ -105,9 +149,10 @@ describe('自动局和影片视角', () => {
     );
     const clip = os.scene.audio;
     expect(clip).toBeTruthy();
-    expect(projectFilm(film, 'all', 'game').scenes.find((s) => s.audio === clip)).toBeDefined();
-    expect(projectFilm(film, 'audience', 'game').scenes.every((s) => s.audio !== clip)).toBe(true);
-    expect(projectFilm(film, 'audience', 'review').scenes.some((s) => s.audio === clip)).toBe(true);
+    for (const v of ['all', 'roles', 'audience'] as const)
+      expect(projectFilm(film, v, 'game').scenes.every((s) => s.audio !== clip)).toBe(true);
+    for (const v of ['all', 'roles', 'audience', ...CHARACTER_IDS] as const)
+      expect(projectFilm(film, v, 'review').scenes.every((s) => s.audio !== clip)).toBe(true);
     for (const a of film.cast) {
       expect(projectFilm(film, a.character, 'game').scenes.some((s) => s.audio === clip)).toBe(
         a.seat === os.scene.seat,
@@ -141,9 +186,11 @@ describe('自动局和影片视角', () => {
       expect(own.rawPayload).toEqual(Buffer.from([12, 34]));
       expect(own.headers['cache-control']).toContain('no-store');
       expect((await audio('audience', 'game')).statusCode).toBe(404);
-      expect((await audio('all', 'game', randomUUID())).statusCode).toBe(404);
-      expect((await audio('audience', 'review')).statusCode).toBe(200);
-      expect((await audio('all', 'game')).statusCode).toBe(200);
+      expect((await audio(focal.character, 'game', randomUUID())).statusCode).toBe(404);
+      expect((await audio(focal.character, 'review')).statusCode).toBe(404);
+      expect((await audio('audience', 'review')).statusCode).toBe(404);
+      expect((await audio('all', 'game')).statusCode).toBe(404);
+      expect((await audio('roles', 'game')).statusCode).toBe(404);
     } finally {
       await app.close();
     }

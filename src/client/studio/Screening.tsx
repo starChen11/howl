@@ -5,10 +5,10 @@ import type { Playhead } from './projection';
 import { ProjectionPlayer } from './ProjectionPlayer';
 
 const options = [
-  ['focal', '角色视角', '跟随她的所见所想，只显示她的身份和模型。结算时揭晓所有身份。'],
-  ['audience', '只看模型', '局内隐藏底牌与私密行动。结算时揭晓所有身份，再回听关键心声。'],
-  ['roles', '只看身份', '全程看见九人身份、夜间行动和关键心声。隐藏所有模型名称。'],
-  ['all', '全部公开', '全程看见九人身份、模型、夜间行动和关键心声。'],
+  ['focal', '角色视角', '只听她的心声，局内只显示她的身份和模型。结算时揭晓所有身份。'],
+  ['audience', '只看模型', '局内隐藏底牌与私密行动。结算时揭晓所有身份，随后进入赛后问答。'],
+  ['roles', '只看身份', '全程看见九人身份和夜间行动，隐藏所有模型名称。'],
+  ['all', '全部公开', '全程看见九人身份、模型和夜间行动。'],
 ] as const;
 
 export function Screening({ film }: { film: StudioProgress }) {

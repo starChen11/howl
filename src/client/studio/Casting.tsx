@@ -204,7 +204,7 @@ export function Casting({ data, locked, creating, start }: Props) {
           <div className="cast-details">
             <strong>片中包含</strong>
             <p>
-              昼夜推理、关键心声、身份揭晓和九人复盘。可跟随一位角色，也可选择只看模型、只看身份或全部公开。
+              跟随一位角色听她的心声，也可选择只看模型、只看身份或全部公开。结算揭晓身份后，九人一起复盘。
             </p>
           </div>
           <p className="cast-cost">

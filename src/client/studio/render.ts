@@ -21,7 +21,8 @@ import {
   WIDTH,
   WINE,
 } from './art';
-import type { Artwork, Segment } from './media';
+import { captionAt, HOLD, type Artwork, type Segment } from './media';
+import { drawBoard } from './boards';
 
 export function surface() {
   const element = document.createElement('canvas');
@@ -68,16 +69,9 @@ function header(c: Pen, s: Segment, view: Viewpoint) {
   text(c, 'Howl', 42, 43, 45, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 188, 42, 11);
   const when = '第 ' + scene.day + (scene.night ? ' 夜' : ' 天');
-  const title =
-    s.part === 'game'
-      ? when
-      : scene.kind === 'reveal'
-        ? '终局揭晓'
-        : scene.kind === 'thought'
-          ? when + ' · 回望'
-          : '赛后复盘';
+  const title = s.part === 'game' ? when : scene.kind === 'reveal' ? '终局揭晓' : '赛后复盘';
   text(c, title, 224, 43, 30, CREAM, { family: SERIF });
-  if (scene.kind !== 'reveal' && scene.kind !== 'opening')
+  if (scene.kind !== 'reveal' && scene.kind !== 'opening' && !scene.board)
     text(c, scene.title, 960, 43, 35, CREAM, centered);
   text(c, viewpointTitle(view), 1874, 42, 27, '#fae0ba', { align: 'right', weight: 500 });
 }
@@ -215,12 +209,14 @@ function dialogue(
   const size = 44;
   const lines = wrap(c, scene.text, size, 1480);
   const pages = Math.max(1, Math.ceil(lines.length / 3));
+  const lengths = Array.from(
+    { length: pages },
+    (_, i) => Array.from(lines.slice(3 * i, 3 * i + 3).join('')).length,
+  );
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
-    const time = (t / duration) * pages;
-    const page = Math.min(pages - 1, Math.floor(time));
+    const { page, letters: visible } = captionAt(lengths, t, duration);
     const slice = lines.slice(page * 3, page * 3 + 3);
-    const n = Array.from(slice.join('')).length;
-    let remaining = still ? n : Math.ceil(n * Math.min(1, (time - page) / 0.76)) + 2;
+    let remaining = still ? Infinity : visible;
     const y = 892 - (slice.length - 1) * 34;
     slice.forEach((line, i) => {
       const letters = Array.from(line);
@@ -238,7 +234,12 @@ function dialogue(
     if (pages > 1) text(ctx, page + 1 + ' / ' + pages, 1630, 992, 22, thought ? GOLD : WINE);
     if (scene.audio) {
       for (let i = 0; i < 5; i++) {
-        const h = still ? 10 + 8 * (i % 3) : 9 + Math.abs(Math.sin(t * 9 + i * 1.2)) * 28;
+        const h =
+          t >= duration - HOLD
+            ? 7
+            : still
+              ? 10 + 8 * (i % 3)
+              : 9 + Math.abs(Math.sin(t * 9 + i * 1.2)) * 28;
         panel(ctx, 1719 + i * 11, 801 - h / 2, 6, h, 3, thought ? GOLD : color);
       }
     }
@@ -257,6 +258,7 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
   else {
     if (scene.kind === 'opening') opening(base, art, s, view);
     else if (actor) write = dialogue(base, art, s, actor, partner);
+    else if (scene.board) write = drawBoard(base, art, s, scene.board);
     else notice(base, s);
     roster(base, art, cast, scene, view);
   }

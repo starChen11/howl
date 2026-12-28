@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CHARACTER_IDS } from '@shared/characters';
-import { ReelSchema } from '@shared/studio';
+import { ReelSchema, type Scene } from '@shared/studio';
+import { captionAt, durationOf, HOLD, LEAD } from '@client/studio/media';
 import { openProjection } from '@client/studio/projection';
 
 vi.mock('@client/studio/media', async (actual) => ({
@@ -46,4 +47,29 @@ it('换视角按共同镜头衔接，不把私密内容带进来，也不为寻�
   await Promise.all([hidden.screen.review(), hidden.screen.review()]);
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(fetch).toHaveBeenLastCalledWith('/api/studio/demo/audience/review', expect.anything());
+});
+
+it('台词在配音前段快速写完，保留完整尾页再换人，字幕版也可读完', () => {
+  const line: Scene = {
+    marker: crypto.randomUUID(),
+    kind: 'speech',
+    seat: 3,
+    day: 1,
+    night: false,
+    out: [],
+    text: '发言'.repeat(30),
+    title: '竞选发言',
+  };
+  const pcm = { duration: 12 };
+  const duration = durationOf(line, pcm);
+  expect(duration - LEAD - pcm.duration).toBeGreaterThanOrEqual(1.49);
+  expect(duration - LEAD - pcm.duration).toBeLessThan(1.56);
+  expect(captionAt([60], 1, duration).letters).toBeGreaterThan(25);
+  expect(captionAt([60], 2.4, duration).letters).toBe(60);
+  expect(captionAt([60], duration - 0.1, duration).letters).toBe(60);
+  expect(durationOf(line)).toBeGreaterThanOrEqual(10 + HOLD);
+  // 若有续页，句末停顿不能延后翻页时间。
+  expect(captionAt([90, 30], 9.1, 12 + HOLD).page).toBe(1);
+  expect(captionAt([90, 30], 12, 12 + HOLD)).toEqual({ page: 1, letters: 30 });
+  expect(captionAt([90, 30], 13.4, 12 + HOLD)).toEqual({ page: 1, letters: 30 });
 });

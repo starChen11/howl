@@ -4,8 +4,8 @@ import { SEAT_IDS, type SeatId } from '@shared/domain';
 import type { GameEvent } from '@shared/events';
 import type { ReplaySnapshot } from '@shared/replay';
 import { phaseLabel } from '@shared/phase-labels';
-import { ROLE_LABELS } from '@shared/terms';
-import { formatHalfVotes, tallyCountedVotes } from '@shared/votes';
+import { ROLE_LABELS, TERMS } from '@shared/terms';
+import { countVotes, formatHalfVotes, tallyCountedVotes } from '@shared/votes';
 import {
   ReelSchema,
   type Reel,
@@ -21,7 +21,7 @@ import type { ReviewLine } from './review';
 
 interface Shot {
   scene: Scene;
-  /** 公开、揭晓后，或仅可见席位和上帝。空数组表示仅上帝。 */
+  /** 公开、揭晓后，或仅可见席位。全知视角额外可见私密行动，但不播心声。 */
   audience: 'public' | 'review' | SeatId[];
 }
 export interface Film {
@@ -200,6 +200,19 @@ export function assembleFilm(
       continue;
     }
     if (isPublic) {
+      if (event.type === 'PHASE_CHANGED' && event.payload.to === 'DAY_SHERIFF_FINAL_SPEECH') {
+        if (!sheriff) throw new Error('归票阶段缺少警长');
+        add(
+          'public',
+          {
+            kind: 'event',
+            title: phaseLabel(moment.phase),
+            text: sheriff + ' 号警长总结发言，随后进入' + TERMS.banish.label + '投票。',
+            board: { kind: 'final' },
+          },
+          moment.phase,
+        );
+      }
       if (event.type === 'SHERIFF_ELECTED') sheriff = event.payload.seat;
       if (event.type === 'BADGE_TRANSFERRED') sheriff = event.payload.to;
       if (event.type === 'BADGE_DESTROYED') sheriff = undefined;
@@ -217,7 +230,12 @@ export function assembleFilm(
       ) {
         add(
           'public',
-          { kind: 'event', title: '竞选变动', text: withdrew.join('、') + ' 号退水。' },
+          {
+            kind: 'event',
+            title: '竞选退水',
+            text: withdrew.join('、') + ' 号退水。',
+            board: { kind: 'withdrawn', seats: withdrew },
+          },
           'DAY_SHERIFF_WITHDRAW',
         );
         withdrew = [];
@@ -233,8 +251,7 @@ export function assembleFilm(
         event.payload.seat +
         ' 号' +
         (event.payload.target ? '开枪带走 ' + event.payload.target + ' 号。' : '选择不开枪。');
-    if (event.type === 'VOTE_REVEALED') text = ballot(event);
-    const title =
+    let title =
       event.type === 'NIGHT_STARTED'
         ? '入夜'
         : event.type === 'HUNTER_SHOOT'
@@ -242,7 +259,28 @@ export function assembleFilm(
           : event.type === 'PLAYER_DIED'
             ? '出局公告'
             : phaseLabel(moment.phase);
-    if (text) add(audience, { kind: 'event', title, text }, moment.phase);
+    let board: Scene['board'];
+    if (event.type === 'SHERIFF_CANDIDATES' && event.payload.candidates.length) {
+      title = '警长候选人';
+      board = { kind: 'candidates', seats: event.payload.candidates };
+    }
+    if (event.type === 'SHERIFF_ELECTED') {
+      title = '当选警长';
+      board = { kind: 'elected' };
+    }
+    if (event.type === 'SHERIFF_VOTE_REVEALED') {
+      title = event.payload.round === 'runoff' ? '警长竞选 · 平票重投' : '警长竞选 · 警下投票';
+      board = { kind: 'vote', votes: countVotes(event.payload.votes, null) };
+    }
+    if (event.type === 'VOTE_REVEALED') {
+      title =
+        TERMS.banish.label + '投票' + (moment.phase === 'DAY_VOTE_RUNOFF' ? ' · 平票重投' : '');
+      text = ballot(event);
+      const { votes, countedVotes, sheriffSeat } = event.payload;
+      board = { kind: 'vote', votes: countedVotes ?? countVotes(votes, sheriffSeat ?? null) };
+    }
+    if (text)
+      add(audience, { kind: 'event', title, text, ...(board ? { board } : {}) }, moment.phase);
   }
   night = false;
   const lastOut = state.seats.filter((s) => !s.alive && !out.has(s.seat)).map((s) => s.seat);
@@ -277,6 +315,7 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
   }));
   const scenes: Scene[] = [];
   for (const { scene, audience } of film.shots) {
+    if (scene.kind === 'thought' && (reveal || !focal || scene.seat !== focal)) continue;
     if (reveal) {
       if (audience === 'review') scenes.push(scene);
     } else if (
@@ -284,16 +323,6 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
       (Array.isArray(audience) && (god || (focal && audience.includes(focal))))
     )
       scenes.push(scene);
-  }
-  // 隐藏视角在翻牌后才补看同桌的几句心声，复用已有音频。
-  if (reveal && !god) {
-    const unseen = film.shots
-      .map((s) => s.scene)
-      .filter((s) => s.kind === 'thought' && s.seat !== focal);
-    const highlights = [
-      ...new Set([unseen[0], unseen[Math.floor(unseen.length / 2)], unseen.at(-1)]),
-    ].flatMap((scene) => (scene ? [{ ...scene, title: '当时的心声' }] : []));
-    scenes.splice(1, 0, ...highlights);
   }
   return ReelSchema.parse({ cast, scenes });
 }

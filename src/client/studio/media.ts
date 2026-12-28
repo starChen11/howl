@@ -111,15 +111,38 @@ export class Soundtrack {
 }
 
 export const LEAD = 0.18;
-export function durationOf(scene: Scene, audio?: AudioBuffer) {
+export const HOLD = 1.5;
+
+/** 翻页按字数分配说话时间。句尾停顿只留给最后一页，页内尽快给出全文。 */
+export function captionAt(lengths: number[], elapsed: number, duration: number) {
+  let total = 0;
+  for (const length of lengths) total += length;
+  const secondsPerChar = Math.max(0.01, duration - HOLD) / Math.max(1, total);
+  let t = elapsed;
+  for (const [page, length] of lengths.entries()) {
+    const span = secondsPerChar * length;
+    if (t < span || page === lengths.length - 1) {
+      const reveal = Math.min(2.4, length / 28, span * 0.35);
+      return {
+        page,
+        letters: reveal > 0 ? Math.min(length, 4 + Math.ceil((length * t) / reveal)) : length,
+      };
+    }
+    t -= span;
+  }
+  return { page: 0, letters: 0 };
+}
+
+export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) {
   if (scene.kind === 'opening') return 3.2;
   if (scene.kind === 'reveal') return 6;
+  if (scene.board?.kind === 'vote') return 5 + 0.35 * scene.board.votes.length;
+  if (scene.board?.kind === 'candidates') return 3 + 0.25 * scene.board.seats.length;
+  if (scene.board) return 3.2;
   const read = Array.from(scene.text).length;
-  const silent =
-    scene.kind === 'event' || scene.kind === 'verdict'
-      ? Math.max(2.4, read / 9)
-      : Math.max(2.75, read / 6);
-  const duration = audio ? Math.max(LEAD + audio.duration + 0.44, read / 11, 2.25) : silent;
+  const duration = !scene.seat
+    ? Math.max(2.4, read / 9)
+    : (audio ? Math.max(LEAD + audio.duration, read / 11, 2.25) : Math.max(2.75, read / 6)) + HOLD;
   // 以 24kHz 整数样本为时基，长片逐段相加不累积误差。
   return Math.ceil(duration * 20) / 20;
 }
