@@ -143,7 +143,7 @@ export function recastPath(v, s, i) {
   return RECAST_DIR + '/' + (v.voice ?? 'qinglan-' + v.label) + '-' + s + '-' + i + '.json';
 }
 
-export function* recastRequests(clones, sample, candidates = RECAST) {
+export function* recastRequests(clones, sample, candidates = RECAST, sampleAt = [0, 1]) {
   for (const [s, scene] of SCENES.entries()) {
     for (const [i, [actor, , line, cue]] of scene.turns.entries()) {
       if (actor !== GUEST[s]) {
@@ -156,7 +156,7 @@ export function* recastRequests(clones, sample, candidates = RECAST) {
           yield { path: recastPath(v, s, i), reuse: true };
           continue;
         }
-        if (sample && !(s === 0 && i === 1)) continue;
+        if (sample && (s !== sampleAt[0] || i !== sampleAt[1])) continue;
         // 柚希 A 在追问时曾把「さん」读成「せん」。只在这句标出数字的读音。
         const thirdSeat =
           v.voice === 'xiaoxue' && s === 2 && i === 3 ? 'サンばんさん' : 'さんばんさん';

@@ -5,6 +5,7 @@ import { FINALS_DIR, VERSIONS, ORIGINAL, PICK, DIALOGUE, originalClip } from './
 import { SUMIRE_DIR, TAKES_DIR, SCENES, VOICES, TAKES, takePath } from './sumire.mjs';
 import { GUEST, ORIGINALS, ORIGINALS_DIR, originalPath } from './originals.mjs';
 import { recastPath } from './recast.mjs';
+import { TEMPO_DIR } from './tempo.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -39,8 +40,17 @@ function ffmpeg(input, format, args) {
   if (p.status || !p.stdout.length) throw Error('音频处理失败 ' + p.stderr.toString());
   return p.stdout;
 }
-function decode(mp3, filter = 'anull') {
-  const pcm = ffmpeg(mp3, 'mp3', ['-af', filter, '-ar', String(rate), '-ac', '1', '-f', 's16le']);
+function decode(input, filter = 'anull', format = 'mp3') {
+  const pcm = ffmpeg(input, format, [
+    '-af',
+    filter,
+    '-ar',
+    String(rate),
+    '-ac',
+    '1',
+    '-f',
+    's16le',
+  ]);
   return new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2);
 }
 function wav(samples) {
@@ -196,9 +206,19 @@ export function prepareOriginals(dir, candidates) {
         return ORIGINALS.map(({ slot }) => render(originalPath(s, i, slot), null, true));
       // 每幕首句用同一次合成对照后期前后。未处理版只匹配音量。
       if (control && !before[s]) before[s] = render(recastPath(control, s, i), null, true);
-      return candidates.map((v) =>
-        render(recastPath(v, s, i), v.clean ? 'qinglan' : null, true, v.compact ?? !v.reuse),
-      );
+      const clips = [];
+      for (const v of candidates) {
+        if (v.tempo) {
+          // 对已定好停顿、已匹配响度的 A 原样变速，不再重合成或剪停顿。
+          const original = clips[candidates.indexOf(v.original)];
+          clips.push(decode(wav(original), 'atempo=' + v.tempo, 'wav'));
+        } else {
+          clips.push(
+            render(recastPath(v, s, i), v.clean ? 'qinglan' : null, true, v.compact ?? !v.reuse),
+          );
+        }
+      }
+      return clips;
     }),
   );
   const scenes = exportDialogue(takes, candidates, dir, 0);
@@ -235,11 +255,16 @@ function exportDialogue(takes, candidates, dir, excerpt) {
     const groups = ORIGINALS.filter(
       ({ name }) => !candidates.some((v) => v.name === name && v.locked),
     ).map(({ name }) => {
-      const group = joinAudio(
-        replies.filter((_, n) => candidates[n].name === name),
-        45 * frame,
-      );
-      writeMix(base + recastNumber(name) + '-compare', shortMix(group));
+      const compare = (clips) =>
+        joinAudio(
+          clips.filter((_, n) => candidates[n].name === name),
+          45 * frame,
+        );
+      const prefix = base + recastNumber(name);
+      const group = compare(replies);
+      writeMix(prefix + '-compare', shortMix(group));
+      // 单独听完整的追问，方便判断提速后的节奏和薄荷的长句断句。
+      if (dir === TEMPO_DIR) writeMix(prefix + '-question', compare(takes[1][2]));
       return group;
     });
     writeMix(base + 'compare', shortMix(joinAudio(groups, 95 * frame)));

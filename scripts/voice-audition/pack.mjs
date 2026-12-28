@@ -5,6 +5,7 @@ import { SUMIRE_DIR, TAKES_DIR } from './sumire.mjs';
 import { ORIGINALS, ORIGINALS_DIR } from './originals.mjs';
 import { RECAST, RECAST_DIR } from './recast.mjs';
 import { REFINEMENTS, REFINEMENTS_DIR } from './refinements.mjs';
+import { TEMPO, TEMPO_DIR } from './tempo.mjs';
 import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
 const rounds = new Map([
@@ -14,20 +15,22 @@ const rounds = new Map([
   ['--originals', ORIGINALS_DIR],
   ['--recast', RECAST_DIR],
   ['--refinements', REFINEMENTS_DIR],
+  ['--tempo', TEMPO_DIR],
 ]);
 const round = process.argv.length === 3 && rounds.get(process.argv[2]);
 const finals = round === FINALS_DIR;
 const refine = round === TAKES_DIR;
 const originals = round === ORIGINALS_DIR;
 const refinements = round === REFINEMENTS_DIR;
-const recast = round === RECAST_DIR || refinements;
+const tempo = round === TEMPO_DIR;
+const recast = round === RECAST_DIR || refinements || tempo;
 const dialogue = round && !finals;
 const { japanese, groups, out } = round
   ? { japanese: true, groups: [], out: round }
   : auditionOptions(process.argv.slice(2));
 if (groups.length)
   throw new Error(
-    '打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes、--originals、--recast 或 --refinements',
+    '打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes、--originals、--recast、--refinements 或 --tempo',
   );
 
 const read = (path) => readFileSync(path, 'utf8');
@@ -89,12 +92,13 @@ function dialogueData() {
       portrait: asset('portrait-' + portrait),
       avatar: asset('avatar-' + portrait),
     }));
-    const candidates = originals ? ORIGINALS : refinements ? REFINEMENTS : RECAST;
+    const candidates = originals ? ORIGINALS : tempo ? TEMPO : refinements ? REFINEMENTS : RECAST;
     const scenes = prepareOriginals(round, candidates);
     if (originals) return { originals, cast, voices: people, scenes };
     return {
       recast: people,
       refinements: refinements || undefined,
+      tempo: tempo || undefined,
       cast,
       scenes,
       voices: candidates.map(({ name, label, style, preset, base, locked, clean }) => ({
@@ -121,6 +125,7 @@ const labels = new Map([
   [ORIGINALS_DIR, ['六人原版选秀', '原版初选', '点台词单听 · 六人对比听同一句', '六组连播']],
   [RECAST_DIR, ['六人声线复选', '声线复选', '点台词单听 · 对比同一角色的版本', '版本连播']],
   [REFINEMENTS_DIR, ['五人声线精修', '声线精修', '点台词单听 · 日语配音', '四版连播']],
+  [TEMPO_DIR, ['三人声线精修', '声线精修', '点台词单听 · 箭头对照基准', '版本连播']],
 ]);
 const [title, badge, guide, playAll] = labels.get(out) ?? [];
 const html = source(dialogue ? 'sumire.html' : 'page.html')
