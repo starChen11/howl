@@ -4,7 +4,7 @@ import { LINES } from './cast.mjs';
 import { FINALS_DIR, VERSIONS, ORIGINAL, PICK, DIALOGUE, originalClip } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR, SCENES, VOICES, TAKES, takePath } from './sumire.mjs';
 import { GUEST, ORIGINALS, ORIGINALS_DIR, originalPath } from './originals.mjs';
-import { RECAST, RECAST_DIR, recastPath } from './recast.mjs';
+import { recastPath } from './recast.mjs';
 
 const rate = 24000;
 const frame = rate / 100;
@@ -186,18 +186,33 @@ export function prepareSumire(refine = false) {
   };
 }
 
-export function prepareOriginals(recast = false) {
-  const candidates = recast ? RECAST : ORIGINALS;
+export function prepareOriginals(dir, candidates) {
+  const before = [];
+  const control = candidates.find((v) => v.base && v.clean);
   const takes = SCENES.map(({ turns }, s) =>
     turns.map(([actor], i) => {
       if (actor !== GUEST[s]) return [render(originalPath(s, i), ['T3', 'Y2', 'C'][actor], true)];
-      if (!recast) return ORIGINALS.map(({ slot }) => render(originalPath(s, i, slot), null, true));
-      return RECAST.map((v) =>
-        render(recastPath(v, s, i), v.clean ? 'qinglan' : null, true, !v.reuse),
+      if (dir === ORIGINALS_DIR)
+        return ORIGINALS.map(({ slot }) => render(originalPath(s, i, slot), null, true));
+      // 每幕首句用同一次合成对照后期前后。未处理版只匹配音量。
+      if (control && !before[s]) before[s] = render(recastPath(control, s, i), null, true);
+      return candidates.map((v) =>
+        render(recastPath(v, s, i), v.clean ? 'qinglan' : null, true, v.compact ?? !v.reuse),
       );
     }),
   );
-  return exportDialogue(takes, candidates, recast ? RECAST_DIR : ORIGINALS_DIR, 0);
+  const scenes = exportDialogue(takes, candidates, dir, 0);
+  if (control) {
+    before.forEach((pcm, s) => {
+      scenes[s].before = url(pcm);
+    });
+    const after = takes[0][1][candidates.indexOf(control)];
+    writeMix(
+      dir + '/Howl-JA-' + recastNumber(control.name) + '-processing',
+      joinAudio([before[0], after], 45 * frame),
+    );
+  }
+  return scenes;
 }
 
 function exportDialogue(takes, candidates, dir, excerpt) {
@@ -216,8 +231,10 @@ function exportDialogue(takes, candidates, dir, excerpt) {
   // 短版保留桃奈和雪音的上下句，中间按页面顺序播放候选的同一句反问。
   const [opening, replies, response] = takes[excerpt];
   const shortMix = (middle) => joinAudio([opening[0], middle, response[0]]);
-  if (dir === RECAST_DIR) {
-    const groups = ORIGINALS.map(({ name }) => {
+  if (candidates[0].label) {
+    const groups = ORIGINALS.filter(
+      ({ name }) => !candidates.some((v) => v.name === name && v.locked),
+    ).map(({ name }) => {
       const group = joinAudio(
         replies.filter((_, n) => candidates[n].name === name),
         45 * frame,

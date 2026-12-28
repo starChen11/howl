@@ -4,6 +4,7 @@ import { FINALS_DIR, DIALOGUE, ORIGINAL, PICK } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR } from './sumire.mjs';
 import { ORIGINALS, ORIGINALS_DIR } from './originals.mjs';
 import { RECAST, RECAST_DIR } from './recast.mjs';
+import { REFINEMENTS, REFINEMENTS_DIR } from './refinements.mjs';
 import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
 const rounds = new Map([
@@ -12,19 +13,21 @@ const rounds = new Map([
   ['--sumire-takes', TAKES_DIR],
   ['--originals', ORIGINALS_DIR],
   ['--recast', RECAST_DIR],
+  ['--refinements', REFINEMENTS_DIR],
 ]);
 const round = process.argv.length === 3 && rounds.get(process.argv[2]);
 const finals = round === FINALS_DIR;
 const refine = round === TAKES_DIR;
 const originals = round === ORIGINALS_DIR;
-const recast = round === RECAST_DIR;
+const refinements = round === REFINEMENTS_DIR;
+const recast = round === RECAST_DIR || refinements;
 const dialogue = round && !finals;
 const { japanese, groups, out } = round
   ? { japanese: true, groups: [], out: round }
   : auditionOptions(process.argv.slice(2));
 if (groups.length)
   throw new Error(
-    '打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes、--originals 或 --recast',
+    '打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes、--originals、--recast 或 --refinements',
   );
 
 const read = (path) => readFileSync(path, 'utf8');
@@ -86,17 +89,22 @@ function dialogueData() {
       portrait: asset('portrait-' + portrait),
       avatar: asset('avatar-' + portrait),
     }));
-    const scenes = prepareOriginals(recast);
+    const candidates = originals ? ORIGINALS : refinements ? REFINEMENTS : RECAST;
+    const scenes = prepareOriginals(round, candidates);
     if (originals) return { originals, cast, voices: people, scenes };
     return {
       recast: people,
+      refinements: refinements || undefined,
       cast,
       scenes,
-      voices: RECAST.map(({ name, label, style, preset }) => ({
+      voices: candidates.map(({ name, label, style, preset, base, locked, clean }) => ({
         role: people.findIndex((p) => p.name === name),
         label,
+        base,
+        locked,
+        processing: (base && clean) || undefined,
         style,
-        source: preset ?? '青岚原声',
+        source: preset ?? (base ? '克隆声降噪' : '青岚原声'),
       })),
     };
   }
@@ -112,6 +120,7 @@ const labels = new Map([
   [TAKES_DIR, ['堇雾 01 精修', '第四轮', '选 A–D，与原版逐句对照', '五组连播']],
   [ORIGINALS_DIR, ['六人原版选秀', '原版初选', '点台词单听 · 六人对比听同一句', '六组连播']],
   [RECAST_DIR, ['六人声线复选', '声线复选', '点台词单听 · 对比同一角色的版本', '版本连播']],
+  [REFINEMENTS_DIR, ['五人声线精修', '声线精修', '点台词单听 · 日语配音', '四版连播']],
 ]);
 const [title, badge, guide, playAll] = labels.get(out) ?? [];
 const html = source(dialogue ? 'sumire.html' : 'page.html')

@@ -219,6 +219,15 @@ h3 {
 #favorite[aria-pressed='true'] {
   background: #fff0f6;
 }
+#processing {
+  color: var(--plum);
+  padding: 4px 9px;
+  font-size: 12px;
+}
+#processing[aria-pressed='true'] {
+  background: var(--wash);
+  border-color: var(--plum);
+}
 #voices,
 #scenes {
   display: grid;
