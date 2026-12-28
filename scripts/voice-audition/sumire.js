@@ -1,18 +1,25 @@
 const el = (id) => document.getElementById(id);
-const { cast, scenes, voices, portrait } = JSON.parse(el('samples').textContent);
+const { cast, scenes, voices, portrait, originals } = JSON.parse(el('samples').textContent);
 const refine = voices.some((v) => v.take);
-const key = refine ? 'howl-sumire-takes-favorite-v1' : 'howl-sumire-favorite-v1';
+const key = originals
+  ? 'howl-originals-v1-'
+  : refine
+    ? 'howl-sumire-takes-favorite-v1'
+    : 'howl-sumire-favorite-v1';
 const number = (n) =>
-  refine
-    ? n === 0
-      ? '原版 01'
-      : '版本 ' + voices[n].take
-    : '声线 ' + String(n + 1).padStart(2, '0');
+  originals
+    ? String(n + 1).padStart(2, '0') + ' ' + voices[n].name
+    : refine
+      ? n === 0
+        ? '原版 01'
+        : '版本 ' + voices[n].take
+      : '声线 ' + String(n + 1).padStart(2, '0');
 const choiceId = (v) => v.take ?? v.preset;
 const oneLine = (kind) => kind === 'line' || kind === 'compare' || kind === 'pair';
 document.body.classList.toggle('takes', refine);
+document.body.classList.toggle('originals', !!originals);
 const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
-let scene = 1,
+let scene = originals ? 0 : 1,
   voice = 0,
   compareTo = 1,
   revealed = false,
@@ -21,17 +28,25 @@ let queue = [],
   current = null,
   timer,
   mode;
-try {
-  const stored = localStorage.getItem(key);
-  favorite = voices.findIndex((v) => choiceId(v) === stored);
-} catch {
-  el('save').textContent = '首选仅本次有效';
+const ratings = ['可直接用', '待精修', '换声线'];
+const marks = [];
+function markKey(v) {
+  return key + v.name + '-' + v.slot;
+}
+function mark(value) {
+  marks[voice] = marks[voice] === value ? '' : value;
+  try {
+    localStorage.setItem(markKey(voices[voice]), marks[voice]);
+  } catch {
+    el('save').textContent = '标记仅本次有效';
+  }
+  update();
 }
 
-function avatar(actor) {
+function avatar(person) {
   const img = new Image();
   img.alt = '';
-  img.src = 'data:image/webp;base64,' + cast[actor].avatar;
+  img.src = 'data:image/webp;base64,' + person.avatar;
   return img;
 }
 function addButton(parent, label, action) {
@@ -41,12 +56,29 @@ function addButton(parent, label, action) {
   parent.append(b);
   return b;
 }
-el('portrait').src = 'data:image/webp;base64,' + portrait;
-['T3', 'Y2'].forEach((id, a) => {
-  const tag = document.createElement('span');
-  tag.append(avatar(a), cast[a].name + ' · ' + id);
-  el('partners').append(tag);
-});
+if (originals) {
+  el('favorite').hidden = true;
+  el('marks').hidden = false;
+  el('voices').setAttribute('aria-label', '六位试配角色');
+  el('save').textContent = '标记保存在本机 · 离线播放';
+  ratings.forEach((value) => addButton(el('marks'), value, () => mark(value)));
+  try {
+    for (const v of voices) {
+      const saved = localStorage.getItem(markKey(v));
+      marks.push(ratings.includes(saved) ? saved : '');
+    }
+  } catch {
+    el('save').textContent = '标记仅本次有效';
+  }
+} else {
+  el('portrait').src = 'data:image/webp;base64,' + portrait;
+  try {
+    const stored = localStorage.getItem(key);
+    favorite = voices.findIndex((v) => choiceId(v) === stored);
+  } catch {
+    el('save').textContent = '首选仅本次有效';
+  }
+}
 
 const voiceButtons = voices.map((_, n) =>
   addButton(el('voices'), number(n), () => {
@@ -67,21 +99,33 @@ const sceneButtons = scenes.map(({ tag }, s) =>
 function renderScene() {
   const { title, turns } = scenes[scene];
   el('title').textContent = title;
+  el('partners').replaceChildren();
+  ['T3', 'Y2', 'C'].forEach((id, a) => {
+    if (!turns.some((t) => t.actor === a && t.clips.length === 1)) return;
+    const tag = document.createElement('span');
+    tag.append(avatar(cast[a]), cast[a].name + ' · ' + id);
+    el('partners').append(tag);
+  });
   sceneButtons.forEach((b, s) => pressed(b, s === scene));
   el('turns').replaceChildren();
-  turns.forEach(({ actor, text }, i) => {
+  turns.forEach(({ actor, text, clips }, i) => {
     const row = document.createElement('div');
-    row.dataset.actor = actor;
+    const candidate = clips.length > 1;
+    row.dataset.actor = candidate ? 2 : actor === 2 ? 3 : actor;
     const line = addButton(row, '', () => play('line', i));
     const speaker = document.createElement('strong');
     speaker.textContent = cast[actor].name;
-    line.append(avatar(actor), speaker, text);
-    if (actor === 2) {
+    line.append(avatar(cast[actor]), speaker, text);
+    if (candidate) {
       if (refine) {
         const pair = addButton(row, '', () => play('pair', i));
         pair.className = 'pair';
       }
-      const compare = addButton(row, refine ? '五版对比' : '四声对比', () => play('compare', i));
+      const compare = addButton(
+        row,
+        originals ? '六人对比' : refine ? '五版对比' : '四声对比',
+        () => play('compare', i),
+      );
       compare.setAttribute('aria-label', compare.textContent + ' · ' + text);
     }
     el('turns').append(row);
@@ -89,7 +133,34 @@ function renderScene() {
   update();
 }
 
-function update() {
+function showOriginal() {
+  const v = voices[voice];
+  const id = String(voice + 1).padStart(2, '0');
+  if (el('portrait').alt !== v.name) {
+    el('portrait').src = 'data:image/webp;base64,' + v.portrait;
+    el('portrait').alt = v.name;
+  }
+  el('character').textContent = v.name;
+  el('selection').textContent = v.name + ' · 原版';
+  el('version').textContent = '原版 ' + id + (revealed ? ' · 克隆池第 ' + v.slot + ' 条' : '');
+  el('reveal').textContent = revealed ? '返回盲听' : '揭晓来源';
+  Array.from(el('marks').children).forEach((b) => pressed(b, b.textContent === marks[voice]));
+  for (const row of el('turns').querySelectorAll('[data-actor="2"]')) {
+    const speaker = row.querySelector('strong');
+    if (speaker.textContent === v.name) continue;
+    speaker.textContent = v.name;
+    row.querySelector('img').replaceWith(avatar(v));
+  }
+  voiceButtons.forEach((b, n) => {
+    pressed(b, n === voice);
+    b.textContent = number(n);
+    const detail = document.createElement('small');
+    detail.textContent = marks[n] || '未标记';
+    b.dataset.result = marks[n] || '';
+    b.append(detail);
+  });
+}
+function showSumire() {
   if (voice !== 0) compareTo = voice;
   el('version').textContent = number(voice) + (revealed ? ' · ' + voices[voice].name : '');
   el('reveal').textContent = revealed ? '返回盲听' : refine ? '揭晓侧重' : '揭晓音色';
@@ -104,6 +175,11 @@ function update() {
   });
   pressed(el('favorite'), favorite === voice);
   el('favorite').textContent = favorite === voice ? '♥ 已选为首选' : '♡ 标为首选';
+}
+
+function update() {
+  if (originals) showOriginal();
+  else showSumire();
   const active = queue[0];
   Array.from(el('turns').children).forEach((row, i) => {
     row.classList.toggle('active', active?.i === i);
@@ -119,7 +195,7 @@ function update() {
   el('stop').disabled = !active;
   pressed(el('all'), mode === 'all');
   const duration = scenes[scene].turns.reduce(
-    (sum, t) => sum + t.clips[t.actor === 2 ? voice : 0].duration,
+    (sum, t) => sum + t.clips[t.clips.length > 1 ? voice : 0].duration,
     0,
   );
   el('status').textContent = active
@@ -157,7 +233,7 @@ function next(paused = false) {
   if (!item) return stop();
   voice = item.n;
   const turn = scenes[scene].turns[item.i];
-  const clip = turn.clips[turn.actor === 2 ? voice : 0];
+  const clip = turn.clips[turn.clips.length > 1 ? voice : 0];
   current = new Audio(clip.url);
   current.onended = () => {
     const following = queue[1];

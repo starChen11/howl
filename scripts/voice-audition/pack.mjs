@@ -2,16 +2,24 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { auditionOptions, CAST, LINES } from './cast.mjs';
 import { FINALS_DIR, DIALOGUE, ORIGINAL, PICK } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR } from './sumire.mjs';
-import { prepareFinals, prepareSumire } from './mix.mjs';
+import { ORIGINALS, ORIGINALS_DIR } from './originals.mjs';
+import { prepareFinals, prepareOriginals, prepareSumire } from './mix.mjs';
 
 const finals = process.argv.length === 3 && process.argv[2] === '--finals';
 const refine = process.argv.length === 3 && process.argv[2] === '--sumire-takes';
 const sumire = refine || (process.argv.length === 3 && process.argv[2] === '--sumire');
+const originals = process.argv.length === 3 && process.argv[2] === '--originals';
+const dialogue = originals || sumire;
 const { japanese, groups, out } =
-  finals || sumire
-    ? { japanese: true, groups: [], out: refine ? TAKES_DIR : sumire ? SUMIRE_DIR : FINALS_DIR }
+  finals || dialogue
+    ? {
+        japanese: true,
+        groups: [],
+        out: originals ? ORIGINALS_DIR : refine ? TAKES_DIR : sumire ? SUMIRE_DIR : FINALS_DIR,
+      }
     : auditionOptions(process.argv.slice(2));
-if (groups.length) throw new Error('打包仅支持可选参数 --ja、--finals、--sumire 或 --sumire-takes');
+if (groups.length)
+  throw new Error('打包仅支持可选参数 --ja、--finals、--sumire、--sumire-takes 或 --originals');
 
 const read = (path) => readFileSync(path, 'utf8');
 const asset = (path) => readFileSync('public/characters/' + path + '.webp').toString('base64');
@@ -63,32 +71,58 @@ function auditionData() {
     };
   return data;
 }
-const data = sumire
-  ? {
-      ...prepareSumire(refine),
-      cast: CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) })),
-      portrait: asset('portrait-' + CAST[2].portrait + '-smirk'),
-    }
-  : auditionData();
-const html = source(sumire ? 'sumire.html' : 'page.html')
-  .replaceAll('<!--SUMIRE-->', refine ? '堇雾 01 精修' : '堇雾专场选秀')
-  .replace('<!--ROUND-->', refine ? '第四轮' : '第三轮')
-  .replace('<!--GUIDE-->', refine ? '选 A–D，与原版逐句对照' : '点台词单听 · 四声对比听同一句')
-  .replace('<!--ALL-->', refine ? '五组连播' : '四组连播')
+function dialogueData() {
+  const cast = CAST.map(({ name, portrait }) => ({ name, avatar: asset('avatar-' + portrait) }));
+  if (originals)
+    return {
+      originals,
+      cast,
+      voices: ORIGINALS.map(({ name, portrait, slot }) => ({
+        name,
+        slot,
+        portrait: asset('portrait-' + portrait),
+        avatar: asset('avatar-' + portrait),
+      })),
+      scenes: prepareOriginals(),
+    };
+  return {
+    ...prepareSumire(refine),
+    cast,
+    portrait: asset('portrait-' + CAST[2].portrait + '-smirk'),
+  };
+}
+const data = dialogue ? dialogueData() : auditionData();
+const html = source(dialogue ? 'sumire.html' : 'page.html')
+  .replaceAll(
+    '<!--SUMIRE-->',
+    originals ? '六人原版选秀' : refine ? '堇雾 01 精修' : '堇雾专场选秀',
+  )
+  .replace('<!--ROUND-->', originals ? '原版初选' : refine ? '第四轮' : '第三轮')
+  .replace(
+    '<!--GUIDE-->',
+    originals
+      ? '点台词单听 · 六人对比听同一句'
+      : refine
+        ? '选 A–D，与原版逐句对照'
+        : '点台词单听 · 四声对比听同一句',
+  )
+  .replace('<!--ALL-->', originals ? '六组连播' : refine ? '五组连播' : '四组连播')
   .replace('<!--TITLE-->', finals ? '日语精修选秀' : japanese ? '日语配音选秀' : '声音选秀')
   .replace('<!--HEADING-->', finals ? '日语精修选秀' : '声音选秀')
   .replace('<!--COMPARISON-->', japanese ? '日语配音 · 中文台词' : '同句对照')
-  .replace('/*STYLE*/', () => source(sumire ? 'sumire.css' : 'page.css'))
+  .replace('/*STYLE*/', () => source(dialogue ? 'sumire.css' : 'page.css'))
   .replace('/*DATA*/', () => JSON.stringify(data).replaceAll('<', '\\u003c'))
   .replace('/*PLAYER*/', () =>
-    sumire
+    dialogue
       ? source('sumire.js')
       : source('player.js') + (finals ? '\n' + source('dialogue.js') : ''),
   );
 writeFileSync(out + '/index.html', html);
 console.log(
   out + '/index.html',
-  sumire
-    ? (refine ? '堇雾 01 原版 + A–D' : '堇雾 4 条新声线') + ' · 桃奈 T3 · 雪音 Y2'
-    : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
+  originals
+    ? '六人原版 · 桃奈 T3 · 雪音 Y2 · 堇雾 C'
+    : sumire
+      ? (refine ? '堇雾 01 原版 + A–D' : '堇雾 4 条新声线') + ' · 桃奈 T3 · 雪音 Y2'
+      : data.cast.map((p) => p.name + ' ' + Object.keys(p.voices).join('/')).join(' · '),
 );
