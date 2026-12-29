@@ -1,6 +1,7 @@
 import { SCRIPTED_LINES_JA } from '@shared/scripted-lines';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { useMusicPlayer } from '../audio/MusicControl';
 import type { ApiClient } from '../api';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import type { Announcement } from '../voice';
@@ -131,6 +132,7 @@ export function VoiceStage({
 
   // 序号相同的轮询和追加台词不能中止当前音频，也不能多报一次播放完成。
   const playing = current?.seq;
+  const music = useMusicPlayer();
   useEffect(() => {
     if (playing === undefined) report('played');
   }, [playing]);
@@ -152,7 +154,9 @@ export function VoiceStage({
     let objectUrl: string | null = null;
     let utterance: SpeechSynthesisUtterance | null = null;
     const finish = () => {
-      if (live() && autoAdvanceRef.current) complete(current.seq);
+      if (!live()) return;
+      music?.duck(false);
+      if (autoAdvanceRef.current) complete(current.seq);
     };
     const unavailable = () => {
       if (!live()) return;
@@ -174,6 +178,7 @@ export function VoiceStage({
           ? SCRIPTED_LINES_JA[current.text]
           : undefined;
         const profile = characterForSeat(characters, current.seat);
+        music?.duck(true);
         utterance = speakAnnouncement(
           japanese ?? current.text,
           Number(profile.id.slice(-2)),
@@ -210,10 +215,12 @@ export function VoiceStage({
             if (!live() || starting) return;
             starting = true;
             try {
+              music?.duck(true);
               await sound.play();
               if (live()) setAudioBlocked(false);
             } catch (error) {
               if (!live()) return;
+              music?.duck(false);
               if (isAutoplayBlocked(error)) setAudioBlocked(true);
               else skipFailed();
             } finally {
@@ -228,6 +235,7 @@ export function VoiceStage({
     else skipFailed();
     return () => {
       token.current++;
+      music?.duck(false);
       clearInterval(heartbeat);
       resume.current = null;
       if (utterance !== null) window.speechSynthesis?.cancel();
@@ -239,7 +247,7 @@ export function VoiceStage({
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
       if (audioRef.current === audio) audioRef.current = null;
     };
-  }, [api, playing, gameId, ttsEnabled, offlineDemo]);
+  }, [api, playing, gameId, ttsEnabled, offlineDemo, music]);
 
   useEffect(() => {
     if (!ttsEnabled || typeof api.voiceAudio !== 'function') return;

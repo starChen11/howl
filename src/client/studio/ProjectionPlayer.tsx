@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { CHARACTERS } from '@shared/characters';
 import type { StudioProgress, Viewpoint } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
+import { MusicControl, useMusicPlayback } from '../audio/MusicControl';
 import { openProjection, type Playhead, type Projection } from './projection';
 import { HEIGHT, WIDTH, viewpointTitle } from './art';
-import { durationOf, LEAD, type Segment } from './media';
+import { cueOf, durationOf, LEAD, type Segment } from './media';
 import { createFrame } from './render';
 
 export function ProjectionPlayer({
@@ -39,6 +40,8 @@ export function ProjectionPlayer({
   const audio = useRef<AudioContext | null>(null);
   const offset = useRef(0);
   const current = list[index];
+  const cue = current ? cueOf(current) : null;
+  const { gain, player: music } = useMusicPlayback(cue, playing && !muted && !loading);
 
   useEffect(() => {
     const ctrl = new AbortController(),
@@ -136,6 +139,8 @@ export function ProjectionPlayer({
         source = ac.createBufferSource();
         source.buffer = pcm;
         source.connect(ac.destination);
+        music?.duck(true);
+        source.onended = () => music?.duck(false);
         source.start(Math.max(ac.currentTime, start + LEAD), Math.max(0, offset.current - LEAD));
       }
       let painted = -1;
@@ -167,10 +172,14 @@ export function ProjectionPlayer({
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
-      source?.stop();
+      if (source) {
+        source.onended = null;
+        music?.duck(false);
+        source.stop();
+      }
       source?.disconnect();
     };
-  }, [index, list, current, screen, view, playing, finished, loading, seek, muted]);
+  }, [index, list, current, screen, view, playing, finished, loading, seek, muted, music]);
 
   const toggle = () => {
     if (playing) {
@@ -211,6 +220,7 @@ export function ProjectionPlayer({
         view,
         screen.art,
         ctrl.signal,
+        gain,
         (n, total) => annotate('正在导出 ' + n + ' / ' + total + ' 幕'),
       );
       annotate(downloadFilm(output, view, film.id, ctrl.signal));
@@ -294,7 +304,7 @@ export function ProjectionPlayer({
                 disabled={locked}
                 onChange={(e) => seek(Number(e.target.value) - 1)}
               />
-              {film.recordings > 0 && (
+              {(film.recordings > 0 || gain > 0 || muted) && (
                 <button type="button" onClick={onMute} aria-pressed={muted} disabled={locked}>
                   {muted ? '恢复声音' : '静音'}
                 </button>
@@ -323,6 +333,7 @@ export function ProjectionPlayer({
                 </button>
               )}
             </div>
+            {cue && <MusicControl cue={cue} locked={exporting} />}
           </div>
           <div className="film-footer">
             <div className="film-info">

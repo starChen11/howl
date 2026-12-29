@@ -1,5 +1,6 @@
 import type { CharacterId } from '@shared/characters';
 import type { Reel, Scene } from '@shared/studio';
+import type { Cue } from '../audio/music';
 import { mixDialogue } from '../voice-audio';
 import { CHARACTER_ROSTER } from '../characters/roster';
 
@@ -76,6 +77,10 @@ export interface Segment {
   part: 'game' | 'review';
   path: string;
 }
+export function cueOf({ part, scene }: Segment): Cue {
+  return part === 'review' ? 'review' : scene.night ? 'night' : 'day';
+}
+
 export function segments(reel: Reel, part: Segment['part'], path: string): Segment[] {
   return reel.scenes.map((scene) => ({ scene, cast: reel.cast, part, path }));
 }

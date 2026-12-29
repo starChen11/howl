@@ -5,6 +5,7 @@ import type { ProjectedContext } from '@shared/project';
 import type { ReplaySnapshot } from '@shared/replay';
 import { ROLE_LABELS } from '@shared/terms';
 
+import { MusicControl } from '../audio/MusicControl';
 import { assignCharacters, characterForSeat } from '../characters/roster';
 import { CharacterAvatar } from '../components/CharacterAvatar';
 import { CurtainCall } from '../components/CurtainCall';
@@ -184,6 +185,7 @@ export function ReplayPage({
               赛后拷问
             </button>
           )}
+          {voiceEnabled && <MusicControl compact />}
         </nav>
         <div className="replay__summary" role="status">
           <strong>

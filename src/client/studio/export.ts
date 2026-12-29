@@ -10,16 +10,20 @@ import {
 } from 'mediabunny';
 import type { Viewpoint } from '@shared/studio';
 import { WIDTH, HEIGHT, viewpointTitle } from './art';
-import { durationOf, LEAD, SAMPLE_RATE, Soundtrack, type Artwork, type Segment } from './media';
+import { FilmMix, OUTPUT_RATE } from './mix';
+import { durationOf, Soundtrack, type Artwork, type Segment } from './media';
 import { createFrame, surface } from './render';
 
 const videoOptions = { width: WIDTH, height: HEIGHT, bitrate: 3_600_000 };
-const audioOptions = { sampleRate: 2 * SAMPLE_RATE, numberOfChannels: 1, bitrate: 128_000 };
-
-async function formats(voiced: boolean) {
+async function formats(sound: boolean, music: boolean) {
+  const audioOptions = {
+    sampleRate: OUTPUT_RATE,
+    numberOfChannels: music ? 2 : 1,
+    bitrate: music ? 192_000 : 128_000,
+  };
   if (
     (await canEncodeVideo('avc', videoOptions)) &&
-    (!voiced || (await canEncodeAudio('aac', audioOptions)))
+    (!sound || (await canEncodeAudio('aac', audioOptions)))
   )
     return {
       format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
@@ -29,7 +33,7 @@ async function formats(voiced: boolean) {
     } as const;
   if (
     (await canEncodeVideo('vp9', videoOptions)) &&
-    (!voiced || (await canEncodeAudio('opus', audioOptions)))
+    (!sound || (await canEncodeAudio('opus', audioOptions)))
   )
     return {
       format: new WebMOutputFormat(),
@@ -40,35 +44,18 @@ async function formats(voiced: boolean) {
   throw new Error('当前浏览器没有可用的视频编码器，请用本机新版 Edge 或 Chrome 打开。');
 }
 
-function audioBlock(duration: number, buffer?: AudioBuffer) {
-  const { sampleRate, numberOfChannels } = audioOptions;
-  const out = new AudioBuffer({
-    numberOfChannels,
-    sampleRate,
-    length: Math.round(duration * sampleRate),
-  });
-  if (!buffer) return out;
-  const samples = buffer.getChannelData(0);
-  const dst = out.getChannelData(0);
-  const offset = Math.round(LEAD * sampleRate);
-  for (let i = 0; i < samples.length; i++) {
-    const current = samples[i] ?? 0;
-    dst[offset + i * 2] = current;
-    dst[offset + i * 2 + 1] = (current + (samples[i + 1] ?? current)) / 2;
-  }
-  return out;
-}
-
 /** 逐镜头离线编码。画面和音轨用同一个时间轴，后台标签页与慢机器不会让录制跳句。 */
 export async function exportFilm(
   scenes: Segment[],
   view: Viewpoint,
   art: Artwork,
   signal: AbortSignal,
+  musicGain: number,
   progress: (count: number, total: number) => void,
 ) {
   const voiced = scenes.some((s) => !!s.scene.audio);
-  const { format, video, audio, ext } = await formats(voiced);
+  const sound = voiced || musicGain > 0;
+  const { format, video, audio, ext } = await formats(sound, musicGain > 0);
   const ctx = surface();
   const target = new BufferTarget();
   const output = new Output({ format, target });
@@ -78,10 +65,11 @@ export async function exportFilm(
     keyFrameInterval: 4,
   });
   output.addVideoTrack(videoTrack);
-  const audioTrack = voiced
-    ? new AudioBufferSource({ codec: audio, bitrate: audioOptions.bitrate })
+  const audioTrack = sound
+    ? new AudioBufferSource({ codec: audio, bitrate: musicGain ? 192_000 : 128_000 })
     : undefined;
-  if (audioTrack) output.addAudioTrack(audioTrack, { languageCode: 'jpn' });
+  if (audioTrack) output.addAudioTrack(audioTrack, { languageCode: voiced ? 'jpn' : 'zxx' });
+  const mix = new FilmMix(musicGain, signal);
   const soundtrack = new Soundtrack(signal);
   let start = 0;
   try {
@@ -101,7 +89,11 @@ export async function exportFilm(
           await videoTrack.add(start + t, duration / frames, { keyFrame: i === 0 });
         }
       };
-      await Promise.all([encodeVideo(), audioTrack?.add(audioBlock(duration, pcm))]);
+      const block = audioTrack
+        ? await mix.block(s, duration, pcm, index === scenes.length - 1)
+        : null;
+      signal.throwIfAborted();
+      await Promise.all([encodeVideo(), block && audioTrack?.add(block)]);
       start += duration;
       progress(index + 1, scenes.length);
     }

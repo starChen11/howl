@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useMusicPlayer } from '../audio/MusicControl';
 import { characterForSeat, type CharacterAssignment } from '../characters/roster';
 import { dialoguePlayer, prepareDialogue } from '../voice-audio';
 import type { PostmortemEntry } from './PostmortemPanel';
@@ -20,6 +21,7 @@ export function usePostmortemVoice(
   voiceAudio?: PostmortemVoiceAudio,
 ) {
   const [queue, setQueue] = useState<VoiceLine[]>([]);
+  const music = useMusicPlayer();
   const current = voiceEnabled ? queue[0] : undefined;
   const enabled = useRef(voiceEnabled);
   enabled.current = voiceEnabled;
@@ -55,12 +57,14 @@ export function usePostmortemVoice(
         audio = dialoguePlayer(objectUrl, id);
         audio.onended = finish;
         audio.onerror = finish;
+        music?.duck(true);
         return audio.play();
       })
       .catch(finish);
 
     return () => {
       cancelled = true;
+      music?.duck(false);
       if (audio !== null) {
         audio.onended = null;
         audio.onerror = null;
@@ -68,7 +72,7 @@ export function usePostmortemVoice(
       }
       if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
     };
-  }, [current, characters]);
+  }, [current, characters, music]);
 
   return { speak, current };
 }

@@ -18,4 +18,5 @@
 *.webp binary
 *.ico  binary
 *.woff binary
+*.mp3  binary
 *.woff2 binary
