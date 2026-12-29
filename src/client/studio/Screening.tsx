@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { CHARACTERS, CHARACTER_IDS, type CharacterId } from '@shared/characters';
 import type { StudioProgress } from '@shared/studio';
 import type { Playhead } from './projection';
+import { MusicProvider } from '../audio/MusicControl';
 import { ProjectionPlayer } from './ProjectionPlayer';
 
 const options = [
@@ -53,16 +54,17 @@ export function Screening({ film }: { film: StudioProgress }) {
         </div>
         <p>{options.find((o) => o[0] === mode)?.[2]}</p>
       </div>
-      <ProjectionPlayer
-        key={view}
-        cursor={cursor}
-        muted={muted}
-        onMute={() => mute((v) => !v)}
-        view={view}
-        film={film}
-        exporting={busy}
-        setExporting={setBusy}
-      />
+      <MusicProvider key={view}>
+        <ProjectionPlayer
+          cursor={cursor}
+          muted={muted}
+          onMute={() => mute((v) => !v)}
+          view={view}
+          film={film}
+          exporting={busy}
+          setExporting={setBusy}
+        />
+      </MusicProvider>
     </section>
   );
 }

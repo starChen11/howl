@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { Role } from '@shared/domain';
 
+import { MusicControl } from '../audio/MusicControl';
 import { restoreBoardFocus } from '../board-focus';
 import { OnboardingHints } from './OnboardingHints';
 
@@ -178,9 +179,10 @@ export function GameMenu({
                 界面音效
               </label>
             )}
+            <MusicControl locked={!voiceOn} />
             <p className="menu__hint">
               角色用日语说话，字幕保留中文。关闭语音播报后，AI
-              发言、狼队讨论、赛后拷问与界面音效将同步静音。
+              发言、狼队讨论、赛后拷问、界面音效和背景音乐将同步静音。
             </p>
           </div>
         ) : null}

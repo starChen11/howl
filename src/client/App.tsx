@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ROLE_LABELS } from '@shared/terms';
 import type { TruthView } from '@shared/truth';
 
+import { MusicProvider, useMusicPlayback } from './audio/MusicControl';
 import type { ApiClient } from './api';
 import { presentTurn, turnCaption } from './board-presentation';
 import {
@@ -52,7 +53,11 @@ interface GameProps {
   client?: ApiClient;
 }
 export function App(props: GameProps) {
-  return <GameTable key={props.gameId} {...props} />;
+  return (
+    <MusicProvider key={props.gameId}>
+      <GameTable {...props} />
+    </MusicProvider>
+  );
 }
 
 function GameTable({ gameId, client }: GameProps) {
@@ -88,12 +93,10 @@ function GameTable({ gameId, client }: GameProps) {
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const { open: mobileIdCardOpen, toggle, close, hide, panel } = useMobileIdentity();
-
   const characters = useMemo(
     () => assignCharacters(resolveCharacterSeed(view?.seed, gameId)),
     [view?.seed, gameId],
   );
-
   const safeView = useMemo(
     () => (view === null ? null : maskDeathsDuringElection(view.view)),
     [view],
@@ -101,6 +104,8 @@ function GameTable({ gameId, client }: GameProps) {
   const voice = useVoiceHandoff(view?.view ?? null);
   const { active: voiceActive, enabled: voiceOn, blocksTurn: voiceBlocking } = voice;
   const theme = safeView !== null && safeView.phase.startsWith('NIGHT') ? 'night' : 'day';
+  const cue = replay || safeView?.phase === 'FINISHED' ? 'review' : safeView && theme;
+  useMusicPlayback(cue, voiceOn && !abandoned);
   const { sfxOn, setSfxOn, triggerSfx } = useGameSfx({ gameId, theme, display: safeView, voiceOn });
   const submitWithSfx = useCallback(
     async (action: Record<string, unknown>) => {
@@ -121,7 +126,6 @@ function GameTable({ gameId, client }: GameProps) {
   const { result: blockingKeyResult, dismiss } = useKeyResult(gameId, safeView);
   const blockingOpen = blockingKeyResult !== null;
   const turnBlocked = blockingOpen || voiceBlocking;
-
   const deciding = ballot
     ? ballot.stage === 'ready' && remaining !== 0
     : view !== null &&
@@ -188,13 +192,11 @@ function GameTable({ gameId, client }: GameProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [blockingOpen, truthModalOpen, menuOpen, mobileIdCardOpen, close]);
-
   const progress = { ballot, deciding, blockingOpen, remaining };
   const stage = board && safeView ? presentTurn(board, safeView, voice, progress) : null;
   const notice = safeView && !blockingOpen ? boardAnnouncement(safeView, stage?.notice) : '';
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => setAnnouncement(notice), [notice]);
-
   const eventTimes = useMemo(() => buildEventTimes(safeView), [safeView]);
   const lines = useMemo(
     () => buildSpeechLines(safeView, eventTimes, stream),
