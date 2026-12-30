@@ -285,7 +285,23 @@ export function drawInsert(
     text(c, scene.title, 960, 505, 105, CREAM, { ...center, max: 756 });
     c.restore();
     divider(c, 960, 629, 393);
-    text(c, scene.text, 960, 731, 41, rose, { ...center, max: 843 });
+    const message = Array.from(scene.text);
+    if (message.length > 23) {
+      const half = Math.floor(message.length / 2);
+      let split = half;
+      for (let d = 0; d <= 5; d++) {
+        const boundary = [half + d, half - d].find((i) =>
+          '，。？！、'.includes(message[i - 1] ?? ' '),
+        );
+        if (boundary !== undefined) {
+          split = boundary;
+          break;
+        }
+      }
+      if (message[split] === '号') split++;
+      text(c, message.slice(0, split).join(''), 960, 709, 41, rose, { ...center, max: 875 });
+      text(c, message.slice(split).join(''), 960, 775, 41, rose, { ...center, max: 875 });
+    } else text(c, scene.text, 960, 731, 41, rose, { ...center, max: 843 });
   }
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
     if (still) return;

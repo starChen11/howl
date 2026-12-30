@@ -167,6 +167,7 @@ if (series) {
   const slot = /\/\*SHOWS\*\/\s*\[\]/;
   assert(slot.test(page));
   await mkdir('reports/series', { recursive: true });
+  await copyFile(folder + '/feedback.html', 'reports/series/feedback.html');
   await writeFile(
     'reports/series/index.html',
     page.replace(slot, () => JSON.stringify(catalog).replaceAll('<', '\\u003c')),

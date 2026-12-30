@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>试映反馈 · Howl</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(ellipse at 70% 0, #43254185, transparent 58%), #140f20;
+        color: #f8edda;
+        font:
+          15px/1.6 'Microsoft YaHei',
+          'PingFang SC',
+          sans-serif;
+        min-height: 100vh;
+      }
+      main {
+        width: min(1320px, 93%);
+        margin: auto;
+        padding-bottom: 48px;
+      }
+      header,
+      section,
+      .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      header {
+        border-bottom: 1px solid #b88b6c55;
+        padding: 17px 0;
+        color: #f1ca87;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      b {
+        font:
+          700 31px Georgia,
+          serif;
+      }
+      header span {
+        font:
+          700 18px SimSun,
+          serif;
+        letter-spacing: 0.15em;
+      }
+      section {
+        padding: 32px 0 23px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font-family: SimSun, serif;
+      }
+      h1 {
+        font-size: 39px;
+      }
+      h2 {
+        font-size: 24px;
+      }
+      p,
+      small,
+      summary {
+        color: #cebdce;
+      }
+      .action,
+      button {
+        padding: 11px 22px;
+        border: 1px solid #d7ab7450;
+        font: inherit;
+        border-radius: 10px;
+        background: #f0c886;
+        color: #34172b;
+        cursor: pointer;
+        font-weight: 700;
+      }
+      button {
+        background: transparent;
+        color: #f6dfbe;
+        padding: 7px 15px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      input[type='checkbox'] {
+        accent-color: #f4c887;
+        width: 16px;
+        height: 16px;
+        vertical-align: middle;
+      }
+      input[type='file'] {
+        position: absolute;
+        opacity: 0;
+        height: 1px;
+        width: 1px;
+      }
+      .action:focus-within,
+      a:focus-visible,
+      button:focus-visible {
+        outline: 3px solid #ffdc98;
+        outline-offset: 4px;
+      }
+      .panel {
+        padding: 24px;
+        border: 1px solid #edb98c3b;
+        background: #251c31bd;
+        border-radius: 16px;
+        margin-bottom: 18px;
+      }
+      #notice {
+        padding: 9px 0 2px;
+        color: #ccbdd5;
+      }
+      table {
+        width: 100%;
+        text-align: left;
+        border-collapse: collapse;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        padding: 13px 9px;
+        border-bottom: 1px solid #f6c58f21;
+      }
+      th {
+        color: #e8c89f;
+      }
+      td small {
+        display: block;
+      }
+      td details {
+        border: none;
+        padding: 0;
+        font-size: 13px;
+      }
+      tr:last-child td {
+        border: none;
+      }
+      h2 {
+        color: #f5d69f;
+      }
+      #empty {
+        text-align: center;
+        padding: 48px;
+        color: #dfcfdd;
+      }
+      #empty strong {
+        font:
+          700 24px SimSun,
+          serif;
+        display: block;
+        color: #ffe5af;
+        margin-bottom: 8px;
+      }
+      summary {
+        cursor: pointer;
+      }
+      details {
+        padding: 12px 0;
+        border-bottom: 1px solid #ebc0982e;
+      }
+      details p {
+        white-space: pre-wrap;
+        color: #f4e5d4;
+        overflow-wrap: anywhere;
+        padding-top: 10px;
+      }
+      aside {
+        line-height: 1.9;
+        color: #c7bad1;
+        font-size: 14px;
+      }
+      aside strong {
+        color: #f8d8a9;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="index.html"><b>Howl</b>　✦　<span>月夜剧场</span></a
+        ><a href="index.html">← 返回系列放映页</a>
+      </header>
+      <section>
+        <div>
+          <h1>试映反馈</h1>
+          <p>导入观众自愿保存的反馈或进度文件。仅在本页处理，关闭后清空。</p>
+        </div>
+        <label class="action"
+          ><input
+            id="load"
+            type="file"
+            accept=".json,application/json"
+            multiple
+          />选择本机文件　＋</label
+        >
+      </section>
+      <div class="panel">
+        <div class="bar">
+          <h2>分集与剪法</h2>
+          <div>
+            <label><input id="blind" type="checkbox" checked /> 只看单版盲看</label>　<button
+              id="clear"
+              disabled
+            >
+              清空
+            </button>
+          </div>
+        </div>
+        <div id="notice" role="status"></div>
+        <div id="empty">
+          <strong>还没有可统计的回收记录</strong
+          >在放映页点「看后打分」，可以只存进度。导入前请将内部试播和观众反馈分开。
+        </div>
+        <table id="results" hidden>
+          <thead>
+            <tr>
+              <th>集数 / 版本</th>
+              <th>开播</th>
+              <th>平均分 / 10</th>
+              <th>观看比例</th>
+              <th>30 秒</th>
+              <th>首个转折</th>
+              <th>揭晓</th>
+              <th>完整观看</th>
+              <th>愿意追更</th>
+              <th>下一集 ≥ 60 秒</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="responses" class="panel" hidden>
+        <h2>观众原话与时间标记</h2>
+        <div id="notes"></div>
+      </div>
+      <aside>
+        <strong>如何读这张表</strong><br />
+        每个随机编号只保留同一剪法的最长进度和已提交的评分。至少实际播放 1
+        秒才计开播。回收次数不能代表全部观众或独立人数，旧版无编号的记录需单独核对。<br />
+        平均分只算实际打分的记录，评分目标为 9
+        分。观看比例按去重的影片区间计算，跳过的部分不计。完整观看要求看过结尾且覆盖至少 95%。<br />
+        续看只统计从已存记录主动点进下一集、且下一集前台播放与实际覆盖都达到 60
+        秒的配对记录。分母是有下一集可选的有效回收。缺少下一集记录时显示待核对数，意向与实际续看分开。
+      </aside>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        records = new Map(),
+        variants = {
+          suspense: 'C · 悬疑推理',
+          strategy: 'B · 全知博弈',
+          original: 'A · 全知原版',
+          story: 'D · 单人故事',
+        };
+      const uuid = (s) =>
+        typeof s === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(s);
+      const valid = (r) =>
+        r &&
+        uuid(r.receipt) &&
+        typeof r.variant === 'string' &&
+        Object.hasOwn(variants, r.variant) &&
+        typeof r.blind === 'boolean' &&
+        Number.isInteger(r.episode) &&
+        r.episode > 0 &&
+        Number.isFinite(r.duration) &&
+        r.duration > 0 &&
+        Number.isFinite(r.watchedSeconds) &&
+        r.watchedSeconds >= 0 &&
+        r.watchedSeconds <= Math.ceil(r.duration) + 1 &&
+        Number.isFinite(r.activeSeconds) &&
+        r.activeSeconds >= 0 &&
+        typeof r.hasNext === 'boolean' &&
+        Number.isInteger(r.viewedVariants) &&
+        r.viewedVariants >= 0;
+      const scored = (r) =>
+        (typeof r.score === 'number' ||
+          (typeof r.score === 'string' && r.score.trim().length > 0)) &&
+        Number(r.score) >= 0 &&
+        Number(r.score) <= 10;
+      const append = (el, type, text) => {
+        const node = document.createElement(type);
+        node.textContent = text;
+        el.append(node);
+        return node;
+      };
+      const mean = (values) => values.reduce((sum, n) => sum + n, 0) / values.length;
+      const percentage = (n) => Math.round(n * 100) + '%';
+      const rate = (list, key) => {
+        const known = list.filter((r) => typeof r[key] === 'boolean');
+        return known.length
+          ? percentage(known.filter((r) => r[key]).length / known.length)
+          : '未测';
+      };
+      let skipped = 0;
+      function show() {
+        const all = [...records.values()],
+          usable = all.filter(
+            (r) =>
+              r.watchedSeconds >= 1 &&
+              r.activeSeconds >= 1 &&
+              (!$('blind').checked || (r.blind && r.viewedVariants === 1)),
+          );
+        $('clear').disabled = !all.length && !skipped;
+        $('notice').textContent =
+          '本次导入 ' +
+          all.length +
+          ' 条，当前显示 ' +
+          usable.length +
+          ' 条，未识别或缺少编号 ' +
+          skipped +
+          ' 条。';
+        const groups = new Map();
+        for (const r of usable.sort(
+          (a, b) => a.episode - b.episode || a.variant.localeCompare(b.variant),
+        )) {
+          const id = r.episode + ' / ' + variants[r.variant];
+          if (!groups.has(id)) groups.set(id, []);
+          groups.get(id).push(r);
+        }
+        $('rows').replaceChildren();
+        $('notes').replaceChildren();
+        $('results').hidden = !groups.size;
+        $('empty').hidden = !!groups.size;
+        for (const [key, list] of groups) {
+          const tr = document.createElement('tr');
+          $('rows').append(tr);
+          const cell = (text, note) => {
+            const td = append(tr, 'td', text);
+            if (note) append(td, 'small', note);
+            return td;
+          };
+          cell(key);
+          cell(list.length);
+          const scores = list.filter(scored).map((r) => Number(r.score));
+          const average = cell(scores.length ? mean(scores).toFixed(2) : '未测');
+          if (scores.length) {
+            const distribution = append(average, 'details', '');
+            append(distribution, 'summary', scores.length + ' 份评分');
+            const bins = new Map();
+            for (const s of scores.sort((a, b) => b - a)) bins.set(s, (bins.get(s) ?? 0) + 1);
+            for (const [score, count] of bins)
+              append(distribution, 'div', score + ' 分 × ' + count);
+          } else append(average, 'small', '0 份评分');
+          cell(
+            percentage(mean(list.map((r) => Math.min(1, r.watchedSeconds / r.duration)))),
+            (mean(list.map((r) => r.activeSeconds)) / 60).toFixed(1) + ' 分钟',
+          );
+          for (const field of ['reached30', 'reachedDecision', 'reachedReveal'])
+            cell(rate(list, field));
+          cell(
+            percentage(
+              list.filter((r) => r.reachedEnd === true && r.watchedSeconds >= r.duration * 0.95)
+                .length / list.length,
+            ),
+          );
+          const answers = list.filter((r) => ['愿意', '不确定', '不愿意'].includes(r.again));
+          cell(
+            answers.length
+              ? percentage(answers.filter((r) => r.again === '愿意').length / answers.length)
+              : '未测',
+            answers.length + ' 份问卷',
+          );
+          const eligible = list.filter((r) => r.hasNext);
+          let paired = 0,
+            continued = 0;
+          for (const r of eligible) {
+            const next = all.filter(
+              (s) =>
+                s.previousReceipt === r.receipt &&
+                s.enteredFrom === r.episode &&
+                s.episode === (r.nextEpisode ?? r.episode + 1) &&
+                s.blind === r.blind,
+            );
+            if (next.length) paired++;
+            if (next.some((s) => Math.min(s.activeSeconds, s.watchedSeconds) >= 60)) continued++;
+          }
+          cell(
+            !eligible.length || !paired
+              ? '未测'
+              : percentage(continued / eligible.length) +
+                  ' · ' +
+                  continued +
+                  ' / ' +
+                  eligible.length,
+            eligible.length ? eligible.length - paired + ' 条待核对' : '无下一集',
+          );
+          for (const item of list) {
+            const marks = Array.isArray(item.marks)
+              ? item.marks.filter((s) => typeof s === 'string' && /^\d+:\d\d$/.test(s))
+              : [];
+            const notes = [item.notes, item.recall].filter(
+              (s) => typeof s === 'string' && s.trim(),
+            );
+            if (!marks.length && !notes.length) continue;
+            const details = document.createElement('details');
+            $('notes').append(details);
+            append(
+              details,
+              'summary',
+              key +
+                '　' +
+                (scored(item) ? item.score + ' 分' : '未打分') +
+                '　' +
+                marks.join(' · '),
+            );
+            for (const text of notes) append(details, 'p', text);
+          }
+        }
+        $('responses').hidden = !$('notes').childElementCount;
+      }
+      $('load').onchange = async (e) => {
+        for (const file of e.target.files) {
+          try {
+            const r = JSON.parse(await file.text());
+            if (!valid(r)) throw Error();
+            const old = records.get(r.receipt);
+            if (old && (r.episode !== old.episode || r.variant !== old.variant)) throw Error();
+            const merged =
+              old &&
+              (old.watchedSeconds > r.watchedSeconds ||
+                (old.watchedSeconds === r.watchedSeconds && old.activeSeconds > r.activeSeconds))
+                ? { ...old }
+                : { ...r };
+            const feedback = scored(r) ? r : old;
+            if (feedback && scored(feedback))
+              for (const key of ['score', 'again', 'notes', 'recall']) merged[key] = feedback[key];
+            records.set(r.receipt, merged);
+          } catch {
+            skipped++;
+          }
+        }
+        e.target.value = '';
+        show();
+      };
+      $('blind').onchange = show;
+      $('clear').onclick = () => {
+        records.clear();
+        skipped = 0;
+        show();
+      };
+      show();
+    </script>
+  </body>
+</html>

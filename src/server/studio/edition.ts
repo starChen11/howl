@@ -181,7 +181,7 @@ function editGame(game: Reel, plan: Plan, film?: Film) {
         blank(s, plan.choice.title, plan.choice.question, {
           kind: 'choice',
           faces: plan.faces,
-          seconds: 4.5,
+          seconds: Math.max(4.5, Math.ceil(Array.from(plan.choice.question).length / 7) + 1.5),
         }),
       );
     }

@@ -469,7 +469,9 @@
           <h2 id="ask">这局值得追吗？</h2>
           <button type="button" class="bare" id="close">关闭</button>
         </div>
-        <p class="fine">反馈只保存为本机文件，含播放进度、标记和是否从上一集进入。可中途退出。</p>
+        <p class="fine">
+          只保存本机文件，不会上传。文件包含播放进度、标记和本次观看的随机编号。保存后从本页进入下一集，两集进度可以配对。中途退出也可只存进度。
+        </p>
         <label for="score">看完或看到这里，你会打几分？</label
         ><input
           id="score"
@@ -493,8 +495,9 @@
           <option>不愿意</option>
         </select>
         <div class="row">
-          <span id="marked" class="fine"></span
-          ><button class="primary action" type="submit">保存本机反馈</button>
+          <span id="marked" class="fine"></span>
+          <button type="button" id="saveProgress" class="bare">只存进度</button>
+          <button class="primary action" type="submit">保存本机反馈</button>
         </div>
       </form>
     </dialog>
@@ -510,13 +513,17 @@
       document.title = title + ' · Howl 月夜剧场';
       const from = new URLSearchParams(location.hash.slice(1));
       const referred = !!previous && from.get('from') === previous;
+      const previousReceipt =
+        referred && /^[0-9a-f-]{36}$/.test(from.get('receipt') ?? '') ? from.get('receipt') : null;
+      const route = next
+        ? '../episode-' + next + '/index.html' + (blind ? '?blind=1' : '') + '#from=' + episode
+        : '';
       if ((next || previous) && !blind) $('library').hidden = false;
       if (next) {
         $('next').hidden = false;
         $('next').textContent = '下一集 · ' + next + ' →';
         for (const el of [$('next'), $('after')]) {
-          el.href =
-            '../episode-' + next + '/index.html' + (blind ? '?blind=1' : '') + '#from=' + episode;
+          el.href = route;
         }
       }
       const choices = Object.keys(data).filter((id) => !blind || id !== 'story');
@@ -524,6 +531,34 @@
         active = -1;
       const flags = {},
         seen = new Set();
+      let receipt,
+        elapsed = 0,
+        running = false,
+        at = performance.now();
+      // 只计算当前剪辑在前台正常播放的时间，快进拖动、暂停、缓冲或切到后台都不算。
+      function measure(event) {
+        const now = performance.now();
+        if (running) elapsed += now - at;
+        at = now;
+        running =
+          !document.hidden &&
+          !player.paused &&
+          !player.ended &&
+          !player.seeking &&
+          player.readyState >= 3 &&
+          event?.type !== 'waiting';
+      }
+      for (const event of [
+        'playing',
+        'pause',
+        'waiting',
+        'seeking',
+        'seeked',
+        'ended',
+        'timeupdate',
+      ])
+        player.addEventListener(event, measure);
+      document.addEventListener('visibilitychange', measure);
       const stamp = (sec) =>
         String(Math.floor(sec / 60)).padStart(2, '0') +
         ':' +
@@ -575,6 +610,10 @@
           at = $('resume').checked ? alignTime(prior, v, player.currentTime) : 0;
         player.pause();
         $('follow').hidden = true;
+        receipt = null;
+        elapsed = 0;
+        running = false;
+        if (next) for (const el of [$('next'), $('after')]) el.href = route;
         current = id;
         active = -1;
         flags[id] ??= [];
@@ -640,14 +679,20 @@
           if (player.played.start(i) <= instant && player.played.end(i) >= instant) return true;
         return false;
       };
-      $('rating').onsubmit = (e) => {
-        e.preventDefault();
+      function saveFeedback(includeRating) {
+        measure();
+        receipt ??= crypto.randomUUID();
+        const activeSeconds = Math.floor(elapsed / 1000);
         const rating = {
           episode: Number(episode),
+          receipt,
+          previousReceipt,
+          activeSeconds,
           hasNext: !!next,
+          nextEpisode: next ? Number(next) : null,
           duration: data[current].length,
           enteredFrom: referred ? Number(previous) : null,
-          continued60: referred ? playedSeconds() >= 60 : null,
+          continued60: referred ? Math.min(playedSeconds(), activeSeconds) >= 60 : null,
           reached30: reached(30),
           reachedDecision: reached(data[current].decision),
           reachedReveal: reached(data[current].reveal),
@@ -658,19 +703,27 @@
           watchedSeconds: playedSeconds(),
           position: Math.floor(player.currentTime),
           marks: flags[current],
-          ...Object.fromEntries(new FormData(e.target)),
+          ...(includeRating ? Object.fromEntries(new FormData($('rating'))) : {}),
         };
         const url = URL.createObjectURL(
           new Blob([JSON.stringify(rating, null, 2)], { type: 'application/json' }),
         );
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'Howl-' + episode + '-feedback.json';
+        a.download = 'Howl-' + episode + (includeRating ? '-feedback.json' : '-progress.json');
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         $('survey').close();
-        $('status').textContent = '已请求浏览器保存反馈。评分只保留在本机。';
+        if (next) for (const el of [$('next'), $('after')]) el.href = route + '&receipt=' + receipt;
+        $('status').textContent =
+          '已请求浏览器保存本机文件。' +
+          (next ? '通过本页进入下一集，即可在下一集保存续看进度。' : '');
+      }
+      $('rating').onsubmit = (e) => {
+        e.preventDefault();
+        saveFeedback(true);
       };
+      $('saveProgress').onclick = () => saveFeedback(false);
       if (blind) {
         for (const el of ['versions', 'align', 'save', 'blind']) $(el).hidden = true;
         pick(choices[crypto.getRandomValues(new Uint32Array(1))[0] % choices.length]);
