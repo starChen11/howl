@@ -1,14 +1,18 @@
 import { SEAT_IDS, type SeatId } from '@shared/domain';
+import { characterIdsBySeat } from '../../character-seats';
+import type { Scene } from '@shared/studio';
 import type { ReplaySnapshot } from '@shared/replay';
 import type { PostmortemRequest, PostmortemResponse } from '@shared/postmortem';
 import type { LlmConfig } from '../llm/config';
-import type { PostmortemHistory } from '../llm/prompts/postmortem';
+import { postmortemContextText, type PostmortemHistory } from '../llm/prompts/postmortem';
 import { answerPostmortem } from '../postmortem';
 import { checkedJapanese } from '../voice/dialogue';
+import { recordMvp } from './mvp';
 import type { Take } from './match';
 
 export interface ReviewLine {
-  kind: 'question' | 'answer' | 'verdict' | 'closing';
+  kind: 'question' | 'answer' | 'verdict' | 'closing' | 'mvp' | 'acceptance';
+  board?: Extract<NonNullable<Scene['board']>, { kind: 'vote' }>;
   text: string;
   seat?: SeatId;
   target?: SeatId;
@@ -17,6 +21,7 @@ export interface ReviewLine {
 
 interface ReviewOptions {
   snapshot: ReplaySnapshot;
+  saveReview?: (lines: ReviewLine[]) => Promise<void>;
   signal: AbortSignal;
   configFor?: (seat: SeatId) => LlmConfig;
   progress: (stage: string) => void;
@@ -74,7 +79,7 @@ export async function recordReview(options: ReviewOptions): Promise<ReviewLine[]
     });
     history.push({ seat, target, question, answer });
   }
-  progress('全员投票');
+  progress('最大责任人投票');
   const tally = new Map<SeatId, number>();
   const votes: string[] = [];
   for (const seat of SEAT_IDS) {
@@ -105,7 +110,27 @@ export async function recordReview(options: ReviewOptions): Promise<ReviewLine[]
     const take = speech.takes.get(text);
     lines.push({ kind: 'closing', seat, text, ...(take ? { take } : {}) });
   }
-  return lines;
+  await options.saveReview?.(lines);
+  const characters = characterIdsBySeat(snapshot.seed);
+  const awards = await recordMvp({
+    gameId: snapshot.gameId,
+    cast: SEAT_IDS.map((seat) => {
+      const actor = snapshot.seats.find((a) => a.seat === seat);
+      if (!actor) throw new Error('缺少复盘席位');
+      return {
+        seat,
+        character: characters[seat],
+        roleLabel: actor.roleLabel,
+        personaId: actor.personaId,
+      };
+    }),
+    context: postmortemContextText(snapshot, true),
+    history,
+    signal,
+    progress,
+    ...(configFor ? { configFor } : {}),
+  });
+  return [...lines, ...awards];
 }
 
 function demoReply(request: PostmortemRequest): PostmortemResponse {

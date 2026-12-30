@@ -3,8 +3,10 @@ import type { Plan } from '../../src/server/studio/edition';
 
 /** 首期人工试剪。编号只在这一份已核对的公开片源里有效，绝不拿到下一局套用。 */
 export function pilot(publicGame: Reel): Plan {
+  // 首版试剪单按三页规则和入座之后的镜头编号，片头改动不改变原发言的定位。
+  const first = publicGame.scenes.findIndex((s) => s.kind !== 'opening');
   function at(index: number, seat: number, fragment: string): Scene {
-    const source = publicGame.scenes[index];
+    const source = publicGame.scenes[first + index - 4];
     if (
       !source ||
       source.kind !== 'speech' ||

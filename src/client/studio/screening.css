@@ -105,6 +105,33 @@
   border: 1px solid #f0c68e66;
   background-color: transparent;
 }
+.film-rules {
+  margin: auto;
+  width: min(710px, 94vw);
+  max-height: 92dvh;
+  padding: 12px 32px 26px;
+  color: #fff1dc;
+  background: #271a30;
+  border: 1px solid #edca92;
+  border-radius: 16px;
+  line-height: 1.85;
+}
+.film-rules::backdrop {
+  background: #100819c9;
+  backdrop-filter: blur(5px);
+}
+.film-rules h3 {
+  margin: 15px 0 5px;
+  font: 700 20px/1.5 var(--serif);
+  color: #ffd997;
+}
+.film-rules p {
+  white-space: pre-wrap;
+}
+.film-rules button {
+  float: right;
+  margin-top: 14px;
+}
 .film-controls span {
   font-size: 0.82rem;
   color: #ffdb9b;

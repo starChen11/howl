@@ -118,10 +118,14 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
         await job.saveGame(assembleFilm(match, snapshot, [], modelFor).film);
         signal.throwIfAborted();
       }
+      const save = job.saveGame;
       const review = await recordReview({
         snapshot,
         signal,
         ...(demo ? {} : { configFor: cast.configFor }),
+        ...(!demo && save
+          ? { saveReview: (lines) => save(assembleFilm(match, snapshot, lines, modelFor).film) }
+          : {}),
         progress: (stage) => {
           progress.stage = stage;
         },

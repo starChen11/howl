@@ -20,6 +20,8 @@ function actingCue(phase: string, text: string, id: CharacterId): string {
   if (phase === 'NIGHT_WOLF_CHAT') return '夜聊时压低音量，像凑近同伴悄声商量，短促清楚。';
   if (phase === 'MONOLOGUE')
     return '心里的独白。收近声音，放轻一点，像忽然冒出一句心里话，清晰实声。';
+  if (phase === 'MVP_SPEECH')
+    return relaxed + '获奖后面对同桌说感言，带一点藏不住的笑意，轻松亲近，别用主持腔。';
   if (phase === 'POSTMORTEM') {
     const table = '赛后放松自然，像熟人之间聊刚才那一局。';
     if (/认错|我的锅|怪我|对不起|我错|看错|搞错|没想到|大意|抱歉/.test(text))
@@ -56,7 +58,15 @@ function actingCue(phase: string, text: string, id: CharacterId): string {
 }
 
 export function characterLine(seed: number, seat: SeatId, text: string, phase: string): VoiceLine {
-  const voiceId = characterIdsBySeat(seed)[seat];
+  return castLine(characterIdsBySeat(seed)[seat], seat, text, phase);
+}
+
+export function castLine(
+  voiceId: CharacterId,
+  seat: SeatId,
+  text: string,
+  phase: string,
+): VoiceLine {
   return {
     seat,
     voiceId,

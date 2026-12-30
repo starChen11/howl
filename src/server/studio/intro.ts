@@ -1,6 +1,6 @@
 import { DECK } from '@engine/deal';
 import type { WinMode } from '@shared/domain';
-import type { Scene } from '@shared/studio';
+import { focusOf, type Scene, type Viewpoint } from '@shared/studio';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 import { SHERIFF_HALF_VOTES, formatHalfVotes } from '@shared/votes';
 
@@ -16,14 +16,15 @@ function card(title: string, page: Rules['page'], rows: Rules['rows'], note: str
   };
 }
 
+const wolves = DECK.filter((r) => r === 'wolf').length;
+const villagers = DECK.filter((r) => r === 'villager').length;
+const gods = DECK.length - wolves - villagers;
+
 /** 片头只读公开的标准牌组与本局胜利模式，不关联任何座位或本局结果。 */
 export function ruleCards(mode: WinMode) {
   const { wolf, villager, witch, seer, hunter } = ROLE_LABELS;
   const banish = TERMS.banish.label;
   const side = mode === 'slaughter-side';
-  const wolves = DECK.filter((r) => r === 'wolf').length;
-  const villagers = DECK.filter((r) => r === 'villager').length;
-  const gods = DECK.filter((r) => r !== 'wolf' && r !== 'villager').length;
   return [
     card(
       '九人局 · ' + (side ? TERMS.slaughterSide : TERMS.slaughterAll).label,
@@ -64,4 +65,56 @@ export function ruleCards(mode: WinMode) {
       '一旦分出胜负，立即结算，跳过遗言和开枪。',
     ),
   ];
+}
+
+/** 片库仍保存三页完整规则。放映和导出共享一段短开场，详细说明在播放器内随时可查。 */
+export function watchOpening(scenes: Scene[], view: Viewpoint): Scene[] {
+  const [first, second, third, start] = scenes;
+  if (
+    first?.rules?.page !== 1 ||
+    second?.rules?.page !== 2 ||
+    third?.rules?.page !== 3 ||
+    start?.kind !== 'opening'
+  )
+    return scenes;
+  const { witch, hunter } = ROLE_LABELS;
+  const rows: [string, string][] = [
+    [witch, '全程不能自救'],
+    [hunter, '中毒不能开枪'],
+    ['遗言', '首夜被刀或被毒、白天被' + TERMS.banish.label],
+  ];
+  const note = '警长 ' + formatHalfVotes(SHERIFF_HALF_VOTES) + ' 票　·　胜负已定，直接结算';
+  const focus = focusOf(view);
+  const models = view === 'audience';
+  const reference = [first, second, third].map(({ title, text }) => ({ title, text }));
+  const brief: Scene = {
+    marker: first.marker,
+    day: first.day,
+    night: first.night,
+    out: [],
+    kind: 'opening',
+    title: first.title,
+    text: [...rows.map((r) => r.join('　')), note].join('\n'),
+    cut: {
+      kind: 'brief',
+      deck: `${wolves} 狼　${gods} 神　${villagers} 民`,
+      seconds: 5.5,
+      rows,
+      note,
+      reference,
+    },
+  };
+  const lineup: Scene = {
+    ...start,
+    title: '参赛阵容',
+    text: focus
+      ? '本局只跟随一位角色。'
+      : models
+        ? '参赛模型按名称排列，结算时揭晓身份。'
+        : view === 'roles'
+          ? '公开九人身份，隐藏模型。'
+          : '公开九人身份和对应模型。',
+    cut: { kind: 'lineup', seconds: focus ? 4 : models ? 5.5 : 7.5 },
+  };
+  return [lineup, brief, ...scenes.slice(4)];
 }

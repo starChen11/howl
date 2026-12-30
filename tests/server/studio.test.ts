@@ -77,6 +77,10 @@ describe('自动局和影片视角', () => {
       expect(review.cast.filter((a) => a.model).map((a) => a.seat)).toEqual([seat]);
       expect(review.scenes.some((s) => s.kind === 'question' && s.seat === seat)).toBe(true);
       expect(review.scenes.filter((s) => s.kind === 'question')).toHaveLength(4);
+      expect(review.scenes.slice(-4, -1)).toEqual(
+        projectFilm(film, 'all', 'review').scenes.slice(-3),
+      );
+      expect(cut.scenes.some((s) => s.kind === 'mvp' || s.kind === 'acceptance')).toBe(false);
     }
     expect(ViewpointSchema.safeParse('story-all').success).toBe(false);
   });
@@ -397,14 +401,17 @@ describe('自动局和影片视角', () => {
     expect(omitMarker(projectFilm(film, 'suspense', 'game'))).toEqual(omitMarker(game));
   });
 
-  it('正片在不同对局中保留三页规则、完整票型、配对问答、并列感言和夜间权限', async () => {
+  it('正片在不同对局中保留规则速览、完整票型、配对问答、并列感言和夜间权限', async () => {
     for (const seed of [3, 8, 42]) {
       const { film } = await record(seed);
       const original = projectFilm(film, 'all', 'game');
       const ending = projectFilm(film, 'all', 'review');
       for (const view of ['strategy', 'suspense'] as const) {
         const game = projectFilm(film, view, 'game');
-        expect(game.scenes.slice(1, 4).map((s) => s.rules?.page)).toEqual([1, 2, 3]);
+        expect(game.scenes.filter((s) => s.kind === 'opening').map((s) => s.cut?.kind)).toEqual([
+          'lineup',
+          'brief',
+        ]);
         expect(game.cast.every((a) => !!a.role === (view === 'strategy'))).toBe(true);
         expect(game.scenes.filter((s) => s.board?.kind === 'vote')).toEqual(
           original.scenes.filter((s) => s.board?.kind === 'vote'),
@@ -424,6 +431,7 @@ describe('自动局和影片视角', () => {
         expect(review.scenes.filter((s) => s.kind === 'closing')).toEqual(
           ending.scenes.filter((s) => s.kind === 'closing'),
         );
+        expect(review.scenes.slice(-4, -1)).toEqual(ending.scenes.slice(-3));
         expect(review.scenes.at(-1)?.cut?.kind).toBe('outro');
         expect(game.scenes.some((s) => s.title === '女巫用药')).toBe(view === 'strategy');
       }
@@ -442,7 +450,13 @@ describe('自动局和影片视角', () => {
     expect(match.events.some((e) => e.type === 'REJECTED' || e.type === 'DEGRADED')).toBe(false);
     expect(review.filter((l) => l.kind === 'question').map((l) => l.seat)).toEqual(SEAT_IDS);
     expect(review.filter((l) => l.kind === 'answer').length).toBe(9);
-    expect(review.at(-1)?.kind).toBe('closing');
+    expect(review.slice(-4).map((l) => l.kind)).toEqual([
+      'closing',
+      'mvp',
+      'acceptance',
+      'acceptance',
+    ]);
+    expect(review.slice(-2).map((l) => l.seat)).toEqual([2, 3]);
     const full = projectFilm(film, 'all', 'game');
     expect(full.scenes.some((s) => s.title === '狼队讨论')).toBe(true);
     for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
@@ -456,6 +470,8 @@ describe('自动局和影片视角', () => {
       expect(end.cast.filter((s) => s.role)).toHaveLength(9);
       expect(end.scenes[0]?.kind).toBe('reveal');
       expect(end.scenes[1]?.kind).toBe('question');
+      expect(end.scenes.slice(-3).map((s) => s.kind)).toEqual(['mvp', 'acceptance', 'acceptance']);
+      expect(game.scenes.some((s) => s.kind === 'mvp' || s.kind === 'acceptance')).toBe(false);
       expect(end.scenes.some((s) => s.kind === 'thought')).toBe(false);
       if (view === 'audience') expect(game.scenes.some((s) => s.kind === 'thought')).toBe(false);
       expect(JSON.stringify(game)).not.toMatch(
@@ -483,7 +499,7 @@ describe('自动局和影片视角', () => {
     '片头按本局 %s 介绍规则，不暴露座位或触发配音',
     async (mode) => {
       const { film, recordings } = await record(17, mode);
-      const intro = projectFilm(film, 'audience', 'game').scenes.slice(0, 3);
+      const intro = film.shots.slice(0, 3).map((s) => s.scene);
       expect(intro.map((s) => s.rules?.page)).toEqual([1, 2, 3]);
       expect(
         intro.every((s) => s.kind === 'opening' && s.night && !s.seat && !s.audio && !s.board),
@@ -502,9 +518,21 @@ describe('自动局和影片视角', () => {
       );
       for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
         const game = projectFilm(film, view, 'game').scenes;
-        expect(game.slice(0, 3)).toEqual(intro);
-        expect(game[3]?.title).toBe('第一夜');
-        expect(game.filter((s) => s.rules)).toHaveLength(3);
+        expect(game[0]?.cut).toEqual({
+          kind: 'lineup',
+          seconds: view === 'audience' ? 5.5 : view === 'roles' || view === 'all' ? 7.5 : 4,
+        });
+        expect(game[1]?.cut).toMatchObject({
+          kind: 'brief',
+          seconds: 5.5,
+          deck: '3 狼　3 神　3 民',
+          reference: intro.map(({ title, text }) => ({ title, text })),
+        });
+        expect(game[1]?.text).toMatch(
+          /全程不能自救[\s\S]*中毒不能开枪[\s\S]*首夜被刀或被毒、白天被放逐[\s\S]*1\.5 票/,
+        );
+        expect(game[2]?.kind).not.toBe('opening');
+        expect(game.filter((s) => s.rules)).toHaveLength(0);
         expect(projectFilm(film, view, 'review').scenes.some((s) => s.rules)).toBe(false);
       }
     },
@@ -561,7 +589,8 @@ describe('自动局和影片视角', () => {
       const scenes = (view: Parameters<typeof projectFilm>[1]) =>
         projectFilm(film, view, 'game').scenes;
       const full = scenes('all');
-      expect(scenes('roles')).toEqual(full);
+      expect(scenes('roles')[0]?.text).toContain('隐藏模型');
+      expect(scenes('roles').slice(1)).toEqual(full.slice(1));
       const cards = full.filter((s) => s.night && s.board);
       expect(cards.filter((s) => s.board?.kind === 'attack').map((s) => s.board)).toMatchObject(
         match.events.flatMap((e) =>

@@ -21,7 +21,7 @@ import { buildReplaySnapshot } from '../replay/snapshot';
 import type { RecordedMatch, Take } from './match';
 import type { ReviewLine } from './review';
 import { innerTitle, nightCard } from './night';
-import { ruleCards } from './intro';
+import { ruleCards, watchOpening } from './intro';
 import { projectEdition } from './edition';
 import { direct, directStory } from './director';
 
@@ -357,12 +357,19 @@ export function assembleFilm(
   const titles = {
     question: '赛后提问',
     answer: '赛后回应',
-    verdict: '全员票选',
+    verdict: '角色票选 · 本局最大责任人',
     closing: '收尾感言',
+    mvp: '本局 MVP',
+    acceptance: 'MVP 获奖感言',
   };
   for (const entry of review) {
     const { take, ...content } = entry;
-    add('review', { ...content, title: titles[entry.kind] }, 'POSTMORTEM', take);
+    add(
+      'review',
+      { ...content, title: titles[entry.kind] },
+      entry.kind === 'acceptance' ? 'MVP_SPEECH' : 'POSTMORTEM',
+      take,
+    );
   }
   return { film: { cast, shots } satisfies Film, recordings };
 }
@@ -415,5 +422,5 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
     )
       scenes.push(scene);
   }
-  return ReelSchema.parse({ cast, scenes });
+  return ReelSchema.parse({ cast, scenes: reveal ? scenes : watchOpening(scenes, view) });
 }
