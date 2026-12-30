@@ -17,13 +17,40 @@ export const StudioRequestSchema = z.strictObject({
       kind: z.literal('models'),
       cast: z.record(character, StudioModelSchema),
       voice: z.boolean(),
+      previewFirst: z.literal(true).optional(),
     }),
   ]),
 });
 export type StudioRequest = z.infer<typeof StudioRequestSchema>;
 
-export const ViewpointSchema = z.union([character, z.enum(['audience', 'roles', 'all'])]);
+export const EditSchema = z.enum(['strategy', 'suspense']);
+export type Edit = z.infer<typeof EditSchema>;
+export const StorySchema = z.templateLiteral(['story-', character]);
+export type Story = z.infer<typeof StorySchema>;
+export const ViewpointSchema = z.union([
+  character,
+  z.enum(['audience', 'roles', 'all']),
+  EditSchema,
+  StorySchema,
+]);
 export type Viewpoint = z.infer<typeof ViewpointSchema>;
+export const storyOf = (id: (typeof CHARACTER_IDS)[number]): Story => `story-${id}`;
+export const isStory = (view: Viewpoint): view is Story => view.startsWith('story-');
+export const focusOf = (view: Viewpoint) =>
+  CHARACTER_IDS.find((id) => view === id || view === storyOf(id));
+export const DubRequestSchema = z.strictObject({
+  token: z.uuid(),
+  scope: z.enum(['suspense', 'strategy', 'library']),
+});
+export type DubRequest = z.infer<typeof DubRequestSchema>;
+const count = z.number().int().nonnegative();
+const OfferSchema = z.strictObject({
+  token: z.uuid(),
+  expires: z.number().int(),
+  suspense: count,
+  strategy: count,
+  library: count,
+});
 
 export const StudioProgressSchema = z.object({
   id: z.uuid(),
@@ -37,6 +64,7 @@ export const StudioProgressSchema = z.object({
   recordings: z.number().int(),
   missing: z.number().int(),
   total: z.number().int(),
+  offer: OfferSchema.optional(),
 });
 export type StudioProgress = z.infer<typeof StudioProgressSchema>;
 export const StudioLibrarySchema = z.object({
@@ -83,6 +111,33 @@ const BoardSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('vote'), votes: z.array(CountedVoteSchema).min(1).max(9) }),
 ]);
 
+// 剪辑说明只引用已获准的角色和原话。原始素材、未选镜头和完整剪辑单留在服务端。
+const quote = z.strictObject({ seat, text: z.string().min(1) });
+const seconds = z.number().positive().max(30);
+const CutSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('teaser') }),
+  z.strictObject({
+    kind: z.literal('excerpt'),
+    from: z.number().nonnegative(),
+    to: z.number().positive(),
+    seconds,
+  }),
+  z.strictObject({
+    kind: z.enum(['title', 'choice', 'outro']),
+    faces: z.array(seat).max(2),
+    seconds,
+  }),
+  z.strictObject({ kind: z.literal('summary'), notes: z.array(quote).min(1).max(3), seconds }),
+  z.strictObject({ kind: z.literal('shot'), shooter: seat, target: seat, seconds }),
+  z.strictObject({
+    kind: z.literal('detail'),
+    label: z.string(),
+    notes: z.array(quote).min(1).max(2),
+  }),
+  z.strictObject({ kind: z.literal('replay') }),
+]);
+export type Cut = z.infer<typeof CutSchema>;
+
 export const SceneSchema = z.strictObject({
   // 跨视角对齐同一幕，随机值不会暴露不可见动作的数量或时序。
   marker: z.uuid(),
@@ -113,6 +168,7 @@ export const SceneSchema = z.strictObject({
     })
     .optional(),
   board: BoardSchema.optional(),
+  cut: CutSchema.optional(),
   audio: z.uuid().optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;

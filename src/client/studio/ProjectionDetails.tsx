@@ -32,7 +32,8 @@ export function Transcript({ current }: { current: Segment }) {
 export function nightChapters(game: Segment[]) {
   const chapters = new Map<number, Map<string, number>>();
   for (const [i, { scene: s }] of game.entries()) {
-    if (!s.night || s.kind === 'opening' || s.kind === 'thought' || s.title === '入夜') continue;
+    if (!s.night || s.cut || s.kind === 'opening' || s.kind === 'thought' || s.title === '入夜')
+      continue;
     const entries = chapters.get(s.day) ?? new Map<string, number>();
     const previous = game[i - 1]?.scene;
     const withThought =

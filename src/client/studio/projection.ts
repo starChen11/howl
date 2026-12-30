@@ -24,7 +24,11 @@ export function correspondingScene(list: Segment[], cursor: Playhead | null) {
   if (cursor.nightDay !== undefined && current && !sceneByMarker.has(current)) {
     const night = list.findIndex(
       ({ scene: s }) =>
-        s.day === cursor.nightDay && s.night && s.kind !== 'opening' && s.title !== '入夜',
+        s.day === cursor.nightDay &&
+        s.night &&
+        !s.cut &&
+        s.kind !== 'opening' &&
+        s.title !== '入夜',
     );
     if (night >= 0) return night;
   }

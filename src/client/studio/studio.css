@@ -223,6 +223,20 @@
 .film-description strong {
   color: var(--wine);
 }
+.film-voice {
+  margin-top: 10px;
+  line-height: 1.45;
+}
+.film-voice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.film-voice .theatre-minor {
+  font-size: 0.86rem;
+  padding: 7px 12px;
+}
 @media (max-width: 750px) {
   .theatre-header {
     gap: 10px;

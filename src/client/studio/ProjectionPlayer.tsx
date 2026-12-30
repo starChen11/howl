@@ -32,6 +32,7 @@ export function ProjectionPlayer({
   const [finished, finish] = useState(false);
   const [error, report] = useState('');
   const [note, annotate] = useState('');
+  const [files, setFiles] = useState<{ subtitles: string; chapters: string }>();
   const [retry, reload] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<HTMLDivElement>(null);
@@ -71,7 +72,7 @@ export function ProjectionPlayer({
         : {
             part: current.part,
             markers: list.slice(index).map((item) => item.scene.marker),
-            ...(current.scene.night ? { nightDay: current.scene.day } : {}),
+            ...(current.scene.night && !current.scene.cut ? { nightDay: current.scene.day } : {}),
           };
   }, [cursor, current, index, list, finished]);
 
@@ -212,6 +213,7 @@ export function ProjectionPlayer({
     const ctrl = new AbortController();
     exporter.current = ctrl;
     setExporting(true);
+    setFiles(undefined);
     report('');
     annotate('正在准备影片…');
     try {
@@ -228,6 +230,7 @@ export function ProjectionPlayer({
         (n, total) => annotate('正在导出 ' + n + ' / ' + total + ' 幕'),
       );
       annotate(downloadFilm(output, view, film.id, ctrl.signal));
+      setFiles({ subtitles: output.subtitles, chapters: output.chapters });
     } catch (e) {
       if (!screen.signal.aborted) {
         if (!ctrl.signal.aborted) report(e instanceof Error ? e.message : '视频未能导出。');
@@ -239,6 +242,16 @@ export function ProjectionPlayer({
     }
   };
 
+  const downloadText = (content: string, ext: string) => {
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Howl-' + viewpointTitle(view) + '-' + film.id.slice(0, 8) + ext;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const lines = list.filter((s) => s.scene.seat);
+  const spoken = lines.filter((s) => s.scene.audio).length;
   const review = current?.part === 'review';
   const locked = loading || exporting;
   return (
@@ -317,7 +330,7 @@ export function ProjectionPlayer({
                 <button
                   type="button"
                   disabled={locked}
-                  onClick={() => toggle(list.findIndex((s) => !s.scene.rules))}
+                  onClick={() => toggle(list.findIndex((s, i) => i > index && !s.scene.rules))}
                 >
                   跳过规则
                 </button>
@@ -357,7 +370,8 @@ export function ProjectionPlayer({
           <div className="film-footer">
             <div className="film-info">
               <strong>
-                {viewpointTitle(view)}　·　{film.recordings ? '日语配音' : '字幕版'}
+                {viewpointTitle(view)}　·　
+                {!spoken ? '字幕版' : spoken === lines.length ? '日语配音' : '部分配音'}
               </strong>
               <p role="status">
                 {loading
@@ -365,6 +379,26 @@ export function ProjectionPlayer({
                   : note || '切换视角会对齐到可见的发言。导出含结算和复盘，期间请保留本页。'}
               </p>
             </div>
+            {files && (
+              <>
+                {!!files.subtitles && (
+                  <button
+                    type="button"
+                    className="theatre-minor"
+                    onClick={() => downloadText(files.subtitles, '.srt')}
+                  >
+                    中文字幕 SRT
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="theatre-minor"
+                  onClick={() => downloadText(files.chapters, '-章节.txt')}
+                >
+                  章节 TXT
+                </button>
+              </>
+            )}
             {exporting ? (
               <button
                 type="button"

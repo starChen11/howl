@@ -1,5 +1,5 @@
 import { CHARACTERS, type CharacterId } from '@shared/characters';
-import type { Scene, StudioActor, Viewpoint } from '@shared/studio';
+import { focusOf, isStory, type Scene, type StudioActor, type Viewpoint } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import { CHARACTER_ROSTER } from '../characters/roster';
 import type { Artwork } from './media';
@@ -16,10 +16,14 @@ export type Pen = CanvasRenderingContext2D;
 export const profile = (id: CharacterId) => CHARACTER_ROSTER.find((c) => c.id === id);
 
 export function viewpointTitle(view: Viewpoint) {
+  if (view === 'strategy') return '全知博弈';
+  if (view === 'suspense') return '悬疑推理';
   if (view === 'roles') return '全知视角 · 只看身份';
   if (view === 'all') return '全知视角 · 全部公开';
   if (view === 'audience') return '观众视角 · 只看模型';
-  return CHARACTERS[view].name + '视角';
+  const actor = focusOf(view);
+  if (!actor) throw new Error('无法识别角色视角');
+  return CHARACTERS[actor].name + (isStory(view) ? ' · 单人故事' : '视角');
 }
 
 export function panel(
@@ -133,7 +137,7 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
   for (const a of cast) {
     const x = 32 + (a.seat - 1) * 207;
     const focus = speaker === a.seat;
-    const mine = a.character === view;
+    const mine = a.character === focusOf(view);
     const departed = out.includes(a.seat);
     const y = focus ? 85 : 92;
     const frame = focus ? '#ffdaa2' : mine ? '#f5aaca' : '#dab27f99';

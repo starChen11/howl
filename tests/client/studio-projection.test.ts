@@ -97,6 +97,11 @@ it('夜间切换角色优先播放本夜能看的行动，跳转用药从独白�
     markers: [crypto.randomUUID(), morning.scene.marker],
   };
   expect(correspondingScene(own, cursor)).toBe(1);
+  const title = shot('本集片名', { cut: { kind: 'title', faces: [], seconds: 5 } });
+  expect(correspondingScene([title, ...own], cursor)).toBe(2);
+  expect(nightChapters([title, ...audience])).toEqual([]);
+  expect(durationOf(title.scene)).toBe(5);
+  expect(() => durationOf(title.scene, { duration: 5.5 })).toThrow('超过');
   expect(correspondingScene(own, { ...cursor, markers: [action.scene.marker] })).toBe(2);
   expect(correspondingScene(audience, cursor)).toBe(1);
   expect(nightChapters(own)).toEqual([{ day: 2, items: [['用药', 1]] }]);

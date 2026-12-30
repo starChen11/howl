@@ -125,15 +125,19 @@
   padding: 0 5px;
   height: 34px;
 }
-.cast-model label {
+.cast-allocation {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 14px;
   font-weight: 600;
 }
-.cast-model select {
-  flex: 1;
-  font-weight: 400;
+.cast-cell[data-conflict='true'] {
+  border: 2px solid #ac2853;
+  background: #ffe1d9;
+}
+.cast-cell[data-conflict='true'] select {
+  border-color: #ac2853;
 }
 .cast-model small {
   color: var(--dim);

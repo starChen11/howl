@@ -9,6 +9,8 @@ import {
   WebMOutputFormat,
 } from 'mediabunny';
 import type { Viewpoint } from '@shared/studio';
+import { CHARACTERS } from '@shared/characters';
+import { timedText, type TimedScene } from '@shared/studio-subtitles';
 import { WIDTH, HEIGHT, viewpointTitle } from './art';
 import { FilmMix, OUTPUT_RATE } from './mix';
 import { durationOf, Soundtrack, type Artwork, type Segment } from './media';
@@ -51,7 +53,7 @@ export async function exportFilm(
   art: Artwork,
   signal: AbortSignal,
   musicGain: number,
-  progress: (count: number, total: number) => void,
+  progress: (count: number, total: number, end: number) => void,
 ) {
   const voiced = scenes.some((s) => !!s.scene.audio);
   const sound = voiced || musicGain > 0;
@@ -71,6 +73,7 @@ export async function exportFilm(
   if (audioTrack) output.addAudioTrack(audioTrack, { languageCode: voiced ? 'jpn' : 'zxx' });
   const mix = new FilmMix(musicGain, signal);
   const soundtrack = new Soundtrack(signal);
+  const timeline: TimedScene[] = [];
   let start = 0;
   try {
     await output.start();
@@ -79,7 +82,7 @@ export async function exportFilm(
       const pcm = await soundtrack.get(s);
       const duration = durationOf(s.scene, pcm);
       const draw = createFrame(s, view, art);
-      const fps = s.scene.board ? 15 : s.scene.seat ? 10 : 3;
+      const fps = s.scene.board || s.scene.cut ? 15 : s.scene.seat ? 10 : 3;
       const frames = Math.ceil(duration * fps);
       const encodeVideo = async () => {
         for (let i = 0; i < frames; i++) {
@@ -94,13 +97,31 @@ export async function exportFilm(
         : null;
       signal.throwIfAborted();
       await Promise.all([encodeVideo(), block && audioTrack?.add(block)]);
+      const actor = s.cast.find((a) => a.seat === s.scene.seat);
+      const { title, text, kind, day, cut } = s.scene;
+      timeline.push({
+        start,
+        end: start + duration,
+        title,
+        text,
+        kind,
+        day,
+        ...(cut ? { edit: cut.kind } : {}),
+        ...(actor ? { actor: CHARACTERS[actor.character].name } : {}),
+      });
       start += duration;
-      progress(index + 1, scenes.length);
+      progress(index + 1, scenes.length, start);
     }
     signal.throwIfAborted();
     await output.finalize();
     if (!target.buffer) throw new Error('影片编码没有生成文件');
-    return { ext, blob: new Blob([target.buffer], { type: 'video/' + ext }) };
+    const { plain, srt } = timedText(timeline);
+    return {
+      ext,
+      blob: new Blob([target.buffer], { type: 'video/' + ext }),
+      subtitles: srt,
+      chapters: plain,
+    };
   } finally {
     if (output.state === 'started') await output.cancel();
   }

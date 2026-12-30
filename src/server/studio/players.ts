@@ -4,7 +4,7 @@ import type { StudioRequest } from '@shared/studio';
 import { createLlmAgent, scriptedAgent, type Decider } from '../ai/agent';
 import { loadLlmConfig, studioConfig, type LlmConfig } from '../llm/config';
 import { localConfig } from '../llm/local';
-import { CHAT_CLOSE } from '../llm/prompts/studio';
+import { CHAT_CLOSE, CHAT_REPLY } from '../llm/prompts/studio';
 import { recordMatch } from './match';
 
 export interface ProductionControl {
@@ -69,7 +69,7 @@ export function players(request: StudioRequest, seed: number, control: Productio
 
 const demoDecision: Decider = async (input) => {
   const seat = input.ctx.self.seat;
-  if (input.instruction === CHAT_CLOSE)
+  if (input.instruction === CHAT_CLOSE || input.instruction === CHAT_REPLY)
     return {
       action: { type: 'WOLF_READY', seat, ts: Date.now() },
       thought: { reason: '商量好了。' },

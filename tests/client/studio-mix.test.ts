@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CROSSFADE, DUCK, MUSIC } from '@client/audio/music';
-import { LEAD, SAMPLE_RATE, type Segment } from '@client/studio/media';
+import { durationOf, LEAD, SAMPLE_RATE, type Segment } from '@client/studio/media';
 import { FilmMix, OUTPUT_RATE } from '@client/studio/mix';
 
 afterEach(() => {
@@ -23,6 +23,21 @@ const day: Segment = {
 };
 const night: Segment = { ...day, scene: { ...day.scene, night: true } };
 const review: Segment = { ...night, part: 'review' };
+
+it('片头重用完整公开录音时，按人声长度给足时间，即使背景是夜间也不能按短公告截断', () => {
+  const scene = {
+    ...night.scene,
+    seat: 1 as const,
+    title: '本局片段',
+    text: '今天你会把票投给谁？',
+    cut: { kind: 'teaser' as const },
+  };
+  const audio = { duration: 13.52 };
+  for (const kind of ['event', 'speech'] as const) {
+    const seconds = durationOf({ ...scene, kind }, audio);
+    expect(seconds).toBeCloseTo(LEAD + audio.duration + 0.75, 3);
+  }
+});
 
 // 每首曲子用不同电平的短循环代替，可直接检查镜头拼接点的左右声道。
 function audio() {

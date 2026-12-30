@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { type StudioLibrary, type StudioProgress, type StudioRequest } from '@shared/studio';
-import { cancel, library, submit } from './api';
+import {
+  type DubRequest,
+  type StudioLibrary,
+  type StudioProgress,
+  type StudioRequest,
+} from '@shared/studio';
+import { cancel, library, submit, recordVoices } from './api';
 import { Casting } from './Casting';
 import { Screening } from './Screening';
 import './studio.css';
@@ -14,15 +19,22 @@ function Archive({
   items,
   stop,
   stopping,
+  voice,
+  record,
 }: {
   items: StudioProgress[];
-  stop: (id: string) => void;
+  stop: (p: StudioProgress) => void;
   stopping: boolean;
+  voice: boolean;
+  record: (p: StudioProgress, scope: DubRequest['scope'], label: string) => void;
 }) {
   return (
     <section className="theatre-paper film-library" aria-label="本机片库">
       <h1>本机片库</h1>
-      <p>同一局可以反复换视角和导出。请保留本浏览器的站点数据，用同一地址回到片库。</p>
+      <p>
+        一局素材可剪出悬疑推理、全知博弈和单人故事，也可回看 12
+        个完整视角。请用同一浏览器和地址返回。
+      </p>
       {!items.length && <p className="library-empty">片库还是空的。可以先制作一局离线演示。</p>}
       <ol>
         {items.map((p) => {
@@ -36,7 +48,7 @@ function Archive({
               <div className="film-description">
                 <h2>
                   {p.demo ? '离线演示' : '九人对局'} <span>·</span>{' '}
-                  {p.voiced ? '日语配音' : '中文字幕'}
+                  {p.voiced && (p.recordings || active(p)) ? '日语配音' : '中文字幕'}
                 </h2>
                 <time dateTime={date.toISOString()}>
                   {date.toLocaleString('zh-CN', { hour12: false })}
@@ -48,14 +60,54 @@ function Archive({
                   </strong>
                   {!p.demo && (
                     <>
-                      　{p.calls} 次模型请求
+                      {' · '}
+                      {p.calls} 次模型请求
                       {p.voiced && p.total > 0
-                        ? ' · 配音 ' + p.recordings + ' / ' + p.total + ' 条'
+                        ? (p.status === 'dubbing' ? ' · 本次配音 ' : ' · 配音 ') +
+                          p.recordings +
+                          ' / ' +
+                          p.total +
+                          ' 条'
                         : ''}
                     </>
                   )}
                   {p.missing > 0 && ' · ' + p.missing + ' 条仅字幕'}
                 </p>
+                {p.offer && p.status === 'ready' && (
+                  <div className="film-voice">
+                    <small>
+                      点选范围补配日语，已录台词会复用。仅合格稿件按量合成。
+                      <br />
+                      本机服务重启或{' '}
+                      {new Date(p.offer.expires).toLocaleTimeString('zh-CN', {
+                        hour12: false,
+                      })}{' '}
+                      后释放余稿。
+                    </small>
+                    <div>
+                      {(
+                        [
+                          ['suspense', '悬疑推理'],
+                          ['strategy', '全知博弈'],
+                          ['library', '全部素材'],
+                        ] as const
+                      ).map(([scope, label]) => {
+                        const count = p.offer?.[scope];
+                        return count ? (
+                          <button
+                            key={scope}
+                            type="button"
+                            className="theatre-minor"
+                            disabled={!voice || stopping || items.some(active)}
+                            onClick={() => record(p, scope, label)}
+                          >
+                            {label} · {count} 条
+                          </button>
+                        ) : null;
+                      })}
+                    </div>
+                  </div>
+                )}
                 {active(p) && (
                   <>
                     <progress
@@ -70,7 +122,7 @@ function Archive({
               </div>
               {p.status === 'ready' && (
                 <a className="theatre-action" href={'?studio=1&film=' + p.id}>
-                  选择视角
+                  选择剪辑与视角
                 </a>
               )}
               {active(p) && (
@@ -78,9 +130,9 @@ function Archive({
                   className="theatre-minor"
                   type="button"
                   disabled={stopping}
-                  onClick={() => stop(p.id)}
+                  onClick={() => stop(p)}
                 >
-                  {stopping ? '正在停止…' : '停止制作'}
+                  {stopping ? '正在停止…' : p.status === 'dubbing' ? '停止配音' : '停止制作'}
                 </button>
               )}
             </li>
@@ -110,6 +162,14 @@ export function Studio() {
         if (!ctrl.signal.aborted) {
           setData(result);
           if (result.productions.some(active)) timer = window.setTimeout(() => void update(), 1600);
+          else {
+            const expiry = Math.min(...result.productions.map((p) => p.offer?.expires ?? Infinity));
+            if (Number.isFinite(expiry))
+              timer = window.setTimeout(
+                () => void update(),
+                Math.max(1000, expiry - Date.now() + 50),
+              );
+          }
         }
       } catch (e) {
         if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : '无法读取本机片库');
@@ -148,12 +208,41 @@ export function Studio() {
       setBusy(false);
     }
   };
-  const stop = async (id: string) => {
+  const record = async (p: StudioProgress, scope: DubRequest['scope'], label: string) => {
+    const offer = p.offer;
     if (
+      !offer ||
       pending.current ||
-      !window.confirm('停止后不能从中途恢复。已产生的调用仍会计费，确定要停止吗？')
+      !window.confirm(
+        '为「' +
+          label +
+          '」补录 ' +
+          offer[scope] +
+          ' 条日语配音？只调用火山语音，按量计费。已有录音会复用。',
+      )
     )
       return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await recordVoices(p.id, { token: offer.token, scope });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '请刷新片库查看配音状态。');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+      refresh((i) => i + 1);
+    }
+  };
+  const stop = async ({ id, status }: StudioProgress) => {
+    const note =
+      status === 'dubbing'
+        ? '已录好的台词和字幕会保留，可在余稿释放前继续配音。'
+        : status === 'review'
+          ? '已保存的比赛可以观看，未完成的复盘无法续做。'
+          : '本场比赛尚未结束，停止后无法继续。';
+    if (pending.current || !window.confirm(note + '已产生的调用仍会计费，确定要停止吗？')) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -242,7 +331,13 @@ export function Studio() {
                 />
               </div>
               {tab === 'archive' && (
-                <Archive items={data.productions} stop={stop} stopping={busy} />
+                <Archive
+                  items={data.productions}
+                  stop={stop}
+                  stopping={busy}
+                  voice={data.voice}
+                  record={record}
+                />
               )}
             </>
           ))}

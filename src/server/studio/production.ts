@@ -9,10 +9,18 @@ import { assembleFilm, snapshotOf, type Film, type Recording } from './film';
 import { players } from './players';
 import { recordReview } from './review';
 
+export interface Material {
+  film: Film;
+  recordings: Recording[];
+  seed: number;
+}
 export interface Job {
   progress: StudioProgress;
   signal: AbortSignal;
   saveAudio: (id: string, audio: Uint8Array) => Promise<void>;
+  saveGame?: (film: Film) => Promise<void>;
+  prepare?: (material: Material) => Promise<void>;
+  linked?: () => Promise<void>;
 }
 
 export function initialProgress(request: StudioRequest): StudioProgress {
@@ -32,7 +40,7 @@ export function initialProgress(request: StudioRequest): StudioProgress {
   };
 }
 
-/** 配音仅在制作时进行一次。每个镜头对应一个不含席位或语义的随机音频标识。 */
+/** 每个素材镜头只绑定一份录音，剪辑中的回放和不同视角复用同一份。 */
 export async function dub(
   recordings: Recording[],
   seed: number,
@@ -43,8 +51,14 @@ export async function dub(
   progress.status = 'dubbing';
   progress.stage = '日语配音';
   progress.total = recordings.length;
+  progress.missing = 0;
+  progress.recordings = 0;
   for (const { scene, phase, take } of recordings) {
     signal.throwIfAborted();
+    if (scene.audio) {
+      progress.recordings++;
+      continue;
+    }
     if (!take || !scene.seat) {
       progress.missing++;
       continue;
@@ -66,6 +80,12 @@ export async function dub(
     const clip = randomUUID();
     await job.saveAudio(clip, result.audio);
     scene.audio = clip;
+    try {
+      await job.linked?.();
+    } catch (error) {
+      delete scene.audio;
+      throw error;
+    }
     progress.recordings++;
   }
 }
@@ -91,6 +111,13 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
       const snapshot = snapshotOf(match);
       progress.status = 'review';
       const demo = request.source.kind === 'demo';
+      const modelFor = (seat: Parameters<typeof cast.configFor>[0]) =>
+        demo ? '离线演示' : cast.configFor(seat).model;
+      if (!demo && job.saveGame) {
+        progress.stage = '比赛已保存，准备复盘';
+        await job.saveGame(assembleFilm(match, snapshot, [], modelFor).film);
+        signal.throwIfAborted();
+      }
       const review = await recordReview({
         snapshot,
         signal,
@@ -99,16 +126,18 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
           progress.stage = stage;
         },
       });
-      return assembleFilm(match, snapshot, review, (seat) =>
-        demo ? '离线演示' : cast.configFor(seat).model,
-      );
+      return assembleFilm(match, snapshot, review, modelFor);
     } finally {
       await cast.close();
       releaseUsage(id);
     }
   };
   const { film, recordings } = await record();
-  if (progress.voiced) await dub(recordings, seed, job);
+  if (progress.voiced) {
+    await job.prepare?.({ film, recordings, seed });
+    if (request.source.kind === 'models' && !request.source.previewFirst)
+      await dub(recordings, seed, job);
+  }
   signal.throwIfAborted();
   return film;
 }

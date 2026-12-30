@@ -4,6 +4,7 @@ import {
   StudioProgressSchema,
   ReelSchema,
   type StudioRequest,
+  type DubRequest,
   type Viewpoint,
 } from '@shared/studio';
 
@@ -34,6 +35,12 @@ export const submit = (request: StudioRequest) =>
   });
 export const cancel = (id: string) =>
   read(root + '/' + id + '/cancel', StudioProgressSchema, { method: 'POST' });
+export const recordVoices = (id: string, request: DubRequest) =>
+  read(root + '/' + id + '/dub', StudioProgressSchema, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(request),
+  });
 export const reelPath = (id: string, view: Viewpoint, part: 'game' | 'review') =>
   [root, id, view, part].join('/');
 export const loadReel = (path: string, signal: AbortSignal) => read(path, ReelSchema, { signal });

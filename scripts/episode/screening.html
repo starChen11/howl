@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Howl 月夜剧场</title>
+    <style>
+      :root {
+        --gold: #f0ca89;
+        --light: #fff1d8;
+        --low: #cebdcd;
+        --plum: #25192f;
+        --line: #e6bd942f;
+        --serif: 'Songti SC', 'STSong', 'SimSun', serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        color: var(--light);
+        background:
+          radial-gradient(ellipse 73% 58% at 60% 6%, #48213b88, transparent),
+          radial-gradient(ellipse 55% 70% at -5% 42%, #35244688, transparent), #130f20;
+        font:
+          15px/1.55 'Microsoft YaHei',
+          'PingFang SC',
+          sans-serif;
+      }
+      body:before {
+        content: '';
+        inset: 0;
+        position: fixed;
+        pointer-events: none;
+        background-image:
+          radial-gradient(1px 1px at 20px 92px, #ecc58988, transparent),
+          radial-gradient(1.4px 1.4px at 100px 41px, #fff8d888, transparent);
+        background-size:
+          167px 235px,
+          197px 137px;
+        z-index: -1;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      main {
+        width: min(94%, max(1140px, calc((100dvh - 256px) * 1.778 + 280px)), 1640px);
+        margin: auto;
+      }
+      header,
+      nav,
+      .row,
+      footer,
+      .meta,
+      .actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      header {
+        padding: 16px 0;
+        color: var(--gold);
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 21px;
+      }
+      .logo {
+        font:
+          700 33px/1.2 Georgia,
+          serif;
+        letter-spacing: -1px;
+      }
+      .logo i {
+        font: normal 20px var(--serif);
+        margin: 0 13px;
+      }
+      .logo small {
+        font: 600 18px var(--serif);
+        letter-spacing: 4px;
+      }
+      a,
+      button {
+        color: inherit;
+        text-decoration: none;
+        cursor: pointer;
+        font: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      a:hover,
+      .bare:hover {
+        color: #ffe199;
+        text-decoration: underline;
+        text-underline-offset: 5px;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      video:focus-visible {
+        outline: 3px solid var(--gold);
+        outline-offset: 3px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font: 700 clamp(27px, 2.5vw, 42px)/1.3 var(--serif);
+        letter-spacing: 0.06em;
+      }
+      small,
+      .fine {
+        color: var(--low);
+        font-weight: 400;
+        font-size: 13px;
+      }
+      .label {
+        color: var(--gold);
+        font-size: 12px;
+        letter-spacing: 0.19em;
+      }
+      .row {
+        margin: 20px 0 18px;
+        align-items: flex-end;
+        flex-wrap: wrap;
+      }
+      nav,
+      .actions {
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      nav {
+        border: 1px solid var(--line);
+        background: #180f22;
+        border-radius: 14px;
+        padding: 5px;
+      }
+      nav button,
+      .action {
+        padding: 10px 17px;
+        border-radius: 10px;
+        line-height: 1.55;
+      }
+      nav button span {
+        color: var(--gold);
+        font-family: Georgia, serif;
+        margin-right: 10px;
+      }
+      nav button:hover,
+      .action:hover,
+      #chapters button:hover {
+        background: #4b3147;
+      }
+      nav button[aria-pressed='true'],
+      button.primary {
+        color: #381b30;
+        background: linear-gradient(120deg, #feeac6, #efc084);
+        font-weight: 700;
+      }
+      nav button[aria-pressed='true'] span {
+        color: #68314b;
+      }
+      .stage {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 19%);
+        gap: 20px;
+      }
+      .player {
+        min-width: 0;
+      }
+      video {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        border-radius: 15px;
+        outline: 1px solid #f4bc8188;
+        box-shadow: 0 22px 60px #08061447;
+        background: #0f0a17;
+      }
+      .box,
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: linear-gradient(135deg, #342237c9, #21172dec);
+      }
+      .box {
+        padding: 20px 16px 14px;
+      }
+      h2 {
+        font: 700 21px/1.4 var(--serif);
+      }
+      .box h2 {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 3px;
+        color: var(--gold);
+        padding: 0 5px 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      #chapters {
+        display: grid;
+        gap: 3px;
+        margin-top: 14px;
+      }
+      #chapters button {
+        display: flex;
+        gap: 13px;
+        align-items: center;
+        text-align: left;
+        padding: 10px 9px;
+        border-radius: 8px;
+        font-size: 14px;
+      }
+      #chapters time {
+        font:
+          14px/1.5 Consolas,
+          monospace;
+        color: var(--low);
+      }
+      #chapters button[aria-current='true'] {
+        background: #673c50;
+        color: #ffdfab;
+      }
+      #chapters button[aria-current='true'] time {
+        color: inherit;
+      }
+      .meta {
+        margin-top: 17px;
+      }
+      .meta p {
+        font-size: 14px;
+        color: var(--low);
+        margin-top: 4px;
+      }
+      .meta b {
+        font-weight: 500;
+        color: var(--gold);
+      }
+      a.action,
+      button.action {
+        border: 1px solid #ddb48466;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      .actions {
+        flex-shrink: 0;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        margin-top: 22px;
+        padding: 18px 0 28px;
+        color: var(--low);
+        flex-wrap: wrap;
+        font-size: 13px;
+      }
+      #resume {
+        accent-color: #e9b46d;
+      }
+      label {
+        cursor: pointer;
+      }
+      dialog {
+        color: var(--light);
+        background: #271a30;
+        width: min(92%, 540px);
+        padding: 24px;
+        max-height: 94svh;
+      }
+      dialog::backdrop {
+        background: #0d061bce;
+        backdrop-filter: blur(6px);
+      }
+      dialog label {
+        display: block;
+        margin: 15px 0 6px;
+      }
+      input[type='number'],
+      textarea,
+      select {
+        display: block;
+        width: 100%;
+        font: inherit;
+        color: var(--light);
+        background: #180f21;
+        border-radius: 8px;
+        border: 1px solid #cea28988;
+        padding: 9px 12px;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 60px;
+      }
+      @media (max-width: 1140px) {
+        .stage {
+          grid-template-columns: 1fr;
+          gap: 16px;
+        }
+        #chapters {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 5px;
+        }
+        #chapters button {
+          padding: 6px 10px;
+          gap: 7px;
+        }
+        .box {
+          padding: 14px;
+        }
+        .box h2 {
+          padding: 0 0 8px;
+          font-size: 18px;
+        }
+        .meta {
+          flex-wrap: wrap;
+        }
+      }
+      @media (max-width: 680px) {
+        main {
+          width: 93%;
+        }
+        header {
+          padding: 12px 0;
+          margin-bottom: 10px;
+        }
+        .logo {
+          font-size: 27px;
+        }
+        .logo small {
+          font-size: 14px;
+        }
+        .logo i {
+          margin: 0 7px;
+        }
+        header a {
+          font-size: 13px;
+        }
+        .row {
+          gap: 13px;
+          margin: 15px 0 12px;
+        }
+        nav {
+          width: 100%;
+          gap: 2px;
+          justify-content: space-between;
+          padding: 3px;
+        }
+        nav button {
+          padding: 9px 2px;
+          font-size: 13px;
+          flex: 1;
+        }
+        nav button span {
+          margin-right: 5px;
+        }
+        video {
+          border-radius: 10px;
+        }
+        .actions {
+          justify-content: flex-start;
+        }
+        .meta {
+          gap: 9px;
+        }
+        .meta h2 {
+          font-size: 19px;
+        }
+        .meta p {
+          font-size: 13px;
+        }
+        #chapters {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          margin-top: 9px;
+        }
+        #chapters button {
+          font-size: 12px;
+          padding: 7px 6px;
+        }
+        #chapters time {
+          font-size: 12px;
+        }
+        .action {
+          padding: 8px 11px;
+        }
+        .box {
+          padding: 12px 8px;
+        }
+        .box h2 {
+          padding-inline: 6px;
+        }
+        footer {
+          margin-top: 14px;
+        }
+      }
+      @media (max-width: 350px) {
+        nav button span {
+          display: none;
+        }
+        #chapters {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="logo">Howl<i>✦</i><small>月夜剧场</small></div>
+        <div class="actions">
+          <a hidden id="library" href="../series/index.html">全系列</a
+          ><a id="blind" href="?blind=1">随机盲看 ↗</a
+          ><a id="next" class="action primary" hidden>下一集 →</a>
+        </div>
+      </header>
+      <div class="row">
+        <div>
+          <div class="label">EP. <span id="number"></span>　／　九人狼人杀</div>
+          <h1 id="title"></h1>
+        </div>
+        <nav aria-label="选择剪辑" id="versions"></nav>
+      </div>
+      <div class="stage">
+        <section class="player" aria-label="放映厅">
+          <video id="screen" controls playsinline preload="metadata" aria-label="本集正片"></video>
+          <div class="meta">
+            <div>
+              <h2 id="name"></h2>
+              <p id="desc"></p>
+            </div>
+            <div class="actions">
+              <button class="action" id="flag">标记此刻</button
+              ><button class="action primary" id="open">看后打分</button>
+            </div>
+          </div>
+          <p id="status" class="fine" role="status"></p>
+        </section>
+        <aside class="box">
+          <h2>章节<small id="duration"></small></h2>
+          <div id="chapters"></div>
+        </aside>
+      </div>
+      <footer>
+        <span>日语原声　·　中文字幕　·　1080p</span>
+        <label id="align"
+          ><input type="checkbox" id="resume" checked /> 换版时定位到同一幕或后续可见的一幕</label
+        >
+        <div class="actions" id="save">
+          <a id="chapterfile" class="action" download>章节 TXT</a
+          ><a id="subtitles" class="action" download>字幕 SRT</a
+          ><a class="action" id="movie" download>保存 MP4 ↓</a>
+        </div>
+      </footer>
+      <section class="box row" id="follow" hidden>
+        <div>
+          <h2>下一局，换你来推理</h2>
+          <p class="fine">全新对局，点击后自行播放。</p>
+        </div>
+        <a class="action primary" id="after">观看下一集 →</a>
+      </section>
+    </main>
+    <dialog id="survey" aria-labelledby="ask">
+      <form id="rating">
+        <div class="row">
+          <h2 id="ask">这局值得追吗？</h2>
+          <button type="button" class="bare" id="close">关闭</button>
+        </div>
+        <p class="fine">
+          只保存本机文件，不会上传。文件包含播放进度、标记和本次观看的随机编号。保存后从本页进入下一集，两集进度可以配对。中途退出也可只存进度。
+        </p>
+        <label for="score">看完或看到这里，你会打几分？</label
+        ><input
+          id="score"
+          name="score"
+          type="number"
+          required
+          step=".1"
+          min="0"
+          max="10"
+          placeholder="0 到 10 分"
+        />
+        <label for="notes">哪一刻想快进或倒回去？</label
+        ><textarea name="notes" id="notes" rows="2"></textarea>
+        <label for="recall">你记得哪些转折？哪两位角色给你留下了印象？</label
+        ><textarea name="recall" id="recall" rows="2"></textarea>
+        <label for="again">如果下一集就在这里，你想点开吗？</label
+        ><select id="again" name="again" required>
+          <option value="">请选择</option>
+          <option>愿意</option>
+          <option>不确定</option>
+          <option>不愿意</option>
+        </select>
+        <div class="row">
+          <span id="marked" class="fine"></span>
+          <button type="button" id="saveProgress" class="bare">只存进度</button>
+          <button class="primary action" type="submit">保存本机反馈</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      const show = /*DATA*/ {};
+      const { cuts: data, episode, title, previous, next } = show;
+      const $ = (id) => document.getElementById(id);
+      const player = $('screen'),
+        params = new URLSearchParams(location.search);
+      const blind = params.has('blind');
+      $('number').textContent = episode;
+      $('title').textContent = title;
+      document.title = title + ' · Howl 月夜剧场';
+      const from = new URLSearchParams(location.hash.slice(1));
+      const referred = !!previous && from.get('from') === previous;
+      const previousReceipt =
+        referred && /^[0-9a-f-]{36}$/.test(from.get('receipt') ?? '') ? from.get('receipt') : null;
+      const route = next
+        ? '../episode-' + next + '/index.html' + (blind ? '?blind=1' : '') + '#from=' + episode
+        : '';
+      if ((next || previous) && !blind) $('library').hidden = false;
+      if (next) {
+        $('next').hidden = false;
+        $('next').textContent = '下一集 · ' + next + ' →';
+        for (const el of [$('next'), $('after')]) {
+          el.href = route;
+        }
+      }
+      const choices = Object.keys(data).filter((id) => !blind || id !== 'story');
+      let current = '',
+        active = -1;
+      const flags = {},
+        seen = new Set();
+      let receipt,
+        elapsed = 0,
+        running = false,
+        at = performance.now();
+      // 只计算当前剪辑在前台正常播放的时间，快进拖动、暂停、缓冲或切到后台都不算。
+      function measure(event) {
+        const now = performance.now();
+        if (running) elapsed += now - at;
+        at = now;
+        running =
+          !document.hidden &&
+          !player.paused &&
+          !player.ended &&
+          !player.seeking &&
+          player.readyState >= 3 &&
+          event?.type !== 'waiting';
+      }
+      for (const event of [
+        'playing',
+        'pause',
+        'waiting',
+        'seeking',
+        'seeked',
+        'ended',
+        'timeupdate',
+      ])
+        player.addEventListener(event, measure);
+      document.addEventListener('visibilitychange', measure);
+      const stamp = (sec) =>
+        String(Math.floor(sec / 60)).padStart(2, '0') +
+        ':' +
+        String(Math.floor(sec % 60)).padStart(2, '0');
+      const button = (parent, title, fn) => {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.textContent = title;
+        el.onclick = fn;
+        parent.append(el);
+        return el;
+      };
+      const playedSeconds = () => {
+        let sum = 0;
+        for (let i = 0; i < player.played.length; i++)
+          sum += player.played.end(i) - player.played.start(i);
+        return Math.floor(sum);
+      };
+      function alignTime(from, to, at) {
+        if (at < 0.1 || !from) return 0;
+        let ix = from.align.findLastIndex((x) => x[0] <= at);
+        const boundary = at < from.reveal ? to.reveal : to.length;
+        for (let i = Math.max(0, ix); i < from.align.length; i++) {
+          const [start, id, part] = from.align[i];
+          if ((part === 1) !== at >= from.reveal) break;
+          const k = to.align.findIndex((x) => x[1] === id && x[2] === part);
+          if (k < 0) continue;
+          const pos = to.align[k][0],
+            end = to.align[k + 1]?.[0] ?? boundary;
+          return Math.max(
+            0,
+            Math.min(boundary - 0.2, end - 0.2, pos + (i === ix ? at - start : 0)),
+          );
+        }
+        return to.align.filter((x) => x[0] < boundary).at(-1)?.[0] || 0;
+      }
+      function highlight() {
+        const n = data[current].chapters.findLastIndex((x) => x[0] <= player.currentTime + 0.03);
+        if (n === active) return;
+        active = n;
+        [...$('chapters').children].forEach((el, i) =>
+          el.setAttribute('aria-current', String(i === n)),
+        );
+      }
+      function pick(id) {
+        if (id === current) return;
+        const v = data[id],
+          prior = data[current],
+          at = $('resume').checked ? alignTime(prior, v, player.currentTime) : 0;
+        player.pause();
+        $('follow').hidden = true;
+        receipt = null;
+        elapsed = 0;
+        running = false;
+        if (next) for (const el of [$('next'), $('after')]) el.href = route;
+        current = id;
+        active = -1;
+        flags[id] ??= [];
+        $('status').textContent = at > 0 ? '已定位至 ' + stamp(at) + '，点击播放继续。' : '';
+        $('rating').reset();
+        for (const el of $('versions').children)
+          el.setAttribute('aria-pressed', String(el.dataset.id === id));
+        $('name').textContent = blind ? (id === 'suspense' ? '观众视角' : '全知视角') : v.name;
+        $('desc').textContent = v.info;
+        $('duration').textContent = stamp(Math.round(v.length));
+        $('movie').href = v.src;
+        $('subtitles').href = 'subtitles/' + id + '.srt';
+        $('chapterfile').href = 'subtitles/' + id + '-chapters.txt';
+        $('chapters').replaceChildren();
+        for (const [time, label] of v.chapters) {
+          const el = button($('chapters'), label, () => {
+            player.currentTime = time;
+            player.play().catch(() => {});
+          });
+          const clock = document.createElement('time');
+          clock.textContent = stamp(time);
+          el.prepend(clock);
+        }
+        player.onloadedmetadata = () => {
+          if (at > 0) player.currentTime = at;
+          highlight();
+        };
+        player.onerror = () => {
+          $('status').textContent = '无法读取影片，请确认视频与本页面保存在同一目录。';
+        };
+        player.poster = v.poster;
+        player.src = v.src;
+        highlight();
+      }
+      $('flag').onclick = () => {
+        const time = stamp(player.currentTime);
+        if (!flags[current].includes(time)) flags[current].push(time);
+        $('status').textContent =
+          '已标记 ' + time + '　·　本版共 ' + flags[current].length + ' 处，随本机反馈保存。';
+      };
+      $('open').onclick = () => {
+        player.pause();
+        $('marked').textContent = flags[current].length
+          ? '标记 · ' + flags[current].join('、')
+          : '';
+        $('survey').showModal();
+      };
+      $('close').onclick = () => $('survey').close();
+      player.onplay = () => {
+        seen.add(current);
+        $('status').textContent = '';
+      };
+      player.ontimeupdate = highlight;
+      player.onended = () => {
+        if (next) {
+          $('follow').hidden = false;
+          $('status').textContent = '本集结束。可以留下观感，或点开下一集。';
+        }
+      };
+      const reached = (instant) => {
+        if (instant === undefined) return null;
+        for (let i = 0; i < player.played.length; i++)
+          if (player.played.start(i) <= instant && player.played.end(i) >= instant) return true;
+        return false;
+      };
+      function saveFeedback(includeRating) {
+        measure();
+        receipt ??= crypto.randomUUID();
+        const activeSeconds = Math.floor(elapsed / 1000);
+        const rating = {
+          episode: Number(episode),
+          receipt,
+          previousReceipt,
+          activeSeconds,
+          hasNext: !!next,
+          nextEpisode: next ? Number(next) : null,
+          duration: data[current].length,
+          enteredFrom: referred ? Number(previous) : null,
+          continued60: referred ? Math.min(playedSeconds(), activeSeconds) >= 60 : null,
+          reached30: reached(30),
+          reachedDecision: reached(data[current].decision),
+          reachedReveal: reached(data[current].reveal),
+          reachedEnd: reached(data[current].length - 0.5),
+          variant: current,
+          blind,
+          viewedVariants: seen.size,
+          watchedSeconds: playedSeconds(),
+          position: Math.floor(player.currentTime),
+          marks: flags[current],
+          ...(includeRating ? Object.fromEntries(new FormData($('rating'))) : {}),
+        };
+        const url = URL.createObjectURL(
+          new Blob([JSON.stringify(rating, null, 2)], { type: 'application/json' }),
+        );
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Howl-' + episode + (includeRating ? '-feedback.json' : '-progress.json');
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        $('survey').close();
+        if (next) for (const el of [$('next'), $('after')]) el.href = route + '&receipt=' + receipt;
+        $('status').textContent =
+          '已请求浏览器保存本机文件。' +
+          (next ? '通过本页进入下一集，即可在下一集保存续看进度。' : '');
+      }
+      $('rating').onsubmit = (e) => {
+        e.preventDefault();
+        saveFeedback(true);
+      };
+      $('saveProgress').onclick = () => saveFeedback(false);
+      if (blind) {
+        for (const el of ['versions', 'align', 'save', 'blind']) $(el).hidden = true;
+        pick(choices[crypto.getRandomValues(new Uint32Array(1))[0] % choices.length]);
+      } else {
+        for (const id of choices) {
+          const v = data[id],
+            el = button($('versions'), v.name, () => pick(id));
+          el.dataset.id = id;
+          const tag = document.createElement('span');
+          tag.textContent = v.code;
+          el.prepend(tag);
+        }
+        pick(choices.includes(params.get('cut')) ? params.get('cut') : 'suspense');
+      }
+    </script>
+  </body>
+</html>
