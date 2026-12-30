@@ -76,7 +76,7 @@ function blameRule(snapshot: ReplaySnapshot, seat: number): string {
     : `本局是好人输了：${ROLE_LABELS.wolf}悍跳、骗人属于正常战术，不要把敌人玩得好当成罪责；先反思好人阵营自己的判断和票型。`;
 }
 
-function historyText(history: PostmortemHistory): string {
+export function historyText(history: PostmortemHistory): string {
   if (!Array.isArray(history) || history.length === 0) return '（还没有人拷问）';
   return history
     .map(

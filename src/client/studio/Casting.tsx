@@ -239,7 +239,8 @@ export function Casting({ data, locked, creating, start }: Props) {
             <strong>片中包含</strong>
             <p>
               一次对局可导出悬疑推理、全知博弈和九位角色的单人故事。另有 12
-              个完整视角，保留全部问答、票选和感言。
+              个完整视角，保留全部问答。复盘后九人独立票选
+              MVP，同票共享荣誉，每位获奖者都有自己的感言。
             </p>
           </div>
           <p className="cast-cost">
@@ -247,7 +248,7 @@ export function Casting({ data, locked, creating, start }: Props) {
               ? (lineup.includes('deepseek') ? '已选 DeepSeek API，将按用量计费。' : '') +
                 '开始后会连续调用所选模型' +
                 (voice && data.voice && !preview ? '和火山配音' : '') +
-                '，消耗套餐或余额。' +
+                '，消耗套餐或余额。MVP 评选需要 9 次投票，每位获奖者另生成 1 次感言。' +
                 (voice && data.voice && preview
                   ? '可在成片后 30 分钟内回片库选配音。请保持服务运行。'
                   : '')

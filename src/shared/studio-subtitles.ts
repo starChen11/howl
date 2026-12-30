@@ -11,6 +11,8 @@ export interface TimedScene {
 }
 
 function label(s: TimedScene) {
+  if (s.edit === 'lineup') return '参赛阵容';
+  if (s.edit === 'brief') return '规则速览';
   if (s.start === 0) return '片头';
   if (s.title === '第一夜') return '九人入座';
   if (s.title === '警长候选人') return '警长竞选';
@@ -19,7 +21,8 @@ function label(s: TimedScene) {
   if (s.title === '警长归票' && s.kind === 'event') return '第 ' + s.day + ' 天归票';
   if (s.kind === 'reveal') return '身份揭晓';
   if (s.kind === 'question') return '赛后问答';
-  if (s.kind === 'verdict') return '票选与感言';
+  if (s.kind === 'verdict') return '责任票选';
+  if (s.kind === 'mvp') return '本局 MVP';
   return undefined;
 }
 function time(milliseconds: number) {
@@ -66,8 +69,8 @@ function lines(text: string, duration: number) {
 export function timedText(list: TimedScene[]) {
   const chapters: [number, string][] = [];
   const cues: string[] = [];
-  for (const item of list) {
-    const name = label(item);
+  for (const [index, item] of list.entries()) {
+    const name = label(item) ?? (list[index - 1]?.edit === 'brief' ? '对局开始' : undefined);
     if (name && !chapters.some((c) => c[1] === name)) chapters.push([item.start, name]);
     if (!item.actor) continue;
     const duration = item.end - item.start;

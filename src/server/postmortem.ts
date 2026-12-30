@@ -82,7 +82,7 @@ export const PostmortemVoiceRequestSchema = z.strictObject({
 
 type RecordLine = (seat: number, text: string, ja?: string, delivery?: Delivery) => void;
 const optionalJa = z.string().trim().max(1000).optional().catch(undefined);
-const ModelAnswerSchema = z.object({
+export const ModelAnswerSchema = z.object({
   text: z.string().trim().min(1),
   speechJa: optionalJa,
   delivery: optionalDelivery,

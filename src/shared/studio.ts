@@ -114,10 +114,16 @@ const BoardSchema = z.discriminatedUnion('kind', [
 // 剪辑说明只引用已获准的角色和原话。原始素材、未选镜头和完整剪辑单留在服务端。
 const quote = z.strictObject({ seat, text: z.string().min(1) });
 const seconds = z.number().positive().max(30);
+const detail = z.strictObject({
+  kind: z.literal('detail'),
+  label: z.string(),
+  notes: z.array(quote).min(1).max(2),
+});
 const CutSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('teaser') }),
+  z.strictObject({ kind: z.literal('teaser'), detail: detail.optional() }),
   z.strictObject({
     kind: z.literal('excerpt'),
+    detail: detail.optional(),
     from: z.number().nonnegative(),
     to: z.number().positive(),
     seconds,
@@ -129,10 +135,15 @@ const CutSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('summary'), notes: z.array(quote).min(1).max(3), seconds }),
   z.strictObject({ kind: z.literal('shot'), shooter: seat, target: seat, seconds }),
+  detail,
+  z.strictObject({ kind: z.literal('lineup'), seconds }),
   z.strictObject({
-    kind: z.literal('detail'),
-    label: z.string(),
-    notes: z.array(quote).min(1).max(2),
+    kind: z.literal('brief'),
+    deck: z.string(),
+    seconds,
+    rows: z.array(z.tuple([z.string(), z.string()])).length(3),
+    note: z.string(),
+    reference: z.array(z.strictObject({ title: z.string(), text: z.string() })).length(3),
   }),
   z.strictObject({ kind: z.literal('replay') }),
 ]);
@@ -151,6 +162,8 @@ export const SceneSchema = z.strictObject({
     'answer',
     'verdict',
     'closing',
+    'mvp',
+    'acceptance',
   ]),
   title: z.string(),
   day: z.number().int(),
@@ -172,6 +185,13 @@ export const SceneSchema = z.strictObject({
   audio: z.uuid().optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;
+
+export function isPreview(scene: Scene) {
+  return scene.cut?.kind === 'teaser' || scene.cut?.kind === 'excerpt';
+}
+export function isIntro(scene: Scene) {
+  return isPreview(scene) || scene.cut?.kind === 'title' || scene.kind === 'opening';
+}
 
 /** 局内与揭晓分两份请求。保密视角在揭晓前不会预取全员身份。 */
 export const ReelSchema = z.strictObject({

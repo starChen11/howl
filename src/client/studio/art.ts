@@ -1,5 +1,12 @@
 import { CHARACTERS, type CharacterId } from '@shared/characters';
-import { focusOf, isStory, type Scene, type StudioActor, type Viewpoint } from '@shared/studio';
+import {
+  focusOf,
+  isPreview,
+  isStory,
+  type Scene,
+  type StudioActor,
+  type Viewpoint,
+} from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import { CHARACTER_ROSTER } from '../characters/roster';
 import type { Artwork } from './media';
@@ -134,11 +141,14 @@ export function gild(c: Pen, center: number, y: number, r: number) {
 /** 上方固定座位带。角色身份与模型完全来自当前段落的投影。 */
 export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, view: Viewpoint) {
   const { out, seat: speaker, sheriff } = scene;
+  const preview = isPreview(scene);
+  const anonymous = preview && (view === 'suspense' || view === 'audience');
   for (const a of cast) {
     const x = 32 + (a.seat - 1) * 207;
     const focus = speaker === a.seat;
     const mine = a.character === focusOf(view);
-    const departed = out.includes(a.seat);
+    const awarded = scene.kind === 'mvp' || scene.kind === 'acceptance';
+    const departed = !awarded && out.includes(a.seat);
     const y = focus ? 85 : 92;
     const frame = focus ? '#ffdaa2' : mine ? '#f5aaca' : '#dab27f99';
     panel(
@@ -146,7 +156,7 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
       x,
       y,
       198,
-      130,
+      anonymous ? 88 : 130,
       15,
       focus ? '#842044f5' : mine ? '#53223ff0' : departed ? '#221b2de8' : '#211831e8',
       frame,
@@ -156,27 +166,41 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
     if (departed && !focus) c.globalAlpha = 0.48;
     avatar(c, art, a, x + 12, y + 13, 62);
     c.restore();
-    text(c, a.seat + ' · ' + CHARACTERS[a.character].name, x + 84, y + 29, 26, CREAM, {
-      family: SERIF,
-      weight: 700,
-      max: 105,
-    });
+    text(
+      c,
+      a.seat + ' · ' + CHARACTERS[a.character].name,
+      x + 84,
+      y + (anonymous && !focus ? 44 : 29),
+      26,
+      CREAM,
+      {
+        family: SERIF,
+        weight: 700,
+        max: 105,
+      },
+    );
     const icon =
       focus && scene.kind === 'thought'
         ? '心声'
-        : sheriff === a.seat
-          ? '警长'
-          : departed
-            ? '出局'
-            : focus
-              ? '发言中'
-              : mine
-                ? '主视角'
-                : '在场';
-    text(c, icon, x + 85, y + 62, 20, focus || sheriff === a.seat ? GOLD : '#e4d8e8');
+        : awarded
+          ? focus
+            ? 'MVP'
+            : '参赛者'
+          : sheriff === a.seat
+            ? '警长'
+            : departed
+              ? '出局'
+              : focus
+                ? '发言中'
+                : mine
+                  ? '主视角'
+                  : preview
+                    ? ''
+                    : '在场';
+    text(c, icon, x + 85, y + 62, 20, focus || (!awarded && sheriff === a.seat) ? GOLD : '#e4d8e8');
     const role = a.role && ROLE_LABELS[a.role];
     if (role) text(c, role, x + 99, y + (a.model ? 89 : 101), 23, GOLD, { align: 'center' });
-    if (a.model)
+    if (a.model && !(preview && !a.role))
       text(c, a.model, x + 99, y + (role ? 113 : 101), role ? 19 : 21, '#fff6ff', {
         align: 'center',
         weight: 500,

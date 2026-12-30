@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { NightChapters, Transcript } from './ProjectionDetails';
-import type { StudioProgress, Viewpoint } from '@shared/studio';
+import { isIntro, type StudioProgress, type Viewpoint } from '@shared/studio';
 import { MusicControl, useMusicPlayback } from '../audio/MusicControl';
 import { openProjection, type Playhead, type Projection } from './projection';
 import { HEIGHT, WIDTH, viewpointTitle } from './art';
@@ -34,6 +34,7 @@ export function ProjectionPlayer({
   const [note, annotate] = useState('');
   const [files, setFiles] = useState<{ subtitles: string; chapters: string }>();
   const [retry, reload] = useState(0);
+  const guide = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<HTMLDivElement>(null);
   const exporter = useRef<AbortController | null>(null);
@@ -254,6 +255,8 @@ export function ProjectionPlayer({
   const spoken = lines.filter((s) => s.scene.audio).length;
   const review = current?.part === 'review';
   const locked = loading || exporting;
+  const first = screen?.game.findIndex(({ scene }) => !isIntro(scene)) ?? -1;
+  const rules = screen?.game.find(({ scene }) => scene.cut?.kind === 'brief')?.scene.cut;
   return (
     <>
       {error && (
@@ -326,14 +329,35 @@ export function ProjectionPlayer({
                 disabled={locked}
                 onChange={(e) => seek(Number(e.target.value) - 1)}
               />
-              {current.scene.rules && (
-                <button
-                  type="button"
-                  disabled={locked}
-                  onClick={() => toggle(list.findIndex((s, i) => i > index && !s.scene.rules))}
-                >
-                  跳过规则
+              {!review && isIntro(current.scene) && first > index && (
+                <button type="button" disabled={locked} onClick={() => toggle(first)}>
+                  跳过片头
                 </button>
+              )}
+              {rules?.kind === 'brief' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      play(false);
+                      guide.current?.showModal();
+                    }}
+                  >
+                    完整规则
+                  </button>
+                  <dialog className="film-rules" ref={guide} aria-label="本局规则">
+                    <button type="button" onClick={() => guide.current?.close()}>
+                      关闭
+                    </button>
+                    {rules.reference.map(({ title, text }) => (
+                      <section key={title}>
+                        <h3>{title}</h3>
+                        <p>{text}</p>
+                      </section>
+                    ))}
+                  </dialog>
+                </>
               )}
               {(film.recordings > 0 || gain > 0 || muted) && (
                 <button type="button" onClick={onMute} aria-pressed={muted} disabled={locked}>

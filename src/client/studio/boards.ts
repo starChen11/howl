@@ -196,6 +196,7 @@ function voter(
 function voting(c: Pen, art: Artwork, s: Segment, ballots: CountedVote[]) {
   const votes = [...ballots].sort((a, b) => a.seat - b.seat);
   const rows = groupBallots(votes);
+  const award = s.scene.kind === 'mvp';
   const compact = rows.length > 4;
   const n = compact ? Math.ceil(rows.length / 2) : rows.length;
   const w = compact ? 800 : 1624;
@@ -211,6 +212,10 @@ function voting(c: Pen, art: Artwork, s: Segment, ballots: CountedVote[]) {
   for (const vote of votes) if (vote.target !== 'abstain') total += vote.halfVotes;
   frame(c, 253, 764);
   text(c, s.scene.title, 960, 326, 54, ivory, heading);
+  if (award) {
+    text(c, '每人一票　·　可并列', 182, 329, 25, GOLD);
+    for (const dx of [-191, 191]) gild(c, 960 + dx, 325, 18);
+  }
   const xOf = (col: number) => 148 + col * 824;
   for (let col = 0; col < (compact ? 2 : 1); col++) {
     const x = xOf(col);
@@ -275,7 +280,15 @@ function voting(c: Pen, art: Artwork, s: Segment, ballots: CountedVote[]) {
         center,
       );
       if (leading)
-        text(ctx, row.tag, x + tallyX, y + (compact ? 20 : 32), compact ? 20 : 27, CREAM, center);
+        text(
+          ctx,
+          award ? (row.tag === '并列最高' ? '并列 MVP' : 'MVP') : row.tag,
+          x + tallyX,
+          y + (compact ? 20 : 32),
+          compact ? 20 : 27,
+          CREAM,
+          center,
+        );
     }
   };
 }

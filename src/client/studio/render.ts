@@ -1,6 +1,6 @@
 import { CHARACTERS } from '@shared/characters';
 import { ROLE_LABELS } from '@shared/terms';
-import { focusOf, type StudioActor, type Viewpoint } from '@shared/studio';
+import { isPreview, type StudioActor, type Viewpoint } from '@shared/studio';
 import {
   avatar,
   backdrop,
@@ -21,9 +21,10 @@ import {
   WIDTH,
   WINE,
 } from './art';
-import { captionAt, HOLD, type Artwork, type Segment } from './media';
+import { captionAt, speechHold, type Artwork, type Segment } from './media';
 import { drawBoard } from './boards';
 import { drawRules } from './rules';
+import { drawLineup } from './lineup';
 import { drawAside, drawInsert } from './episode-art';
 
 export function surface() {
@@ -73,8 +74,9 @@ function header(c: Pen, s: Segment, view: Viewpoint) {
   text(c, 'Howl', 42, 43, 45, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 188, 42, 11);
   const when = '第 ' + scene.day + (scene.night ? ' 夜' : ' 天');
-  const title =
-    scene.cut?.kind === 'replay'
+  const title = isPreview(scene)
+    ? '本局片段'
+    : scene.cut?.kind === 'replay'
       ? '结算回放'
       : s.part === 'game'
         ? when
@@ -97,30 +99,6 @@ function ornament(c: Pen, y: number, width: number) {
     c.fillRect(960 + side * 25, y, side * (width - 25), 2);
   }
   gild(c, 960, y, 15);
-}
-
-function opening(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
-  const focus = s.cast.find((a) => a.character === focusOf(view)) ?? s.cast[4];
-  if (!focus) return;
-  const others = s.cast.filter((a) => a !== focus);
-  const actors = [...others.slice(0, 4), focus, ...others.slice(4)];
-  for (const i of [0, 8, 1, 7, 2, 6, 3, 5, 4]) {
-    const actor = actors[i];
-    if (!actor) continue;
-    const dist = Math.abs(4 - i);
-    const h = 790 - dist * 68;
-    portrait(c, art, actor, 960 + (i - 4) * 206, 185 + dist * 27, h);
-  }
-  const gradient = c.createLinearGradient(0, 543, 0, HEIGHT);
-  gradient.addColorStop(0, '#1e122e00');
-  gradient.addColorStop(0.38, '#24102fe6');
-  gradient.addColorStop(1, '#1e102dff');
-  c.fillStyle = gradient;
-  c.fillRect(0, 543, WIDTH, HEIGHT - 543);
-  ornament(c, 722, 400);
-  text(c, '月 夜 九 人 局', 960, 804, 83, CREAM, centered);
-  text(c, s.scene.text, 960, 912, 38, GOLD, caption);
-  ornament(c, 992, 220);
 }
 
 function reveal(c: Pen, art: Artwork, s: Segment) {
@@ -166,6 +144,7 @@ function dialogue(
 ) {
   const { scene } = s;
   const thought = scene.kind === 'thought';
+  const winner = scene.kind === 'acceptance';
   const style = profile(actor.character);
   const color = style?.accentDay ?? WINE;
   const expression =
@@ -173,7 +152,7 @@ function dialogue(
       ? 'sad'
       : scene.kind === 'question'
         ? 'smirk'
-        : scene.kind === 'answer' || scene.title.includes('竞选')
+        : winner || scene.kind === 'answer' || scene.title.includes('竞选')
           ? 'confident'
           : undefined;
   if (thought) {
@@ -185,13 +164,33 @@ function dialogue(
     c.fillStyle = glow;
     c.fillRect(0, 0, WIDTH, HEIGHT);
   }
+  if (winner) {
+    const halo = c.createRadialGradient(960, 492, 50, 960, 492, 580);
+    halo.addColorStop(0, '#ffd97da8');
+    halo.addColorStop(1, '#f8987200');
+    c.fillStyle = halo;
+    c.fillRect(320, 0, 1280, 986);
+    for (const side of [-1, 1])
+      for (const [dx, y, r] of [
+        [360, 323, 20],
+        [442, 440, 12],
+        [390, 559, 24],
+        [536, 354, 9],
+      ] as const)
+        gild(c, 960 + dx * side, y, r);
+  }
   if (partner) {
     c.save();
     c.filter = 'brightness(0.84) saturate(0.88)';
     portrait(c, art, partner, 1380, 249, 683);
     c.restore();
   }
-  const aside = scene.cut?.kind === 'detail' ? scene.cut : undefined;
+  const aside =
+    scene.cut?.kind === 'detail'
+      ? scene.cut
+      : scene.cut?.kind === 'teaser' || scene.cut?.kind === 'excerpt'
+        ? scene.cut.detail
+        : undefined;
   portrait(c, art, actor, aside ? 644 : partner ? 745 : 960, 155, 977, expression);
   if (aside) drawAside(c, art, s, aside);
   const shadow = c.createLinearGradient(0, 615, 0, 1080);
@@ -207,13 +206,16 @@ function dialogue(
   panel(c, 146, 680, 385, 96, 48, thought ? '#5e3a73' : color, '#ffda98', 4);
   avatar(c, art, actor, 158, 691, 75);
   text(c, seatName(actor), 261, 729, 40, '#fffefa', { family: SERIF, max: 240 });
-  const context = partner
-    ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(partner)
-    : scene.title;
+  const context =
+    winner && actor.model
+      ? 'MVP　·　' + actor.model
+      : partner
+        ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(partner)
+        : scene.title;
   c.font = '600 29px ' + SANS;
-  const w = c.measureText(context).width + 78;
-  panel(c, 548, 695, w, 62, 31, thought ? '#432753f7' : '#321b36f5', GOLD);
-  text(c, context, 548 + w / 2, 728, 29, CREAM, { align: 'center' });
+  const w = Math.min(1170, c.measureText(context).width + 78);
+  panel(c, 548, 695, w, 62, 31, winner ? GOLD : thought ? '#432753f7' : '#321b36f5', GOLD);
+  text(c, context, 548 + w / 2, 728, 29, winner ? INK : CREAM, { align: 'center', max: w - 54 });
   gild(c, 1753, 977, 17);
   if (thought) {
     text(c, '「', 145, 816, 47, GOLD);
@@ -227,7 +229,7 @@ function dialogue(
     (_, i) => Array.from(lines.slice(3 * i, 3 * i + 3).join('')).length,
   );
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
-    const { page, letters: visible } = captionAt(lengths, t, duration);
+    const { page, letters: visible } = captionAt(lengths, t, duration, speechHold(scene));
     const slice = lines.slice(page * 3, page * 3 + 3);
     let remaining = still ? Infinity : visible;
     const y = 892 - (slice.length - 1) * 34;
@@ -248,7 +250,7 @@ function dialogue(
     if (scene.audio) {
       for (let i = 0; i < 5; i++) {
         const h =
-          t >= duration - HOLD
+          t >= duration - speechHold(scene)
             ? 7
             : still
               ? 10 + 8 * (i % 3)
@@ -268,18 +270,24 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
   const partner = cast.find((a) => a.seat === scene.target);
   let write: ReturnType<typeof dialogue> | undefined;
   const insert =
-    scene.cut && scene.cut.kind !== 'replay' && scene.cut.kind !== 'detail' ? scene.cut : undefined;
-  if (insert) write = drawInsert(base, art, s, view, insert);
-  else if (scene.rules) drawRules(base, scene.title, scene.rules);
+    scene.cut &&
+    scene.cut.kind !== 'replay' &&
+    scene.cut.kind !== 'detail' &&
+    scene.cut.kind !== 'teaser' &&
+    scene.cut.kind !== 'excerpt'
+      ? scene.cut
+      : undefined;
+  if (insert?.kind === 'lineup') write = drawLineup(base, art, s, view);
+  else if (insert?.kind === 'brief') drawRules(base, scene.title, insert);
+  else if (insert) write = drawInsert(base, art, s, view, insert);
   else if (scene.kind === 'reveal') reveal(base, art, s);
   else {
-    if (scene.kind === 'opening') opening(base, art, s, view);
-    else if (actor) write = dialogue(base, art, s, actor, partner);
+    if (actor) write = dialogue(base, art, s, actor, partner);
     else if (scene.board) write = drawBoard(base, art, s, scene.board);
     else notice(base, s);
     roster(base, art, cast, scene, view);
   }
-  if (!scene.rules && !insert) header(base, s, view);
+  if (!insert) header(base, s, view);
   return (ctx: Pen, elapsed: number, duration: number, still = false) => {
     ctx.drawImage(base.canvas, 0, 0);
     if (!still && !actor && !insert) {

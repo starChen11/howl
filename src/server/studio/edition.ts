@@ -78,42 +78,56 @@ function shotOf(scene: Scene): Extract<Cut, { kind: 'shot' }> | undefined {
   };
 }
 
-function intro(scenes: Scene[], plan: Plan, sources: Map<string, Scene>) {
+export function isPublicLine(s: Scene) {
+  return (
+    !!s.seat &&
+    s.kind === 'speech' &&
+    !s.night &&
+    ['竞选发言', '轮流发言', '警长归票', 'PK 发言'].includes(s.title)
+  );
+}
+
+/** 直接从本版已经剪好的公开发言取镜头，保留原场景、发言卡和同屏引文。
+ * 片头有自己的定位标记。还没走到该日，不提前显示警徽和出局状态。
+ */
+function intro(scenes: Scene[], plan: Plan) {
   const first = scenes[0];
   if (!first) throw new Error('影片未开局');
-  const opening: Scene[] = (plan.preview ?? []).map(({ source, text, from, to, seconds }) => {
-    const line = snippet(sources, { source, text });
-    const audio = sources.get(source.marker)?.audio;
-    if (from >= to || to - from + 0.18 > seconds) throw new Error('片头原声时长不符');
-    return {
-      ...blank(first, '本局片段', line.text, { kind: 'excerpt', from, to, seconds }),
-      seat: line.seat,
-      ...(audio ? { audio } : {}),
-    };
-  });
-  if (plan.teaser) {
-    const source = sources.get(plan.teaser.marker);
+  function preview(
+    marker: string,
+    clip?: { text: string; from: number; to: number; seconds: number },
+  ): Scene {
+    const s = scenes.find((scene) => scene.marker === marker);
+    if (!s || !isPublicLine(s) || (!clip && s.day !== 1))
+      throw new Error('片头需要本视角的白天公开发言');
     if (
-      !source?.seat ||
-      source.kind !== 'speech' ||
-      source.night ||
-      source.day !== 1 ||
-      source.title !== '轮流发言'
+      clip &&
+      (!s.text.includes(clip.text) ||
+        clip.from >= clip.to ||
+        clip.to - clip.from + 0.18 > clip.seconds + 1e-6)
     )
-      throw new Error('片头需要第一天的公开发言');
-    opening.push({
-      ...blank(first, '本局片段', source.text, { kind: 'teaser' }),
-      kind: 'speech',
-      night: false,
-      seat: source.seat,
-      ...(source.audio ? { audio: source.audio } : {}),
-    });
+      throw new Error('片头摘录与原声区间不符');
+    // 多人预告抽走了上下文，“上一位”可能已经换人。正片仍保留原来的对照引文。
+    const detail = !clip && s.cut?.kind === 'detail' ? { detail: s.cut } : {};
+    const result: Scene = {
+      ...s,
+      marker: randomUUID(),
+      out: [],
+      text: clip?.text ?? s.text,
+      cut: clip
+        ? { kind: 'excerpt', from: clip.from, to: clip.to, seconds: clip.seconds, ...detail }
+        : { kind: 'teaser', ...detail },
+    };
+    delete result.sheriff;
+    return result;
   }
+  const opening = (plan.preview ?? []).map((part) => preview(part.source.marker, part));
+  if (plan.teaser) opening.push(preview(plan.teaser.marker));
   opening.push(
     blank(first, plan.title, plan.hook, {
       kind: 'title',
       faces: plan.faces,
-      seconds: opening.length ? 3 : 5,
+      seconds: opening.length ? 3 : 3.5,
     }),
   );
   return opening;
@@ -156,7 +170,7 @@ function compact(list: Scene[]) {
 
 function editGame(game: Reel, plan: Plan, film?: Film) {
   const sources = new Map(game.scenes.map((s) => [s.marker, s]));
-  const scenes: Scene[] = intro(game.scenes, plan, sources);
+  const scenes: Scene[] = [];
   const skip = new Set((plan.omit ?? []).map((s) => s.marker));
   const summary = plan.summary;
   const thoughtAt = new Set(plan.thoughts.map((s) => s.marker));
@@ -197,7 +211,7 @@ function editGame(game: Reel, plan: Plan, film?: Film) {
     } else if (shot) scenes.push({ ...s, cut: shot });
     else scenes.push(s);
   }
-  return ReelSchema.parse({ cast: game.cast, scenes });
+  return ReelSchema.parse({ cast: game.cast, scenes: [...intro(scenes, plan), ...scenes] });
 }
 
 function verdict(s: Scene): Scene {
@@ -244,7 +258,7 @@ function editReview(review: Reel, game: Reel, plan: Plan, film?: Film) {
         scenes.push(s, answer);
     }
     if (s.kind === 'verdict') scenes.push(verdict(s));
-    if (s.kind === 'closing') scenes.push(s);
+    if (s.kind === 'closing' || s.kind === 'mvp' || s.kind === 'acceptance') scenes.push(s);
   }
   scenes.push(
     blank(start, '下次再遇见', plan.outro, { kind: 'outro', faces: plan.faces, seconds: 6 }),

@@ -9,12 +9,9 @@ import {
   StudioRequestSchema,
   ViewpointSchema,
   type StudioProgress,
-  type StudioRequest,
 } from '@shared/studio';
 import { aiModesResponse } from '../ai-mode';
-import { uniqueModels } from '@shared/studio-cast';
-import { CHARACTER_IDS } from '@shared/characters';
-import { localCatalog } from '../llm/local';
+import { checkCast } from '../studio/players';
 import type { MetaStore } from '../store/meta-store';
 import { projectFilm, type Film } from '../studio/film';
 import { countMaterial, DubbingShelf } from '../studio/dubbing';
@@ -40,22 +37,6 @@ function ownerOf(req: FastifyRequest) {
 }
 function notFound(reply: FastifyReply) {
   return reply.code(404).send({ error: 'NO_PRODUCTION', message: '找不到这部影片' });
-}
-async function available(request: StudioRequest, voice: boolean) {
-  if (request.source.kind === 'demo') return true;
-  if (process.env.HOWL_FAKE_AI === '1' || (request.source.voice && !voice)) return false;
-  const cast = Object.values(request.source.cast);
-  if (cast.includes('deepseek') && !aiModesResponse().modelAvailable) return false;
-  const choices = cast.filter((item) => item !== 'deepseek');
-  if (!choices.length) return true;
-  const catalog = await localCatalog();
-  return choices.every((c) =>
-    catalog.some(
-      (p) =>
-        p.provider === c.provider &&
-        p.options.some((o) => o.model === c.model && o.effort === c.effort),
-    ),
-  );
 }
 
 /** 独立本机片库。真人游戏的心跳、退出、重开都不会影响已明确发起的制作。 */
@@ -84,9 +65,12 @@ export function studioRoutes(
     if (!saved) return false;
     countMaterial(status, saved);
     status.status = 'ready';
-    status.stage = saved.shots.some((s) => s.scene.kind === 'verdict')
-      ? '配音中断，已保留影片和成功录音'
-      : '比赛已保存，复盘未完成';
+    status.stage =
+      saved.shots.some((s) => s.scene.kind === 'acceptance') || status.recordings
+        ? '配音中断，已保留影片和成功录音'
+        : saved.shots.some((s) => s.scene.kind === 'verdict')
+          ? '比赛和复盘已保存，MVP 评选未完成'
+          : '比赛已保存，复盘未完成';
     return true;
   }
   app.get('/', async (req, res) => {
@@ -208,19 +192,8 @@ export function studioRoutes(
     const key = owner + '/' + request.id;
     const previous = await store.get<StudioProgress>(key);
     if (previous) return StudioProgressSchema.parse(jobs.get(key)?.progress ?? previous);
-    if (
-      request.source.kind === 'models' &&
-      uniqueModels(Object.values(request.source.cast), aiModesResponse().model) !==
-        CHARACTER_IDS.length
-    )
-      return res.code(400).send({
-        error: 'DUPLICATE_CAST',
-        message: '新节目需要九款不同的模型，改变思考强度仍算同一款。',
-      });
-    if (!(await available(request, voice())))
-      return res
-        .code(400)
-        .send({ error: 'UNAVAILABLE', message: '选择的模型或日语配音不可用，请刷新后重新选择' });
+    const invalid = await checkCast(request, voice());
+    if (invalid) return res.code(400).send(invalid);
     // 检查可用性可能等待本机客户端，启动前在同一事件循环内再次检查并占位。
     const started = await store.get<StudioProgress>(key);
     const same = jobs.get(key)?.progress ?? started;

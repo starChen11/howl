@@ -3,7 +3,10 @@ import { SEAT_IDS, type SeatId } from '@shared/domain';
 import type { StudioRequest } from '@shared/studio';
 import { createLlmAgent, scriptedAgent, type Decider } from '../ai/agent';
 import { loadLlmConfig, studioConfig, type LlmConfig } from '../llm/config';
-import { localConfig } from '../llm/local';
+import { aiModesResponse } from '../ai-mode';
+import { uniqueModels } from '@shared/studio-cast';
+import { CHARACTER_IDS } from '@shared/characters';
+import { localCatalog, localConfig } from '../llm/local';
 import { CHAT_CLOSE, CHAT_REPLY } from '../llm/prompts/studio';
 import { recordMatch } from './match';
 
@@ -82,3 +85,36 @@ const demoDecision: Decider = async (input) => {
       : '先听听大家怎么说，再看看谁改了口。';
   return { ...result, thought: { reason } };
 };
+
+/** 剧场及本机制作命令共用阵容和可用性检查。 */
+export async function checkCast(request: StudioRequest, voice: boolean) {
+  if (
+    request.source.kind === 'models' &&
+    uniqueModels(Object.values(request.source.cast), aiModesResponse().model) !==
+      CHARACTER_IDS.length
+  )
+    return {
+      error: 'DUPLICATE_CAST',
+      message: '新节目需要九款不同的模型，改变思考强度仍算同一款。',
+    };
+  if (!(await available(request, voice)))
+    return { error: 'UNAVAILABLE', message: '选择的模型或日语配音不可用，请刷新后重新选择' };
+  return null;
+}
+
+async function available(request: StudioRequest, voice: boolean) {
+  if (request.source.kind === 'demo') return true;
+  if (process.env.HOWL_FAKE_AI === '1' || (request.source.voice && !voice)) return false;
+  const cast = Object.values(request.source.cast);
+  if (cast.includes('deepseek') && !aiModesResponse().modelAvailable) return false;
+  const choices = cast.filter((item) => item !== 'deepseek');
+  if (!choices.length) return true;
+  const catalog = await localCatalog();
+  return choices.every((c) =>
+    catalog.some(
+      (p) =>
+        p.provider === c.provider &&
+        p.options.some((o) => o.model === c.model && o.effort === c.effort),
+    ),
+  );
+}

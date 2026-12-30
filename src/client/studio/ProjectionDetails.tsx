@@ -1,4 +1,5 @@
 import { CHARACTERS } from '@shared/characters';
+import { isIntro } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import type { Segment } from './media';
 
@@ -13,17 +14,19 @@ export function Transcript({ current }: { current: Segment }) {
         </strong>
         {current.scene.text}
       </p>
-      <details>
-        <summary>当前视角的九人信息</summary>
-        <ol>
-          {current.cast.map((a) => (
-            <li key={a.seat}>
-              {a.seat} 号 · {CHARACTERS[a.character].name}　{a.role && ROLE_LABELS[a.role]}{' '}
-              {a.model}
-            </li>
-          ))}
-        </ol>
-      </details>
+      {!isIntro(current.scene) && (
+        <details>
+          <summary>当前视角的九人信息</summary>
+          <ol>
+            {current.cast.map((a) => (
+              <li key={a.seat}>
+                {a.seat} 号 · {CHARACTERS[a.character].name}　{a.role && ROLE_LABELS[a.role]}{' '}
+                {a.model}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }

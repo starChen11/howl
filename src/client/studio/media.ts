@@ -111,6 +111,8 @@ export class Soundtrack {
     const audio = await this.decoder.decodeAudioData(await response.arrayBuffer());
     const pcm = mixDialogue(audio.getChannelData(0), id);
     const mixed = id === 'char-05' ? compressSpeech(pcm) : pcm;
+    if (excerpt && Math.round(excerpt.to * SAMPLE_RATE) > mixed.length)
+      throw new Error('片头原声区间超出本句长度');
     const samples = excerpt
       ? mixed.subarray(Math.round(excerpt.from * SAMPLE_RATE), Math.round(excerpt.to * SAMPLE_RATE))
       : mixed;
@@ -123,12 +125,14 @@ export class Soundtrack {
 
 export const LEAD = 0.18;
 export const HOLD = 1.5;
+export const speechHold = (s: Scene) =>
+  s.cut?.kind === 'teaser' ? 0.75 : s.cut?.kind === 'excerpt' ? 0 : HOLD;
 
 /** 翻页按字数分配说话时间。句尾停顿只留给最后一页，页内尽快给出全文。 */
-export function captionAt(lengths: number[], elapsed: number, duration: number) {
+export function captionAt(lengths: number[], elapsed: number, duration: number, hold = HOLD) {
   let total = 0;
   for (const length of lengths) total += length;
-  const secondsPerChar = Math.max(0.01, duration - HOLD) / Math.max(1, total);
+  const secondsPerChar = Math.max(0.01, duration - hold) / Math.max(1, total);
   let t = elapsed;
   for (const [page, length] of lengths.entries()) {
     const span = secondsPerChar * length;
@@ -149,7 +153,6 @@ export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) 
     if (audio && audio.duration + LEAD > scene.cut.seconds) throw new Error('片头原声超过镜头长度');
     return scene.cut.seconds;
   }
-  if (scene.rules) return scene.rules.page === 1 ? 8 : 10;
   if (scene.kind === 'opening') return 3.2;
   if (scene.kind === 'reveal') return 6;
   if (scene.board?.kind === 'vote') return 5 + 0.35 * scene.board.votes.length;
@@ -159,7 +162,7 @@ export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) 
     return Math.max(4.5, Math.ceil(scene.text.length / 7));
   if (scene.board) return 3.2;
   const read = Array.from(scene.text).length;
-  const hold = scene.cut?.kind === 'teaser' ? 0.75 : HOLD;
+  const hold = speechHold(scene);
   const duration = !scene.seat
     ? Math.max(2.4, read / 9)
     : (audio ? Math.max(LEAD + audio.duration, read / 11, 2.25) : Math.max(2.75, read / 6)) + hold;

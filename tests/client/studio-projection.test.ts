@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { presentedCast } from '@client/studio/lineup';
 import { CHARACTER_IDS } from '@shared/characters';
-import { ReelSchema, type Scene } from '@shared/studio';
+import { ReelSchema, type StudioActor, type Scene } from '@shared/studio';
 import { captionAt, durationOf, HOLD, LEAD } from '@client/studio/media';
 import { correspondingScene, openProjection } from '@client/studio/projection';
 import { nightChapters } from '@client/studio/ProjectionDetails';
@@ -67,21 +68,25 @@ it('夜间切换角色优先播放本夜能看的行动，跳转用药从独白�
       ...extra,
     },
   });
-  const intro = ([1, 2, 3] as const).map((page) =>
-    shot('片头', {
+  const intro = [
+    shot('阵容', { kind: 'opening', cut: { kind: 'lineup', seconds: 5.5 } }),
+    shot('速览', {
       kind: 'opening',
-      rules: {
-        page,
+      cut: {
+        kind: 'brief',
+        seconds: 5.5,
+        deck: '3 狼　3 神　3 民',
         rows: [
-          ['阵容', '九人'],
-          ['好人胜', '找出所有狼'],
-          ['狼胜', '神职全灭'],
+          ['女巫', '全程不能自救'],
+          ['猎人', '中毒不能开枪'],
+          ['遗言', '首夜与放逐'],
         ],
         note: '',
+        reference: [],
       },
     }),
-  );
-  expect(intro.map(({ scene }) => durationOf(scene))).toEqual([8, 10, 10]);
+  ];
+  expect(intro.map(({ scene }) => durationOf(scene))).toEqual([5.5, 5.5]);
   expect(nightChapters(intro)).toEqual([]);
   const start = shot('入夜');
   const thought = shot('用药心声', { seat: 3, kind: 'thought' });
@@ -132,4 +137,27 @@ it('台词在配音前段快速写完，保留完整尾页再换人，字幕版�
   expect(captionAt([90, 30], 9.1, 12 + HOLD).page).toBe(1);
   expect(captionAt([90, 30], 12, 12 + HOLD)).toEqual({ page: 1, letters: 30 });
   expect(captionAt([90, 30], 13.4, 12 + HOLD)).toEqual({ page: 1, letters: 30 });
+});
+it('片头名单在隐藏映射时只保留排序后的型号和数量，单人仅展示本人，身份版不展示型号', () => {
+  const cast: StudioActor[] = CHARACTER_IDS.map((character, i) => ({
+    character,
+    seat: (i + 1) as StudioActor['seat'],
+    model: i === 0 ? 'Z' : 'A',
+    role: i % 2 ? 'villager' : 'wolf',
+  }));
+  for (const view of ['suspense', 'audience'] as const) {
+    const names = {
+      kind: 'models',
+      names: [
+        ['A', 8],
+        ['Z', 1],
+      ],
+    };
+    expect(presentedCast(cast, view)).toEqual(names);
+    expect(presentedCast([...cast].reverse(), view)).toEqual(names);
+  }
+  expect(presentedCast(cast, 'story-char-01')).toEqual({ kind: 'solo', actor: cast[0] });
+  expect(presentedCast(cast, 'char-02')).toEqual({ kind: 'solo', actor: cast[1] });
+  expect(JSON.stringify(presentedCast(cast, 'roles'))).not.toContain('model');
+  expect(presentedCast(cast, 'strategy')).toEqual({ kind: 'table', people: cast });
 });
