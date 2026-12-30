@@ -10,6 +10,7 @@ import {
 } from '@shared/votes';
 import { avatar, CREAM, gild, GOLD, panel, type Pen, portrait, SERIF, text, WINE } from './art';
 import type { Artwork, Segment } from './media';
+import { drawNight } from './night';
 
 type Board = NonNullable<Scene['board']>;
 const center = { align: 'center' } as const;
@@ -280,6 +281,13 @@ function voting(c: Pen, art: Artwork, s: Segment, ballots: CountedVote[]) {
 }
 
 export function drawBoard(c: Pen, art: Artwork, s: Segment, board: Board) {
+  if (
+    board.kind === 'nightVote' ||
+    board.kind === 'attack' ||
+    board.kind === 'check' ||
+    board.kind === 'potion'
+  )
+    return drawNight(c, art, s, board);
   if (board.kind === 'vote') return voting(c, art, s, board.votes);
   if (board.kind === 'candidates' || board.kind === 'withdrawn')
     return nominees(c, art, s, board.seats);

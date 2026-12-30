@@ -16,7 +16,12 @@ export interface RecordedMatch {
   state: GameState;
   events: GameEvent[];
   takes: Map<number, Take>;
-  decisions: { at: number; thought: number; day: number }[];
+  decisions: {
+    at: number;
+    thought: number;
+    day: number;
+    witch?: { actor: SeatId; knownKillTarget: SeatId | null; pass: boolean };
+  }[];
 }
 
 interface RecordOptions {
@@ -94,7 +99,20 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
             },
           };
           remember(takes, next.events, audit, seat, decision);
-          decisions.push({ at: first.seq, thought: audit.seq, day });
+          decisions.push({
+            at: first.seq,
+            thought: audit.seq,
+            day,
+            ...(action.type === 'WITCH_ACT'
+              ? {
+                  witch: {
+                    actor: seat,
+                    knownKillTarget: ctx.knowledge.knownKillTarget,
+                    pass: action.potion === 'none',
+                  },
+                }
+              : {}),
+          });
           events.push(...next.events, audit);
           state = applyEvent(next.state, audit);
           break;

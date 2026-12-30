@@ -13,11 +13,21 @@ export interface Projection {
 export interface Playhead {
   part: Segment['part'];
   markers: string[];
+  nightDay?: number;
 }
 
 export function correspondingScene(list: Segment[], cursor: Playhead | null) {
   if (!cursor || cursor.part !== list[0]?.part) return 0;
   const sceneByMarker = new Map(list.map(({ scene }, index) => [scene.marker, index]));
+  const current = cursor.markers[0];
+  // 本人看不见上一视角的行动时，先找本夜自己能看的行动，避免直接跳到天亮。
+  if (cursor.nightDay !== undefined && current && !sceneByMarker.has(current)) {
+    const night = list.findIndex(
+      ({ scene: s }) =>
+        s.day === cursor.nightDay && s.night && s.kind !== 'opening' && s.title !== '入夜',
+    );
+    if (night >= 0) return night;
+  }
   for (const marker of cursor.markers) {
     const next = sceneByMarker.get(marker);
     if (next !== undefined) return next;
@@ -26,7 +36,7 @@ export function correspondingScene(list: Segment[], cursor: Playhead | null) {
   return list.length - 1;
 }
 
-/** 只保留定位用的随机标记。新视角从自己的投影里重新取台词、角色及录音。 */
+/** 只保留定位用的随机标记和公开夜次。新视角从自己的投影里重新取台词、角色及录音。 */
 export async function openProjection(
   id: string,
   view: Viewpoint,

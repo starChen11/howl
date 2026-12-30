@@ -67,7 +67,7 @@ describe('自动局和影片视角', () => {
       expect(end.scenes[0]?.kind).toBe('reveal');
       expect(end.scenes[1]?.kind).toBe('question');
       expect(end.scenes.some((s) => s.kind === 'thought')).toBe(false);
-      if (!main) expect(game.scenes.some((s) => s.kind === 'thought')).toBe(false);
+      if (view === 'audience') expect(game.scenes.some((s) => s.kind === 'thought')).toBe(false);
       expect(JSON.stringify(game)).not.toMatch(
         /"seed"|"reason"|"delivery"|reasoning_content|"audience"|speechJa|"reveal"/,
       );
@@ -81,8 +81,10 @@ describe('自动局和影片视角', () => {
         expect(privateThoughts.every((s) => s.seat === main?.seat)).toBe(true);
         if (main?.role !== 'wolf')
           expect(game.scenes.some((s) => s.title === '狼队讨论')).toBe(false);
-        if (main?.role !== 'seer') expect(game.scenes.some((s) => s.title === '查验')).toBe(false);
-        if (main?.role !== 'witch') expect(game.scenes.some((s) => s.title === '用药')).toBe(false);
+        if (main?.role !== 'seer')
+          expect(game.scenes.some((s) => s.board?.kind === 'check')).toBe(false);
+        if (main?.role !== 'witch')
+          expect(game.scenes.some((s) => s.board?.kind === 'potion')).toBe(false);
       }
     }
   });
@@ -125,14 +127,93 @@ describe('自动局和影片视角', () => {
     expect(shown).toEqual(announced);
     expect(shown.flat().some((v) => v.halfVotes === 3)).toBe(true);
     for (const view of [...CHARACTER_IDS, 'roles', 'all'] as const) {
-      expect(projectFilm(film, view, 'game').scenes.filter((s) => s.board)).toEqual(boards);
+      expect(projectFilm(film, view, 'game').scenes.filter((s) => s.board && !s.night)).toEqual(
+        boards,
+      );
     }
   });
 
-  it('同一段心声仅录一次，只能从当事人的局内视角听见', async () => {
+  it.each([2, 17])(
+    '逐夜核对两种全知、普通观众和九人视角的行动、心声及先后次序（种子 %i）',
+    async (seed) => {
+      const { match, film } = await record(seed);
+      const scenes = (view: Parameters<typeof projectFilm>[1]) =>
+        projectFilm(film, view, 'game').scenes;
+      const full = scenes('all');
+      expect(scenes('roles')).toEqual(full);
+      const cards = full.filter((s) => s.night && s.board);
+      expect(cards.filter((s) => s.board?.kind === 'attack').map((s) => s.board)).toMatchObject(
+        match.events.flatMap((e) =>
+          e.type === 'WOLF_KILL_CHOSEN' ? [{ target: e.payload.target }] : [],
+        ),
+      );
+      expect(cards.filter((s) => s.board?.kind === 'check').map((s) => s.board)).toMatchObject(
+        match.events.flatMap((e) => (e.type === 'SEER_CHECKED' ? [e.payload] : [])),
+      );
+      const ballots = cards.flatMap((s) => (s.board?.kind === 'nightVote' ? [s.board] : []));
+      expect(ballots.some((b) => b.tied?.length)).toBe(true);
+      expect(ballots.map((b) => b.votes)).toEqual(
+        match.events.flatMap((e) =>
+          e.type === 'WOLF_VOTE_REVEALED'
+            ? [e.payload.votes.map(({ seat, target }) => ({ seat, target }))]
+            : [],
+        ),
+      );
+      const potions = cards.flatMap((s) => (s.board?.kind === 'potion' ? [s.board] : []));
+      if (seed === 2) expect(potions.map((b) => b.potion)).toEqual(['poison', 'heal', 'none']);
+      expect(potions.map((b) => b.knownKillTarget)).toEqual(
+        match.decisions.flatMap((d) => (d.witch ? [d.witch.knownKillTarget] : [])),
+      );
+      const skills = cards.filter((s) => s.board?.kind === 'check' || s.board?.kind === 'potion');
+      const os = full.filter((s) => s.kind === 'thought');
+      expect(os).toEqual(skills.map((s) => full[full.indexOf(s) - 1]));
+      for (const s of skills) {
+        const b = s.board;
+        if (b?.kind !== 'check' && b?.kind !== 'potion') throw Error('缺少行动');
+        expect(full[full.indexOf(s) - 1]).toMatchObject({
+          day: s.day,
+          night: true,
+          seat: b.actor,
+          kind: 'thought',
+        });
+        if (b.kind === 'potion') {
+          const attack = cards.find((c) => c.day === s.day && c.board?.kind === 'attack')?.board;
+          expect(b.knownKillTarget).toBe(attack?.kind === 'attack' ? attack.target : null);
+        }
+      }
+      const chat = full.filter((s) => s.night && s.kind === 'speech');
+      expect(chat.map((s) => s.text)).toEqual(
+        match.events.flatMap((e) => (e.type === 'WOLF_CHAT_POSTED' ? [e.payload.text] : [])),
+      );
+      for (const actor of [...film.cast, undefined]) {
+        const visible = scenes(actor?.character ?? 'audience');
+        expect(visible.filter((s) => s.night && s.kind === 'speech')).toEqual(
+          actor?.role === 'wolf' ? chat : [],
+        );
+        expect(visible.filter((s) => s.night && s.board)).toEqual(
+          cards.filter((s) => {
+            const b = s.board;
+            if (b?.kind === 'check' || b?.kind === 'potion') return b.actor === actor?.seat;
+            return actor?.role === 'wolf';
+          }),
+        );
+        if (actor?.role === 'witch' || actor?.role === 'seer')
+          expect(visible.filter((s) => s.night && s.kind === 'thought')).toEqual(
+            os.filter((s) => s.seat === actor.seat),
+          );
+      }
+    },
+  );
+
+  it('夜间查验心声只录一次，供本人及两种全知视角复用', async () => {
     const { request, signal, match, recordings, film } = await record();
     const progress = initialProgress(request);
-    const os = recordings.find((r) => r.scene.kind === 'thought');
+    const os = recordings.find(
+      (r) =>
+        r.scene.kind === 'thought' &&
+        r.scene.night &&
+        film.cast.some((a) => a.role === 'seer' && a.seat === r.scene.seat),
+    );
     if (!os) throw Error('测试局缺少独白');
     os.take = { ja: '本当かな。' };
     let calls = 0;
@@ -150,7 +231,9 @@ describe('自动局和影片视角', () => {
     const clip = os.scene.audio;
     expect(clip).toBeTruthy();
     for (const v of ['all', 'roles', 'audience'] as const)
-      expect(projectFilm(film, v, 'game').scenes.every((s) => s.audio !== clip)).toBe(true);
+      expect(projectFilm(film, v, 'game').scenes.some((s) => s.audio === clip)).toBe(
+        v !== 'audience',
+      );
     for (const v of ['all', 'roles', 'audience', ...CHARACTER_IDS] as const)
       expect(projectFilm(film, v, 'review').scenes.every((s) => s.audio !== clip)).toBe(true);
     for (const a of film.cast) {
@@ -164,7 +247,16 @@ describe('自动局和影片视角', () => {
 
   it('知道配音编号也只能通过所属片库和获准的视角、段落播放', async () => {
     const { request, film } = await record();
-    const first = film.shots.find((s) => s.scene.kind === 'thought')?.scene;
+    const first = film.shots.find((s) => s.scene.kind === 'thought' && !s.scene.night)?.scene;
+    const witch = film.shots.find(
+      ({ scene }) =>
+        scene.kind === 'thought' &&
+        scene.night &&
+        film.cast.some((a) => a.role === 'witch' && a.seat === scene.seat),
+    )?.scene;
+    if (!witch) throw Error('缺少用药心声');
+    const secret = randomUUID();
+    witch.audio = secret;
     const focal = film.cast.find((actor) => actor.seat === first?.seat);
     if (!first || !focal) throw Error('缺少心声');
     const clip = randomUUID();
@@ -174,14 +266,26 @@ describe('自动局和影片视角', () => {
     const key = owner + '/' + request.id;
     await store.set(key + '.film', film);
     await store.set(key + '.' + clip, Buffer.from([12, 34]).toString('base64'));
+    await store.set(key + '.' + secret, Buffer.from([7, 8]).toString('base64'));
     const app = buildApp({ studioStore: store });
-    const audio = async (view: string, part: string, browser = owner) =>
+    const audio = async (view: string, part: string, browser = owner, id = clip) =>
       app.inject({
         method: 'GET',
-        url: ['/api/studio', request.id, view, part, clip].join('/'),
+        url: ['/api/studio', request.id, view, part, id].join('/'),
         headers: { cookie: 'howl_studio=' + browser },
       });
     try {
+      for (const actor of film.cast) {
+        expect((await audio(actor.character, 'game', owner, secret)).statusCode).toBe(
+          actor.role === 'witch' ? 200 : 404,
+        );
+      }
+      for (const view of ['all', 'roles', 'audience']) {
+        expect((await audio(view, 'game', owner, secret)).statusCode).toBe(
+          view === 'audience' ? 404 : 200,
+        );
+        expect((await audio(view, 'review', owner, secret)).statusCode).toBe(404);
+      }
       const own = await audio(focal.character, 'game');
       expect(own.rawPayload).toEqual(Buffer.from([12, 34]));
       expect(own.headers['cache-control']).toContain('no-store');

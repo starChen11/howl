@@ -18,10 +18,11 @@ import { replayCalendar } from '../replay/calendar';
 import { buildReplaySnapshot } from '../replay/snapshot';
 import type { RecordedMatch, Take } from './match';
 import type { ReviewLine } from './review';
+import { innerTitle, nightCard } from './night';
 
 interface Shot {
   scene: Scene;
-  /** 公开、揭晓后，或仅可见席位。全知视角额外可见私密行动，但不播心声。 */
+  /** 公开、揭晓后，或仅可见席位。全知视角额外可见夜间行动及查验、用药心声。 */
   audience: 'public' | 'review' | SeatId[];
 }
 export interface Film {
@@ -92,10 +93,6 @@ function ballot(event: Extract<GameEvent, { type: 'VOTE_REVEALED' }>) {
 }
 
 const notices = new Set<GameEvent['type']>([
-  'WOLF_VOTE_REVEALED',
-  'WOLF_KILL_CHOSEN',
-  'SEER_CHECKED',
-  'WITCH_POTION_USED',
   'DAY_STARTED',
   'SHERIFF_ELECTION_STARTED',
   'SHERIFF_CANDIDATES',
@@ -140,6 +137,8 @@ export function assembleFilm(
   }));
   const timeline = new Map(snapshot.timeline.map((e) => [e.seq, e.text]));
   const thoughts = thoughtsOf(match);
+  const potions = new Map(match.decisions.filter((d) => d.witch).map((d) => [d.at, d.witch]));
+  const activeWolves = new Map<number, SeatId[]>();
   const shots: Shot[] = [];
   const recordings: Recording[] = [];
   const calendar = replayCalendar();
@@ -170,12 +169,18 @@ export function assembleFilm(
     const moment = calendar(event);
     day = moment.day;
     night = moment.phase.startsWith('NIGHT');
+    const witch = potions.get(event.seq);
     const thought = thoughts.get(event.seq);
     if (thought) {
-      const { seat, reason } = thought.payload;
+      const { seat, reason, decisionAction } = thought.payload;
+      const title = witch
+        ? innerTitle('witch', witch.knownKillTarget)
+        : decisionAction === 'SEER_CHECK'
+          ? innerTitle('seer')
+          : '内心独白';
       add(
         [seat],
-        { kind: 'thought', seat, text: reason, title: '内心独白' },
+        { kind: 'thought', seat, text: reason, title },
         'MONOLOGUE',
         takes.get(thought.seq),
       );
@@ -184,6 +189,60 @@ export function assembleFilm(
     const audience = isPublic
       ? 'public'
       : privateSeqs.filter((v) => v.seqs.has(event.seq)).map((v) => v.seat);
+    // 不用药时引擎只切换阶段。这一幕只取当次决策时已经投影给本人的信息。
+    if (witch) {
+      const { actor, knownKillTarget, pass } = witch;
+      if (pass) {
+        add(
+          [actor],
+          nightCard({ kind: 'potion', actor, knownKillTarget, potion: 'none' }),
+          'NIGHT_WITCH',
+        );
+      } else if (
+        event.type === 'WITCH_POTION_USED' &&
+        audience !== 'public' &&
+        audience.includes(actor)
+      ) {
+        add(
+          [actor],
+          nightCard({ kind: 'potion', actor, knownKillTarget, ...event.payload }),
+          moment.phase,
+        );
+      } else throw new Error('用药决定与事件不一致');
+      continue;
+    }
+    if (event.type === 'SEER_CHECKED') {
+      const actor = audience !== 'public' && audience[0];
+      if (!actor) throw new Error('查验事件缺少行动者');
+      add([actor], nightCard({ kind: 'check', actor, ...event.payload }), moment.phase);
+      continue;
+    }
+    if (event.type === 'WOLF_VOTE_REVEALED') {
+      const votes = event.payload.votes.map(({ seat, target }) => ({ seat, target }));
+      activeWolves.set(
+        day,
+        votes.map((v) => v.seat),
+      );
+      add(
+        audience,
+        nightCard(
+          { kind: 'nightVote', votes, ...(event.payload.tied ? { tied: event.payload.tied } : {}) },
+          moment.phase === 'NIGHT_WOLF_RUNOFF',
+        ),
+        moment.phase,
+      );
+      continue;
+    }
+    if (event.type === 'WOLF_KILL_CHOSEN') {
+      if (audience === 'public') throw new Error('夜间袭击不应公开');
+      const wolves = activeWolves.get(day) ?? audience.filter((seat) => !out.has(seat));
+      add(
+        audience,
+        nightCard({ kind: 'attack', wolves, target: event.payload.target }),
+        moment.phase,
+      );
+      continue;
+    }
     if (
       event.type === 'SPEECH' ||
       event.type === 'LAST_WORDS' ||
@@ -315,7 +374,14 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
   }));
   const scenes: Scene[] = [];
   for (const { scene, audience } of film.shots) {
-    if (scene.kind === 'thought' && (reveal || !focal || scene.seat !== focal)) continue;
+    if (scene.kind === 'thought') {
+      // 旧片库同样保留了本人的夜间录音。只对全知视角放开两种夜间独白。
+      const role = film.cast.find((a) => a.seat === scene.seat)?.role;
+      const skill = scene.night && (role === 'seer' || role === 'witch');
+      if (reveal || !scene.seat || !Array.isArray(audience) || !audience.includes(scene.seat))
+        continue;
+      if (scene.seat !== focal && !(god && skill)) continue;
+    }
     if (reveal) {
       if (audience === 'review') scenes.push(scene);
     } else if (
