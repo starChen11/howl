@@ -4,6 +4,7 @@ import type { Reel, Scene } from '@shared/studio';
 import type { Plan } from './edition';
 
 type Speech = Scene & { seat: SeatId };
+type Cited = { source: Speech; text: string };
 function speech(s?: Scene): s is Speech {
   return s?.kind === 'speech' && !s.night && !!s.seat;
 }
@@ -19,12 +20,12 @@ function exchanges(reel: Reel) {
       ask.seat === reply.seat ||
       ask.day !== reply.day ||
       ask.title !== reply.title ||
-      !reply.text.includes(ask.seat + '号')
+      !reply.text.replace(/\s/g, '').includes(ask.seat + '号')
     )
       continue;
     const question = ask.text
       .split(/(?<=[。？！!?])/u)
-      .find((line) => line.includes(reply.seat + '号') && /[？?]$/.test(line));
+      .find((line) => line.replace(/\s/g, '').includes(reply.seat + '号') && /[？?]$/.test(line));
     if (!question || Array.from(question).length > 32) continue;
     const score =
       (ask.sheriff === ask.seat ? 4 : 0) +
@@ -40,15 +41,118 @@ function nominees(vote?: Scene) {
   return vote.board.votes.flatMap((v) => (typeof v.target === 'number' ? [v.target] : []));
 }
 
+const sentences = (s: Speech) => s.text.split(/(?<=[。？！!?])/u).map((line) => line.trim());
+
+// 只把本人公开声称的查验当成发言摘录，绝不查验她的底牌。保留完整句，包括语气和限定条件。
+function podium(speeches: Speech[]) {
+  const claims: Cited[] = [];
+  for (const source of speeches) {
+    if (source.title !== '竞选发言' || claims.some((c) => c.source.seat === source.seat)) continue;
+    const text = sentences(source).find((line) => {
+      const clean = line.replace(/\s/g, '');
+      return (
+        Array.from(line).length <= 32 &&
+        !/[？?]/.test(line) &&
+        /^(?:我(?:是|才是)预言家[，,。！!]?|我)?(?:昨晚|昨夜|首夜|第一[晚夜])?我?(?:查验|验|查)(?:过|了|的是|的)?[1-9]号/.test(
+          clean,
+        ) &&
+        /(金水|查杀|好人|是(?:个)?狼)/.test(clean)
+      );
+    });
+    if (text) claims.push({ source, text });
+  }
+  return claims;
+}
+
+// 台上有人逐字引用、且点到了原发言人时，才在旁边放回原句。每条只提示一次。
+function references(speeches: Speech[], details: NonNullable<Plan['details']>) {
+  const shown = new Set<string>();
+  const days = new Set<number>();
+  for (const [i, reply] of speeches.entries()) {
+    if (days.has(reply.day) || details.has(reply.marker)) continue;
+    for (const match of reply.text.matchAll(/[“「"]([^”」"\n]{3,14})[”」"]/gu)) {
+      const term = match[1];
+      if (!term || shown.has(term)) continue;
+      const prior = speeches
+        .slice(0, i)
+        .filter(
+          (s) =>
+            s.seat !== reply.seat &&
+            s.text.includes(term) &&
+            reply.text.replace(/\s/g, '').includes(s.seat + '号'),
+        );
+      if (new Set(prior.map((s) => s.seat)).size !== 1) continue;
+      const source = prior[0];
+      if (!source) continue;
+      const text = sentences(source).find(
+        (line) => line.includes(term) && Array.from(line).length <= 32,
+      );
+      if (!text) continue;
+      details.set(reply.marker, {
+        label: '第 ' + source.day + ' 天 · 当时的原话',
+        quotes: [{ source, text }],
+      });
+      days.add(reply.day);
+      shown.add(term);
+      break;
+    }
+  }
+}
+
+/** 结算后才比较问答。优先主线双方的提问和回应，再考虑新人物、具体行动及长度。 */
+function interviews(review: Reel, important: SeatId[]) {
+  const names = new Set<SeatId>(),
+    targets = new Set<SeatId>();
+  const pairs = review.scenes.flatMap((q, index) => {
+    const answer = review.scenes[index + 1];
+    if (
+      q.kind !== 'question' ||
+      !q.seat ||
+      !q.target ||
+      answer?.kind !== 'answer' ||
+      answer.seat !== q.target ||
+      answer.target !== q.seat
+    )
+      return [];
+    const weight = (seat: SeatId) =>
+      important.slice(0, 2).includes(seat) ? 5 : important.slice(0, 4).includes(seat) ? 2 : 0;
+    const score =
+      weight(q.seat) +
+      weight(q.target) +
+      Number(/改票|改口|开枪|[毒救验]|警徽|遗言|查杀/.test(q.text)) * 2 -
+      Math.max(0, q.text.length - 46) / 8 -
+      Math.max(0, answer.text.length - 80) / 12;
+    return [{ seat: q.seat, target: q.target, score }];
+  });
+  const chosen: SeatId[] = [];
+  while (chosen.length < 4 && pairs.length) {
+    const score = (p: (typeof pairs)[number]) =>
+      p.score +
+      Number(!names.has(p.seat)) * 2 +
+      Number(!names.has(p.target)) * 2 -
+      Number(targets.has(p.target)) * 5;
+    const next = pairs.sort((a, b) => score(b) - score(a)).shift();
+    if (!next) break;
+    chosen.push(next.seat);
+    names.add(next.seat);
+    names.add(next.target);
+    targets.add(next.target);
+  }
+  return chosen;
+}
+
 /** 选题只读观众可见的局内投影。即便换掉所有底牌、心声和私下行动，悬疑版也应选出同一组镜头。 */
-export function direct(publicGame: Reel): Plan {
+export function direct(publicGame: Reel, review?: Reel): Plan {
   const { cast, scenes } = publicGame;
   const highlight = exchanges(publicGame)[0];
   const vote = scenes.find((s) => s.board?.kind === 'vote' && s.title.startsWith('放逐'));
   const speeches = scenes.filter(speech);
+  const claims = podium(speeches);
+  const [left, right] = claims;
   const important = Array.from(
     new Set([
       ...(highlight ? [highlight.ask.seat, highlight.reply.seat] : []),
+      ...claims.map((c) => c.source.seat),
       ...scenes.flatMap((s) => (s.board?.kind === 'final' && s.sheriff ? [s.sheriff] : [])),
       ...nominees(vote),
       ...speeches.map((s) => s.seat),
@@ -69,13 +173,16 @@ export function direct(publicGame: Reel): Plan {
         : '九个人坐在一起，你愿意相信谁？',
     outro: names[0] + '和' + names[1] + '再遇见，你想看她们联手，还是交锋？',
     thoughts: [],
-    interview: important.slice(0, 4),
+    interview: review ? interviews(review, important) : important.slice(0, 4),
   };
+  const details: NonNullable<Plan['details']> = new Map();
+  plan.details = details;
   if (highlight) {
     const { ask, reply, quote } = highlight;
-    plan.details = new Map([
-      [reply.marker, { label: '上一位的追问', quotes: [{ source: ask, text: quote }] }],
-    ]);
+    details.set(reply.marker, { label: '上一位的追问', quotes: [{ source: ask, text: quote }] });
+    const short = quote.replace(/^\s*[1-9]\s*号[，,、\s]+/u, '');
+    if (Array.from(short).length >= 4 && Array.from(short).length <= 12) plan.title = short;
+    plan.hook = names[0] + '问了' + names[1] + '一句。你会信她的回答吗？';
     plan.thoughts.push(reply);
     plan.replay = reply;
     plan.choice = { before: reply, title: '换你来回答', question: quote };
@@ -94,5 +201,26 @@ export function direct(publicGame: Reel): Plan {
       plan.choice = { before: vote, title: '准备揭票', question: '你会把票投给谁？' };
     }
   }
+  if (left && right) {
+    if (!highlight || plan.title === '这一句，怎么接？') {
+      plan.title = claims.length === 2 ? '两份查验，一枚警徽' : '谁的查验可信？';
+      plan.hook = '竞选台上，她们都报了查验。你会投给谁？';
+    }
+    if (!details.has(right.source.marker))
+      details.set(right.source.marker, { label: '另一位候选人说', quotes: [left] });
+    const later = speeches.find(
+      (s) =>
+        s.day === right.source.day &&
+        s.title === '轮流发言' &&
+        s.seat !== left.source.seat &&
+        s.seat !== right.source.seat &&
+        s.text.includes(left.source.seat + '号') &&
+        s.text.includes(right.source.seat + '号'),
+    );
+    if (later && !details.has(later.marker))
+      details.set(later.marker, { label: '竞选发言 · 两种说法', quotes: [left, right] });
+    plan.thoughts.push(left.source, right.source);
+  }
+  references(speeches, details);
   return plan;
 }

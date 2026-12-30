@@ -371,7 +371,7 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
     const publicGame = projectFilm(film, 'audience', 'game');
     const game = view === 'strategy' ? projectFilm(film, 'all', 'game') : publicGame;
     const review = part === 'review' ? projectFilm(film, 'audience', 'review') : undefined;
-    return projectEdition(film, view, game, review, direct(publicGame));
+    return projectEdition(film, view, game, review, direct(publicGame, review));
   }
   const focal = film.cast.find((actor) => actor.character === view)?.seat;
   const god = view === 'roles' || view === 'all';

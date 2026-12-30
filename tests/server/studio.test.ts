@@ -13,6 +13,7 @@ import { buildApp } from '@server/app';
 import { players } from '@server/studio/players';
 import { scriptedAgent } from '@server/ai/agent';
 import { recordMatch } from '@server/studio/match';
+import { direct } from '@server/studio/director';
 import { CHAT_CLOSE, CHAT_REPLY, CHAT_OPEN } from '@server/llm/prompts/studio';
 import { snapshotOf, assembleFilm, projectFilm } from '@server/studio/film';
 import { recordReview } from '@server/studio/review';
@@ -43,6 +44,42 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
+  it('对跳对照卡只摘本人说出的完整句，不把旁人转述或推测认作查验', async () => {
+    const { film } = await record();
+    const game = projectFilm(film, 'audience', 'game');
+    const line = (text: string, seat: 1 | 2 | 3 | 4, title = '竞选发言') => ({
+      kind: 'speech' as const,
+      day: 1,
+      night: false,
+      out: [],
+      seat,
+      marker: randomUUID(),
+      title,
+      text,
+    });
+    const first = line('昨晚我验了7号，是个狼人呢。后面再说。', 1);
+    const other = line('我是预言家，昨晚验2号金水。', 3);
+    const quoted = line('1号说「是个狼人」，3号却报了金水。', 4, '轮流发言');
+    const rumor = line('听说1号验了7号是狼。', 2);
+    const plan = (s: typeof other) => direct({ ...game, scenes: [first, rumor, s, quoted] });
+    expect(
+      plan(other)
+        .details?.get(other.marker)
+        ?.quotes.map((q) => q.text),
+    ).toEqual(['昨晚我验了7号，是个狼人呢。']);
+    expect(
+      plan(other)
+        .details?.get(quoted.marker)
+        ?.quotes.map((q) => q.source.seat),
+    ).toEqual([1, 3]);
+    const question = line('昨晚验2号金水？你确定吗？', 3);
+    expect(plan(question).details?.get(question.marker)).toBeUndefined();
+    expect(
+      plan(question)
+        .details?.get(quoted.marker)
+        ?.quotes.map((q) => q.source.seat),
+    ).toEqual([1]);
+  });
   it('狼队可接话或提前确认，每人仍须独立投票，其他角色看不到讨论', async () => {
     const sequence: string[] = [];
     const match = await recordMatch({
