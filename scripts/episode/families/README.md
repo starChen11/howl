@@ -22,7 +22,11 @@
 - [本片选角](portraits.mjs)只替换导出时的角色资料，真人局与其他影片继续使用原有角色。[放映器](stage.mjs)沿用 Howl 的发言卡、夜间行动、投票、复盘和颁奖画面。头像用于座次、名牌和投票。主讲半身像按阶段选表情，[剪辑表](edit.mjs)可逐句调整，预告与回看沿用原句表情。
 - GPT 和 Grok 使用横幅立绘，让双翼、龙尾和双刃斧留在画内。建议核对 00:05 的 Grok 反问、05:32 的两人同框和 05:45 的 GPT 回答。看表情变化可对照 04:58 和 07:15 的 DOUBAO。
 
-本轮把 QWEN 的狡黠收成一条细嘴线，保留眨眼。DeepSeek 从常态重新画，双眼睁开，侧发拢向脸颊，闭口微微勾起嘴角。打开 `studio/smiles.jpg` 看两人的前后对比，`studio/deepseek-faces.jpg` 按相同比例并排展示常态、上一稿和新狡黠。`smiles-preview.mp4` 从成片截出两人的局内和复盘发言，共 19.4 秒。原稿在本机 `studio/before-qwen-deepseek/`。
+QWEN 的狡黠保留眨眼和一条细嘴线。DeepSeek 以上一稿的眼神配合略低、单边轻扬的闭口笑。上一稿的下巴上移，侧发向内掩住下颌，切换表情时脸型有变化。这次直接沿用常态底图，只在双眼和嘴部取表情。核对过两张 1024 × 1536 的 PNG，调整区域外的像素和整张图的透明度完全相同。
+
+- 在 `portraits.html#deepseek` 用上方向键从常态切到狡黠，下方向键切回。打开 `studio/deepseek-expression/four-faces.png` 可按同一比例看四种表情，`studio/deepseek-faces.jpg` 按常态、上一稿、新版排列。两人的修改对照在 `studio/smiles.jpg`。
+- `smiles-preview.mp4` 直接取自新版正片的四段画面，约 19.4 秒。DeepSeek 在第 2、3 段。回到整局可看 00:00 的「猜猜我救了谁」、01:47 的女巫发言和 06:35 的赛后追问。三处都使用新版，另外 44 张立绘与头像、整局音轨、字幕和章节保持原样。
+- 本机 `studio/deepseek-expression/prompt.md` 保存了生成提示和取用区域，`before/` 保存上一稿立绘与换图前的 Grok B 版成片。更早的两人原稿在 `studio/before-qwen-deepseek/`。以后改同一姿势的表情，先在常态底图上限定眼眉和嘴部，保留脸颊、下巴与侧发，再对照发言卡和双人同框的实际大小。
 
 本机另存了上一轮修订的 `studio/expression-update.jpg` 和 `expression-preview.mp4`，前者是四张表情的前后对照，后者按时间顺序从成片截取四句发言，约 24 秒。后续改绘时以各席常态为底图，在发言卡尺寸下检查以下细节。
 
