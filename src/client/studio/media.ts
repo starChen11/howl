@@ -139,6 +139,7 @@ export function captionAt(lengths: number[], elapsed: number, duration: number) 
 }
 
 export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) {
+  if (scene.rules) return scene.rules.page === 1 ? 8 : 10;
   if (scene.kind === 'opening') return 3.2;
   if (scene.kind === 'reveal') return 6;
   if (scene.board?.kind === 'vote') return 5 + 0.35 * scene.board.votes.length;

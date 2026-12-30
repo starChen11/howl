@@ -105,6 +105,13 @@ export const SceneSchema = z.strictObject({
   target: seat.optional(),
   out: z.array(seat),
   sheriff: seat.optional(),
+  rules: z
+    .strictObject({
+      page: z.literal([1, 2, 3]),
+      rows: z.array(z.tuple([z.string(), z.string()])).length(3),
+      note: z.string(),
+    })
+    .optional(),
   board: BoardSchema.optional(),
   audio: z.uuid().optional(),
 });

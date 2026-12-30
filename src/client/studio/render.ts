@@ -23,6 +23,7 @@ import {
 } from './art';
 import { captionAt, HOLD, type Artwork, type Segment } from './media';
 import { drawBoard } from './boards';
+import { drawRules } from './rules';
 
 export function surface() {
   const element = document.createElement('canvas');
@@ -254,7 +255,8 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
   const actor = cast.find((a) => a.seat === scene.seat);
   const partner = cast.find((a) => a.seat === scene.target);
   let write: ReturnType<typeof dialogue> | undefined;
-  if (scene.kind === 'reveal') reveal(base, art, s);
+  if (scene.rules) drawRules(base, scene.title, scene.rules);
+  else if (scene.kind === 'reveal') reveal(base, art, s);
   else {
     if (scene.kind === 'opening') opening(base, art, s, view);
     else if (actor) write = dialogue(base, art, s, actor, partner);
@@ -262,7 +264,7 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
     else notice(base, s);
     roster(base, art, cast, scene, view);
   }
-  header(base, s, view);
+  if (!scene.rules) header(base, s, view);
   return (ctx: Pen, elapsed: number, duration: number, still = false) => {
     ctx.drawImage(base.canvas, 0, 0);
     if (!still && !actor) {

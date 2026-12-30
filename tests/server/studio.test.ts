@@ -22,8 +22,8 @@ function demo(): StudioRequest {
   return { id: randomUUID(), mode: 'slaughter-side', source: { kind: 'demo' } };
 }
 
-async function record(seed = 17) {
-  const request = demo();
+async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side') {
+  const request = { ...demo(), mode };
   const signal = new AbortController().signal;
   const cast = players(request, seed, {
     signal,
@@ -88,6 +88,37 @@ describe('自动局和影片视角', () => {
       }
     }
   });
+
+  it.each(['slaughter-side', 'slaughter-all'] as const)(
+    '片头按本局 %s 介绍规则，不暴露座位或触发配音',
+    async (mode) => {
+      const { film, recordings } = await record(17, mode);
+      const intro = projectFilm(film, 'audience', 'game').scenes.slice(0, 3);
+      expect(intro.map((s) => s.rules?.page)).toEqual([1, 2, 3]);
+      expect(
+        intro.every((s) => s.kind === 'opening' && s.night && !s.seat && !s.audio && !s.board),
+      ).toBe(true);
+      expect(recordings.some(({ scene }) => scene.rules)).toBe(false);
+      expect(intro[0]?.title).toContain(mode === 'slaughter-side' ? '屠边' : '屠城');
+      expect(intro[0]?.text).toContain(
+        mode === 'slaughter-side' ? '神职全部出局，或让村民全部出局' : '所有好人出局',
+      );
+      expect(intro[0]?.text).toContain('双方都达成胜利条件，狼人获胜');
+      expect(intro[1]?.text).toMatch(
+        /每夜最多用一瓶，首夜也不能自救[\s\S]*被毒不能开枪[\s\S]*按中毒处理/,
+      );
+      expect(intro[2]?.text).toMatch(
+        /先竞选，再公布首夜死讯[\s\S]*1\.5 票[\s\S]*仅限首夜[\s\S]*白天被放逐[\s\S]*跳过遗言和开枪/,
+      );
+      for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
+        const game = projectFilm(film, view, 'game').scenes;
+        expect(game.slice(0, 3)).toEqual(intro);
+        expect(game[3]?.title).toBe('第一夜');
+        expect(game.filter((s) => s.rules)).toHaveLength(3);
+        expect(projectFilm(film, view, 'review').scenes.some((s) => s.rules)).toBe(false);
+      }
+    },
+  );
 
   it('归票提示跟随警徽，投票头像只取自公开的首次计票与重投事件', async () => {
     const { match, film, recordings } = await record();
