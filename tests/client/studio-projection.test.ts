@@ -67,6 +67,22 @@ it('夜间切换角色优先播放本夜能看的行动，跳转用药从独白�
       ...extra,
     },
   });
+  const intro = ([1, 2, 3] as const).map((page) =>
+    shot('片头', {
+      kind: 'opening',
+      rules: {
+        page,
+        rows: [
+          ['阵容', '九人'],
+          ['好人胜', '找出所有狼'],
+          ['狼胜', '神职全灭'],
+        ],
+        note: '',
+      },
+    }),
+  );
+  expect(intro.map(({ scene }) => durationOf(scene))).toEqual([8, 10, 10]);
+  expect(nightChapters(intro)).toEqual([]);
   const start = shot('入夜');
   const thought = shot('用药心声', { seat: 3, kind: 'thought' });
   const action = shot('用药', {

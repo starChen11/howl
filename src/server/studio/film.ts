@@ -19,6 +19,7 @@ import { buildReplaySnapshot } from '../replay/snapshot';
 import type { RecordedMatch, Take } from './match';
 import type { ReviewLine } from './review';
 import { innerTitle, nightCard } from './night';
+import { ruleCards } from './intro';
 
 interface Shot {
   scene: Scene;
@@ -163,6 +164,7 @@ export function assembleFilm(
     shots.push({ scene, audience });
     if (scene.seat) recordings.push({ scene, phase, ...(take ? { take } : {}) });
   }
+  for (const card of ruleCards(state.mode)) add('public', card, 'NIGHT');
   add('public', { kind: 'opening', title: '第一夜', text: '九人入座，天黑请闭眼。' }, 'NIGHT');
   let withdrew: SeatId[] = [];
   for (const event of events) {

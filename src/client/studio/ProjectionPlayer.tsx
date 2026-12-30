@@ -313,6 +313,15 @@ export function ProjectionPlayer({
                 disabled={locked}
                 onChange={(e) => seek(Number(e.target.value) - 1)}
               />
+              {current.scene.rules && (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => toggle(list.findIndex((s) => !s.scene.rules))}
+                >
+                  跳过规则
+                </button>
+              )}
               {(film.recordings > 0 || gain > 0 || muted) && (
                 <button type="button" onClick={onMute} aria-pressed={muted} disabled={locked}>
                   {muted ? '恢复声音' : '静音'}
