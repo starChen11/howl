@@ -187,7 +187,7 @@ export function Casting({ data, locked, creating, start }: Props) {
           <img src="/characters/portrait-08-smirk.webp" alt="" />
           <img src="/characters/portrait-05.webp" alt="" />
           <img src="/characters/portrait-01-confident.webp" alt="" />
-          <span>✦　一次开局 · 两版正片　✦</span>
+          <span>✦　一次开局 · 三种剪法　✦</span>
         </div>
         <div className="cast-controls">
           <div className="casting-heading">
@@ -238,7 +238,8 @@ export function Casting({ data, locked, creating, start }: Props) {
           <div className="cast-details">
             <strong>片中包含</strong>
             <p>
-              一次对局可导出悬疑推理和全知博弈两版正片。另有九位角色及三种完整视角，保留完整问答、票选和感言。
+              一次对局可导出悬疑推理、全知博弈和九位角色的单人故事。另有 12
+              个完整视角，保留全部问答、票选和感言。
             </p>
           </div>
           <p className="cast-cost">

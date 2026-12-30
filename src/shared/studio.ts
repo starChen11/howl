@@ -25,12 +25,19 @@ export type StudioRequest = z.infer<typeof StudioRequestSchema>;
 
 export const EditSchema = z.enum(['strategy', 'suspense']);
 export type Edit = z.infer<typeof EditSchema>;
+export const StorySchema = z.templateLiteral(['story-', character]);
+export type Story = z.infer<typeof StorySchema>;
 export const ViewpointSchema = z.union([
   character,
   z.enum(['audience', 'roles', 'all']),
   EditSchema,
+  StorySchema,
 ]);
 export type Viewpoint = z.infer<typeof ViewpointSchema>;
+export const storyOf = (id: (typeof CHARACTER_IDS)[number]): Story => `story-${id}`;
+export const isStory = (view: Viewpoint): view is Story => view.startsWith('story-');
+export const focusOf = (view: Viewpoint) =>
+  CHARACTER_IDS.find((id) => view === id || view === storyOf(id));
 export const DubRequestSchema = z.strictObject({
   token: z.uuid(),
   scope: z.enum(['suspense', 'strategy', 'library']),

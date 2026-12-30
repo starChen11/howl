@@ -519,7 +519,7 @@
             '../episode-' + next + '/index.html' + (blind ? '?blind=1' : '') + '#from=' + episode;
         }
       }
-      const choices = Object.keys(data);
+      const choices = Object.keys(data).filter((id) => !blind || id !== 'story');
       let current = '',
         active = -1;
       const flags = {},

@@ -10,7 +10,13 @@ import { replay } from '@engine/replay';
 import { CHARACTERS, CHARACTER_IDS } from '@shared/characters';
 import { SEAT_IDS } from '@shared/domain';
 import { countVotes } from '@shared/votes';
-import { ReelSchema, StudioRequestSchema, type StudioRequest } from '@shared/studio';
+import {
+  ReelSchema,
+  StudioRequestSchema,
+  storyOf,
+  ViewpointSchema,
+  type StudioRequest,
+} from '@shared/studio';
 import { buildApp } from '@server/app';
 import { players } from '@server/studio/players';
 import { scriptedAgent } from '@server/ai/agent';
@@ -46,6 +52,33 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
+  it('九位主角各有单人剪辑，逐镜沿用本人的权限，复盘只公开主角的型号', async () => {
+    const { film } = await record();
+    for (const { scene } of film.shots) if (scene.seat) scene.audio = randomUUID();
+    for (const { seat, character } of film.cast) {
+      const story = ViewpointSchema.parse(storyOf(character));
+      const full = projectFilm(film, character, 'game');
+      const cut = projectFilm(film, story, 'game');
+      const review = projectFilm(film, story, 'review');
+      expect(cut.cast).toEqual(full.cast);
+      expect(cut.cast.filter((a) => a.model || a.role).map((a) => a.seat)).toEqual([seat]);
+      const ids = new Set(full.scenes.map((s) => s.audio));
+      for (const s of cut.scenes) {
+        if (s.audio) expect(ids.has(s.audio)).toBe(true);
+        if (s.kind === 'thought') expect(s.seat).toBe(seat);
+        if (s.cut?.kind === 'title') expect(s.cut.faces[0]).toBe(seat);
+      }
+      expect(cut.scenes.filter((s) => s.kind === 'thought')).toEqual(
+        full.scenes.filter((s) => s.kind === 'thought'),
+      );
+      expect(review.scenes[0]?.kind).toBe('reveal');
+      expect(review.cast.every((a) => a.role)).toBe(true);
+      expect(review.cast.filter((a) => a.model).map((a) => a.seat)).toEqual([seat]);
+      expect(review.scenes.some((s) => s.kind === 'question' && s.seat === seat)).toBe(true);
+      expect(review.scenes.filter((s) => s.kind === 'question')).toHaveLength(4);
+    }
+    expect(ViewpointSchema.safeParse('story-all').success).toBe(false);
+  });
   it('赌枪只看公开对话，真开枪与诈身份的投票前镜头一致，揭晓后才能回看开枪心声', async () => {
     const { film } = await record();
     const line = (text: string, seat: 1 | 2, title = '轮流发言') => ({

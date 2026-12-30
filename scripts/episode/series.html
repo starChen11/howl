@@ -144,7 +144,8 @@
       }
       nav {
         justify-content: flex-start;
-        gap: 12px;
+        gap: 8px;
+        flex-wrap: wrap;
       }
       nav a,
       .start {
@@ -239,9 +240,20 @@
         find('time').textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
         find('h2').textContent = ep.title;
         find('p').textContent = ep.hook;
-        [...el.querySelectorAll('nav a')].forEach(
-          (a, i) => (a.href = url + ['', '?cut=strategy', '?cut=original', '?blind=1'][i]),
-        );
+        find('.cover').setAttribute('aria-label', '播放第 ' + ep.number + ' 集 ' + ep.title);
+        if (ep.portrait) {
+          const bonus = document.createElement('a');
+          bonus.textContent = ep.portrait + '视角';
+          find('nav').insertBefore(bonus, find('nav').lastElementChild);
+        }
+        const cuts = [
+          '',
+          '?cut=strategy',
+          '?cut=original',
+          ...(ep.portrait ? ['?cut=story'] : []),
+          '?blind=1',
+        ];
+        [...el.querySelectorAll('nav a')].forEach((a, i) => (a.href = url + cuts[i]));
         for (const [actor, model] of ep.cast) {
           const li = document.createElement('li');
           li.textContent = actor + '　' + model;

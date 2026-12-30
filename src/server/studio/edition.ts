@@ -254,12 +254,14 @@ function editReview(review: Reel, game: Reel, plan: Plan, film?: Film) {
 
 export function projectEdition(
   film: Film,
-  view: Edit,
+  view: Edit | 'story',
   game: Reel,
   review: Reel | undefined,
   plan: Plan,
 ) {
   if (review) return editReview(review, game, plan, view === 'suspense' ? film : undefined);
   if (view === 'suspense' && game.cast.some((a) => a.role)) throw new Error('悬疑版只接收公开投影');
+  if (view === 'story' && game.cast.some((a) => (a.role || a.model) && a.seat !== plan.faces[0]))
+    throw new Error('单人故事只接收该角色的投影');
   return editGame(game, plan, view === 'strategy' ? film : undefined);
 }

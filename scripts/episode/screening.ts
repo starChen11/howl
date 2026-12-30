@@ -1,4 +1,4 @@
-/** 组装可离线拷贝的三版对照页，素材与剪辑记录仍分开保存。 */
+/** 组装可离线拷贝的三版对照页。--stories 加入独立单人故事，保持三版盲看分组不变。 */
 import { copyFile, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
 import { dirname } from 'node:path';
@@ -21,6 +21,7 @@ async function prepare(number: string, previous?: string, next?: string) {
   const { pilot, source, dest, check } = episodePaths(number);
   let runtime = 0,
     hook = '';
+  let portrait = '';
   const version = {
     suspense: {
       code: 'C',
@@ -33,6 +34,15 @@ async function prepare(number: string, previous?: string, next?: string) {
       info: '从开局看见身份与模型。跟进夜间行动，听见关键抉择前的心声。',
     },
     original: { code: 'A', name: '全知原版', info: '原始全知视角，保留完整发言、九组问答和票选。' },
+    ...(process.argv.includes('--stories')
+      ? {
+          story: {
+            code: 'D',
+            name: '单人故事',
+            info: '本集主角的亲历视角，只显示她的型号和底牌。结算后揭晓全桌身份。',
+          },
+        }
+      : {}),
   };
   type Row = {
     start: number;
@@ -93,6 +103,10 @@ async function prepare(number: string, previous?: string, next?: string) {
         ? await pilotRows()
         : JSON.parse(await readFile(check + id + '.json', 'utf8'));
     if (id === 'suspense') title = list.find((r) => r.edit === 'title')?.title ?? '月夜九人局';
+    if (id === 'story') {
+      portrait = list.find((r) => r.edit === 'title')?.title.replace(/的这一局$/u, '') ?? '';
+      assert(portrait);
+    }
     const src = id + '.mp4',
       input = new Input({ formats: ALL_FORMATS, source: new FilePathSource(dest + src) });
     const video = await input.getPrimaryVideoTrack(),
@@ -116,6 +130,7 @@ async function prepare(number: string, previous?: string, next?: string) {
     assert(reveal);
     data[id] = {
       ...v,
+      ...(id === 'story' ? { name: portrait + '视角' } : {}),
       src,
       poster: id + '.jpg',
       length,
@@ -142,7 +157,7 @@ async function prepare(number: string, previous?: string, next?: string) {
   );
   const film: Film = JSON.parse(await readFile(source + 'film.json', 'utf8'));
   const cast = film.cast.map((s) => [CHARACTERS[s.character].name, s.model ?? '未标注']);
-  return { number, title, runtime, hook, cast };
+  return { number, title, runtime, hook, cast, portrait };
 }
 const catalog: Awaited<ReturnType<typeof prepare>>[] = [];
 for (const [i, n] of episodes.entries())

@@ -8,6 +8,8 @@ import { ROLE_LABELS, TERMS } from '@shared/terms';
 import { countVotes, formatHalfVotes, tallyCountedVotes } from '@shared/votes';
 import {
   ReelSchema,
+  focusOf,
+  isStory,
   type Reel,
   type Scene,
   type StudioActor,
@@ -21,7 +23,7 @@ import type { ReviewLine } from './review';
 import { innerTitle, nightCard } from './night';
 import { ruleCards } from './intro';
 import { projectEdition } from './edition';
-import { direct } from './director';
+import { direct, directStory } from './director';
 
 interface Shot {
   scene: Scene;
@@ -367,6 +369,19 @@ export function assembleFilm(
 
 /** 模型的可见性不随结算改变。身份在 review 第一帧统一揭晓。 */
 export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'): Reel {
+  if (isStory(view)) {
+    const id = focusOf(view);
+    if (!id) throw new Error('缺少主角');
+    const game = projectFilm(film, id, 'game');
+    const review = part === 'review' ? projectFilm(film, id, 'review') : undefined;
+    return projectEdition(
+      film,
+      'story',
+      game,
+      review,
+      directStory(projectFilm(film, 'audience', 'game'), id, review),
+    );
+  }
   if (view === 'strategy' || view === 'suspense') {
     const publicGame = projectFilm(film, 'audience', 'game');
     const game = view === 'strategy' ? projectFilm(film, 'all', 'game') : publicGame;

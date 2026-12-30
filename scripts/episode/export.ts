@@ -1,6 +1,6 @@
 /**
  * 本机节目输出。只需要已授权的素材导出副本，不读取用户片库或密钥。
- * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview] [strategy|suspense|original]
+ * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview] [strategy|suspense|original|story] [--character=char-04]
  */
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
@@ -9,7 +9,8 @@ import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
 import { ALIAS } from '../../configs/alias';
-import type { Edit, Reel } from '../../src/shared/studio';
+import { storyOf, type Edit, type Reel } from '../../src/shared/studio';
+import { direct } from '../../src/server/studio/director';
 import { CHARACTERS } from '../../src/shared/characters';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 import { projectEdition } from '../../src/server/studio/edition';
@@ -22,9 +23,10 @@ const preview = process.argv.includes('--preview');
 const draft = preview || process.argv.includes('--draft');
 const destination = draft ? check + 'draft' : dest.slice(0, -1);
 const privateDir = draft ? destination : check.slice(0, -1);
-type Export = Edit | 'original';
+type Export = Edit | 'original' | 'story';
 const views: Export[] = ['suspense', 'strategy'];
 if (!first) views.push('original');
+if (process.argv.includes('story')) views.push('story');
 const wanted = views.filter((v) => process.argv.includes(v));
 if (!first) {
   const progress = JSON.parse(await readFile(check + 'progress.json', 'utf8'));
@@ -36,6 +38,11 @@ await mkdir(privateDir, { recursive: true });
 const film: Film = JSON.parse(await readFile(source + 'film.json', 'utf8'));
 const audience = projectFilm(film, 'audience', 'game');
 const plan = first ? pilot(audience) : undefined;
+const lead = (plan ?? direct(audience)).faces[0];
+const selected = process.argv.find((a) => a.startsWith('--character='))?.split('=')[1];
+const actor = audience.cast.find((a) => (selected ? a.character === selected : a.seat === lead));
+if (!actor) throw Error('未找到单人故事主角');
+const hero = actor.character;
 const result = await build({
   configFile: false,
   envFile: false,
@@ -96,9 +103,9 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   for (const view of wanted.length ? wanted : views) {
-    const point = view === 'original' ? 'all' : view;
+    const point = view === 'original' ? 'all' : view === 'story' ? storyOf(hero) : view;
     const cut = (part: 'game' | 'review') => {
-      if (!plan || view === 'original') return projectFilm(film, point, part);
+      if (!plan || view === 'original' || view === 'story') return projectFilm(film, point, part);
       const source = view === 'suspense' ? 'audience' : 'all';
       return projectEdition(
         film,
@@ -115,7 +122,15 @@ try {
       review.scenes.filter((s) => s.kind === 'question').length,
       view === 'original' ? 9 : 4,
     );
-    if (view === 'suspense' || first)
+    if (view === 'story') {
+      const personal = projectFilm(film, hero, 'game');
+      assert.deepEqual(game.cast, personal.cast);
+      for (const s of game.scenes)
+        if (s.audio) assert(personal.scenes.some((p) => p.audio === s.audio));
+      assert.equal(review.cast.filter((a) => a.model).length, 1);
+      console.log('单人故事', CHARACTERS[hero].name);
+    }
+    if (view === 'suspense' || (first && view !== 'story'))
       assert.equal(
         game.scenes.filter((s) => s.kind === 'thought').length,
         view === 'strategy' ? 8 : 0,

@@ -1,4 +1,4 @@
-import { CHARACTERS } from '@shared/characters';
+import { CHARACTERS, type CharacterId } from '@shared/characters';
 import type { SeatId } from '@shared/domain';
 import type { Reel, Scene } from '@shared/studio';
 import type { Plan } from './edition';
@@ -100,7 +100,7 @@ function references(speeches: Speech[], details: NonNullable<Plan['details']>) {
 }
 
 /** 结算后才比较问答。优先主线双方的提问和回应，再考虑新人物、具体行动及长度。 */
-function interviews(review: Reel, important: SeatId[]) {
+function interviews(review: Reel, important: SeatId[], focal?: SeatId) {
   const names = new Set<SeatId>(),
     targets = new Set<SeatId>();
   const pairs = review.scenes.flatMap((q, index) => {
@@ -117,6 +117,7 @@ function interviews(review: Reel, important: SeatId[]) {
     const weight = (seat: SeatId) =>
       important.slice(0, 2).includes(seat) ? 5 : important.slice(0, 4).includes(seat) ? 2 : 0;
     const score =
+      (q.seat === focal ? 50 : q.target === focal ? 12 : 0) +
       weight(q.seat) +
       weight(q.target) +
       Number(/改票|改口|开枪|[毒救验]|警徽|遗言|查杀/.test(q.text)) * 2 -
@@ -346,5 +347,60 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
     )
     .sort((a, b) => score(b) - score(a))[0];
   if (opening) plan.teaser = opening;
+  return plan;
+}
+/** 单人剪辑只从公开镜头找与她有关的对话。本人已获准的心声、夜间镜头沿用角色投影。 */
+export function directStory(publicGame: Reel, id: CharacterId, review?: Reel): Plan {
+  const actor = publicGame.cast.find((a) => a.character === id);
+  if (!actor) throw new Error('本场没有这位角色');
+  const seat = actor.seat;
+  const name = CHARACTERS[id].name;
+  const plan = direct(publicGame);
+  const day = publicGame.scenes.filter(speech);
+  const mentioned = (s: Speech, who: SeatId) => s.text.replace(/\s/g, '').includes(who + '号');
+  const exchange = exchanges(publicGame).find((p) => p.ask.seat === seat || p.reply.seat === seat);
+  const source = day.filter((s) => s.seat !== seat && mentioned(s, seat));
+  const other = exchange
+    ? exchange.ask.seat === seat
+      ? exchange.reply.seat
+      : exchange.ask.seat
+    : (source.find((s) => /[？?]/.test(s.text))?.seat ??
+      source[0]?.seat ??
+      plan.faces.find((a) => a !== seat));
+  plan.faces = other ? [seat, other] : [seat];
+  plan.title = name + '的这一局';
+  plan.hook = '坐到 ' + seat + ' 号的位置，你会相信谁？';
+  plan.outro = '下次坐在' + name + '对面，你会怎么试探她？';
+  const teaser = day.find(
+    (s) =>
+      s.seat === seat &&
+      s.title === '轮流发言' &&
+      s.day === 1 &&
+      s.text.length >= 10 &&
+      Array.from(s.text).length <= 54,
+  );
+  if (teaser) plan.teaser = teaser;
+  else delete plan.teaser;
+  const vote = publicGame.scenes.find(
+    (s) =>
+      s.title.startsWith('放逐') &&
+      s.board?.kind === 'vote' &&
+      s.board.votes.some((v) => v.seat === seat),
+  );
+  if (vote)
+    plan.choice = { before: vote, title: '如果你是' + name, question: '这一轮，你会把票投给谁？' };
+  else delete plan.choice;
+  if (exchange && plan.details && !plan.details.has(exchange.reply.marker)) {
+    plan.details.set(exchange.reply.marker, {
+      label: '刚刚的追问',
+      quotes: [{ source: exchange.ask, text: exchange.quote }],
+    });
+  }
+  if (review)
+    plan.interview = interviews(
+      review,
+      Array.from(new Set([...plan.faces, ...plan.interview])),
+      seat,
+    );
   return plan;
 }

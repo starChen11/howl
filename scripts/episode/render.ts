@@ -1,10 +1,10 @@
-import type { Edit, Reel } from '../../src/shared/studio';
+import type { Viewpoint, Reel } from '../../src/shared/studio';
 import { DEFAULT_VOLUME } from '../../src/client/audio/music';
 import { loadArtwork, segments, Soundtrack, durationOf } from '../../src/client/studio/media';
 import { createFrame, surface } from '../../src/client/studio/render';
 import { exportFilm } from '../../src/client/studio/export';
 
-export async function render(view: Edit | 'all', game: Reel, review: Reel, preview: boolean) {
+export async function render(view: Viewpoint, game: Reel, review: Reel, preview: boolean) {
   const signal = new AbortController().signal;
   const art = await loadArtwork();
   if (art.size !== 48) throw Error('画面素材缺失 · ' + art.size);

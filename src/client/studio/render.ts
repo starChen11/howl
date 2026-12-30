@@ -1,6 +1,6 @@
 import { CHARACTERS } from '@shared/characters';
 import { ROLE_LABELS } from '@shared/terms';
-import type { StudioActor, Viewpoint } from '@shared/studio';
+import { focusOf, type StudioActor, type Viewpoint } from '@shared/studio';
 import {
   avatar,
   backdrop,
@@ -100,7 +100,7 @@ function ornament(c: Pen, y: number, width: number) {
 }
 
 function opening(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
-  const focus = s.cast.find((a) => a.character === view) ?? s.cast[4];
+  const focus = s.cast.find((a) => a.character === focusOf(view)) ?? s.cast[4];
   if (!focus) return;
   const others = s.cast.filter((a) => a !== focus);
   const actors = [...others.slice(0, 4), focus, ...others.slice(4)];
