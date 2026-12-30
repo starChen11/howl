@@ -12,7 +12,7 @@ import { chosen, second } from './take-two.mjs';
 import { prepareComparison, writeComparison } from './compare.mjs';
 import { selected, third } from './third.mjs';
 import { prepareReference, writeReference } from './reference.mjs';
-import { choices, finalDir, finalTakes, prepareFinal } from './final.mjs';
+import { initialChoices, finalDir, initialTakes, prepareFinal } from './final.mjs';
 
 const editions = {
   '--compare': {
@@ -37,9 +37,9 @@ const editions = {
   },
   '--final': {
     dest: finalDir,
-    recordings: finalTakes,
-    title: '主创定选',
-    label: '定选干声',
+    recordings: initialTakes,
+    title: '初选短片存档',
+    label: '当前定选干声',
     listenPage: 'listen.html',
     screen: 'index.html',
     prepare: prepareFinal,
@@ -149,11 +149,11 @@ const cast = reels
     const buttons = group
       .map((a) => {
         const cues = rows.filter((t) => t.key === a.key);
-        const badge = dest === finalDir ? choices[a.key] : cues.length + ' 句';
+        const badge = dest === finalDir ? initialChoices[a.key] : cues.length + ' 句';
         return `<button data-key="${a.key}" style="--brand:${a.color}" title="${a.temper}">${portrait(a, prefix)}<b>${a.name}</b><time>${badge}</time></button>`;
       })
       .join('');
-    return `<div class="cast ${group.length < 3 ? 'solo' : ''}" style="--total:${group.length}" hidden id="${id}"><small>${dest === finalDir ? '定选版本 · 点头像试听' : '点头像跳到她的下一句'}</small>${buttons}</div>`;
+    return `<div class="cast ${group.length < 3 ? 'solo' : ''}" style="--total:${group.length}" hidden id="${id}"><small>${dest === finalDir ? '初选版本 · 点头像试听' : '点头像跳到她的下一句'}</small>${buttons}</div>`;
   })
   .join('');
 const source = await readFile(new URL('./screen.html', import.meta.url), 'utf8');
@@ -162,6 +162,13 @@ const html = source
   .replace('__ALBUM__', prefix + 'album.html')
   .replace('__AUDIO__', edition.label)
   .replace('__EDITION__', edition.title)
+  .replace(
+    '<!--current-->',
+    dest === finalDir
+      ? '<a href="../../productions/half-vote/index.html">Grok 复选 B · 看整局 ↗</a>'
+      : '',
+  )
+  .replace('__DRY_LABEL__', dest === finalDir ? '听当前定选' : '单听当前声线')
   .replace('__CHAIN__', prepared ? '连播两段' : '连播三段')
   .replace('<!--tabs-->', tabs)
   .replace('<!--cast-->', cast)

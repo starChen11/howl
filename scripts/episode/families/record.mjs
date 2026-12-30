@@ -4,6 +4,7 @@ import { seedTtsRequestBody } from '../../../src/server/voice/volc-tts.ts';
 import { requestClip } from '../../voice-audition/clip.mjs';
 import { pilot } from './game.mjs';
 import { casting, vault } from './casting.mjs';
+import { readGrokB } from './grok-final.mjs';
 
 const args = process.argv.slice(2);
 const film = await pilot();
@@ -23,7 +24,9 @@ if (args[0] === '--grok-focus') {
 } else jobs = casting(film);
 const ledger = vault + '/attempts';
 let used = existsSync(ledger) ? readdirSync(ledger).length : 0;
-const todo = jobs.filter((j) => !existsSync(j.path));
+// 已定稿的成品不能通过补录替代。缺失或损坏时在任何付费调用前失败。
+for (const job of jobs) if (job.master) await readGrokB(job.master);
+const todo = jobs.filter((j) => !j.master && !existsSync(j.path));
 console.log('台词', jobs.length, '待录', todo.length, '本片累计请求', used);
 if (args.length > 0 && todo.length) {
   const requested = /^--limit=([1-9]\d{0,2})$/.exec(args[0]);
