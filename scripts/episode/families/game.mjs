@@ -149,8 +149,9 @@ export async function pilot() {
   const game = projectFilm(film, 'all', 'game');
   const end = projectFilm(film, 'all', 'review');
   const scenes = [...game.scenes, ...end.scenes];
-  const cast = game.cast.map(({ seat, role, model }) => ({
+  const cast = game.cast.map(({ seat, role, model, character }) => ({
     seat,
+    character,
     role,
     ...main[seat - 1],
     name: model,

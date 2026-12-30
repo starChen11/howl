@@ -1,3 +1,56 @@
+import {
+  firstNight,
+  firstDay,
+  firstCall,
+  secondNight,
+  secondDay,
+  secondCall,
+  lastNight,
+  emptyBottle,
+  interview,
+} from './script.mjs';
+
+// 表演指导跟随本片的原句，预告和回听沿用原句的表情。未指示的镜头由放映器按公开阶段选择。
+const expressions = new Map();
+for (const [mood, lines] of Object.entries({
+  smirk: [
+    firstNight[1][1],
+    firstNight[8][0],
+    firstDay[4],
+    firstDay[2],
+    secondNight[1][1],
+    secondDay[5],
+    lastNight,
+  ],
+  confident: [
+    firstNight[3][1],
+    firstDay[6],
+    firstCall,
+    secondNight[4],
+    secondDay[7],
+    secondDay[4],
+    secondCall,
+  ],
+  sad: [firstNight[3][0], secondNight[2], emptyBottle],
+})) {
+  for (const [text] of lines) expressions.set(text, mood);
+}
+// 回答者中，有人承认误判、有人在说冷笑话，不应全都用同一张自信脸。
+const replies = {
+  1: 'neutral',
+  2: 'sad',
+  3: 'sad',
+  4: 'neutral',
+  5: 'neutral',
+  6: 'sad',
+  7: 'neutral',
+  8: 'smirk',
+  9: 'confident',
+};
+for (const [, seat, , [text]] of interview) {
+  expressions.set(text, replies[seat]);
+}
+
 // 片头和复听的入点、出点均在本片定选干声上人工回听。位置用秒，重录原句后需重新核对。
 const opening = [
   [4, '猜猜我救了谁？', 3.65],
@@ -8,28 +61,9 @@ const evidence = [
   [1, '她发的时候，五号本来就活不到天亮。', 2.735],
   [4, '第一晚，我救的确实是五号。', 0, 2.228],
 ];
-const emphasis = [
-  '还用猜',
-  '谁先替谁说话',
-  '金水有点烫嘴',
-  '你是从刀的哪一头看见的',
-  '谁猜对',
-  '明天，投我',
-  '没打算把你写在第一页',
-  '顺序反了',
-  '趁你还没改主意',
-  '趁我还活着',
-  '一个月的猫爬架',
-  '半票！',
-  '毒八号',
-  '我是猎人',
-  '一号，查杀',
-  '我救的确实是五号',
-  '五号本来就活不到天亮',
-  '警徽就给一号',
-];
 
-export function montage(scenes) {
+export function montage(source) {
+  const scenes = source.map((s) => ({ ...s, expression: expressions.get(s.text) }));
   function insert([seat, text, from, to], teaser) {
     const scene = scenes.find((s) => s.seat === seat && s.text.includes(text));
     if (!scene?.clip) throw Error('找不到原声 ' + text);
@@ -123,8 +157,5 @@ export function montage(scenes) {
     night: true,
     day: 3,
   });
-  return shots.map((s) => ({
-    ...s,
-    focus: s.seat ? emphasis.find((t) => s.text.includes(t)) : undefined,
-  }));
+  return shots;
 }

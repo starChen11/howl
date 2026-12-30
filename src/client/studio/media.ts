@@ -1,10 +1,27 @@
 import type { CharacterId } from '@shared/characters';
 import type { Reel, Scene } from '@shared/studio';
+import type { CharacterExpression } from '../characters/expression';
 import type { Cue } from '../audio/music';
 import { mixDialogue } from '../voice-audio';
-import { CHARACTER_ROSTER } from '../characters/roster';
+import { CHARACTER_ROSTER, type CharacterProfile } from '../characters/roster';
 
-export type Artwork = Map<string, HTMLImageElement>;
+/** 仅在导出时绑定本片的视觉资料。座位、身份和可见信息仍由投影提供。 */
+export type Performer = Pick<
+  CharacterProfile,
+  'name' | 'accentDay' | 'accentNight' | 'portrait' | 'avatar' | 'expressions'
+> & {
+  trait: string;
+  /** 给立绘顶端留出的比例，保护角、耳和头饰。 */
+  inset?: number;
+  /** 横幅立绘独立校准高度，让双翼、武器和头像落在面板可见区。 */
+  wide?: { scale: number; soloX: number };
+};
+
+export type Artwork = Map<string, HTMLImageElement> & {
+  performers?: ReadonlyMap<CharacterId, Performer>;
+  edition?: string;
+};
+
 export async function loadArtwork(): Promise<Artwork> {
   const images: Artwork = new Map();
   const paths = [
@@ -76,6 +93,8 @@ export interface Segment {
   cast: Reel['cast'];
   part: 'game' | 'review';
   path: string;
+  /** 编排片可根据已经公开的台词指定表情，缺省沿用原有阶段映射。 */
+  expression?: CharacterExpression;
 }
 export function cueOf({ part, scene }: Segment): Cue {
   return part === 'review' ? 'review' : scene.night ? 'night' : 'day';

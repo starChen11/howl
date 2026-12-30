@@ -3,8 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
 import { ALIAS } from '../../../configs/alias.ts';
-import { dir } from '../../voice-audition/families/cast.mjs';
-import { checkReferences } from '../../voice-audition/families/album.mjs';
+import { sources } from './portraits.mjs';
 import { writeScreen } from './screen.mjs';
 import { montage } from './edit.mjs';
 import { pilot } from './game.mjs';
@@ -14,8 +13,7 @@ const take = await pilot();
 const voices = casting(take);
 const { cast, scenes } = take;
 const files = new Map();
-await checkReferences(cast.map((a) => a.image));
-for (const { image } of cast) files.set('/reference/' + image, dir + '/reference/' + image);
+for (const path of cast.flatMap(sources)) files.set(path, dest + path);
 for (const phase of ['day', 'night']) {
   const path = '/observatory/' + phase + '.webp';
   files.set(path, 'public' + path);
@@ -96,15 +94,18 @@ try {
       .join('\n');
     await writeFile(vault + '/cuts.txt', list);
     if (process.argv.includes('--proof')) {
+      // 同一组镜头同时出总览与原尺寸剧照，便于核对每席表情和双人构图。
       const which = [
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 18, 19, 23, 25, 27, 33, 35, 37, 39, 48, 49, 51, 59,
-        61, 69, 70, 71, 89, 90, 91,
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 18, 19, 20, 21, 22, 23, 25, 27, 28, 29, 30, 31, 32,
+        33, 34, 35, 37, 39, 48, 49, 51, 59, 61, 63, 69, 70, 71, 72, 73, 76, 78, 80, 82, 89, 90, 91,
       ];
-      const sheet = await page.evaluate(
+      const { sheet, stills } = await page.evaluate(
         ([data, ix]) => globalThis.Pilot.proof(data, ix),
         [material, which],
       );
       await writeFile(vault + '/proof.jpg', Buffer.from(sheet, 'base64'));
+      for (const [i, image] of Object.entries(stills))
+        await writeFile(vault + '/shot-' + i + '.jpg', Buffer.from(image, 'base64'));
     } else {
       const [file, result] = await Promise.all([
         page.waitForEvent('download', { timeout: 600000 }),

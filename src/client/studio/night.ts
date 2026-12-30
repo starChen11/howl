@@ -1,7 +1,18 @@
-import { CHARACTERS } from '@shared/characters';
 import type { Scene, StudioActor } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
-import { avatar, CREAM, gild, GOLD, panel, type Pen, portrait, SERIF, text } from './art';
+import {
+  profile,
+  seatName,
+  avatar,
+  CREAM,
+  gild,
+  GOLD,
+  panel,
+  type Pen,
+  portrait,
+  SERIF,
+  text,
+} from './art';
 import type { Artwork, Segment } from './media';
 
 type Night = Extract<
@@ -15,7 +26,6 @@ const rose = '#ff9bb7',
   mint = '#8dedd4',
   lilac = '#d5afff',
   blue = '#9dd8ff';
-const name = (a: StudioActor) => a.seat + ' 号 · ' + CHARACTERS[a.character].name;
 
 function ring(c: Pen, x: number, y: number, radius: number, color: string, width = 2) {
   c.beginPath();
@@ -59,7 +69,7 @@ function subject(c: Pen, art: Artwork, a: StudioActor, x: number, tint: string) 
   layer.height = 700;
   const figure = layer.getContext('2d');
   if (!figure) throw new Error('无法绘制夜间立绘');
-  portrait(figure, art, a, 296, 10, 821);
+  portrait(figure, art, a, 296, 10, 821, undefined, { width: 592, bottom: 541 });
   figure.globalCompositeOperation = 'destination-in';
   const shade = figure.createLinearGradient(0, 382, 0, 650);
   shade.addColorStop(0, '#000');
@@ -69,7 +79,7 @@ function subject(c: Pen, art: Artwork, a: StudioActor, x: number, tint: string) 
   c.drawImage(layer, x - 296, 278);
   c.restore();
   panel(c, x - 189, 827, 378, 90, 45, '#241732ed', tint, 2);
-  text(c, name(a), x, 874, 43, CREAM, heading);
+  text(c, seatName(art, a), x, 874, 43, CREAM, heading);
 }
 
 function pack(c: Pen, art: Artwork, cast: StudioActor[], wolves: StudioActor['seat'][]) {
@@ -82,7 +92,7 @@ function pack(c: Pen, art: Artwork, cast: StudioActor[], wolves: StudioActor['se
     avatar(c, art, actor, x - 78, 511, 156);
     panel(c, x - 49, 644, 98, 47, 23, '#722444', GOLD);
     text(c, seat + ' 号', x, 668, 26, CREAM, center);
-    text(c, CHARACTERS[actor.character].name, x, 738, 40, CREAM, heading);
+    text(c, profile(art, actor.character).name, x, 738, 40, CREAM, heading);
   }
   text(c, '狼 队', 454, 428, 48, rose, heading);
 }
@@ -151,7 +161,7 @@ function voteCard(c: Pen, art: Artwork, s: Segment, board: Extract<Night, { kind
         const actor = s.cast.find((a) => a.seat === seat);
         if (actor) {
           avatar(ctx, art, actor, dx - 77, 544, 154);
-          text(ctx, name(actor), dx, 750, 32, CREAM, heading);
+          text(ctx, seatName(art, actor), dx, 750, 32, CREAM, heading);
         } else text(ctx, '弃权', dx, 624, 45, CREAM, heading);
       }
       arrow(ctx, 0, 621);

@@ -1,4 +1,3 @@
-import { CHARACTERS } from '@shared/characters';
 import { ROLE_LABELS } from '@shared/terms';
 import { focusOf, type StudioActor, type Viewpoint } from '@shared/studio';
 import {
@@ -139,11 +138,11 @@ function nameList(c: Pen, names: [string, number][]) {
   text(c, '按模型名称排列', 845, 972, 26, '#cfbada', { weight: 400 });
 }
 
-function solo(c: Pen, actor: StudioActor) {
-  const { name, trait } = CHARACTERS[actor.character];
+function solo(c: Pen, actor: StudioActor, art: Artwork) {
+  const { name, trait } = profile(art, actor.character);
   text(c, '跟随 ' + actor.seat + ' 号的视角', 922, 237, 38, GOLD, display);
   text(c, name, 912, 387, 126, CREAM, display);
-  text(c, trait, 925, 511, 43, profile(actor.character)?.accentNight ?? GOLD);
+  text(c, trait, 925, 511, 43, profile(art, actor.character)?.accentNight ?? GOLD);
   panel(c, 921, 578, 813, 2, 1, '#f3cc8766');
   if (actor.role) {
     text(c, '身份', 926, 662, 32, GOLD);
@@ -162,7 +161,7 @@ function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: num
   text(c, '本 局 阵 容', 960, 89, 49, CREAM, center);
   for (const [i, a] of cast.entries()) {
     const x = 74 + i * 602;
-    const style = profile(a.character);
+    const style = profile(art, a.character);
     c.save();
     const progress = Math.max(0, Math.min(1, p - i * 0.21));
     c.translate(x, 166 + 42 * (1 - progress) ** 3);
@@ -173,7 +172,7 @@ function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: num
     panel(c, 0, 0, 568, 808, 32, fill, '#ffd598cc', 3);
     c.clip();
     stars(c, 284, 309, 260);
-    portrait(c, art, a, 284, 23, 870);
+    portrait(c, art, a, 284, 23, 870, undefined, { width: 586, bottom: 525 });
     const shadow = c.createLinearGradient(0, 365, 0, 693);
     shadow.addColorStop(0, '#1e102c00');
     shadow.addColorStop(0.7, '#1e102ce8');
@@ -187,11 +186,10 @@ function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: num
       panel(c, 365, 26, 178, 57, 28, wolf ? '#871e45' : '#142039ee', wolf ? '#ffabac' : '#eacc91');
       text(c, ROLE_LABELS[a.role], 454, 55, 33, CREAM, center);
     }
-    const who = CHARACTERS[a.character];
-    text(c, who.name, 284, 595, 75, CREAM, center);
+    text(c, style.name, 284, 595, 75, CREAM, center);
     gild(c, 284, 660, 11);
     for (const sign of [-1, 1]) panel(c, 284 + sign * 25, 659, sign * 145, 2, 1, '#d4aa7799');
-    text(c, a.model ?? who.trait, 284, 726, a.model ? 41 : 44, a.model ? '#ffe1b0' : CREAM, {
+    text(c, a.model ?? style.trait, 284, 726, a.model ? 41 : 44, a.model ? '#ffe1b0' : CREAM, {
       align: 'center',
       max: 512,
       weight: 500,
@@ -215,7 +213,7 @@ export function drawLineup(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
   c.fillRect(0, 0, WIDTH, HEIGHT);
   text(c, 'Howl', 78, 85, 49, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 235, 85, 11);
-  text(c, viewpointTitle(view), 1835, 87, 31, GOLD, { align: 'right', weight: 500 });
+  text(c, viewpointTitle(view, art), 1835, 87, 31, GOLD, { align: 'right', weight: 500 });
   if (cast.kind === 'table') {
     return (ctx: Pen, t: number, duration: number, still: boolean) => {
       const at = (t * 3) / duration,
@@ -233,7 +231,7 @@ export function drawLineup(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
     nameList(c, cast.names);
   } else {
     portrait(c, art, cast.actor, x, 98, 1322);
-    solo(c, cast.actor);
+    solo(c, cast.actor, art);
   }
   const edge = c.createLinearGradient(0, 857, 0, 1080);
   edge.addColorStop(0, '#1d102b00');
