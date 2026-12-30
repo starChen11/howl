@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Grok 试音室 · 警长，顺序反了！ · Howl</title>
+    <title>Grok 原声精修 · 警长，顺序反了！ · Howl</title>
     <link rel="icon" href="../art/grok-avatar.png" />
     <style>
       :root {
@@ -40,8 +40,7 @@
       footer,
       .actions,
       .switch,
-      label,
-      #checks {
+      label {
         display: flex;
         align-items: center;
       }
@@ -149,8 +148,7 @@
         padding: 5px 17px;
       }
       .switch [aria-pressed='true'],
-      #lines [aria-pressed='true'],
-      #checks [aria-pressed='true'] {
+      #lines [aria-pressed='true'] {
         background: #83425c;
         color: #ffedc8;
       }
@@ -221,15 +219,13 @@
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 7px;
       }
-      #lines button,
-      #checks button {
+      #lines button {
         background-color: #271e33;
         border-color: var(--line);
         padding: 7px 2px;
         font-size: 14px;
       }
-      #lines button:hover,
-      #checks button:hover {
+      #lines button:hover {
         border-color: var(--gold);
       }
       #lines button[aria-pressed='true'] {
@@ -238,12 +234,6 @@
       }
       #lines button:nth-child(7) {
         grid-column: span 2;
-      }
-      #checks {
-        gap: 10px;
-      }
-      #checks button {
-        padding: 7px 14px;
       }
       .foot {
         height: auto;
@@ -295,7 +285,7 @@
       }
       #list {
         display: grid;
-        grid-template-rows: repeat(6, 1fr);
+        grid-template-rows: repeat(3, 1fr);
         flex: 1;
         gap: 7px;
       }
@@ -303,7 +293,7 @@
         display: flex;
         align-items: stretch;
         position: relative;
-        min-height: 50px;
+        min-height: 74px;
         border-radius: 9px;
         background: #140f1f73;
         border: 1px solid #ebd2ff13;
@@ -353,17 +343,45 @@
       .row.active .wave i {
         background: #f4ce96;
       }
-      .reveal .wave {
-        display: none;
-      }
-      .source {
-        display: none;
-        font-size: 14px;
+      .track {
         flex: 1;
-        color: var(--ink);
+        min-width: 0;
       }
-      .reveal .source {
+      .track strong {
         display: block;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .track .wave {
+        height: 31px;
+      }
+      .track .wave i.touched {
+        background: #75cbb9;
+      }
+      #focus {
+        background: #1f182b;
+        border: 1px solid var(--line);
+        padding: 10px 13px;
+        border-radius: 8px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      #focus strong {
+        font-weight: 500;
+        display: block;
+        color: #9ce2ce;
+        font-size: 14px;
+        margin-bottom: 5px;
+      }
+      #focus button {
+        color: var(--gold);
+        background: #493043;
+        font-size: 14px;
+        padding: 5px 9px;
+        margin-top: 8px;
+      }
+      #focus p {
+        margin: 0;
       }
       .listen small {
         font: 14px Consolas;
@@ -454,9 +472,17 @@
     <main>
       <header>
         <a class="logo" href="../index.html">Howl<span>✦</span></a>
-        <h1>Grok 试音室</h1>
-        <span class="badge">05 席 · 中文</span>
-        <nav><a href="quick.wav">28 秒速听 ↗</a><a href="../index.html#grok">返回样片 →</a></nav>
+        <h1>Grok 原声精修</h1>
+        <span class="badge">第三轮 C · Myra</span>
+        <nav>
+          <a
+            id="ref"
+            href="https://www.bilibili.com/video/BV1NiHn6RExP/?t=34"
+            target="_blank"
+            rel="noreferrer"
+            >牢大百科 · 00:34 ↗</a
+          ><a href="line-6.wav">13 秒速听 ↗</a><a href="../index.html#grok">返回样片 →</a>
+        </nav>
       </header>
       <div class="desk">
         <section>
@@ -481,13 +507,13 @@
           </div>
           <div id="lines"></div>
           <div class="bar foot">
-            <span id="caption"></span><a href="A.mp4" id="open">单独打开此版 ↗</a>
+            <span id="caption"></span><a href="01.mp4" id="open">单独打开此版 ↗</a>
           </div>
         </section>
         <aside>
           <div class="bar">
-            <h2>同句盲听</h2>
-            <label><input type="checkbox" id="names" />揭晓音色</label>
+            <h2>同一声线对照</h2>
+            <label><input type="checkbox" id="sync" checked />切换时保留进度</label>
           </div>
           <div class="panel">
             <div class="actions">
@@ -495,6 +521,11 @@
               <button id="whole">本版连听</button>
             </div>
             <div id="list"></div>
+            <div id="focus">
+              <strong id="heading"></strong>
+              <p id="explain"></p>
+              <button id="jump">轮听改动处</button>
+            </div>
             <div class="pick">
               <div><strong id="choice"></strong><small id="hint" aria-live="polite"></small></div>
               <button id="copy">复制选择</button>
@@ -503,20 +534,20 @@
         </aside>
       </div>
       <details>
-        <summary>原版为什么有变声感？<span>对照「小猫」的三种处理</span></summary>
+        <summary>这次改了什么？<span>三版都沿用第三轮 C</span></summary>
         <p>
-          先听同一条火山录音在后期前后的区别，再听同一预设以原音高重录的版本。重录会有表演差异。A 至
-          E 均保留自然音高和句中停顿，只统一响度、整理首尾静音。
+          原版是样片的实际干声。01
+          从原来的七条录音重新调音，保留每句的语调和停顿，修复转速处理损失的高频，轻轻压低金属感明显的部分。
         </p>
-        <div id="checks">
-          <button>样片干声</button>
-          <button>去掉后期调音 · 合成音高 +4</button>
-          <button>同预设重录 · 合成音高 0</button>
-        </div>
+        <p>
+          02 沿用 01 的开头。只在气口之后接入同一
+          Myra、同一演绎提示的补录，保留每句长度。绿色标记是补录范围。「猫爬架」沿用整句
+          01。三版按相近响度试听，星标只保存在本机。
+        </p>
       </details>
       <footer>
-        <span>《警长，顺序反了！》· 内部选角</span
-        ><span>快捷键　0 原版　 A – E 换声线　 空格 播放或暂停　 Esc 停止</span>
+        <span>《警长，顺序反了！》· 原声精修</span
+        ><span>快捷键　0 原版　 1 / 2 切换精修　 空格 播放或暂停　 Esc 停止</span>
       </footer>
     </main>
     <script id="material" type="application/json">
@@ -525,34 +556,35 @@
     <script>
       const $ = (id) => document.getElementById(id);
       const { versions, script } = JSON.parse($('material').textContent);
-      const names = {
-        myra: 'Myra',
-        dacey: 'Dacey',
-        huoliyingxiao_nv: '活力小满',
-        lisaamused: 'Lisa Amused',
-        peiqi: 'Peiqi',
-      };
+      const labels = ['样片原版', '原录音精修', '精修与局部补录'];
+      const cues = [
+        '警徽给我吧',
+        '我要真是',
+        null,
+        '一号跟九号',
+        '我今晚要是倒了',
+        '九号最后那一嗓子',
+        '怎么一出局',
+      ];
       const parts = ['竞选接话', '质疑与归票', '次日决断', '三人复盘'];
       const lead = [0, 1, 3, 5],
         group = [0, 1, 1, 2, 2, 3, 3];
-      const notation = (v) => (v.code === 'old' ? '样片原版' : '声线 ' + v.code);
+      const notation = (v) => (v.code === 'old' ? '样片原版' : '精修 ' + v.code);
       const glyph = (paused) =>
         '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
         (paused ? 'M6 3L21 12 6 21Z' : 'M5 4h5v16H5zM14 4h5v16h-5z') +
         '"/></svg>';
       const stamp = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-      const key = 'howl.half-vote.grok-01';
+      const key = 'howl.half-vote.grok-clarity';
       const audio = $('sound'),
-        video = $('video'),
-        checks = [...$('checks').children];
+        video = $('video');
       let favorite;
       try {
         favorite = localStorage.getItem(key);
       } catch {}
-      let current = versions[1],
+      let current = versions[0],
         line = 1,
-        movie = false,
-        test = -1;
+        movie = false;
       let media = audio,
         queue = [],
         running = '',
@@ -581,7 +613,7 @@
       }
       $('copy').onclick = async () => {
         const pick = versions.find((v) => v.code === favorite);
-        const text = 'Grok 中文复选 · ' + notation(pick);
+        const text = 'Grok 原声精修 · ' + notation(pick);
         try {
           await navigator.clipboard.writeText(text);
           $('hint').textContent = '已复制，粘贴到对话里即可';
@@ -601,25 +633,52 @@
         const box = document.createElement('div');
         box.className = 'row';
         $('list').append(box);
-        const play = button(box, '', () => start([live(n, line)]), 'listen');
+        const play = button(box, '', () => switchTo(n), 'listen');
         play.setAttribute('aria-label', '播放' + notation(v));
         play.innerHTML =
           '<span></span><b>' +
           (n ? v.code : '原版') +
-          '</b><div class="wave"></div><span class="source"></span><small></small>';
-        play.querySelector('.source').textContent = names[v.voice] + (n ? '' : ' · 原版');
+          '</b><div class="track"><strong></strong><div class="wave"></div></div><small></small>';
+        play.querySelector('strong').textContent = labels[n];
         const star = button(box, '☆', () => selectVersion(v), 'star');
         star.setAttribute('aria-label', '首选' + notation(v));
         return box;
       });
-      $('names').onchange = () => $('list').classList.toggle('reveal', $('names').checked);
+      function switchTo(n) {
+        const item = live(n, line);
+        if ($('sync').checked && current !== versions[n] && !media.paused)
+          item.at = media.currentTime;
+        start([item]);
+      }
+      function compare(jump) {
+        if (running === 'round') return stop();
+        const options = movie || script[line].patches.length ? versions : versions.slice(0, 2);
+        const at = jump ? Math.max(0, script[line].patches[0][0] - 0.25) : undefined;
+        start(
+          options.map((_, n) => ({ ...live(n, line), at })),
+          'round',
+        );
+      }
       function state() {
         const key = movie ? group[line] : line;
         for (const [j, b] of [...$('lines').children].entries())
           b.setAttribute('aria-pressed', String(j === key));
         $('caption').textContent = movie
           ? '原片配乐和对手声线保留，点击章节可跳转。'
-          : '只听人声。换一句后，点击右侧声线就能对比。';
+          : '只听人声。点正在听的版本，可从句首重播。';
+        const patched = script[line].patches.length > 0;
+        $('heading').textContent = movie
+          ? '听她怎样接话'
+          : patched
+            ? '精修 02 · 绿色为补录段'
+            : '这句保留整段原录音';
+        $('explain').textContent = movie
+          ? '三版的剪点、配乐和另外三人的对白都相同。选一段，用 0、1、2 对比。'
+          : patched
+            ? '从「' + cues[line] + '」开始，听句尾是否还发紧。'
+            : '「猫爬架」的笑意更贴合原版，01 和 02 相同。轮听时只播原版和 01。';
+        $('jump').hidden = movie || !patched;
+        $('jump').textContent = running === 'round' ? '停止轮听' : '从改动处轮听';
         for (const [i, box] of rows.entries()) {
           const v = versions[i],
             clip = v.clips[line];
@@ -629,7 +688,18 @@
             ? v.clips.flatMap((c) => c.peaks.filter((_, j) => j % 7 === 0))
             : clip.peaks;
           wave.innerHTML = peaks
-            .map((p) => '<i style="height:' + Math.max(2, p) + 'px"></i>')
+            .map((p, j) => {
+              const t = ((j + 0.5) * clip.seconds) / peaks.length;
+              const picked =
+                i === 2 && !movie && script[line].patches.some(([a, b]) => a <= t && t < b);
+              return (
+                '<i class="' +
+                (picked ? 'touched' : '') +
+                '" style="height:' +
+                Math.max(2, p) +
+                'px"></i>'
+              );
+            })
             .join('');
           box.querySelector('small').textContent = movie
             ? stamp(v.end)
@@ -647,7 +717,7 @@
         $('still').hidden = movie;
         video.hidden = !movie;
         $('expand').hidden = !movie;
-        document.querySelector('aside h2').textContent = movie ? '对话盲听' : '同句盲听';
+
         $('note').textContent = movie ? '4 段对话 · 带配乐' : '7 句台词 · 无配乐';
         $('lines').replaceChildren();
         const labels = movie ? parts : script.map((s) => s.title);
@@ -656,9 +726,7 @@
             start([live(versions.indexOf(current), movie ? lead[i] : i)]),
           ),
         );
-        checks.forEach((b, i) => b.setAttribute('aria-pressed', String(i === test)));
-        $('status').textContent =
-          test < 0 ? notation(current) : ['样片干声', '去掉后期', '原音高重录'][test];
+        $('status').textContent = notation(current);
         $('round').textContent = running === 'round' ? '结束轮听' : movie ? '同段轮看' : '同句轮听';
         $('whole').textContent =
           running === 'whole' ? '结束连听' : movie ? '从头看本版' : '本版连听';
@@ -698,8 +766,6 @@
       }
       function source() {
         if (movie) return current.code + '.mp4';
-        if (test === 1) return 'audio/raw.wav';
-        if (test === 2) return 'audio/neutral.wav';
         return current.clips[line].file;
       }
       function next() {
@@ -713,12 +779,11 @@
         const id = ++serial;
         current = versions[item.v];
         line = item.i;
-        test = item.test ?? -1;
         movie = item.movie ?? movie;
         media = movie ? video : audio;
         const src = source();
         if (media.getAttribute('src') !== src) media.src = src;
-        media.currentTime = movie ? current.starts[group[line]] : 0;
+        media.currentTime = item.at ?? (movie ? current.starts[group[line]] : 0);
         render();
         media.play().catch((e) => {
           if (id === serial) {
@@ -767,7 +832,7 @@
       function toggle() {
         if (timer) return stop();
         if (!media.getAttribute('src') || media.ended)
-          start([{ ...live(versions.indexOf(current), line), test }]);
+          start([live(versions.indexOf(current), line)]);
         else if (media.paused) media.play();
         else media.pause();
       }
@@ -782,24 +847,19 @@
       $('stop').onclick = stop;
       $('solo').onclick = () => start([{ ...live(versions.indexOf(current), line), movie: false }]);
       $('movie').onclick = () => start([{ ...live(versions.indexOf(current), line), movie: true }]);
-      $('round').onclick = () =>
-        running === 'round'
-          ? stop()
-          : start(
-              versions.map((_, n) => live(n, line)),
-              'round',
-            );
+      $('round').onclick = () => compare(false);
+      $('jump').onclick = () => compare(true);
+      $('ref').onclick = stop;
       $('whole').onclick = () => {
         const n = versions.indexOf(current);
         if (running === 'whole') stop();
         else start(movie ? [live(n, 0)] : script.map((_, i) => live(n, i)), 'whole');
       };
-      checks.forEach((b, i) => (b.onclick = () => start([{ v: 0, i: 1, test: i, movie: false }])));
       document.addEventListener('keydown', (e) => {
         if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
-        const n = '0ABCDE'.indexOf(e.key.toUpperCase());
+        const n = '012'.indexOf(e.key);
         if (e.key === 'Escape') stop();
-        else if (n >= 0) start([live(n, line)]);
+        else if (n >= 0) switchTo(n);
         else if (e.key === ' ' && !['VIDEO', 'INPUT', 'SUMMARY'].includes(e.target.tagName)) {
           e.preventDefault();
           toggle();
