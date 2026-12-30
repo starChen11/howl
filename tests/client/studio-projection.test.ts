@@ -2,7 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { CHARACTER_IDS } from '@shared/characters';
 import { ReelSchema, type Scene } from '@shared/studio';
 import { captionAt, durationOf, HOLD, LEAD } from '@client/studio/media';
-import { openProjection } from '@client/studio/projection';
+import { correspondingScene, openProjection } from '@client/studio/projection';
+import { nightChapters } from '@client/studio/ProjectionDetails';
+import type { Segment } from '@client/studio/media';
 
 vi.mock('@client/studio/media', async (actual) => ({
   ...(await actual<typeof import('@client/studio/media')>()),
@@ -47,6 +49,43 @@ it('换视角按共同镜头衔接，不把私密内容带进来，也不为寻�
   await Promise.all([hidden.screen.review(), hidden.screen.review()]);
   expect(fetch).toHaveBeenCalledTimes(4);
   expect(fetch).toHaveBeenLastCalledWith('/api/studio/demo/audience/review', expect.anything());
+});
+
+it('夜间切换角色优先播放本夜能看的行动，跳转用药从独白开始，观众不会多出入口', () => {
+  const shot = (name: string, extra: Partial<Scene> = {}): Segment => ({
+    part: 'game',
+    cast: [],
+    path: '/demo',
+    scene: {
+      day: 2,
+      night: true,
+      marker: crypto.randomUUID(),
+      kind: 'event',
+      title: name,
+      text: '',
+      out: [],
+      ...extra,
+    },
+  });
+  const start = shot('入夜');
+  const thought = shot('用药心声', { seat: 3, kind: 'thought' });
+  const action = shot('用药', {
+    board: { kind: 'potion', potion: 'none', actor: 3, knownKillTarget: 1 },
+  });
+  const morning = shot('天亮', { night: false });
+  const own = [start, thought, action, morning];
+  const audience = [start, morning];
+  const cursor = {
+    part: 'game' as const,
+    nightDay: 2,
+    markers: [crypto.randomUUID(), morning.scene.marker],
+  };
+  expect(correspondingScene(own, cursor)).toBe(1);
+  expect(correspondingScene(own, { ...cursor, markers: [action.scene.marker] })).toBe(2);
+  expect(correspondingScene(audience, cursor)).toBe(1);
+  expect(nightChapters(own)).toEqual([{ day: 2, items: [['用药', 1]] }]);
+  expect(nightChapters(audience)).toEqual([]);
+  expect(durationOf(action.scene)).toBeGreaterThanOrEqual(4.5);
 });
 
 it('台词在配音前段快速写完，保留完整尾页再换人，字幕版也可读完', () => {

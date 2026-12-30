@@ -6,10 +6,10 @@ import { MusicProvider } from '../audio/MusicControl';
 import { ProjectionPlayer } from './ProjectionPlayer';
 
 const options = [
-  ['focal', '角色视角', '只听她的心声，局内只显示她的身份和模型。结算时揭晓所有身份。'],
+  ['focal', '角色视角', '跟随她的夜间行动和心声，局内只显示她的身份和模型。'],
   ['audience', '只看模型', '局内隐藏底牌与私密行动。结算时揭晓所有身份，随后进入赛后问答。'],
-  ['roles', '只看身份', '全程看见九人身份和夜间行动，隐藏所有模型名称。'],
-  ['all', '全部公开', '全程看见九人身份、模型和夜间行动。'],
+  ['roles', '只看身份', '上帝视角 · 可看夜间行动、查验和用药心声，隐藏模型名称。'],
+  ['all', '全部公开', '上帝视角 · 可看所有身份、模型、夜间行动及查验和用药心声。'],
 ] as const;
 
 export function Screening({ film }: { film: StudioProgress }) {

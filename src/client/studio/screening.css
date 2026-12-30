@@ -224,3 +224,67 @@
     font-size: 0.74rem;
   }
 }
+
+.film-nights,
+.film-nights div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.film-nights {
+  background: #211731;
+  color: #ffe2b2;
+  border-top: 1px solid #f6d7a626;
+  padding: 8px 14px;
+  width: 100%;
+  font-size: 0.87rem;
+}
+.film-nights strong {
+  margin-right: 5px;
+}
+.film-nights button {
+  cursor: pointer;
+  background: #382444;
+  border: 1px solid #916781;
+  border-radius: 20px;
+  color: #fff0db;
+  padding: 6px 11px;
+  font: inherit;
+}
+.film-nights button[aria-pressed='true'] {
+  background: #f4cb90;
+  color: #38172c;
+  font-weight: 700;
+}
+.film-nights div {
+  margin-left: 12px;
+}
+.film-nights div button {
+  background: transparent;
+  border-color: transparent;
+  color: #ffd79f;
+}
+.film-nights button:hover:not(:disabled) {
+  border-color: #f9d9a7;
+}
+.film-nights button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@media (max-width: 680px) {
+  .film-nights {
+    font-size: 0.8rem;
+    padding: 7px 6px;
+    gap: 4px;
+  }
+  .film-nights div {
+    width: 100%;
+    margin: 0;
+    gap: 1px;
+  }
+  .film-nights button {
+    padding: 6px;
+  }
+}

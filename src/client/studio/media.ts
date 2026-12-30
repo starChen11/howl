@@ -143,6 +143,9 @@ export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) 
   if (scene.kind === 'reveal') return 6;
   if (scene.board?.kind === 'vote') return 5 + 0.35 * scene.board.votes.length;
   if (scene.board?.kind === 'candidates') return 3 + 0.25 * scene.board.seats.length;
+  if (scene.board?.kind === 'nightVote') return 4.5 + scene.board.votes.length * 0.5;
+  if (scene.night && scene.kind === 'event' && scene.title !== '入夜')
+    return Math.max(4.5, Math.ceil(scene.text.length / 7));
   if (scene.board) return 3.2;
   const read = Array.from(scene.text).length;
   const duration = !scene.seat

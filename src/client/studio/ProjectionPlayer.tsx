@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { CHARACTERS } from '@shared/characters';
+import { NightChapters, Transcript } from './ProjectionDetails';
 import type { StudioProgress, Viewpoint } from '@shared/studio';
-import { ROLE_LABELS } from '@shared/terms';
 import { MusicControl, useMusicPlayback } from '../audio/MusicControl';
 import { openProjection, type Playhead, type Projection } from './projection';
 import { HEIGHT, WIDTH, viewpointTitle } from './art';
@@ -69,7 +68,11 @@ export function ProjectionPlayer({
     if (current)
       cursor.current = finished
         ? null
-        : { part: current.part, markers: list.slice(index).map((item) => item.scene.marker) };
+        : {
+            part: current.part,
+            markers: list.slice(index).map((item) => item.scene.marker),
+            ...(current.scene.night ? { nightDay: current.scene.day } : {}),
+          };
   }, [cursor, current, index, list, finished]);
 
   const seek = useCallback(
@@ -181,8 +184,8 @@ export function ProjectionPlayer({
     };
   }, [index, list, current, screen, view, playing, finished, loading, seek, muted, music]);
 
-  const toggle = () => {
-    if (playing) {
+  const toggle = (jump?: number) => {
+    if (playing && jump === undefined) {
       play(false);
       return;
     }
@@ -193,9 +196,10 @@ export function ProjectionPlayer({
         report('请允许本页播放音频后重试。');
       });
     }
-    if (finished && screen) {
-      setList(screen.game);
-      move(0);
+    if ((finished || jump !== undefined) && screen) {
+      // 重看同一幕也要重新挂载音画，从零开始计时。
+      setList(screen.game.slice());
+      move(jump ?? 0);
       offset.current = 0;
       finish(false);
     }
@@ -234,7 +238,7 @@ export function ProjectionPlayer({
       if (!screen.signal.aborted) setExporting(false);
     }
   };
-  const actor = current?.cast.find((a) => a.seat === current.scene.seat);
+
   const review = current?.part === 'review';
   const locked = loading || exporting;
   return (
@@ -281,7 +285,12 @@ export function ProjectionPlayer({
               >
                 ❮
               </button>
-              <button type="button" className="film-play" disabled={locked} onClick={toggle}>
+              <button
+                type="button"
+                className="film-play"
+                disabled={locked}
+                onClick={() => toggle()}
+              >
                 {playing ? '暂停' : finished ? '重播' : '播放'}
               </button>
               <button
@@ -333,6 +342,7 @@ export function ProjectionPlayer({
                 </button>
               )}
             </div>
+            <NightChapters game={screen.game} current={current} locked={locked} jump={toggle} />
             {cue && <MusicControl cue={cue} locked={exporting} />}
           </div>
           <div className="film-footer">
@@ -365,26 +375,7 @@ export function ProjectionPlayer({
               </button>
             )}
           </div>
-          <div className="film-transcript">
-            <p>
-              <strong>
-                {actor ? actor.seat + ' 号 · ' + CHARACTERS[actor.character].name + '　' : ''}
-                {current.scene.title}
-              </strong>
-              {current.scene.text}
-            </p>
-            <details>
-              <summary>当前视角的九人信息</summary>
-              <ol>
-                {current.cast.map((a) => (
-                  <li key={a.seat}>
-                    {a.seat} 号 · {CHARACTERS[a.character].name}　{a.role && ROLE_LABELS[a.role]}{' '}
-                    {a.model}
-                  </li>
-                ))}
-              </ol>
-            </details>
-          </div>
+          <Transcript current={current} />
         </>
       )}
     </>

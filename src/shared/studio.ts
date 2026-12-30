@@ -54,8 +54,30 @@ export const StudioActorSchema = z.strictObject({
 });
 export type StudioActor = z.infer<typeof StudioActorSchema>;
 
-// 只携带已公开的席位与计票结果，头像、姓名取自当前视角的演员表。
+// 只携带当前视角获准的行动与计票结果，头像、姓名取自同一视角的演员表。
 const BoardSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('nightVote'),
+    votes: z
+      .array(z.strictObject({ seat, target: z.union([seat, z.literal('abstain')]) }))
+      .min(1)
+      .max(3),
+    tied: z.array(seat).optional(),
+  }),
+  z.strictObject({ kind: z.literal('attack'), target: seat, wolves: z.array(seat).min(1).max(3) }),
+  z.strictObject({
+    kind: z.literal('check'),
+    actor: seat,
+    target: seat,
+    result: z.enum(['wolf', 'not-wolf']),
+  }),
+  z.strictObject({
+    kind: z.literal('potion'),
+    actor: seat,
+    potion: z.enum(['heal', 'poison', 'none']),
+    target: seat.optional(),
+    knownKillTarget: seat.nullable(),
+  }),
   z.strictObject({ kind: z.enum(['candidates', 'withdrawn']), seats: z.array(seat).min(1).max(9) }),
   z.strictObject({ kind: z.enum(['final', 'elected']) }),
   z.strictObject({ kind: z.literal('vote'), votes: z.array(CountedVoteSchema).min(1).max(9) }),
