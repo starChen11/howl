@@ -56,7 +56,10 @@ try {
   await page.goto(origin + '/');
   await page.addScriptTag({ content: script.code });
   const natural = process.argv.includes('--grok-natural');
-  if (natural || process.argv.includes('--grok')) {
+  if (process.argv.includes('--grok-timbre')) {
+    const { packTimbre } = await import('./pack-timbre.mjs');
+    await packTimbre(page, files, take);
+  } else if (natural || process.argv.includes('--grok')) {
     const { packGrok } = await import('./pack-grok.mjs');
     await packGrok(page, files, take, natural);
   } else await pack(page);

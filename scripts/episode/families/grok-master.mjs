@@ -1,6 +1,6 @@
 // 同一次配音，保留原有的移调量。用窗化 sinc 在小数采样点取值，避免线性插值削弱高频。
 const rate = 24000;
-function resample(raw, speed, start, length) {
+export function resample(raw, speed, start, length) {
   const dst = new Float32Array(length);
   // 加快补录时先把通带收至新奈奎斯特频率以内，不让齿音折回可听频段。
   const cutoff = speed > 1 ? 0.96 / speed : 1;
@@ -65,7 +65,7 @@ function level(src) {
   tilt(y, 1600, 4, 'highpass');
   return energy(y);
 }
-function match(input, model, lengthRatio = 1) {
+export function match(input, model, lengthRatio = 1) {
   let peak = 0;
   for (const y of input) peak = Math.max(peak, Math.abs(y));
   if (!(peak > 0)) throw Error('Grok 试听段缺少有效波形');

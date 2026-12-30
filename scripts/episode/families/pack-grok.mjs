@@ -8,7 +8,7 @@ import { naturalTake } from './grok-takes.mjs';
 import { montage } from './edit.mjs';
 import { page as template } from './screen.mjs';
 
-const roles = [
+export const roles = [
   '竞选 · 接茬',
   '质疑 · 小猫',
   '归票 · 猫爬架',
@@ -19,7 +19,7 @@ const roles = [
 ];
 
 // 每句按实际单声道 PCM 取峰值。方便对照“烫嘴”和反问之间的气口。
-function waveform(wav) {
+export function waveform(wav) {
   const samples = new Int16Array(wav.buffer, wav.byteOffset + 44, (wav.length - 44) / 2);
   const peaks = Array(50).fill(0);
   for (let i = 0; i < samples.length; i++) {
@@ -29,7 +29,7 @@ function waveform(wav) {
   return peaks.map((p) => Math.round(32 * Math.sqrt(p / 32768)));
 }
 
-async function decode(tab, job) {
+export async function decode(tab, job) {
   const { audio } = JSON.parse(await readFile(job.path, 'utf8'));
   const bytes = await tab.evaluate(async (b64) => {
     const ctx = new OfflineAudioContext(1, 1, 24000);
@@ -46,15 +46,15 @@ async function decode(tab, job) {
 }
 
 // 顺序与页面相同，每次切换空 450 ms。
-async function quickListen(out, parts, i) {
+export async function quickListen(out, parts, name) {
   const gap = Buffer.alloc(Math.round(parts[0].readUInt32LE(28) * 0.45));
   const wav = Buffer.concat([parts[0], ...parts.slice(1).flatMap((p) => [gap, p.subarray(44)])]);
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.writeUInt32LE(wav.length - 44, 40);
-  await writeFile(out + '/line-' + i + '.wav', wav);
+  await writeFile(out + '/' + name + '.wav', wav);
 }
 
-function clipsFor(film, files, lines) {
+export function clipsFor(film, files, lines) {
   for (const { seat, request, id } of casting(film)) {
     const shot = film.scenes.find((s) => s.seat === seat && s.text === request.text);
     shot.clip = '/audio/' + id + '.wav';
@@ -83,6 +83,24 @@ function clipsFor(film, files, lines) {
   };
 }
 
+export async function saveStills(tab, cast, sceneList, indices, out) {
+  const { stills } = await tab.evaluate(
+    ([data, ix]) => globalThis.Pilot.proof(data, ix),
+    [{ cast, shots: sceneList }, indices],
+  );
+  for (const [i, index] of indices.entries())
+    await writeFile(out + '/line-' + i + '.jpg', Buffer.from(stills[index], 'base64'));
+}
+
+export async function saveCut(tab, cast, shots, out, code) {
+  const [download, { rows }] = await Promise.all([
+    tab.waitForEvent('download', { timeout: 180000 }),
+    tab.evaluate((data) => globalThis.Pilot.encode(data), { cast, shots }),
+  ]);
+  await download.saveAs(out + '/' + code + '.mp4');
+  return rows;
+}
+
 export async function packGrok(tab, files, film, natural) {
   const folder = natural ? '/grok-natural' : '/grok-clarity';
   const out = dest + folder;
@@ -91,12 +109,7 @@ export async function packGrok(tab, files, film, natural) {
   const lines = grokLines(film);
   const { sceneList, indices, chapters } = clipsFor(film, files, lines);
   await mkdir(out + '/audio', { recursive: true });
-  const { stills } = await tab.evaluate(
-    ([data, ix]) => globalThis.Pilot.proof(data, ix),
-    [{ cast, shots: sceneList }, indices],
-  );
-  for (const [i, index] of indices.entries())
-    await writeFile(out + '/line-' + i + '.jpg', Buffer.from(stills[index], 'base64'));
+  await saveStills(tab, cast, sceneList, indices, out);
   const options = codes.map((code) => ({
     code,
     shots: sceneList.map((s) => ({ ...s })),
@@ -146,16 +159,12 @@ export async function packGrok(tab, files, film, natural) {
         peaks: waveform(wav),
       });
     }
-    if (i === 1 || i === 6) await quickListen(out, parts, i);
+    if (i === 1 || i === 6) await quickListen(out, parts, 'line-' + i);
   }
   console.log('七句已备好，共', options.length * lines.length, '条干声');
   const versions = [];
   for (const { code, clips, shots } of options) {
-    const [download, { rows }] = await Promise.all([
-      tab.waitForEvent('download', { timeout: 180000 }),
-      tab.evaluate((data) => globalThis.Pilot.encode(data), { cast, shots }),
-    ]);
-    await download.saveAs(out + '/' + code + '.mp4');
+    const rows = await saveCut(tab, cast, shots, out, code);
     const starts = chapters.map((i) => rows[i].start);
     const end = rows.at(-1).end;
     const positions = natural ? [...rows.map((r) => r.start), end] : undefined;
