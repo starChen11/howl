@@ -1,0 +1,37 @@
+// 不带参数只核对。--limit=N 指累计总上限，失败也留档。请求按内容去重，不调用任何对战模型。
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { seedTtsRequestBody } from '../../../src/server/voice/volc-tts.ts';
+import { requestClip } from '../../voice-audition/clip.mjs';
+import { pilot } from './game.mjs';
+import { casting, vault } from './casting.mjs';
+
+const jobs = casting(await pilot());
+const ledger = vault + '/attempts';
+let used = existsSync(ledger) ? readdirSync(ledger).length : 0;
+const todo = jobs.filter((j) => !existsSync(j.path));
+console.log('台词', jobs.length, '待录', todo.length, '本片累计请求', used);
+if (process.argv.length > 2 && todo.length) {
+  const requested = /^--limit=([1-9]\d{0,2})$/.exec(process.argv[2]);
+  const limit = Number(requested?.[1]);
+  if (!limit || limit > 500 || process.argv.length !== 3)
+    throw Error('需要有效的已授权总上限 --limit=N');
+  if (!process.env.VOLC_TTS_API_KEY?.trim()) throw Error('火山语音服务未配置');
+  mkdirSync(ledger, { recursive: true });
+  for (const { id, path, request, name } of todo) {
+    if (used >= limit) break;
+    const body = seedTtsRequestBody(request);
+    body.language_code = request.language;
+    Object.assign(body.voice_settings, { pitch: request.pitch, speed: request.speed });
+    if (request.bitRate) body.output_format.bit_rate = request.bitRate;
+    writeFileSync(ledger + '/' + ++used + '.txt', id, { flag: 'wx' });
+    try {
+      const take = await requestClip(request.voiceId, body);
+      writeFileSync(path, JSON.stringify(take), { flag: 'wx' });
+      console.log(used, name, id, take.totalMs, 'ms');
+    } catch (e) {
+      console.error('本次录音未完成', used, name, e.cause?.code ?? e.message);
+      process.exitCode = 1;
+      break;
+    }
+  }
+}

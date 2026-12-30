@@ -31,7 +31,7 @@ function gleam(c, x, y, r, color) {
   c.fillStyle = color;
   c.fill();
 }
-function face(c, img, a, x, y, r, ring) {
+export function face(c, img, a, x, y, r, ring) {
   const w = 4.85 * r,
     h = (w * img.height) / img.width;
   c.save();
@@ -49,7 +49,7 @@ function face(c, img, a, x, y, r, ring) {
   c.stroke();
 }
 
-function imageField(c, img, a, split, bottom) {
+export function imageField(c, img, a, split, bottom) {
   const scale = {
     claude: 1.45,
     glm: 1.24,

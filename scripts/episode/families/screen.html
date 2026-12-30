@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>警长，顺序反了！ · Howl 九人声演</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #f8efdf;
+        --muted: #c2b6c9;
+        --gold: #fbd499;
+        --line: #f7cf9f38;
+        --card: #251d31;
+        --rail: clamp(300px, 22vw, 405px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(ellipse at 12% 0, #382137 0, transparent 55%), #130f1d;
+        color: var(--ink);
+        font:
+          16px/1.55 'Microsoft YaHei',
+          sans-serif;
+        min-height: 100vh;
+      }
+      main {
+        width: min(96vw, 2000px, calc((100vh - 256px) * 1.77778 + var(--rail) + 18px));
+        min-width: 970px;
+        margin: 0 auto;
+        padding: 0 0 24px;
+      }
+      header,
+      .meta,
+      .head,
+      .downloads,
+      footer {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        height: 85px;
+        gap: 21px;
+      }
+      .logo {
+        font: bold italic 40px Georgia;
+        color: var(--gold);
+      }
+      h1 {
+        margin: 0;
+        font:
+          700 28px SimSun,
+          serif;
+        letter-spacing: 0.035em;
+      }
+      .meta {
+        margin-left: auto;
+        gap: 15px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .meta strong {
+        color: var(--gold);
+        background: #73415a44;
+        border: 1px solid #f6c98f54;
+        padding: 5px 13px;
+        border-radius: 6px;
+      }
+      .diamond {
+        color: var(--gold);
+        font-size: 12px;
+      }
+      .cinema {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) var(--rail);
+        gap: 18px;
+      }
+      video {
+        background: #090711;
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        box-shadow: 0 18px 64px #08031077;
+        border-radius: 14px;
+        outline: 1px solid var(--line);
+      }
+      aside {
+        display: flex;
+        flex-direction: column;
+        height: 0;
+        min-height: 100%;
+        border: 1px solid var(--line);
+        background: linear-gradient(160deg, #30233b, #211a2c);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      .head {
+        padding: 18px 20px 13px;
+        gap: 10px;
+      }
+      h2 {
+        margin: 0;
+        font-size: 20px;
+        color: var(--gold);
+        line-height: 1.3;
+      }
+      button,
+      a {
+        color: inherit;
+        cursor: pointer;
+      }
+      button {
+        font: inherit;
+        border: none;
+        background: none;
+      }
+      a {
+        color: var(--gold);
+        text-underline-offset: 4px;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid var(--gold);
+        outline-offset: -3px;
+      }
+      #reset {
+        margin-left: auto;
+        padding: 3px 0 3px 6px;
+        color: var(--gold);
+        font-size: 14px;
+      }
+      #tip {
+        margin: 0 20px 14px;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      #queue {
+        overflow-y: auto;
+        min-height: 0;
+        scrollbar-width: thin;
+        border-top: 1px solid var(--line);
+        padding: 7px;
+        flex: 1;
+      }
+      #queue button {
+        display: grid;
+        grid-template-columns: 56px 1fr;
+        align-items: baseline;
+        width: 100%;
+        text-align: left;
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-size: 16px;
+      }
+      #queue time,
+      .meta time {
+        font:
+          15px Consolas,
+          monospace;
+        color: var(--gold);
+      }
+      #queue button[aria-current='true'] {
+        background: #90415f80;
+        color: #fff4da;
+      }
+      #queue button:hover {
+        background: #f5d5a01a;
+      }
+      #queue small {
+        display: block;
+        grid-column: 2;
+        margin-top: 3px;
+        line-height: 1.6;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      #solo {
+        margin: 9px 14px 14px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--gold);
+        font-weight: bold;
+        color: #422337;
+      }
+      #solo:hover {
+        background: #fff0cc;
+      }
+      #cast {
+        display: grid;
+        grid-template-columns: repeat(9, 1fr);
+        gap: 8px;
+        margin-top: 17px;
+      }
+      #cast button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #2a2133;
+        padding: 13px 4px;
+      }
+      #cast button:hover,
+      #cast button[aria-pressed='true'] {
+        background: #573349;
+        border-color: var(--gold);
+      }
+      #cast button.live .portrait {
+        box-shadow:
+          0 0 0 3px var(--gold),
+          0 0 20px #fad89576;
+      }
+      .portrait {
+        display: block;
+        height: clamp(42px, 3.5vw, 62px);
+        aspect-ratio: 1;
+        position: relative;
+        overflow: hidden;
+        border-radius: 50%;
+        background: white;
+        box-shadow: 0 0 0 2px #d2ac94;
+      }
+      .portrait img {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 242%;
+      }
+      #cast b {
+        display: block;
+        font:
+          700 clamp(14px, 1.1vw, 21px) Georgia,
+          serif;
+      }
+      #cast small {
+        font: 13px 'Microsoft YaHei';
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      footer {
+        justify-content: space-between;
+        align-items: flex-start;
+        font-size: 14px;
+        color: var(--muted);
+        gap: 24px;
+        padding: 17px 2px 0;
+      }
+      .downloads {
+        gap: 18px;
+        white-space: nowrap;
+      }
+      summary {
+        cursor: pointer;
+      }
+      details {
+        max-width: 1000px;
+      }
+      details p {
+        margin: 0.5em 0;
+      }
+      @media (max-width: 1560px), (max-height: 839px) {
+        main {
+          width: min(96vw, calc((100vh - 233px) * 1.77778 + var(--rail) + 18px));
+        }
+        header {
+          height: 70px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+        .logo {
+          font-size: 34px;
+        }
+        #cast button {
+          gap: 8px;
+          padding: 11px 3px;
+        }
+        #cast .portrait {
+          height: 37px;
+        }
+        #cast small {
+          font-size: 12px;
+        }
+        .meta {
+          font-size: 13px;
+          gap: 9px;
+        }
+        #cast button b {
+          font-size: 14px;
+        }
+        .head {
+          padding: 13px 16px 8px;
+        }
+        #tip {
+          margin: 0 16px 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="logo">Howl</span><span class="diamond">✦</span>
+        <h1>警长，顺序反了！</h1>
+        <div class="meta">
+          <strong>编排样片 · 非模型实战</strong>全知视角　/　中文配音　/　1080p
+          <time>%%DURATION%%</time>
+        </div>
+      </header>
+      <div class="cinema">
+        <video
+          controls
+          preload="auto"
+          poster="cover.jpg"
+          src="half-vote.mp4"
+          aria-label="警长，顺序反了！全知视角中文样片"
+        ></video>
+        <aside>
+          <div class="head">
+            <h2 id="heading">整局章节</h2>
+            <button id="reset" hidden>返回整局</button>
+          </div>
+          <p id="tip"></p>
+          <div id="queue" aria-label="选择播放位置"></div>
+          <button id="solo" hidden></button>
+        </aside>
+      </div>
+      <nav id="cast" aria-label="按角色查看发言"></nav>
+      <footer>
+        <details>
+          <summary>制作说明与立绘来源</summary>
+          <p>
+            全局行动、中文台词、问答和投票由 Agent 编排，经 Howl
+            引擎裁决对局。九家模型名用于试演角色，不代表实际模型输出。火山引擎合成中文配音。DOUBAO
+            沿用第二轮 A，其余八席采用第三轮 C。
+          </p>
+          <p>
+            静态立绘来自 <a href="%%ORIGINAL%%">ZipZipPipe 人物设定集</a>，按
+            <a href="%%CATALOGUE%%">AI Girls Atlas 收录资料</a>等比排版和局部取景。OPUS 用 Claude
+            设定，DOUBAO 用 Seed 的豆包头套版。DeepSeek 原型为上善无形创作，女仆版由 ZipZipPipe
+            绘制，标注
+            <a href="%%SHARE%%">CC BY-NC-SA 4.0</a>。仅供本机非商业试镜，公开发布前请另核授权。
+          </p>
+        </details>
+        <div class="downloads">
+          <a href="half-vote.mp4">打开 MP4</a><a href="half-vote.srt" download>中文字幕</a
+          ><a href="chapters.txt" download>章节表</a>
+        </div>
+      </footer>
+    </main>
+    <script id="data" type="application/json">
+      %%MATERIAL%%
+    </script>
+    <script>
+      const { cast, rows } = JSON.parse(document.getElementById('data').textContent);
+      const byId = (id) => document.getElementById(id);
+      const time = (t) => new Date(1000 * Math.floor(t)).toISOString().slice(14, 19);
+      const video = document.querySelector('video'),
+        queue = byId('queue'),
+        solo = byId('solo'),
+        reset = byId('reset');
+      let cursor = 0,
+        follow = false,
+        seat = 0,
+        items = [],
+        active = -1;
+      function play(index) {
+        cursor = index;
+        video.currentTime = items[index].start;
+        video.play().catch(() => {});
+      }
+      function mode(enabled) {
+        follow = enabled;
+        solo.textContent = enabled
+          ? '停止连播，接着看整局'
+          : '只看 ' + (cast[seat - 1]?.name ?? '') + ' 的全部发言';
+      }
+      function panel(who) {
+        seat = who;
+        active = -1;
+        const actor = cast[who - 1];
+        items = rows.filter((r) => (who ? r.seat === who && !r.replay && !r.teaser : r.chapter));
+        byId('heading').textContent = actor
+          ? actor.name + '  ·  ' + items.length + ' 句'
+          : '整局章节';
+        byId('tip').textContent = actor ? actor.temper : '点章节跳转，或选下方头像单看一席。';
+        reset.hidden = solo.hidden = !actor;
+        mode(false);
+        for (const btn of byId('cast').children)
+          btn.setAttribute('aria-pressed', Number(btn.value) === who);
+        queue.replaceChildren(
+          ...items.map((r, i) => {
+            const btn = document.createElement('button');
+            const clock = document.createElement('time');
+            clock.textContent = time(r.start);
+            const copy = document.createElement('span');
+            copy.textContent = actor
+              ? (['answer', 'question', 'acceptance'].includes(r.kind)
+                  ? ''
+                  : '第 ' + r.day + (r.night ? ' 夜' : ' 天') + ' · ') + r.title
+              : r.chapter;
+            btn.append(clock, copy);
+            if (actor) {
+              const quote = document.createElement('small');
+              quote.textContent = r.text;
+              btn.append(quote);
+            }
+            btn.onclick = () => play(i);
+            return btn;
+          }),
+        );
+        queue.scrollTop = 0;
+        sync();
+      }
+      function sync() {
+        const now = video.currentTime;
+        const current = rows.find((r) => r.start <= now && now < r.end);
+        for (const b of byId('cast').children)
+          b.classList.toggle('live', now > 0 && current?.seat === Number(b.value));
+        const i = items.findLastIndex((r) => r.start <= now && (!seat || now < r.end));
+        if (active === i) return;
+        active = i;
+        for (const [n, b] of [...queue.children].entries()) b.setAttribute('aria-current', n === i);
+        if (i >= 0) {
+          const r = queue.children[i].getBoundingClientRect(),
+            q = queue.getBoundingClientRect();
+          if (r.top < q.top || r.bottom > q.bottom) queue.scrollTop += r.top - q.top - 10;
+        }
+      }
+      for (const a of cast) {
+        const b = document.createElement('button');
+        b.value = a.seat;
+        b.title = a.name + ' · ' + a.temper;
+        const p = document.createElement('span');
+        p.className = 'portrait';
+        const img = new Image();
+        img.alt = '';
+        img.src = '../../model-family-casting/reference/' + a.image;
+        img.style.transform = 'translate(-' + a.x + '%,-' + a.y + '%)';
+        p.append(img);
+        const label = document.createElement('span'),
+          name = document.createElement('b'),
+          num = document.createElement('small');
+        name.textContent = a.name;
+        num.textContent = a.seat + ' 号 · ' + (a.choice === '上轮' ? '上轮 A' : a.choice);
+        label.append(name, num);
+        b.append(p, label);
+        b.onclick = () => panel(a.seat);
+        byId('cast').append(b);
+      }
+      function cycle() {
+        if (!follow) return;
+        if (!video.paused && !video.seeking && video.currentTime >= items[cursor].end - 0.06) {
+          if (cursor + 1 < items.length) play(cursor + 1);
+          else {
+            video.pause();
+            mode(false);
+            return;
+          }
+        }
+        requestAnimationFrame(cycle);
+      }
+      solo.onclick = () => {
+        mode(!follow);
+        if (follow) {
+          play(0);
+          requestAnimationFrame(cycle);
+        }
+      };
+      reset.onclick = () => panel(0);
+      video.addEventListener('timeupdate', sync);
+      video.addEventListener('seeking', () => {
+        if (follow && Math.abs(items[cursor].start - video.currentTime) > 0.1) mode(false);
+      });
+      panel(0);
+    </script>
+  </body>
+</html>

@@ -365,7 +365,7 @@ function record(line, index) {
   const hash = createHash('sha256').update(JSON.stringify(request)).digest('hex').slice(0, 16);
   const path = third + '/takes/' + id + '-' + hash + '.json';
   const slug = id + (choice === picks[key] ? '' : '-' + choice);
-  return { ...line, request, path, choice, slug, tuning: { semitones, treble } };
+  return { ...line, request, style: lead, path, choice, slug, tuning: { semitones, treble } };
 }
 
 const lines = takes.filter((t) => t.scene === 'table' || t.scene === 'reserve');

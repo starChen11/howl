@@ -1,12 +1,8 @@
 // 手工调用的服务端批处理。一次只处理指定组，已完成的录音不再计费。
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { voiceDirection } from '../../src/server/voice/direction.ts';
-import {
-  SEED_TTS_BASE_URL,
-  readSeedTtsAudioStream,
-  seedTtsRequestBody,
-  volcTtsVoiceConfig,
-} from '../../src/server/voice/volc-tts.ts';
+import { requestClip } from './clip.mjs';
+import { seedTtsRequestBody, volcTtsVoiceConfig } from '../../src/server/voice/volc-tts.ts';
 import { auditionOptions, CAST, JAPANESE, LINES } from './cast.mjs';
 import { FINALS_DIR, finalRequests, originalClip } from './finals.mjs';
 import { SUMIRE_DIR, TAKES_DIR, sumireRequests } from './sumire.mjs';
@@ -49,41 +45,7 @@ async function synthesize(voiceId, request) {
   if (finals || (dialogue && dialogue.dir !== ORIGINALS_DIR))
     Object.assign(body.voice_settings, { pitch: request.pitch, speed: request.speed });
   if (request.bitRate) body.output_format.bit_rate = request.bitRate;
-  const started = performance.now();
-  const elapsed = () => Math.round(performance.now() - started);
-  const response = await fetch(
-    SEED_TTS_BASE_URL + '/api/v3/text-to-speech/' + encodeURIComponent(voiceId) + '/streaming',
-    {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(30000),
-      headers: { 'X-Api-Key': process.env.VOLC_TTS_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    },
-  );
-  if (!response.ok || !response.body) {
-    const error = await response.json().catch(() => null);
-    throw new Error('HTTP ' + response.status + ' / 服务码 ' + Number(error?.code ?? 0));
-  }
-
-  // ready 可能单独出现，首包计到首个音频事件；整段耗时包含接收完毕和解码。
-  let firstMs = null;
-  let prefix = '';
-  const decoder = new TextDecoder();
-  const stream = response.body.pipeThrough(
-    new TransformStream({
-      transform(chunk, output) {
-        if (firstMs === null) {
-          prefix += decoder.decode(chunk, { stream: true });
-          if (/"event"\s*:\s*"audio"/.test(prefix)) firstMs = elapsed();
-        }
-        output.enqueue(chunk);
-      },
-    }),
-  );
-  const result = await readSeedTtsAudioStream(stream);
-  if (!result.ok) throw new Error(result.message);
-  return { firstMs, totalMs: elapsed(), audio: Buffer.from(result.audio).toString('base64') };
+  return requestClip(voiceId, body);
 }
 
 async function main() {
