@@ -12,13 +12,51 @@ import { chosen, second } from './take-two.mjs';
 import { prepareComparison, writeComparison } from './compare.mjs';
 import { selected, third } from './third.mjs';
 import { prepareReference, writeReference } from './reference.mjs';
+import { choices, finalDir, finalTakes, prepareFinal } from './final.mjs';
 
-const compare = process.argv.includes('--compare');
-const reference = process.argv.includes('--reference');
-if (compare && reference) throw Error('每次只能指定一轮试镜');
-const prepared = compare || reference;
-const dest = reference ? third : compare ? second : dir;
-const recordings = reference ? selected : compare ? chosen : takes;
+const editions = {
+  '--compare': {
+    dest: second,
+    recordings: chosen,
+    title: '第二轮选角',
+    label: '同句 A/B 试听',
+    listenPage: 'index.html',
+    screen: 'film.html',
+    prepare: prepareComparison,
+    write: writeComparison,
+  },
+  '--reference': {
+    dest: third,
+    recordings: selected,
+    title: '第三轮选角',
+    label: '逐句选声',
+    listenPage: 'index.html',
+    screen: 'film.html',
+    prepare: prepareReference,
+    write: writeReference,
+  },
+  '--final': {
+    dest: finalDir,
+    recordings: finalTakes,
+    title: '主创定选',
+    label: '定选干声',
+    listenPage: 'listen.html',
+    screen: 'index.html',
+    prepare: prepareFinal,
+  },
+};
+const rounds = Object.keys(editions).filter((flag) => process.argv.includes(flag));
+if (rounds.length > 1) throw Error('每次只能指定一轮试镜');
+const edition = editions[rounds[0]] ?? {
+  dest: dir,
+  recordings: takes,
+  title: '内部选角',
+  label: '无配乐逐句试听',
+  listenPage: 'listen.html',
+  screen: 'index.html',
+};
+const { dest, recordings } = edition;
+const prepared = !!edition.prepare;
 const prefix = prepared ? '../' : '';
 if (prepared) await checkReferences();
 else {
@@ -71,8 +109,7 @@ try {
   });
   await page.goto(origin + '/');
   await page.addScriptTag({ content: script.code });
-  if (compare) await prepareComparison(page, files);
-  if (reference) await prepareReference(page, files);
+  await edition.prepare?.(page, files);
   for (const { id, title, subtitle } of scenes) {
     const lines = recordings
       .filter((t) => t.scene === id)
@@ -112,23 +149,23 @@ const cast = reels
     const buttons = group
       .map((a) => {
         const cues = rows.filter((t) => t.key === a.key);
-        return `<button data-key="${a.key}" style="--brand:${a.color}" title="${a.temper}">${portrait(a, prefix)}<b>${a.name}</b><time>${cues.length} 句</time></button>`;
+        const badge = dest === finalDir ? choices[a.key] : cues.length + ' 句';
+        return `<button data-key="${a.key}" style="--brand:${a.color}" title="${a.temper}">${portrait(a, prefix)}<b>${a.name}</b><time>${badge}</time></button>`;
       })
       .join('');
-    return `<div class="cast ${group.length < 3 ? 'solo' : ''}" style="--total:${group.length}" hidden id="${id}"><small>点头像跳到她的下一句</small>${buttons}</div>`;
+    return `<div class="cast ${group.length < 3 ? 'solo' : ''}" style="--total:${group.length}" hidden id="${id}"><small>${dest === finalDir ? '定选版本 · 点头像试听' : '点头像跳到她的下一句'}</small>${buttons}</div>`;
   })
   .join('');
 const source = await readFile(new URL('./screen.html', import.meta.url), 'utf8');
 const html = source
-  .replaceAll('__LISTEN__', prepared ? 'index.html' : 'listen.html')
+  .replaceAll('__LISTEN__', edition.listenPage)
   .replace('__ALBUM__', prefix + 'album.html')
-  .replace('__AUDIO__', reference ? '逐句选声' : compare ? '同句 A/B 试听' : '无配乐逐句试听')
-  .replace('__EDITION__', reference ? '第三轮选角' : compare ? '第二轮选角' : '内部选角')
+  .replace('__AUDIO__', edition.label)
+  .replace('__EDITION__', edition.title)
   .replace('__CHAIN__', prepared ? '连播两段' : '连播三段')
   .replace('<!--tabs-->', tabs)
   .replace('<!--cast-->', cast)
   .replace('<!--credits-->', creditLine + attribution)
   .replace('__TIMELINE__', () => JSON.stringify(reels).replaceAll('<', '\\u003c'));
-await writeFile(dest + (prepared ? '/film.html' : '/index.html'), html);
-if (compare) await writeComparison();
-if (reference) await writeReference();
+await writeFile(dest + '/' + edition.screen, html);
+await edition.write?.();

@@ -4,6 +4,24 @@
 
 ## 模型家族中文试镜
 
+### 中文声线定选
+
+主创在「中文试镜 03」确认了九席和一位备选。后续模型家族配音以[定选表](families/final.mjs)为准。第二轮与第三轮试镜中的 `picks` 仅记录当时的样片推荐，不代表定选。
+
+| 模型 | 试听页选择 | 录音来源 |
+|---|---|---|
+| GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN | C | 第三轮 C |
+| DOUBAO | 上轮 | 第二轮实际入片的 A |
+| MiniMax（备选） | C | 第三轮 C |
+
+配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek 也共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
+
+- 配乐样片位于 `reports/model-family-casting/final/index.html`。九人主片有 20 句，MiniMax 备选片有 2 句。点右侧头像切到对应模型发言。
+- 干声位于 `reports/model-family-casting/final/listen.html`。直接使用选中版本的 WAV，保留原来听到的速度和停顿。历史试听页的浏览器偏好不会改变定选。
+- 仓库根目录运行 `node --import tsx scripts/voice-audition/families/pack.mjs --final` 即可离线重建。需要本机原图、图录、`second/audio/` 与 `third/audio/` 中的选中录音。不调用配音接口，不改写前几轮。
+
+### 首轮试镜
+
 在本机 Chrome 打开 `reports/model-family-casting/index.html`。点播放可连看三段，点右侧头像跳到该模型下一句，点「重听本句」回到当前发言开头。打开 `listen.html` 可按模型听无配乐录音，打开 `album.html` 可查看完整立绘与出处。
 
 | 本地文件 | 试镜内容 | 听看重点 |
@@ -31,7 +49,7 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --fa
 
 打开 `reports/model-family-casting/second/index.html`，点「三版连听」依次听旧版、A、B。勾选「盲听」可隐藏入片标记和听感提示。用右侧下拉框记录偏好，在「汇总选择」复制结果。选择保存在当前浏览器，仅供反馈。点「看九人合录」进入 `second/film.html`。主片仍为《谁把逗号吃了？》，片尾可连播 MiniMax。GPT 双型号保留在首轮。
 
-对照牢大百科的公开片段，用听到的语速、音区和句尾变化指导试配。使用[火山中文预设女声](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)，未确认原片具体音色或供应商，未上传、克隆或混入原片录音。以下是本次合录的暂选，等待主创听选。
+对照牢大百科的公开片段，用听到的语速、音区和句尾变化指导试配。使用[火山中文预设女声](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)，未确认原片具体音色或供应商，未上传、克隆或混入原片录音。下表记录当轮样片的暂选，最终采用版本见[中文声线定选](#中文声线定选)。
 
 | 听感参照 | 本轮入片 | 对照重点 |
 |---|---|---|

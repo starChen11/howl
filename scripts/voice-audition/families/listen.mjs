@@ -17,16 +17,21 @@ export async function listen() {
     if (bytes.length < 5000) throw Error('试听文件缺失 ' + id);
     await writeFile(dir + '/audio/' + id + '.mp3', bytes);
   }
+  await writeListeningPage(dir, takes);
+}
+
+export async function writeListeningPage(dest, recordings, choices) {
+  const prefix = choices ? '../' : '';
   const groups = [
     ['主阵容', main],
-    ['同族双型号', twins],
+    ...(!choices ? [['同族双型号', twins]] : []),
     ['备选', reserve],
   ];
   const reading = (t) => `<button data-track="${t.id}"><span>▶</span>${t.text}</button>`;
   const picks = groups
     .map(
       ([label, list]) =>
-        `<div class="group">${label}</div><div class="grid">${list.map((a) => `<button data-model="${a.key}" style="--brand:${a.color}">${portrait(a)}<b>${a.name}</b></button>`).join('')}</div>`,
+        `<div class="group">${label}</div><div class="grid">${list.map((a) => `<button data-model="${a.key}" style="--brand:${a.color}">${portrait(a, prefix)}<b>${a.name}</b></button>`).join('')}</div>`,
     )
     .join('');
   const sheets = groups
@@ -35,10 +40,10 @@ export async function listen() {
         (
           a,
           i,
-        ) => `<article hidden id="${a.key}" style="--brand:${a.color}"><a href="reference/${a.image}" title="查看原设大图"><img class="figure" src="reference/${a.image}" alt="${a.name} 原设立绘"></a>
-<div class="reading"><span class="seat">${label}${list.length === 9 ? '　/　' + (i + 1) + ' 号' : ''}</span><h2>${a.name}</h2>
+        ) => `<article hidden id="${a.key}" style="--brand:${a.color}"><a href="${prefix}reference/${a.image}" title="查看原设大图"><img class="figure" src="${prefix}reference/${a.image}" alt="${a.name} 原设立绘"></a>
+<div class="reading"><span class="seat">${label}${list.length === 9 ? '　/　' + (i + 1) + ' 号' : ''}${choices ? '　/　定选 ' + choices[a.key] : ''}</span><h2>${a.name}</h2>
 <p class="character">${a.temper}</p>
-<div class="lines">${takes
+<div class="lines">${recordings
           .filter((t) => t.key === a.key)
           .map(reading)
           .join('')}</div>
@@ -49,10 +54,13 @@ export async function listen() {
     .join('');
   const source = await readFile(new URL('./listen.html', import.meta.url), 'utf8');
   const html = source
+    .replaceAll('__LISTEN_TITLE__', choices ? '中文声线定选' : '中文声线试镜')
+    .replace('__ALBUM__', prefix + 'album.html')
+    .replace('__FORMAT__', choices ? 'wav' : 'mp3')
     .replace('<!--picks-->', picks)
     .replace('<!--sheets-->', sheets)
     .replace('<!--credits-->', creditLine + attribution);
-  await writeFile(dir + '/listen.html', html);
+  await writeFile(dest + '/listen.html', html);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
   await listen();

@@ -4,9 +4,9 @@
 
 **当前进度 · 2026-12-30**　[四集历史试映](docs/experience/VIDEO-SERIES.md)仅作内部测试，不计正式集数或联赛战绩。第三集已试做[Agent 主导的剪辑](docs/experience/VIDEO-EDITOR.md)，用四句真实交锋开场，按视角介绍参赛者，规则速览停留 5.5 秒。复盘后新增本局 MVP。真实票选、原声切点、四版视频及另一次离线并列获奖都已核对。
 
-**本轮选角**　九席为 GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN 和 DOUBAO，MiniMax 备选。[第三轮中文选声](scripts/voice-audition/README.md#第三轮中文选声)已试录三套完整对白，保留[上轮](scripts/voice-audition/README.md#第二轮同句试听)对照。先用「七人快听」核对有牢大百科出场片段的模型，再按各自的台词选声并合听。KIMI、GLM、MiniMax 按群像试配。主创尚未定稿。社区立绘和虚构台词只用于本机试镜，未接入比赛或战绩。GPT 双型号示例保留在[首轮](scripts/voice-audition/README.md#模型家族中文试镜)。
+**中文声线已定选**　[定选表和试听入口](scripts/voice-audition/README.md#中文声线定选)按主创的「中文试镜 03」选角单固定了九席和一位备选。GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN 及备选 MiniMax 使用第三轮 C，DOUBAO 使用第二轮入片的 A。后续视频沿用这份[模型与录音对应表](scripts/voice-audition/families/final.mjs)。社区立绘和虚构台词只用于本机试镜，未接入比赛或战绩。GPT 双型号示例保留在[首轮](scripts/voice-audition/README.md#模型家族中文试镜)。
 
-**下一项**　主创先选定各家的形象、性格和普通话女声。逐项核对成片素材来源与使用范围后，再接入视频制作。下一次真实制作前确认跨平台的品牌与可用型号，选择九款不同模型，单独确认新局和用量授权。由 Agent 先看公开素材选主线，审听关键句后决定是否值得剪成正式节目。观众评分与自愿续看均未测。此前三场新局额度已用完。
+**下一项**　沿用定选声线，确认各家的形象与性格，核对成片素材来源和使用范围后接入视频制作。下一次真实制作前确认跨平台的品牌与可用型号，选择九款不同模型，单独确认新局和用量授权。由 Agent 先看公开素材选主线，审听关键句后决定是否值得剪成正式节目。观众评分与自愿续看均未测。此前三场新局额度已用完。
 
 **产品决策**见 [PRD 的 D69、D70](PRD.md#decisions)。本页维护视频迭代的优先级、交付物和验收依据。下文的八个阶段属于产品路线图，与[正式 RFC 流程](docs/process/WORKFLOW.md#3-阶段总表)独立。列入计划不代表功能已上线或已获付费授权。
 
