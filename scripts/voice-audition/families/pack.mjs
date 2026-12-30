@@ -10,12 +10,17 @@ import { checkReferences, makeAlbum, attribution, creditLine } from './album.mjs
 import { listen, portrait } from './listen.mjs';
 import { chosen, second } from './take-two.mjs';
 import { prepareComparison, writeComparison } from './compare.mjs';
+import { selected, third } from './third.mjs';
+import { prepareReference, writeReference } from './reference.mjs';
 
 const compare = process.argv.includes('--compare');
-const dest = compare ? second : dir;
-const recordings = compare ? chosen : takes;
-const prefix = compare ? '../' : '';
-if (compare) await checkReferences();
+const reference = process.argv.includes('--reference');
+if (compare && reference) throw Error('每次只能指定一轮试镜');
+const prepared = compare || reference;
+const dest = reference ? third : compare ? second : dir;
+const recordings = reference ? selected : compare ? chosen : takes;
+const prefix = prepared ? '../' : '';
+if (prepared) await checkReferences();
 else {
   await listen();
   await makeAlbum();
@@ -44,7 +49,7 @@ if (!script) throw Error('无法组装离线试映页');
 
 const files = new Map();
 for (const f of Object.keys(sources)) files.set('/reference/' + f, dir + '/reference/' + f);
-if (!compare)
+if (!prepared)
   for (const t of takes) files.set('/audio/' + t.id + '.mp3', dir + '/audio/' + t.id + '.mp3');
 for (const track of ['day', 'review'])
   files.set('/music/' + track + '.mp3', 'public/music/' + track + '.mp3');
@@ -67,6 +72,7 @@ try {
   await page.goto(origin + '/');
   await page.addScriptTag({ content: script.code });
   if (compare) await prepareComparison(page, files);
+  if (reference) await prepareReference(page, files);
   for (const { id, title, subtitle } of scenes) {
     const lines = recordings
       .filter((t) => t.scene === id)
@@ -79,7 +85,7 @@ try {
         title,
         subtitle,
         lines,
-        prepared: compare,
+        prepared,
       }),
     ]);
     await download.saveAs(dest + '/' + id + '.mp4');
@@ -114,14 +120,15 @@ const cast = reels
   .join('');
 const source = await readFile(new URL('./screen.html', import.meta.url), 'utf8');
 const html = source
-  .replaceAll('__LISTEN__', compare ? 'index.html' : 'listen.html')
+  .replaceAll('__LISTEN__', prepared ? 'index.html' : 'listen.html')
   .replace('__ALBUM__', prefix + 'album.html')
-  .replace('__AUDIO__', compare ? '同句 A/B 试听' : '无配乐逐句试听')
-  .replace('__EDITION__', compare ? '第二轮选角' : '内部选角')
-  .replace('__CHAIN__', compare ? '连播两段' : '连播三段')
+  .replace('__AUDIO__', reference ? '逐句选声' : compare ? '同句 A/B 试听' : '无配乐逐句试听')
+  .replace('__EDITION__', reference ? '第三轮选角' : compare ? '第二轮选角' : '内部选角')
+  .replace('__CHAIN__', prepared ? '连播两段' : '连播三段')
   .replace('<!--tabs-->', tabs)
   .replace('<!--cast-->', cast)
   .replace('<!--credits-->', creditLine + attribution)
   .replace('__TIMELINE__', () => JSON.stringify(reels).replaceAll('<', '\\u003c'));
-await writeFile(dest + (compare ? '/film.html' : '/index.html'), html);
+await writeFile(dest + (prepared ? '/film.html' : '/index.html'), html);
 if (compare) await writeComparison();
+if (reference) await writeReference();

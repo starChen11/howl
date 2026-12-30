@@ -20,9 +20,27 @@ async function artbook() {
   );
 }
 
+// 同一候选沿用相同的微调。改变回放速率时音高和时长一起变，随后再统一响度。
+async function colorVoice(input, { semitones, treble }) {
+  if (!semitones && !treble) return input;
+  const rate = 2 ** (semitones / 12);
+  const ctx = new OfflineAudioContext(1, Math.ceil(input.length / rate), SAMPLE_RATE);
+  const source = ctx.createBufferSource();
+  source.buffer = input;
+  source.playbackRate.value = rate;
+  const shelf = ctx.createBiquadFilter();
+  shelf.type = 'highshelf';
+  shelf.frequency.value = 950;
+  shelf.gain.value = treble;
+  source.connect(shelf).connect(ctx.destination);
+  source.start();
+  return ctx.startRendering();
+}
+
 // 只收掉首尾多余的静音，保留包袱之前的气口以及不同声线原有的语速。
-async function normalize(decoder, bytes, id) {
-  const input = await decoder.decodeAudioData(bytes);
+async function normalize(decoder, bytes, id, tuning) {
+  const decoded = await decoder.decodeAudioData(bytes);
+  const input = tuning ? await colorVoice(decoded, tuning) : decoded;
   const src = input.getChannelData(0);
   let from = src.length,
     to = 0,
@@ -82,15 +100,34 @@ function closeGaps(samples, limit) {
   return samples.subarray(0, written + samples.length - first);
 }
 
-export async function audition({ id, mp3, original }) {
+// “我还没出局呢”后面的“有吸管吗”放轻。三版换气位置不同，按句中气口定位，找不到则保留原声。
+function softenQuestion(pcm) {
+  const step = Math.round(SAMPLE_RATE / 100);
+  let quiet = 0;
+  for (let i = Math.floor(pcm.length * 0.32); i + step < pcm.length * 0.68; i += step) {
+    let energy = 0;
+    for (const v of pcm.subarray(i, i + step)) energy += v * v;
+    quiet = energy < 0.008 ** 2 * step ? quiet + 1 : 0;
+    if (quiet < 12) continue;
+    for (let j = i; j < pcm.length; j++) pcm[j] *= 1 - 0.36 * Math.min(1, (j - i) / (step * 3));
+    break;
+  }
+}
+
+export async function audition({ id, mp3, original, tuning }) {
   const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const bytes = Uint8Array.from(atob(mp3), (c) => c.charCodeAt(0));
-  const take = await normalize(decoder, bytes.buffer, id);
+  const take = await normalize(decoder, bytes.buffer, id, tuning);
   let pcm = take.getChannelData(0);
   if (!original) {
     const hold = ['table-11', 'table-14', 'table-18', 'table-19', 'table-20'].includes(id);
-    pcm = closeGaps(pcm, (hold ? 0.32 : 0.18) * SAMPLE_RATE);
-    if (['table-01', 'table-02', 'table-05', 'table-07', 'table-08', 'table-12'].includes(id))
+    const gap = tuning ? (hold ? 0.4 : 0.24) : hold ? 0.32 : 0.18;
+    pcm = closeGaps(pcm, Math.round(gap * SAMPLE_RATE));
+    if (tuning && id === 'table-20') softenQuestion(pcm);
+    if (
+      !tuning &&
+      ['table-01', 'table-02', 'table-05', 'table-07', 'table-08', 'table-12'].includes(id)
+    )
       pcm = compressSpeech(pcm);
   }
   const buffer = new Uint8Array(await wave(pcm).arrayBuffer());

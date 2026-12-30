@@ -20,6 +20,7 @@ import { ENSEMBLE_DIR, ensembleRequests } from './ensemble.mjs';
 import { dir as familyDir } from './families/cast.mjs';
 import { familyRequests } from './families/readings.mjs';
 import { second, compareRequests } from './families/take-two.mjs';
+import { third, referenceRequests } from './families/third.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
@@ -35,6 +36,7 @@ const rounds = new Map([
   ['--ensemble', { dir: ENSEMBLE_DIR, jobs: ensembleRequests }],
   ['--families', { dir: familyDir + '/studio', jobs: familyRequests }],
   ['--families-compare', { dir: second + '/studio', jobs: compareRequests }],
+  ['--families-reference', { dir: third + '/takes', jobs: referenceRequests }],
 ]);
 const dialogue =
   !japanese && (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'))
@@ -46,6 +48,7 @@ async function synthesize(voiceId, request) {
   if (japanese || finals || dialogue) body.language_code = request.language ?? 'ja';
   if (finals || (dialogue && dialogue.dir !== ORIGINALS_DIR))
     Object.assign(body.voice_settings, { pitch: request.pitch, speed: request.speed });
+  if (request.bitRate) body.output_format.bit_rate = request.bitRate;
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
   const response = await fetch(

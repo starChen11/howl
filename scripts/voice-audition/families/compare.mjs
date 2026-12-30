@@ -5,7 +5,7 @@ import { portrait } from './listen.mjs';
 import { second, trials, retakes, picks } from './take-two.mjs';
 
 const roster = [...main, ...reserve];
-const refs = {
+export const refs = {
   gpt: [10, 22],
   claude: [10, 27],
   grok: [10, 34],
@@ -33,29 +33,30 @@ function stem(t) {
 }
 
 // 试音页和配乐版共用同一份处理后的干声。旧版仅统一电平与首尾留白。
+export async function writeTake(page, files, dest, slug, data) {
+  const wav = await page.evaluate((clip) => globalThis.HowlVoices.audition(clip), data);
+  const name = '/audio/' + slug + '.wav';
+  await writeFile(dest + name, Buffer.from(wav, 'base64'));
+  files.set(name, dest + name);
+}
+
 export async function prepareComparison(page, files) {
   await mkdir(second + '/audio', { recursive: true });
-  async function save(id, slug, mp3, original) {
-    const wav = await page.evaluate((data) => globalThis.HowlVoices.audition(data), {
-      id,
-      mp3,
-      original,
-    });
-    const name = '/audio/' + slug + '.wav';
-    await writeFile(second + name, Buffer.from(wav, 'base64'));
-    files.set(name, second + name);
-  }
   for (const { id, choice } of trials) {
     if (choice === 'A')
-      await save(id, id + '-old', await readFile(dir + '/audio/' + id + '.mp3', 'base64'), true);
+      await writeTake(page, files, second, id + '-old', {
+        id,
+        mp3: await readFile(dir + '/audio/' + id + '.mp3', 'base64'),
+        original: true,
+      });
   }
   for (const t of [...trials, ...retakes]) {
     const { audio } = JSON.parse(await readFile(t.path, 'utf8'));
-    await save(t.id, stem(t), audio, false);
+    await writeTake(page, files, second, stem(t), { id: t.id, mp3: audio, original: false });
   }
 }
 
-function reference(key) {
+export function reference(key) {
   if (!refs[key]) return '<span class="guess">按群像试配</span>';
   const [episode, time] = refs[key];
   return `<a class="ref" href="https://www.bilibili.com/video/${videos[episode]}/?t=${time}" target="_blank" rel="noreferrer" title="在 B 站打开牢大百科第 ${episode} 期">第 ${episode} 期 · 00:${time} ↗</a>`;
