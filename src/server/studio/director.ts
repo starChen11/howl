@@ -2,6 +2,7 @@ import { CHARACTERS, type CharacterId } from '@shared/characters';
 import type { SeatId } from '@shared/domain';
 import type { Reel, Scene } from '@shared/studio';
 import type { Plan } from './edition';
+import { badgeDispute } from './badge';
 
 type Speech = Scene & { seat: SeatId };
 type Cited = { source: Speech; text: string };
@@ -88,6 +89,12 @@ function references(speeches: Speech[], details: NonNullable<Plan['details']>) {
         (line) => line.includes(term) && Array.from(line).length <= 32,
       );
       if (!text) continue;
+      if (
+        Array.from(details.values()).some((d) =>
+          d.quotes.some((q) => q.source === source && q.text === text),
+        )
+      )
+        continue;
       details.set(reply.marker, {
         label: '第 ' + source.day + ' 天 · 当时的原话',
         quotes: [{ source, text }],
@@ -237,9 +244,11 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
   const claims = podium(speeches);
   const [left, right] = claims;
   const duel = challenge(scenes);
+  const badge = duel ? undefined : badgeDispute(scenes);
   const important = Array.from(
     new Set([
       ...(duel ? [duel.claim.seat, duel.reply.seat] : []),
+      ...(badge ? [badge.claimant, badge.target] : []),
       ...(highlight ? [highlight.ask.seat, highlight.reply.seat] : []),
       ...claims.map((c) => c.source.seat),
       ...scenes.flatMap((s) => (s.board?.kind === 'final' && s.sheriff ? [s.sheriff] : [])),
@@ -272,7 +281,7 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
     const short = quote.replace(/^\s*[1-9]\s*号[，,、\s]+/u, '');
     if (Array.from(short).length >= 4 && Array.from(short).length <= 12) plan.title = short;
     plan.hook = names[0] + '问了' + names[1] + '一句。你会信她的回答吗？';
-    plan.thoughts.push(reply);
+    if (!badge) plan.thoughts.push(reply);
     plan.replay = reply;
     plan.choice = { before: reply, title: '换你来回答', question: quote };
   } else {
@@ -310,6 +319,21 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
       details.set(later.marker, { label: '竞选发言 · 两种说法', quotes: [left, right] });
     plan.thoughts.push(left.source, right.source);
   }
+  if (badge) {
+    plan.title = '警徽算查杀吗？';
+    plan.hook = '一份验人计划，一枚警徽。你会怎么读？';
+    plan.choice = {
+      before: badge.before,
+      title: '换你来读警徽',
+      question: '警徽给了 ' + badge.to + ' 号。你会因此投 ' + badge.target + ' 号吗？',
+    };
+    details.set(badge.claim.marker, {
+      label: '前一天 · 警长的原话',
+      quotes: [badge.quote],
+    });
+    plan.thoughts.push(badge.claim, badge.answer);
+    plan.replay = badge.answer;
+  }
   if (duel) {
     plan.title = '敢赌这一枪吗？';
     plan.hook = '她说自己是猎人。换作你，还会投她吗？';
@@ -332,6 +356,7 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
   references(speeches, details);
   // 保留完整的声音和句义，只选第一轮公开疑问。优先主线当事人，不碰遗言和投票结果。
   const score = (s: Speech) =>
+    (badge && s.text.includes(badge.target + '号') && s.text.includes('验') ? 8 : 0) +
     Number(plan.faces.includes(s.seat)) * 2 +
     Number(/查杀|预言家|翻牌|金水|警徽/.test(s.text)) * 4 +
     Number(/[？?]$/.test(s.text)) -

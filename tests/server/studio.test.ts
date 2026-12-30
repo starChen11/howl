@@ -15,6 +15,7 @@ import {
   StudioRequestSchema,
   storyOf,
   ViewpointSchema,
+  type Scene,
   type StudioRequest,
 } from '@shared/studio';
 import { buildApp } from '@server/app';
@@ -127,6 +128,51 @@ describe('自动局和影片视角', () => {
     expect(review.scenes[1]?.audio).toBe(inner.audio);
     expect(review.scenes[2]?.cut?.kind).toBe('shot');
     expect(projectFilm(film, 'strategy', 'game').scenes.at(-2)?.audio).toBe(inner.audio);
+  });
+  it('用前任警长的原话核对读徽争议，不能把验人计划当成查验结果', () => {
+    const make = (title: string, text: string, patch: Partial<Scene> = {}): Scene => ({
+      kind: 'speech',
+      day: 2,
+      night: false,
+      out: [],
+      sheriff: 2,
+      marker: randomUUID(),
+      title,
+      text,
+      ...patch,
+    });
+    const plan = make('警长归票', '今天先归8号。今晚我先验6号。', { day: 1, seat: 1, sheriff: 1 });
+    const transfer = make('警徽移交', '1 号把警徽移交给 2 号', { kind: 'event' });
+    const claim = make('轮流发言', '我投6号！警徽给了2号，这是在传查杀。', { seat: 4 });
+    const answer = make('轮流发言', '4号，光凭一个警徽就能定查杀吗？', { seat: 6 });
+    const vote = make('放逐投票', '投票', {
+      kind: 'event',
+      board: { kind: 'vote', votes: countVotes([{ seat: 4, target: 6 }], 2) },
+    });
+    const scenes = [plan, transfer, claim, answer, vote];
+    const cut = (items: Scene[]) => direct({ cast: [], scenes: items });
+    const result = cut(scenes);
+    expect(result.faces).toEqual([4, 6]);
+    expect(result.choice?.before).toBe(vote);
+    expect(result.choice?.question).toBe('警徽给了 2 号。你会因此投 6 号吗？');
+    expect(result.details?.get(claim.marker)?.quotes).toEqual([
+      { source: plan, text: '今晚我先验6号。' },
+    ]);
+    expect(result.replay).toBe(answer);
+    for (const item of scenes)
+      expect(cut(scenes.filter((s) => s !== item)).title).not.toBe(result.title);
+    for (const pair of [
+      { ...plan, text: '听说你今晚要验6号？' },
+      { ...plan, text: '今晚我验6号。今晚我验8号。' },
+      { ...plan, seat: 3 as const },
+      { ...transfer, text: '3 号把警徽移交给 2 号' },
+      { ...claim, text: '我投6号，但警徽不代表查杀。' },
+      { ...answer, text: '4号，我明天回答。' },
+      { ...answer, day: 3 },
+    ])
+      expect(cut(scenes.map((s) => (s.marker === pair.marker ? pair : s))).title).not.toBe(
+        result.title,
+      );
   });
   it('两人分别宣称救过同一座号时才显示双人说法', async () => {
     const { film } = await record();
