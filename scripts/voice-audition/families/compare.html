@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Howl · 声线对照室</title>
+    <style>
+      :root {
+        --wine: #792a42;
+        --ink: #241f30;
+        --line: #e5dfd6;
+        --paper: #f6f3eb;
+        --quiet: #756c76;
+        --sheet: #fffefb;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font:
+          15px/1.55 'Microsoft YaHei',
+          sans-serif;
+        color: var(--ink);
+        background: var(--paper);
+        margin: 0 auto;
+        padding: 0 3%;
+        min-width: 1090px;
+        max-width: 1600px;
+      }
+      header,
+      .head,
+      nav,
+      .model,
+      footer,
+      button,
+      label,
+      .playback {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        gap: 22px;
+        border-bottom: 2px solid;
+        padding: 15px 0 13px;
+      }
+      header strong {
+        font: italic bold 38px Georgia;
+        color: var(--wine);
+      }
+      h1 {
+        margin: 0;
+        font-size: 23px;
+      }
+      header span {
+        font-size: 13px;
+        color: var(--quiet);
+        margin-right: auto;
+      }
+      a,
+      summary {
+        color: var(--wine);
+        cursor: pointer;
+        text-decoration: none;
+      }
+      a:hover,
+      summary:hover {
+        text-decoration: underline;
+      }
+      header a:last-child {
+        color: white;
+        background: var(--wine);
+        border-radius: 5px;
+        padding: 10px 17px;
+        font-weight: bold;
+      }
+      .intro {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 28px;
+        margin: 15px 0;
+        font-size: 14px;
+        color: #514955;
+      }
+      .intro a {
+        white-space: nowrap;
+      }
+      nav {
+        background: var(--paper);
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 10px 0;
+        gap: 12px;
+        border-block: 1px solid #d8d1c6;
+        box-shadow: 0 6px 10px -10px #372e42a8;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        color: inherit;
+        border-radius: 5px;
+        border: 1px solid var(--line);
+        background: var(--sheet);
+        justify-content: center;
+        position: relative;
+        padding: 9px 14px;
+        gap: 8px;
+        white-space: nowrap;
+      }
+      button:hover,
+      button:focus-visible {
+        color: var(--wine);
+        border-color: var(--wine);
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #c5768d;
+        outline-offset: 2px;
+      }
+      nav > button:first-child {
+        background: var(--ink);
+        color: white;
+      }
+      nav label {
+        gap: 5px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      input {
+        accent-color: var(--wine);
+        width: 16px;
+        height: 16px;
+      }
+      .playback {
+        margin-left: auto;
+        gap: 15px;
+      }
+      #now {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+      audio {
+        width: 285px;
+        height: 37px;
+      }
+      .head,
+      article {
+        display: grid;
+        grid-template-columns: 16% minmax(205px, 1fr) 10% 15% 15% 9%;
+        gap: 1%;
+        padding: 14px 1.5%;
+        align-items: center;
+      }
+      .head {
+        padding-block: 10px;
+        color: var(--quiet);
+        font-size: 13px;
+      }
+      .head span:nth-child(n + 3) {
+        text-align: center;
+      }
+      article {
+        background: var(--sheet);
+        border-bottom: 1px solid var(--line);
+        box-shadow: inset 3px 0 0 var(--brand);
+        scroll-margin-top: 78px;
+      }
+      article:target,
+      article.active {
+        background: color-mix(in srgb, var(--brand) 6%, white);
+      }
+      article:target {
+        box-shadow: inset 5px 0 var(--brand);
+      }
+      .model {
+        gap: 11px;
+      }
+      .face {
+        position: relative;
+        display: block;
+        border-radius: 50%;
+        overflow: hidden;
+        height: clamp(52px, 4.3vw, 68px);
+        aspect-ratio: 1;
+        background: white;
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 18%, white);
+      }
+      .face img {
+        position: absolute;
+        width: 245%;
+        height: auto;
+      }
+      small {
+        font-size: 12px;
+        color: var(--quiet);
+      }
+      .model strong {
+        display: block;
+        color: var(--brand);
+        font: bold clamp(17px, 1.35vw, 21px)/1.4 Georgia;
+      }
+      .quote p {
+        margin: 0 0 4px;
+        max-width: 31em;
+      }
+      .ref,
+      .guess {
+        display: inline-block;
+        font-size: 12px;
+      }
+      .guess {
+        color: var(--quiet);
+      }
+      [data-track] {
+        flex-direction: column;
+        gap: 0;
+        padding: 7px;
+        min-height: 62px;
+        line-height: 1.4;
+      }
+      [data-track] b {
+        font:
+          700 18px/1.3 Georgia,
+          'Microsoft YaHei',
+          sans-serif;
+      }
+      [data-track] b::before {
+        content: '▶';
+        font: 11px sans-serif;
+        margin-right: 7px;
+        vertical-align: 2px;
+      }
+      [data-track] span {
+        font-size: 13px;
+        color: var(--quiet);
+      }
+      [data-track] i {
+        position: absolute;
+        top: 4px;
+        right: 6px;
+        font: 11px 'Microsoft YaHei';
+        color: var(--wine);
+      }
+      body:not(.blind) .used {
+        background: #fcf2f0;
+        border-color: #dab0ae;
+      }
+      [data-track][aria-pressed='true'],
+      body:not(.blind) .used[aria-pressed='true'] {
+        background: var(--brand);
+        color: #fff;
+        border-color: transparent;
+      }
+      [data-track][aria-pressed='true'] :is(i, span) {
+        color: #fff;
+      }
+      [data-track][aria-pressed='true'] b::before {
+        content: '❚❚';
+        font-size: 10px;
+      }
+      .pick {
+        display: grid;
+        justify-items: center;
+        gap: 4px;
+      }
+      .pick select {
+        font: 14px 'Microsoft YaHei';
+        border: 1px solid #d6cfc7;
+        border-radius: 4px;
+        background: #fff;
+        padding: 4px 2px;
+        text-align: center;
+        width: 100%;
+        max-width: 110px;
+        color: var(--quiet);
+      }
+      .pick select:has(option:checked:not([value=''])) {
+        border-color: var(--wine);
+        color: var(--wine);
+        font-weight: bold;
+      }
+      button:disabled,
+      nav > button:first-child:disabled {
+        background: #e9e4de;
+        color: #726d75;
+        cursor: default;
+        border-color: transparent;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        color: var(--ink);
+        padding: 22px 28px;
+        width: 440px;
+        background: var(--sheet);
+      }
+      dialog::backdrop {
+        background: #1d1829a1;
+      }
+      h2 {
+        margin: 0;
+        font-size: 21px;
+      }
+      dialog p {
+        font-size: 14px;
+      }
+      dialog textarea {
+        width: 100%;
+        font: 16px/1.65 'Microsoft YaHei';
+        resize: none;
+        padding: 10px;
+        border: 1px solid #cec5bc;
+      }
+      dialog form {
+        margin-top: 12px;
+        display: flex;
+        justify-content: flex-end;
+      }
+      .row {
+        border: none;
+        background: transparent;
+        color: var(--wine);
+        font-size: 14px;
+        padding: 2px;
+      }
+      .row:hover {
+        background: #f5eee9;
+      }
+      .row::before {
+        content: '▷';
+      }
+      .blind [data-track] :is(i, span) {
+        display: none;
+      }
+      footer {
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 30px;
+        color: #686070;
+        font-size: 13px;
+        padding: 17px 0 24px;
+      }
+      details {
+        max-width: 47%;
+      }
+      summary {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Howl</strong>
+      <h1>声线对照室</h1>
+      <span>第二轮　/　普通话女声　·　九席与一位备选</span> <a href="../index.html">上轮样片</a
+      ><a href="film.html#reserve">MiniMax 彩蛋</a><a href="film.html">▶　看九人合录</a>
+    </header>
+    <div class="intro">
+      <span
+        >同一句对白，三版干声。时间链接可跳到「牢大百科」原片对照。七位按听感选配，另三位按群像试配。均使用火山预设，未克隆原声。</span
+      ><a href="../album.html">原设图册 ↗</a>
+    </div>
+    <nav aria-label="试听控制">
+      <button id="lineup">▶　连听入片版</button>
+      <button id="stop">停止</button><button id="list" disabled>汇总选择</button>
+      <label><input type="checkbox" id="blind" />盲听，隐藏推荐</label>
+      <div class="playback">
+        <span id="now" aria-live="polite">点选任一声线</span
+        ><audio controls preload="none" aria-label="当前干声"></audio>
+      </div>
+    </nav>
+    <main>
+      <div class="head" aria-hidden="true">
+        <span>模型家族</span><span>试镜台词　/　B 站原片参照</span><span>上一轮</span
+        ><span>候选 A</span><span>候选 B</span><span>试听与选择</span>
+      </div>
+      <!--rows-->
+    </main>
+    <dialog aria-labelledby="list-title">
+      <h2 id="list-title">我的选择</h2>
+      <p>按 Ctrl + C 复制下面的结果。未选的角色会自动略过。</p>
+      <textarea rows="10" aria-label="已选声线" readonly></textarea>
+      <form method="dialog"><button>返回试听</button></form>
+    </dialog>
+    <footer><!--credits--></footer>
+    <script>
+      const find = (s) => document.querySelector(s);
+      const audio = find('audio'),
+        now = find('#now');
+      const tracks = [...document.querySelectorAll('[data-track]')];
+      let queue = [],
+        current = null;
+      function mark(playing) {
+        for (const button of tracks)
+          button.setAttribute('aria-pressed', playing && button === current);
+      }
+      function stop(label = '已停止') {
+        queue = [];
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        current = null;
+        mark(false);
+        find('.active')?.classList.remove('active');
+        now.textContent = label;
+      }
+      function next() {
+        if (!queue.length) {
+          mark(false);
+          return;
+        }
+        const button = queue.shift();
+        current = button;
+        const row = button.closest('article');
+        find('.active')?.classList.remove('active');
+        row.classList.add('active');
+        const box = row.getBoundingClientRect();
+        if (box.top < find('nav').getBoundingClientRect().bottom || box.bottom > innerHeight)
+          row.scrollIntoView({ block: 'center' });
+        now.textContent = row.dataset.name + '　·　' + button.dataset.label;
+        audio.src = 'audio/' + button.dataset.track + '.wav';
+        resume(button);
+      }
+      function resume(button) {
+        audio.play().catch((e) => {
+          if (e.name !== 'AbortError' && current === button) stop('播放失败，请检查本地文件');
+        });
+      }
+      function play(list) {
+        queue = list;
+        next();
+      }
+      for (const button of tracks) {
+        button.dataset.description = button.getAttribute('aria-label');
+        button.onclick = () => {
+          if (current === button && !audio.ended) {
+            if (audio.paused) resume(button);
+            else audio.pause();
+            return;
+          }
+          play([button]);
+        };
+      }
+      for (const button of document.querySelectorAll('.row')) {
+        button.onclick = () =>
+          play([...button.closest('article').querySelectorAll('[data-track]')]);
+      }
+      find('#lineup').onclick = () => play(tracks.filter((b) => b.classList.contains('used')));
+      find('#blind').onchange = ({ target }) => {
+        stop('点选任一声线');
+        document.body.classList.toggle('blind', target.checked);
+        find('#lineup').disabled = target.checked;
+        for (const button of tracks)
+          button.setAttribute(
+            'aria-label',
+            target.checked
+              ? button.closest('article').dataset.name + ' ' + button.dataset.label
+              : button.dataset.description,
+          );
+      };
+      find('#stop').onclick = () => stop();
+      for (const link of document.querySelectorAll('.ref')) link.onclick = () => audio.pause();
+      const preferences = [...document.querySelectorAll('.pick select')];
+      const summary = () =>
+        preferences
+          .filter((s) => s.value)
+          .map((s) => s.closest('article').dataset.name + ' ' + s.value);
+      function refresh() {
+        const count = summary().length;
+        find('#list').disabled = !count;
+        find('#list').textContent = count ? '汇总选择 · ' + count : '汇总选择';
+      }
+      for (const select of preferences) {
+        const key = 'howl.voice.second.' + select.closest('article').id;
+        try {
+          select.value = localStorage.getItem(key) || '';
+        } catch {}
+        select.onchange = () => {
+          try {
+            localStorage.setItem(key, select.value);
+          } catch {}
+          refresh();
+        };
+      }
+      refresh();
+      find('#list').onclick = () => {
+        const pad = find('textarea');
+        pad.value = summary().join('\n');
+        find('dialog').showModal();
+        pad.focus();
+        pad.select();
+      };
+      audio.onplaying = () => mark(true);
+      audio.onpause = () => mark(false);
+      audio.onended = next;
+    </script>
+  </body>
+</html>

@@ -1,7 +1,8 @@
 // 浏览器内离线装订静态试镜页。每句只画一次，声音与字幕共用同一组起止时间。
 import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny';
 import { FilmMix } from '../../../src/client/studio/mix';
-import { LEAD, SAMPLE_RATE } from '../../../src/client/studio/media';
+import { wave } from '../../../src/client/voice-audio';
+import { LEAD, SAMPLE_RATE, compressSpeech } from '../../../src/client/studio/media';
 import { timedText } from '../../../src/shared/studio-subtitles';
 import { sources } from './cast.mjs';
 import { printCard } from './plates.mjs';
@@ -20,10 +21,8 @@ async function artbook() {
 }
 
 // 只收掉首尾多余的静音，保留包袱之前的气口以及不同声线原有的语速。
-async function readTake(decoder, id) {
-  const response = await fetch('/audio/' + id + '.mp3');
-  if (!response.ok) throw Error('缺少录音 ' + id);
-  const input = await decoder.decodeAudioData(await response.arrayBuffer());
+async function normalize(decoder, bytes, id) {
+  const input = await decoder.decodeAudioData(bytes);
   const src = input.getChannelData(0);
   let from = src.length,
     to = 0,
@@ -57,6 +56,50 @@ async function readTake(decoder, id) {
   return output;
 }
 
+// 只收紧两个发音之间的长静音，留下起音和尾韵。揭底和反问保留较长停顿。
+function closeGaps(samples, limit) {
+  const step = SAMPLE_RATE / 100;
+  let first = 0,
+    written = 0,
+    quiet = 0;
+  for (let i = 0; i < samples.length; i += step) {
+    const block = samples.subarray(i, i + step);
+    let power = 0;
+    for (const x of block) power += x * x;
+    if (power < 0.004 ** 2 * block.length) {
+      quiet += step;
+      continue;
+    }
+    if (quiet > limit && i > quiet) {
+      const end = i - quiet + Math.floor(limit / 2);
+      samples.copyWithin(written, first, end);
+      written += end - first;
+      first = end + (quiet - limit);
+    }
+    quiet = 0;
+  }
+  samples.copyWithin(written, first);
+  return samples.subarray(0, written + samples.length - first);
+}
+
+export async function audition({ id, mp3, original }) {
+  const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
+  const bytes = Uint8Array.from(atob(mp3), (c) => c.charCodeAt(0));
+  const take = await normalize(decoder, bytes.buffer, id);
+  let pcm = take.getChannelData(0);
+  if (!original) {
+    const hold = ['table-11', 'table-14', 'table-18', 'table-19', 'table-20'].includes(id);
+    pcm = closeGaps(pcm, (hold ? 0.32 : 0.18) * SAMPLE_RATE);
+    if (['table-01', 'table-02', 'table-05', 'table-07', 'table-08', 'table-12'].includes(id))
+      pcm = compressSpeech(pcm);
+  }
+  const buffer = new Uint8Array(await wave(pcm).arrayBuffer());
+  let encoded = '';
+  for (let i = 0; i < buffer.length; i += 16000)
+    encoded += String.fromCharCode(...buffer.subarray(i, i + 16000));
+  return btoa(encoded);
+}
+
 export async function render(scene) {
   const art = await artbook();
   const canvas = document.createElement('canvas');
@@ -76,7 +119,12 @@ export async function render(scene) {
   try {
     await output.start();
     for (const [index, line] of scene.lines.entries()) {
-      const pcm = await readTake(decoder, line.id);
+      const response = await fetch('/audio/' + line.id + (scene.prepared ? '.wav' : '.mp3'));
+      if (!response.ok) throw Error('缺少录音 ' + line.id);
+      const bytes = await response.arrayBuffer();
+      const pcm = scene.prepared
+        ? await decoder.decodeAudioData(bytes)
+        : await normalize(decoder, bytes, line.id);
       const last = index === scene.lines.length - 1;
       const hold = last ? 1.25 : line.id === 'table-17' ? 0.7 : 0.36;
       const start = rows.at(-1)?.end ?? 0;

@@ -214,11 +214,11 @@
       <header>
         <strong>Howl</strong>
         <h1>中文配音试映</h1>
-        <span>内部选角　·　虚构对白</span><a href="listen.html">无配乐逐句试听</a
-        ><a href="album.html">原设图册 ↗</a>
+        <span>__EDITION__　·　虚构对白</span><a href="__LISTEN__">__AUDIO__</a
+        ><a href="__ALBUM__">原设图册 ↗</a>
       </header>
       <nav aria-label="选择短片">
-        <!--tabs--><label><input type="checkbox" checked id="chain" /> 连播三段</label>
+        <!--tabs--><label><input type="checkbox" checked id="chain" /> __CHAIN__</label>
       </nav>
       <section>
         <video controls playsinline preload="auto" aria-label="中文试镜短片"></video>
@@ -247,7 +247,7 @@
         for (const b of list.querySelectorAll('[data-key]'))
           b.setAttribute('aria-current', b.dataset.key === row.key);
         find('#status').textContent = row.name + '　' + row.text;
-        find('#dry').href = 'listen.html#' + row.key;
+        find('#dry').href = '__LISTEN__#' + row.key;
       }
       function play(time) {
         video.currentTime = time;

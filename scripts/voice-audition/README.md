@@ -27,6 +27,23 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --fa
 node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --families
 ```
 
+### 第二轮同句试听
+
+打开 `reports/model-family-casting/second/index.html`，点「三版连听」依次听旧版、A、B。勾选「盲听」可隐藏入片标记和听感提示。用右侧下拉框记录偏好，在「汇总选择」复制结果。选择保存在当前浏览器，仅供反馈。点「看九人合录」进入 `second/film.html`。主片仍为《谁把逗号吃了？》，片尾可连播 MiniMax。GPT 双型号保留在首轮。
+
+对照牢大百科的公开片段，用听到的语速、音区和句尾变化指导试配。使用[火山中文预设女声](https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh)，未确认原片具体音色或供应商，未上传、克隆或混入原片录音。以下是本次合录的暂选，等待主创听选。
+
+| 听感参照 | 本轮入片 | 对照重点 |
+|---|---|---|
+| [第 10 期 00:22 起](https://www.bilibili.com/video/BV1NiHn6RExP/?t=22) | GPT B、OPUS B、Grok A、GEMINI A | GPT 短句收尾，OPUS 参考 Claude 带笑接话，Grok 高而脆，GEMINI 圆润、拖长尾音 |
+| [第 11 期 00:17 起](https://www.bilibili.com/video/BV1ctpD6iE51/?t=17) | DeepSeek A、DOUBAO A | 前者急着辩白，后者用平稳的普通话帮人解围 |
+| [第 13 期 00:47 起](https://www.bilibili.com/video/BV116nt63ED1/?t=47) | QWEN B | 千问说话有分寸，反问时咬字干净 |
+| 本轮未找到能逐人核对的片段 | KIMI A、GLM B、备选 MiniMax B | 轻声读笔记、冷面拆台、片场叫停，按对话需要试配 |
+
+离线重做用 `node --import tsx scripts/voice-audition/families/pack.mjs --compare`。保留首轮的 `reference/`、`audio/`、页面以及本轮的 `second/studio/`。新片只写入 `second/`。同一模型全程用同一个预设。旧版只平衡音量和首尾留白，新版另收紧句中长停顿，部分长句保调提速。入片版和试听页共用处理后的 WAV。首轮成片和游戏里的声线分配不变。
+
+[第二轮选声](families/take-two.mjs)复用首轮对白。本次共合成 36 条，保留 20 条入围试音和 12 条后续台词。其余 4 条试录不再生成。只有在另获费用授权后才使用 `seed.mjs --families-compare` 补缺，调用方式与上文相同。空缓存时带 `--sample` 只生成 20 条入围试音，不带时生成全部 32 条。已缓存的相同请求会跳过。
+
 以下保留历史角色的选声记录，包括[三人初选](cast.mjs)、[精修版三人对话](finals.mjs)和[堇雾专场](sumire.mjs)。
 
 ## 日语配音定选（九位角色已定稿）
