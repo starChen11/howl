@@ -4,7 +4,7 @@ import { step } from '@engine/step';
 import type { GameState, SeatId, WinMode } from '@shared/domain';
 import type { GameEvent } from '@shared/events';
 import type { AgentDecision, Decider } from '../ai/agent';
-import { CHAT_OPEN, CHAT_CLOSE } from '../llm/prompts/studio';
+import { CHAT_OPEN, CHAT_REPLY, CHAT_CLOSE, sceneDirection } from '../llm/prompts/studio';
 import { nextActor, pendingForPhase, seatToSpeak } from '../orchestrator';
 import { project } from '../project';
 import { choiceOf } from '../replay/choice';
@@ -37,8 +37,16 @@ function wolfSpeaker(state: GameState) {
   const active = state.seats.filter(
     (s) => s.alive && s.role === 'wolf' && !state.wolfReady?.includes(s.seat),
   );
-  const first = active.find((s) => !state.wolfChat?.some((line) => line.seat === s.seat));
-  return { seat: (first ?? active[0])?.seat, instruction: first ? CHAT_OPEN : CHAT_CLOSE };
+  const lines = state.wolfChat ?? [];
+  const first = active.find((s) => !lines.some((line) => line.seat === s.seat));
+  if (first) return { seat: first.seat, instruction: CHAT_OPEN };
+  // 有队友说过话时给每位仍在场且未确认的狼人一次接话机会。只有她本人能决定是否使用。
+  const response = active.find(
+    (s) =>
+      lines.some((l) => l.seat !== s.seat) && lines.filter((l) => l.seat === s.seat).length === 1,
+  );
+  if (response) return { seat: response.seat, instruction: CHAT_REPLY };
+  return { seat: active[0]?.seat, instruction: CHAT_CLOSE };
 }
 
 /** 没有真人和计时器。每步仍由相同的 project、合法动作和引擎完成，拒绝用默认操作代演。 */
@@ -60,7 +68,8 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
     if (!seat) throw new Error('当前阶段缺少行动者');
     const ctx = project({ state, events, observer: seat, pending: pendingForPhase(phase) });
     options.onTurn(day, phase, state.seq);
-    const turn = { seat, ctx, phase, signal, ...(chat ? { instruction: chat.instruction } : {}) };
+    const instruction = chat?.instruction ?? sceneDirection(phase);
+    const turn = { seat, ctx, phase, signal, ...(instruction ? { instruction } : {}) };
     let feedback: string | undefined;
     // 只有引擎拒绝了动作才纠错。错译或缺少音频时保留中文，不重做已经生效的选择。
     for (let attempt = 0; attempt < 2; attempt++) {

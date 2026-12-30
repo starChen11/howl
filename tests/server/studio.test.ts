@@ -11,6 +11,9 @@ import { countVotes } from '@shared/votes';
 import { ReelSchema, StudioRequestSchema, type StudioRequest } from '@shared/studio';
 import { buildApp } from '@server/app';
 import { players } from '@server/studio/players';
+import { scriptedAgent } from '@server/ai/agent';
+import { recordMatch } from '@server/studio/match';
+import { CHAT_CLOSE, CHAT_REPLY, CHAT_OPEN } from '@server/llm/prompts/studio';
 import { snapshotOf, assembleFilm, projectFilm } from '@server/studio/film';
 import { recordReview } from '@server/studio/review';
 import { initialProgress, dub } from '@server/studio/production';
@@ -40,6 +43,53 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
+  it('狼队可接话或提前确认，每人仍须独立投票，其他角色看不到讨论', async () => {
+    const sequence: string[] = [];
+    const match = await recordMatch({
+      gameId: randomUUID(),
+      seed: 17,
+      mode: 'slaughter-side',
+      signal: new AbortController().signal,
+      onTurn() {},
+      async decide(input) {
+        const { ctx, phase, instruction } = input;
+        const seat = ctx.self.seat;
+        const thought = { reason: '这是测试依据。' };
+        if (ctx.self.role !== 'wolf')
+          expect(ctx.privateEvents.some((e) => e.type === 'WOLF_CHAT_POSTED')).toBe(false);
+        if (phase === 'NIGHT_WOLF_CHAT') {
+          if (ctx.day === 1) sequence.push(instruction ?? '');
+          if (instruction === CHAT_CLOSE || ctx.day > 1 || sequence.length === 5)
+            return { action: { type: 'WOLF_READY', ts: Date.now(), seat }, thought };
+          return {
+            action: {
+              type: 'WOLF_CHAT',
+              ts: Date.now(),
+              seat,
+              text: instruction === CHAT_OPEN ? '有个提议。' : '我想补充。',
+            },
+            thought,
+          };
+        }
+        if (phase === 'DAY_SPEECH') expect(instruction).toContain('回应');
+        return { ...(await scriptedAgent(input)), thought };
+      },
+    });
+    expect(sequence).toEqual([
+      CHAT_OPEN,
+      CHAT_OPEN,
+      CHAT_OPEN,
+      CHAT_REPLY,
+      CHAT_REPLY,
+      CHAT_REPLY,
+      CHAT_CLOSE,
+      CHAT_CLOSE,
+    ]);
+    const lines = match.events.filter((e) => e.type === 'WOLF_CHAT_POSTED');
+    expect(lines).toHaveLength(5);
+    const vote = match.events.find((e) => e.type === 'WOLF_VOTE_REVEALED');
+    expect(vote?.payload.votes).toHaveLength(3);
+  });
   it('新节目不能用不同思考强度凑九个型号，拒绝时不启动对局', async () => {
     const store = new InMemoryMetaStore();
     const app = buildApp({ studioStore: store });
