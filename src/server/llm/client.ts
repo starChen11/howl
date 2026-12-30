@@ -1,4 +1,5 @@
-import { MONOLOGUE_PROMPT } from './prompts/studio';
+import { DELIVERY_PROMPT } from './prompts/character';
+import { CHINESE_MONOLOGUE, MONOLOGUE_PROMPT } from './prompts/studio';
 import OpenAI from 'openai';
 
 import type { ProjectedContext } from '@shared/project';
@@ -6,10 +7,10 @@ import type { ProjectedContext } from '@shared/project';
 import type { LlmConfig } from './config';
 import { styleOf } from '@engine/personas';
 import { DecisionLog, type DecisionKey } from './decision-log';
-import type { CallMeta, CallMetaSink } from './meta';
+import { tokenStats, type CallMeta, type CallMetaSink } from './meta';
 import { DecisionSchema, type Decision } from './schema';
 import { BILINGUAL_DECISION } from './prompts/japanese';
-import { buildSystemPrompt, buildUserMessage } from './prompts/base';
+import { buildSystemPrompt, buildUserMessage, decisionContract } from './prompts/base';
 import { logGame } from '../diagnostics';
 import { extractSpeechIncrement } from './speech-increment';
 
@@ -41,6 +42,61 @@ export class LlmError extends Error {
 
 /** 可重试的错误码。 */
 export const RETRYABLE = new Set(['NETWORK', 'RATE_LIMITED', 'SERVER_ERROR', 'INVALID_OUTPUT']);
+
+/** 局内和赛后只共用这一种 Chat Completions 调用。禁止 SDK 隐式重试和重定向。 */
+export function modelClient(config: LlmConfig, fetchImpl?: typeof fetch) {
+  return (
+    config.local ??
+    new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: config.compatible?.baseURL ?? DEEPSEEK_BASE_URL,
+      ...(fetchImpl === undefined ? {} : { fetch: fetchImpl }),
+      maxRetries: 0,
+      timeout: config.timeoutMs,
+      logLevel: 'off',
+      organization: null,
+      project: null,
+      adminAPIKey: null,
+      webhookSecret: null,
+      fetchOptions: { redirect: 'error' },
+    })
+  );
+}
+
+export function requestOptions(config: LlmConfig, tokens: number) {
+  const route = config.compatible;
+  const temperature = route ? route.temperature : config.temperature;
+  const effort = route?.selection.effort;
+  return {
+    model: config.model,
+    ...(temperature === undefined ? {} : { temperature }),
+    ...(effort ? { reasoning_effort: effort } : {}),
+    ...(config.studio ? {} : { max_tokens: tokens }),
+  };
+}
+
+export function routeMeta(config: LlmConfig) {
+  if (!config.compatible) return {};
+  const { channel, effort } = config.compatible.selection;
+  return { channel, ...(effort ? { effort } : {}) };
+}
+
+/** 只记录服务器认可的实际型号。平台回错型号或未提供时终止，禁止冒名参赛。 */
+export function checkedModel(
+  config: LlmConfig,
+  returned: unknown,
+): Pick<CallMeta, 'returnedModel'> {
+  if (!config.compatible) return {};
+  if (returned !== config.model) throw new LlmError('MODEL_MISMATCH', '响应型号与选手不一致');
+  return { returnedModel: config.model };
+}
+
+export function requestSignal(config: LlmConfig, remainingMs: number, signal?: AbortSignal) {
+  const sources = [AbortSignal.timeout(remainingMs)];
+  if (signal) sources.push(signal);
+  if (config.studio) sources.push(config.studio.signal);
+  return AbortSignal.any(sources);
+}
 
 export interface LlmDeps {
   config: LlmConfig;
@@ -99,14 +155,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
   if (deps.decisionLog !== undefined && deps.decisionLog.has(key)) {
     return { duplicate: true };
   }
-  const client =
-    config.local ??
-    new OpenAI({
-      apiKey: config.apiKey,
-      baseURL: DEEPSEEK_BASE_URL,
-      ...(deps.fetchImpl === undefined ? {} : { fetch: deps.fetchImpl }),
-      maxRetries: 0, // 重试由本节控制，SDK 自带的重试会让 attempt 与本节的计数对不上
-    });
+  const client = modelClient(config, deps.fetchImpl);
 
   const messages: {
     role: 'system' | 'user' | 'assistant';
@@ -117,13 +166,16 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
       content:
         buildSystemPrompt({
           personaId: input.personaId ?? null,
+          ...(config.studio?.family ? { family: config.studio.family } : {}),
           mode: input.mode,
           ...(input.ctx.self.characterId ? { characterId: input.ctx.self.characterId } : {}),
         }) +
-        (input.bilingual ? '\n' + BILINGUAL_DECISION : '') +
-        (config.studio ? '\n' + MONOLOGUE_PROMPT : ''),
+        (config.studio?.family
+          ? '\n' + CHINESE_MONOLOGUE + '\n' + DELIVERY_PROMPT
+          : (input.bilingual ? '\n' + BILINGUAL_DECISION : '') +
+            (config.studio ? '\n' + MONOLOGUE_PROMPT : '')),
     },
-    { role: 'user', content: buildUserMessage(input.ctx, !!config.studio) },
+    { role: 'user', content: buildUserMessage(input.ctx, !!config.studio, !!config.compatible) },
   ];
   if (input.instruction !== undefined) {
     messages.push({ role: 'user', content: input.instruction });
@@ -135,6 +187,10 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
     });
   }
 
+  if (config.compatible) {
+    const last = messages.at(-1);
+    if (last) last.content += '\n' + decisionContract(input.ctx);
+  }
   if (!config.studio)
     logGame(input.gameId, 'llm-prompt', {
       seat: input.ctx.self.seat,
@@ -159,33 +215,26 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
     }
     config.studio?.beforeRequest();
     const startedAt = Date.now();
-    const baseMeta = {
+    const base = {
       gameId: input.gameId,
       seat: input.ctx.self.seat,
       seq: input.seq,
       day: input.ctx.day,
       phase: input.ctx.phase,
       model: config.model,
+      ...routeMeta(config),
       thinking: config.thinking,
       attempt,
     };
 
+    let tokens = tokenStats();
+    let verified: Pick<CallMeta, 'returnedModel'> = {};
     try {
-      const signal =
-        input.signal === undefined
-          ? AbortSignal.timeout(remainingMs)
-          : AbortSignal.any([AbortSignal.timeout(remainingMs), input.signal]);
-      const streamThis = input.onDelta !== undefined && attempt === 1;
+      const signal = requestSignal(config, remainingMs, input.signal);
+      const streamThis = !config.compatible && input.onDelta !== undefined && attempt === 1;
       const tokenBudget = maxTokensFor(config, input.personaId ?? null) * (attempt === 1 ? 1 : 2);
 
       let content = '';
-      let usage:
-        | {
-            prompt_tokens?: number;
-            completion_tokens?: number;
-            prompt_tokens_details?: { cached_tokens?: number };
-          }
-        | undefined;
 
       if ('run' in client) {
         const tracker = { emitted: 0 };
@@ -203,15 +252,13 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
             if (addition && !signal.aborted) input.onDelta?.(addition);
           },
         });
-        usage = local.usage;
+        tokens = tokenStats(local.usage);
         content = local.content;
       } else if (streamThis) {
         const stream = await client.chat.completions.create(
           {
-            model: config.model,
+            ...requestOptions(config, tokenBudget),
             messages,
-            temperature: config.temperature,
-            ...(config.studio ? {} : { max_tokens: tokenBudget }),
             stream: true,
             stream_options: { include_usage: true },
           },
@@ -219,28 +266,34 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
         );
         const tracker = { emitted: 0 };
         for await (const chunk of stream) {
+          verified = checkedModel(config, chunk.model);
           const piece = chunk.choices[0]?.delta?.content ?? '';
           if (piece !== '') {
             content += piece;
             const addition = extractSpeechIncrement(content, tracker);
             if (addition !== '') input.onDelta?.(addition);
           }
-          if (chunk.usage !== undefined && chunk.usage !== null) usage = chunk.usage;
+          if (chunk.usage !== undefined && chunk.usage !== null) tokens = tokenStats(chunk.usage);
         }
       } else {
         const response = await client.chat.completions.create(
           {
-            model: config.model,
+            ...requestOptions(config, tokenBudget),
             messages,
-            temperature: config.temperature,
-            ...(config.studio ? {} : { max_tokens: tokenBudget }),
           },
           { signal },
         );
-        content = response.choices[0]?.message.content ?? '';
-        usage = response.usage;
+        tokens = tokenStats(response.usage);
+        verified = checkedModel(config, response.model);
+        content = response.choices?.[0]?.message?.content ?? '';
       }
 
+      if (config.compatible && !verified.returnedModel)
+        throw new LlmError('MODEL_MISMATCH', '响应缺少型号');
+      if (typeof content !== 'string' || (config.compatible && content.includes(config.apiKey))) {
+        throw new LlmError('INVALID_OUTPUT', '响应正文无效');
+      }
+      if (config.compatible) content = compatibleText(content);
       if (content.trim() === '') {
         console.warn('[llm] 模型返回空正文', {
           seat: input.ctx.self.seat,
@@ -248,7 +301,9 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
           maxTokens: config.studio ? undefined : maxTokensFor(config, input.personaId ?? null),
         });
       }
-      const parsed = DecisionSchema.safeParse(normalizeDecision(safeJson(content)));
+      const parsed = DecisionSchema.safeParse(
+        normalizeDecision(safeJson(content), !!config.compatible),
+      );
 
       if (!parsed.success) {
         const detail = parsed.error.issues
@@ -258,14 +313,15 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
         console.warn('[llm] 模型输出不符合契约', {
           seat: input.ctx.self.seat,
           phase: input.ctx.phase,
-          detail,
+          ...(config.compatible
+            ? { issues: parsed.error.issues.map((issue) => [issue.path[0] ?? 'JSON', issue.code]) }
+            : { detail }),
         });
         deps.metaLog?.record({
-          ...baseMeta,
+          ...base,
+          ...verified,
+          ...tokens,
           latencyMs: Date.now() - startedAt,
-          inputTokens: usage?.prompt_tokens ?? 0,
-          outputTokens: usage?.completion_tokens ?? 0,
-          cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
           ok: false,
           errorCode: 'INVALID_OUTPUT',
         });
@@ -280,11 +336,10 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
       }
 
       const meta: CallMeta = {
-        ...baseMeta,
+        ...base,
+        ...verified,
+        ...tokens,
         latencyMs: Date.now() - startedAt,
-        inputTokens: usage?.prompt_tokens ?? 0,
-        outputTokens: usage?.completion_tokens ?? 0,
-        cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
         ok: true,
       };
       deps.metaLog?.record(meta);
@@ -295,11 +350,10 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
       const mapped = mapError(error);
       lastError = mapped;
       deps.metaLog?.record({
-        ...baseMeta,
+        ...base,
+        ...verified,
+        ...tokens,
         latencyMs: Date.now() - startedAt,
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedTokens: 0,
         ok: false,
         errorCode: mapped.code,
       });
@@ -328,15 +382,16 @@ function maxTokensFor(config: LlmConfig, personaId: string | null): number {
 }
 
 /** 归一化模型常见的 null / 字符串数字 / 大写动作，避免整条决策作废。 */
-function normalizeDecision(raw: unknown): unknown {
+function normalizeDecision(raw: unknown, compatible: boolean): unknown {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   const copy: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
 
   if (typeof copy['action'] === 'string') {
     copy['action'] = copy['action'].trim().toLowerCase();
   }
-  if (typeof copy['target'] === 'string' && /^\d+$/.test(copy['target'].trim())) {
-    copy['target'] = Number(copy['target']);
+  if (typeof copy['target'] === 'string') {
+    const seat = (compatible ? /^(\d+)(?:\s*号)?$/ : /^(\d+)$/).exec(copy['target'].trim());
+    if (seat) copy['target'] = Number(seat[1]);
   }
   for (const key of ['target', 'speech', 'claim', 'reason', 'direction']) {
     if (copy[key] === null) delete copy[key];
@@ -352,6 +407,14 @@ function normalizeDecision(raw: unknown): unknown {
     else copy['claim'] = claim;
   }
   return copy;
+}
+
+/** 有些兼容服务把思考段放在正文前面。只接受明确闭合的前缀，绝不把它传给玩家或下一轮。 */
+export function compatibleText(value: string) {
+  const text = value.trim().replace(/^<(think|thinking)>[\s\S]*?<\/\1>\s*/i, '');
+  if (!text || /<\/?think(?:ing)?>/i.test(text))
+    throw new LlmError('INVALID_OUTPUT', '响应缺少独立正文');
+  return /^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i.exec(text)?.[1]?.trim() ?? text;
 }
 
 /** 解析 JSON；容忍模型常见的 ```json 代码块和前后解释文字。 */

@@ -1,3 +1,5 @@
+import { CHARACTER_IDS } from '@shared/characters';
+import type { FamilyMap } from '@shared/studio-families';
 import { randomUUID } from 'node:crypto';
 import { characterIdsBySeat } from '../../character-seats';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
@@ -26,6 +28,8 @@ import { projectEdition } from './edition';
 import { direct, directStory } from './director';
 
 interface Shot {
+  /** 中文节目的审片配音参考。和镜头一同落盘，不进 Reel、引擎事件或后续模型提示。 */
+  delivery?: NonNullable<Take['delivery']>;
   scene: Scene;
   /** 公开、揭晓后，或仅可见席位。全知视角额外可见夜间行动及查验、用药心声。 */
   audience: 'public' | 'review' | SeatId[];
@@ -123,6 +127,7 @@ export function assembleFilm(
   snapshot: ReplaySnapshot,
   review: ReviewLine[],
   modelFor: (seat: SeatId) => string,
+  families?: FamilyMap,
 ) {
   const { state, events, takes } = match;
   if (state.phase !== 'FINISHED' || snapshot.gameId !== state.gameId)
@@ -134,6 +139,7 @@ export function assembleFilm(
     character: characters[self.seat],
     role: self.role,
     model: modelFor(self.seat),
+    ...(families ? { family: families[characters[self.seat]] } : {}),
   }));
   const publicSeqs = new Set(views[0]?.publicEvents.map((e) => e.seq));
   const privateSeqs = views.map((view) => ({
@@ -165,7 +171,11 @@ export function assembleFilm(
       out: [...out],
       ...(sheriff ? { sheriff } : {}),
     };
-    shots.push({ scene, audience });
+    shots.push({
+      scene,
+      audience,
+      ...(families && take?.delivery ? { delivery: take.delivery } : {}),
+    });
     if (scene.seat) recordings.push({ scene, phase, ...(take ? { take } : {}) });
   }
   for (const card of ruleCards(state.mode)) add('public', card, 'NIGHT');
@@ -398,12 +408,20 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
   const focal = film.cast.find((actor) => actor.character === view)?.seat;
   const god = view === 'roles' || view === 'all';
   const reveal = part === 'review';
-  const cast = film.cast.map(({ seat, character, role, model }) => ({
-    seat,
-    character,
-    ...(reveal || god || focal === seat ? { role } : {}),
-    ...(view === 'audience' || view === 'all' || focal === seat ? { model } : {}),
-  }));
+  // 家族和定版音色都能认出型号。匿名角色使用按座位分配的占位 ID，不能从配置顺序反查。
+  const anonymous = CHARACTER_IDS.filter((id) => id !== view);
+  const cast: StudioActor[] = film.cast.map(({ seat, character, role, model, family }) => {
+    const visible = view === 'audience' || view === 'all' || focal === seat;
+    const alias = family && !visible ? anonymous.shift() : character;
+    if (!alias) throw new Error('匿名角色数量不符');
+    return {
+      seat,
+      character: alias,
+      ...(reveal || god || focal === seat ? { role } : {}),
+      ...(visible ? { model } : {}),
+      ...(family ? { family: visible ? family : ('hidden' as const) } : {}),
+    };
+  });
   const scenes: Scene[] = [];
   for (const { scene, audience } of film.shots) {
     if (scene.kind === 'thought') {
@@ -422,5 +440,13 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
     )
       scenes.push(scene);
   }
-  return ReelSchema.parse({ cast, scenes: reveal ? scenes : watchOpening(scenes, view) });
+  const projected = ReelSchema.parse({
+    cast,
+    scenes: reveal ? scenes : watchOpening(scenes, view),
+  });
+  for (const scene of projected.scenes) {
+    if (scene.audio && cast.find((a) => a.seat === scene.seat)?.family === 'hidden')
+      delete scene.audio;
+  }
+  return projected;
 }

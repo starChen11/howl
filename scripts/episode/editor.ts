@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import type { Film } from '../../src/server/studio/film';
+import { projectFilm, type Film } from '../../src/server/studio/film';
 import { z } from 'zod';
-import { CHARACTER_IDS, CHARACTERS } from '../../src/shared/characters';
-import type { Reel } from '../../src/shared/studio';
+import { studioName } from '../../src/shared/studio-families';
+import { CHARACTER_IDS } from '../../src/shared/characters';
+import { isIntro, type Reel } from '../../src/shared/studio';
 import { isPublicLine, type Plan } from '../../src/server/studio/edition';
 
 /** 剪辑单只接受素材引用。Agent 可以挑片和设切点，不能用自由文本替换角色对白或投票。 */
@@ -93,10 +94,40 @@ export function editorSheet(publicGame: Reel, review?: Reel) {
       phase: s.title,
       seat: s.seat,
       character: actor.character,
-      name: CHARACTERS[actor.character].name,
+      name: studioName(actor),
       text: s.text,
       voiced: !!s.audio,
     };
+  });
+}
+
+/** 先投影再选句，局内清单不包含底牌、私聊、心声或结算。有定选基准不代表已生成新录音。 */
+export function chineseVoiceSheet(film: Film, part: 'game' | 'review') {
+  const { cast, scenes } = projectFilm(film, 'audience', part);
+  const deliveries = new Map(film.shots.map((s) => [s.scene.marker, s.delivery]));
+  return scenes.flatMap((scene) => {
+    if (!scene.seat || isIntro(scene)) return [];
+    const actor = cast.find((a) => a.seat === scene.seat);
+    const family = actor?.family;
+    if (!actor || !family || family === 'hidden') return [];
+    return [
+      {
+        marker: scene.marker,
+        seat: scene.seat,
+        actor: studioName(actor),
+        model: actor.model,
+        phase: scene.title,
+        text: scene.text,
+        delivery: deliveries.get(scene.marker) ?? null,
+        reference:
+          family === 'grok'
+            ? '07 × 14 复选 B，新台词需逐句复听'
+            : family === 'seed'
+              ? '第二轮 A'
+              : '第三轮 C',
+        voiced: !!scene.audio,
+      },
+    ];
   });
 }
 

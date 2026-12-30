@@ -1,3 +1,6 @@
+import { DEFAULT_TRANSITIONS } from '@engine/transitions';
+import { familyPrompt } from './families';
+import type { Family } from '@shared/studio-families';
 import type { CharacterId } from '@shared/characters';
 import { characterPrompt } from './character';
 import type { ProjectedContext } from '@shared/project';
@@ -19,6 +22,7 @@ export function buildSystemPrompt(input: {
   /** 人格 id（RFC-009）；`null` 表示玩家席位，不加风格段。 */
   personaId: string | null;
   characterId?: CharacterId;
+  family?: Family;
   mode: 'slaughter-side' | 'slaughter-all';
 }): string {
   const lines = [
@@ -35,7 +39,9 @@ export function buildSystemPrompt(input: {
   ];
 
   // 人格（RFC-009）：只约束**风格**，不改变合法性判断。
-  if (input.characterId) {
+  if (input.family) {
+    lines.push(familyPrompt(input.family, input.personaId));
+  } else if (input.characterId) {
     lines.push(
       characterPrompt(input.characterId, input.personaId),
       '白天用一到三句短话把最在意的一点说清楚，通常 30 到 80 字。可以从反问、犹豫或反应说起。表态要有依据，归票时明确投向。别每轮照搬同一个句式，也别为了凑字数复述全场。',
@@ -370,7 +376,11 @@ function speechLines(ctx: ProjectedContext): string[] {
 }
 
 /** 把知情清单渲染成用户消息。 */
-export function buildUserMessage(ctx: ProjectedContext, studio = false): string {
+export function buildUserMessage(
+  ctx: ProjectedContext,
+  studio = false,
+  focusAction = false,
+): string {
   const alive = ctx.aliveSeats.join('、');
   const dead = ctx.deadSeats.length === 0 ? '无' : ctx.deadSeats.join('、');
 
@@ -470,16 +480,17 @@ export function buildUserMessage(ctx: ProjectedContext, studio = false): string 
       '狼队讨论和投票均限时。讨论中可以继续 chat，或输出 action=ready 表示准备完成（全员准备会提前进入投票）。',
     );
   }
-  lines.push(
-    '可选动作：kill、check、heal、poison、none、vote、abstain、speak、skip、shoot、expose、chat、ready。',
-  );
-  lines.push(
-    '以上是动作全集；本阶段只使用「当前需要你做出」那行括号里指定的动作，其他阶段的动作名不要拿来替代。',
-  );
-  lines.push(
-    '警长相关动作：signup（上警）、no-signup（不上警）、withdraw（退水）、stay（留在警上）、order（定发言顺序，需 target 与 direction）、tear（撕徽）；警下投票仍用 vote / abstain。',
-  );
-
+  if (!focusAction) {
+    lines.push(
+      '可选动作：kill、check、heal、poison、none、vote、abstain、speak、skip、shoot、expose、chat、ready。',
+    );
+    lines.push(
+      '以上是动作全集；本阶段只使用「当前需要你做出」那行括号里指定的动作，其他阶段的动作名不要拿来替代。',
+    );
+    lines.push(
+      '警长相关动作：signup（上警）、no-signup（不上警）、withdraw（退水）、stay（留在警上）、order（定发言顺序，需 target 与 direction）、tear（撕徽）；警下投票仍用 vote / abstain。',
+    );
+  }
   if (ctx.publicEvents.length > 0) {
     lines.push('以下是已经公开发生的事（按时间顺序）：');
     for (const event of ctx.publicEvents) {
@@ -497,4 +508,29 @@ export function buildUserMessage(ctx: ProjectedContext, studio = false): string 
   }
 
   return lines.join('\n');
+}
+
+/** 在不可信的发言材料之后再次给出当前动作，避免机械地照抄别的阶段或把 target 写成台词。 */
+export function decisionContract(ctx: ProjectedContext) {
+  const task = pendingHintFor(ctx);
+  return [
+    task ? '本轮任务是' + task + '。' : '',
+    ctx.self.role === 'wolf' &&
+    ctx.self.alive &&
+    ctx.phase !== 'NIGHT' &&
+    DEFAULT_TRANSITIONS[ctx.phase].includes('SELF_EXPOSE')
+      ? '如决定自曝则用 expose。'
+      : '',
+    ctx.pending === 'chat' ? '已准备好也可以用 ready。' : '',
+    '只返回一个 JSON 对象，使用英文键和小写动作。必须有 action 和非空字符串 reason（一句中文心声），不要输出思考过程、Markdown 或解释。',
+    ctx.pending === 'check'
+      ? '查验只写 action、target、reason 三个字段，action 固定为 "check"。'
+      : '',
+    ctx.legalTargets.some((t) => typeof t === 'number')
+      ? '需要目标时，target 只能是合法座号中的一个整数，不加引号或“号”，不用数组。'
+      : '',
+    '只有 speak 或 chat 才填写 speech 和 delivery。只有 order 需要 direction。无关字段省略。',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }

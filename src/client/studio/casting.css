@@ -125,6 +125,24 @@
   padding: 0 5px;
   height: 34px;
 }
+.theatre-content:has(.casting[data-custom='true']) {
+  width: min(1320px, 94vw);
+}
+.cast-cell[data-custom='true'] select {
+  font:
+    13px 'Segoe UI',
+    sans-serif;
+  padding: 0 3px;
+  text-overflow: ellipsis;
+}
+.cast-cell .cast-channel {
+  color: #85536a;
+  font-size: 12px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+}
 .cast-allocation {
   display: flex;
   align-items: center;

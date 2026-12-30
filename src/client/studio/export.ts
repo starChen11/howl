@@ -9,7 +9,7 @@ import {
   WebMOutputFormat,
 } from 'mediabunny';
 import type { Viewpoint } from '@shared/studio';
-import { CHARACTERS } from '@shared/characters';
+import { studioName } from '@shared/studio-families';
 import { timedText, type TimedScene } from '@shared/studio-subtitles';
 import { WIDTH, HEIGHT, viewpointTitle } from './art';
 import { FilmMix, OUTPUT_RATE } from './mix';
@@ -107,7 +107,7 @@ export async function exportFilm(
         kind,
         day,
         ...(cut ? { edit: cut.kind } : {}),
-        ...(actor ? { actor: CHARACTERS[actor.character].name } : {}),
+        ...(actor ? { actor: studioName(actor) } : {}),
       });
       start += duration;
       progress(index + 1, scenes.length, start);
@@ -132,12 +132,13 @@ export function downloadFilm(
   view: Viewpoint,
   id: string,
   signal: AbortSignal,
+  art?: Artwork,
 ) {
   signal.throwIfAborted();
   const url = URL.createObjectURL(output.blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Howl-' + viewpointTitle(view) + '-' + id.slice(0, 8) + '.' + output.ext;
+  link.download = 'Howl-' + viewpointTitle(view, art) + '-' + id.slice(0, 8) + '.' + output.ext;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 60000);
   return (

@@ -230,7 +230,7 @@ export function ProjectionPlayer({
         gain,
         (n, total) => annotate('正在导出 ' + n + ' / ' + total + ' 幕'),
       );
-      annotate(downloadFilm(output, view, film.id, ctrl.signal));
+      annotate(downloadFilm(output, view, film.id, ctrl.signal, screen.art));
       setFiles({ subtitles: output.subtitles, chapters: output.chapters });
     } catch (e) {
       if (!screen.signal.aborted) {
@@ -247,7 +247,7 @@ export function ProjectionPlayer({
     const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'Howl-' + viewpointTitle(view) + '-' + film.id.slice(0, 8) + ext;
+    link.download = 'Howl-' + viewpointTitle(view, screen?.art) + '-' + film.id.slice(0, 8) + ext;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
@@ -394,7 +394,7 @@ export function ProjectionPlayer({
           <div className="film-footer">
             <div className="film-info">
               <strong>
-                {viewpointTitle(view)}　·　
+                {viewpointTitle(view, screen?.art)}　·　
                 {!spoken ? '字幕版' : spoken === lines.length ? '日语配音' : '部分配音'}
               </strong>
               <p role="status">

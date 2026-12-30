@@ -57,11 +57,11 @@ export async function openProjection(
       pending = undefined;
       throw e;
     }));
-  const [art, game, ending] = await Promise.all([
-    loadArtwork(),
+  const [game, ending] = await Promise.all([
     load('game'),
     cursor?.part === 'review' ? review() : undefined,
   ]);
+  const art = await loadArtwork(game[0]?.cast);
   const list = ending ?? game;
   const screen: Projection = { art, game, review, signal, soundtrack: new Soundtrack(signal) };
   return { screen, list, index: correspondingScene(list, cursor) };

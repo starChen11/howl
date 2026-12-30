@@ -24,8 +24,9 @@ export async function audition(publicLines: Reel) {
 
 export async function render(view: Viewpoint, game: Reel, review: Reel, preview: boolean) {
   const signal = new AbortController().signal;
-  const art = await loadArtwork();
-  if (art.size !== 48) throw Error('画面素材缺失 · ' + art.size);
+  const art = await loadArtwork(game.cast);
+  if (art.size !== 3 + 5 * game.cast.filter((a) => a.family !== 'hidden').length)
+    throw Error('画面素材缺失 · ' + art.size);
   const list = [...segments(game, 'game', '/game'), ...segments(review, 'review', '/review')];
   const title =
     view === 'all' || view === 'roles' || list[0]?.scene.kind === 'mvp'

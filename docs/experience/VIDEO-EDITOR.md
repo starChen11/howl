@@ -19,9 +19,17 @@ node --import tsx scripts/episode/export.ts --project=sample --episode=01 --draf
 node --import tsx scripts/episode/screening.ts --project=sample --episode=01 --draft --stories
 ```
 
-真实录制前核对用户已授权的模型、局数、套餐及火山用量。每局在常规复盘后另有九次 MVP 票选和每位获奖者各一次双语感言请求。正常每段合格感言有一条配音。额外补录会消耗配音额度。指定模型不可用时停下排查，不能自行切到收费替代渠道。
+真实录制前核对用户已授权的模型、局数、套餐及火山用量。每局在常规复盘后另有九次 MVP 票选和每位获奖者各一次感言请求。启用配音后，合格感言各录一条。额外补录会消耗配音额度。指定模型不可用时停下排查，不能自行切到收费替代渠道。
 
-真实项目以 `show` 为例。先在 `reports/productions/show/episode-01-cast.json` 准备 [StudioRequest](../../src/shared/studio.ts) 中的 `mode` 和 `source`。无需填写 `id`。使用 `kind="models"`、`voice=true`，不填 `previewFirst`。在 `cast` 为 `char-01` 至 `char-09` 各指定一款不同的模型，值为本机目录中的 `{provider,model,effort}` 对象，或已授权的 `"deepseek"`。不要写入密钥。模型和档位沿用剧场校验。命令行真实录制同时配音，分阶段选配音请在剧场操作。
+真实项目以 `show` 为例。首发九家先按[兼容接入清单](VIDEO-OPENAI.md)配置，在仓库根执行下列命令生成字幕版选角单。此命令不调用模型或配音，不覆盖旧单。
+
+```powershell
+node --import tsx scripts/episode/record.ts --project=show --episode=01 --plan
+```
+
+先审阅 `reports/productions/show/episode-01-cast.json`。内容为 [StudioRequest](../../src/shared/studio.ts) 中的 `mode` 和 `source`。不填 `id`、`previewFirst` 或密钥。自定义选项使用服务器生成的公开标识，更换地址或型号后重新选角。可在其他阵容中使用本机目录的 `{provider,model,effort}` 或已授权的 `"deepseek"`。每人一款。九家中文阵容用 `voice=false`，旧阵容需要同时做日语配音时用 `voice=true`。浏览器中的分段配音仍只适用于旧阵容。
+
+**以下命令会实际开局并消耗模型用量。** 只有确认已获得本局授权且核对了选角单才运行。
 
 ```powershell
 node --env-file-if-exists=.env --import tsx scripts/episode/record.ts --project=show --episode=01 --models
@@ -52,6 +60,8 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --questi
 脚本核对来源、文字包含关系、顺序和录音范围。语义是否连贯、录音与摘录的中文是否逐句对应，仍由 Agent 听校。无 `--edit` 时使用自动剪辑和原声。指定镜头没有可用配音时，先核对来源，不能以别人的录音顶替。
 
 ## 只补录听错的一句
+
+九家中文节目另有两张供审听的清单。`--sheet` 生成 `editor/voice-public.zh.json`，只列公开发言。`--questions` 生成 `editor/voice-review.zh.json`，用于结算后的问答及感言。逐句列出镜头、说话人、定选版本与语气，缺失的语气留空。Grok 的新台词需要按复选 B 听校。清单不发起合成，不能拿旧句干声顶替新对白。以下日语补录仅用于旧角色。
 
 用原有公开发言或赛后发言的 `marker` 运行 `scripts/episode/pickup.ts`，指定 `--project=show --episode=01 --marker=<原句标识>`。从标准输入送入一行 UTF-8 日语口语稿，避免保存台词文件。保持中文、座号、事实与人物立场原样。默认只核对，确认已获配音授权后才加 `--record` 并使用与录制命令相同的环境。录音写入 `sound/<补录编号>.mp3`。听过后再选入 `pickups`，原录音和比赛素材均保留。更换片头原声时重新试听并调整切点。此入口不处理夜间私聊、底牌或私人对局。
 

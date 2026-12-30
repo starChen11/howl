@@ -1,3 +1,5 @@
+import type { Family } from '@shared/studio-families';
+import type { OpenAISelection } from '@shared/studio';
 import type { LocalRuntime } from './local/protocol';
 /**
  * LLM 配置（RFC-006 §2.1）。
@@ -8,8 +10,14 @@ import type { LocalRuntime } from './local/protocol';
 
 export interface LlmConfig {
   local?: LocalRuntime;
+  /** 只从制作端的本地配置构建，永远不接受客户端 URL、请求头或凭据。 */
+  compatible?: {
+    baseURL: string;
+    selection: OpenAISelection;
+    temperature?: number;
+  };
   /** 整局制作没有出手倒计时和应用层 token 限额。仍允许用户中止，保留故障超时。 */
-  studio?: { signal: AbortSignal; beforeRequest: () => void };
+  studio?: { signal: AbortSignal; beforeRequest: () => void; family?: Family };
   apiKey: string;
   model: string;
   /** v1 恒为 true（RULES AI-9）；关闭需走 `/manage-changes`。 */

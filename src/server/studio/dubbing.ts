@@ -21,7 +21,7 @@ export function countMaterial(progress: StudioProgress, film: Film) {
 
 /** 条数按原素材计，回放去重。不能补配错稿，也不能由前端指定音色、文本或音频 ID。 */
 export function missingRecordings({ film, recordings }: Material) {
-  const library = recordings.filter((r) => !r.scene.audio && r.scene.seat && r.take);
+  const library = recordings.filter((r) => !r.scene.audio && r.scene.seat && r.take?.ja);
   const selected = (view: 'suspense' | 'strategy') => {
     const markers = new Set(
       (['game', 'review'] as const).flatMap((part) =>

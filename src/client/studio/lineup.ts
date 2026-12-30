@@ -7,6 +7,7 @@ import {
   SERIF,
   WIDTH,
   gild,
+  mystery,
   panel,
   portrait,
   profile,
@@ -69,54 +70,6 @@ function stars(c: Pen, x: number, y: number, r: number) {
     if (i % 6 === 0) gild(c, ...point(r), i % 18 ? 10 : 17);
   }
   c.restore();
-}
-
-// 统一的原创剪影。路径、发型和颜色固定，不从任何参赛角色的图片取轮廓。
-function mystery(c: Pen) {
-  const figure = new Path2D(
-    'M-395 670 Q-377 509 -242 481 Q-305 442 -280 357 Q-271 410 -217 409 ' +
-      'C-296 307 -189 147 -217 16 Q-241 24 -261 68 Q-248 -6 -215 -36 ' +
-      'C-231 -190 -142 -277 -31 -275 Q-103 -322 -119 -282 Q-111 -351 -8 -288 ' +
-      'C77 -303 164 -250 190 -178 Q225 -133 212 -62 Q252 -21 253 43 ' +
-      'Q233 -3 211 0 C185 153 295 295 223 397 Q262 392 286 344 ' +
-      'Q307 430 229 475 Q360 515 395 670 Z',
-  );
-  const fill = c.createLinearGradient(0, -290, 0, 510);
-  fill.addColorStop(0, '#302348');
-  fill.addColorStop(0.48, '#1c142e');
-  fill.addColorStop(1, '#130f23');
-  c.fillStyle = fill;
-  c.strokeStyle = '#f6cc91c4';
-  c.lineWidth = 3;
-  c.shadowColor = '#c296ee';
-  c.shadowBlur = 22;
-  c.stroke(figure);
-  c.shadowBlur = 0;
-  c.fill(figure);
-  c.strokeStyle = '#e5b8804f';
-  c.lineWidth = 2;
-  for (const sign of [-1, 1]) {
-    c.save();
-    c.scale(sign, 1);
-    c.beginPath();
-    c.moveTo(54, 222);
-    c.bezierCurveTo(88, 308, 177, 319, 242, 365);
-    c.lineTo(208, 399);
-    c.lineTo(280, 490);
-    c.lineTo(42, 612);
-    c.lineTo(113, 400);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(0, 424);
-    c.quadraticCurveTo(66, 365, 110, 302);
-    c.stroke();
-    c.restore();
-  }
-  gild(c, 0, 427, 23);
-  c.shadowColor = '#f8c784b0';
-  c.shadowBlur = 25;
-  text(c, '?', 0, 15, 330, CREAM, { align: 'center', family: 'Georgia,serif', weight: 500 });
-  c.shadowBlur = 0;
 }
 
 function nameList(c: Pen, names: [string, number][]) {

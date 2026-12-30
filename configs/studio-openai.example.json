@@ -1,0 +1,56 @@
+[
+  {
+    "name": "88API · OAI官K",
+    "baseURL": "https://api.88api.net/v1",
+    "apiKeyEnv": "HOWL_88API_GPT_KEY",
+    "model": "gpt-6.3-astra"
+  },
+  {
+    "name": "88API · Anthropic官K",
+    "baseURL": "https://api.88api.net/v1",
+    "apiKeyEnv": "HOWL_88API_OPUS_KEY",
+    "model": "claude-opus-5-6"
+  },
+  {
+    "name": "88API · Gemini Vertex",
+    "baseURL": "https://api.88api.net/v1",
+    "apiKeyEnv": "HOWL_88API_GEMINI_KEY",
+    "model": "gemini-4-neon"
+  },
+  {
+    "name": "火山方舟",
+    "baseURL": "https://ark.cn-beijing.volces.com/api/v3",
+    "apiKeyEnv": "HOWL_ARK_API_KEY",
+    "model": "deepseek-v4-1-flash-261214"
+  },
+  {
+    "name": "88API · Grok",
+    "baseURL": "https://api.88api.net/v1",
+    "apiKeyEnv": "HOWL_88API_GROK_KEY",
+    "model": "grok-4.7"
+  },
+  {
+    "name": "火山方舟",
+    "baseURL": "https://ark.cn-beijing.volces.com/api/v3",
+    "apiKeyEnv": "HOWL_ARK_API_KEY",
+    "model": "kimi-k3-2-flash-261221"
+  },
+  {
+    "name": "火山方舟",
+    "baseURL": "https://ark.cn-beijing.volces.com/api/v3",
+    "apiKeyEnv": "HOWL_ARK_API_KEY",
+    "model": "glm-5-4-261123"
+  },
+  {
+    "name": "88API · Qwen官转",
+    "baseURL": "https://api.88api.net/v1",
+    "apiKeyEnv": "HOWL_88API_QWEN_KEY",
+    "model": "qwen4-max"
+  },
+  {
+    "name": "火山方舟",
+    "baseURL": "https://ark.cn-beijing.volces.com/api/v3",
+    "apiKeyEnv": "HOWL_ARK_API_KEY",
+    "model": "doubao-seed-2-1-pro-260915"
+  }
+]

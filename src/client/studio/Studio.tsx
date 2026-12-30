@@ -47,7 +47,7 @@ function Archive({
               </div>
               <div className="film-description">
                 <h2>
-                  {p.demo ? '离线演示' : '九人对局'} <span>·</span>{' '}
+                  {p.demo ? '离线演示' : p.families ? '九家中文对局' : '九人对局'} <span>·</span>{' '}
                   {p.voiced && (p.recordings || active(p)) ? '日语配音' : '中文字幕'}
                 </h2>
                 <time dateTime={date.toISOString()}>
@@ -73,6 +73,26 @@ function Archive({
                   )}
                   {p.missing > 0 && ' · ' + p.missing + ' 条仅字幕'}
                 </p>
+                {p.usage?.length ? (
+                  <details className="film-usage">
+                    <summary>自定义渠道用量 · {p.usage.length} 款模型</summary>
+                    {p.usage.map((row) => (
+                      <div key={row.channel + row.model}>
+                        <strong>{row.model}</strong> · {row.channel}
+                        {row.effort ? ' · 思考强度 ' + row.effort : ''}
+                        <br />
+                        {row.returnedModel ? '已核对返回型号' : '尚未核对返回型号'} · {row.calls}{' '}
+                        次，失败 {row.failed} 次，平均{' '}
+                        {(row.latencyMs / Math.max(1, row.calls) / 1000).toFixed(1)} 秒
+                        <br />
+                        输入 {row.inputTokens} · 输出 {row.outputTokens} · 缓存命中{' '}
+                        {row.cachedTokens} Token
+                        {row.missing ? ' · ' + row.missing + ' 次用量未返回' : ''}
+                      </div>
+                    ))}
+                    <small>仅汇总服务商返回的数据。费用和实际路由以平台账单为准。</small>
+                  </details>
+                ) : null}
                 {p.offer && p.status === 'ready' && (
                   <div className="film-voice">
                     <small>

@@ -1,4 +1,4 @@
-import { CHARACTERS } from '@shared/characters';
+import { studioName } from '@shared/studio-families';
 import { isIntro } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import type { Segment } from './media';
@@ -9,7 +9,7 @@ export function Transcript({ current }: { current: Segment }) {
     <div className="film-transcript">
       <p>
         <strong>
-          {actor ? actor.seat + ' 号 · ' + CHARACTERS[actor.character].name + '　' : ''}
+          {actor ? actor.seat + ' 号 · ' + studioName(actor) + '　' : ''}
           {current.scene.title}　
         </strong>
         {current.scene.text}
@@ -20,8 +20,7 @@ export function Transcript({ current }: { current: Segment }) {
           <ol>
             {current.cast.map((a) => (
               <li key={a.seat}>
-                {a.seat} 号 · {CHARACTERS[a.character].name}　{a.role && ROLE_LABELS[a.role]}{' '}
-                {a.model}
+                {a.seat} 号 · {studioName(a)}　{a.role && ROLE_LABELS[a.role]} {a.model}
               </li>
             ))}
           </ol>

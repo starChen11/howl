@@ -2,6 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { compatibleCatalog } from '../../src/server/llm/compatible';
+import { configuredCast } from '../../src/shared/studio-cast';
+import { CHARACTER_IDS } from '../../src/shared/characters';
 import { StudioRequestSchema } from '../../src/shared/studio';
 import { checkCast } from '../../src/server/studio/players';
 import { initialProgress, produce } from '../../src/server/studio/production';
@@ -12,25 +15,45 @@ import { episodePaths } from './paths';
 
 const { project, root, check, number, dest } = episodePaths();
 const demo = process.argv.includes('--demo');
+const plan = process.argv.includes('--plan');
+const models = process.argv.includes('--models');
 if (
   !project ||
-  demo === process.argv.includes('--models') ||
+  [demo, plan, models].filter(Boolean).length !== 1 ||
   !process.argv.some((v) => v.startsWith('--episode='))
 )
-  throw Error('明确指定 --project=项目名 --episode=集号 和 --demo 或 --models');
+  throw Error('明确指定 --project=项目名 --episode=集号 和 --plan、--demo 或 --models 三者之一');
 if (existsSync(check) || existsSync(dest)) throw Error('本集已有记录，请继续使用原局素材');
+// 选角与开局分开。导出节目只使用公开选项，不写入密钥、路径或端点地址。
+const castPath = root + 'episode-' + number + '-cast.json';
+if (plan) {
+  const catalog = compatibleCatalog();
+  const options = catalog.published?.options ?? [];
+  const indices = configuredCast(options);
+  if (indices.length !== CHARACTER_IDS.length)
+    throw Error('自定义阵容需要九款已配置且不重复的模型');
+  const cast = Object.fromEntries(CHARACTER_IDS.map((id, i) => [id, options[indices[i] ?? -1]]));
+  const source = StudioRequestSchema.shape.source.parse({ kind: 'models', cast, voice: false });
+  await mkdir(root, { recursive: true });
+  await writeFile(castPath, JSON.stringify({ mode: 'slaughter-side', source }, null, 2) + '\n', {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  console.log('已生成字幕版选角单，未请求模型或配音', castPath);
+  process.exit(0);
+}
 const input = demo
   ? { mode: 'slaughter-side', source: { kind: 'demo' } }
-  : JSON.parse(await readFile(root + 'episode-' + number + '-cast.json', 'utf8'));
+  : JSON.parse(await readFile(castPath, 'utf8'));
 const request = StudioRequestSchema.parse({ ...input, id: randomUUID() });
-if (
-  !demo &&
-  (request.source.kind !== 'models' || !request.source.voice || request.source.previewFirst)
-)
-  throw Error('命令行真实制作用九款指定模型并同时配音，分段配音请使用剧场');
+if (!demo && (request.source.kind !== 'models' || request.source.previewFirst))
+  throw Error('请在选角单指定九款模型。分段配音请使用剧场');
 const invalid = await checkCast(
   request,
-  !demo && isVoiceTtsConfigured() && loadVoicePackFromEnv().ok,
+  request.source.kind === 'models' &&
+    request.source.voice &&
+    isVoiceTtsConfigured() &&
+    loadVoicePackFromEnv().ok,
 );
 if (invalid) throw Error(invalid.message);
 await mkdir(root, { recursive: true });
@@ -64,7 +87,11 @@ try {
   });
   await save(film);
   progress.status = 'ready';
-  progress.stage = progress.missing ? '有待核对的无声镜头' : '已完成';
+  progress.stage = progress.missing
+    ? '有待核对的无声镜头'
+    : progress.voiced
+      ? '已完成'
+      : '已完成字幕版';
   console.log(
     '已录制',
     project,

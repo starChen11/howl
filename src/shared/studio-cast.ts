@@ -8,8 +8,28 @@ export function modelName(item: StudioModel, deepseek: string | null) {
   return item.model;
 }
 
+export function modelIdentity(item: StudioModel, deepseek: string | null) {
+  return modelName(item, deepseek).trim().toLowerCase().replace(/^.*\//, '');
+}
+
 export function uniqueModels(models: StudioModel[], deepseek: string | null) {
-  return new Set(models.map((m) => modelName(m, deepseek).trim().toLowerCase())).size;
+  return new Set(models.map((m) => modelIdentity(m, deepseek))).size;
+}
+
+/** 仅在主动选择自定义阵容时按配置顺序取九款，不因本机型号不足自动启用付费渠道。 */
+export function configuredCast(models: StudioModel[]) {
+  const seen = new Set<string>();
+  const selected: number[] = [];
+  for (const [i, m] of models.entries()) {
+    if (m === 'deepseek' || m.provider !== 'openai') continue;
+    const id = modelIdentity(m, null);
+    if (!seen.has(id)) {
+      seen.add(id);
+      selected.push(i);
+    }
+    if (selected.length === CHARACTER_IDS.length) break;
+  }
+  return selected;
 }
 
 /** 先交替选择本机模型。同款优先低档。只有本机型号不足时才把单独计费的 API 加入候选阵容。 */
@@ -20,7 +40,7 @@ export function recommendCast(models: StudioModel[], deepseek: string | null) {
     const candidates = new Map<string, number>();
     for (const [i, m] of models.entries()) {
       if (m === 'deepseek' || m.provider !== provider) continue;
-      const key = modelName(m, deepseek).toLowerCase();
+      const key = modelIdentity(m, deepseek);
       if (!candidates.has(key) || m.effort === 'low') candidates.set(key, i);
     }
     return [...candidates.values()];
@@ -31,7 +51,7 @@ export function recommendCast(models: StudioModel[], deepseek: string | null) {
     if (idx === undefined || chosen.length === CHARACTER_IDS.length) return;
     const m = models[idx];
     if (!m) return;
-    const id = modelName(m, deepseek).trim().toLowerCase();
+    const id = modelIdentity(m, deepseek);
     if (!seen.has(id)) {
       seen.add(id);
       chosen.push(idx);

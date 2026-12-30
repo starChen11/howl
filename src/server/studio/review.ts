@@ -42,16 +42,22 @@ export async function recordReview(options: ReviewOptions): Promise<ReviewLine[]
     signal.throwIfAborted();
     if (!configFor) return { reply: demoReply(request), takes: new Map<string, Take>() };
     const takes = new Map<string, Take>();
+    const config = configFor(seat);
     const reply = await answerPostmortem(
       snapshot,
       request,
       process.env,
       undefined,
       (speaker, text, raw, delivery) => {
+        if (speaker !== seat) return;
+        if (config.studio?.family) {
+          if (delivery) takes.set(text, { delivery });
+          return;
+        }
         const ja = checkedJapanese(text, raw, speaker);
-        if (ja && speaker === seat) takes.set(text, { ja, ...(delivery ? { delivery } : {}) });
+        if (ja) takes.set(text, { ja, ...(delivery ? { delivery } : {}) });
       },
-      configFor(seat),
+      config,
     );
     signal.throwIfAborted();
     return { reply, takes };

@@ -1,5 +1,11 @@
 export const STUDIO_TABLE =
   '九位同桌都是女生。中文用座号或“她”，日语尽量省略性别代词，保留相同座号。不要提模型、平台或幕后制作。';
+export const CHINESE_TABLE = '全桌都是女生。只用中文，按座号称呼同桌，别提模型、平台或幕后制作。';
+export const CHINESE_MONOLOGUE = [
+  CHINESE_TABLE,
+  '用 reason 写一两句此刻没说出口的心声，点明最关键的顾虑或依据。不能把不打算公开的心声、身份或私下信息混进 speech 或 delivery。',
+  '只返回一个 JSON 对象，不加代码块、思考过程或解释。只有在中文台词和心声中写“数字+号”。JSON 的 target 一律用整数，不能带引号或“号”。',
+].join('\n');
 export const MONOLOGUE_PROMPT = [
   STUDIO_TABLE,
   '同一次决定里，用 reason 写一句你此刻没说出口的心声，像对自己嘀咕，点明这次选择最关键的依据或顾虑。保留自己的性格和立场，约十到三十字，别复述台词、列步骤或写分析报告。',
