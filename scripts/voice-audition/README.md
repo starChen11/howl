@@ -44,6 +44,28 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --fa
 
 [第二轮选声](families/take-two.mjs)复用首轮对白。本次共合成 36 条，保留 20 条入围试音和 12 条后续台词。其余 4 条试录不再生成。只有在另获费用授权后才使用 `seed.mjs --families-compare` 补缺，调用方式与上文相同。空缓存时带 `--sample` 只生成 20 条入围试音，不带时生成全部 32 条。已缓存的相同请求会跳过。
 
+### 第三轮中文选声
+
+打开 `reports/model-family-casting/third/index.html`，这轮每人都有 A、B、C 三个候选。字母在同一角色的所有台词中固定。样片用声默认隐藏，勾选后可以看到「入片」。用 `third/film.html` 看九人配乐样片和 MiniMax 备选短片。
+
+1. 点「七人快听」，约 62 秒。每人先听上轮，再听第三轮样片的同一句。右上角链接直达牢大百科的对应时间点，跳转前会停止本地播放。
+2. 选人、选台词，点「四版连听」对比上轮和 A、B、C。点字母试听，再连听这条声线的全部台词。留意 GEMINI 从抢话到小声提问的变化，以及 GPT 追问与查杀时的收尾。
+3. 用「选 A」等按钮或「都不合适」记录意见，再点「从头听九人对话」。同一人整段跟随选择，未选或都不合适时暂用样片版。MiniMax 单独听。选择保存在当前浏览器，可用「复制选角单」导出，不改动样片或游戏。
+
+| 原片对照 | 第三轮样片暂选 | 重点 |
+|---|---|---|
+| [第 10 期](https://www.bilibili.com/video/BV1NiHn6RExP/?t=22) | GPT B、OPUS A、Grok B、GEMINI C | GPT 用偏低的轻声，OPUS 参照 Claude 的带笑接话，Grok 尾音短促，GEMINI 语调跳跃 |
+| [第 11 期](https://www.bilibili.com/video/BV1ctpD6iE51/?t=17) | DeepSeek B、DOUBAO B | 前者拔高音调、急着辩白，后者用日常音量帮忙理清经过 |
+| [第 13 期](https://www.bilibili.com/video/BV116nt63ED1/?t=47) | QWEN C | 先哄人，再轻快反问 |
+| 未找到可逐人核对的片段 | KIMI C、GLM A、MiniMax A | 翻出证据、慵懒拆台、突然叫停 |
+
+本轮 200 次请求中有 197 条录音，含 32 条预设音色初筛。另有一次接口试探被拒，两次补录连接超时。只向火山发送自写台词和合成参数。参考片段仅用于本机听辨与音区、音色、节奏对照，原作者使用的供应商与预设未确认。未克隆、上传或混入原片声音。三轮编号相互独立。
+
+[选声表](families/third.mjs)只保留 66 条入围录音的生成参数。每名模型的三版分别用不同预设，样片十人各用一种预设。打包时按每版统一微调回放速率和高频，再平衡音量、收短长静音。GEMINI 最后一句在气口之后调低音量。试听与样片用同一份干声。
+
+- 离线重建用 `node --import tsx scripts/voice-audition/families/pack.mjs --reference`。保留首轮图录与 `reference/` 原图、`third/takes/` 录音缓存。上轮的 `second/audio/` 若不完整，页面只提供 A、B、C，隐藏跨轮快听。
+- 空缓存补录会消耗火山额度，需另获授权。沿用上方命令，将 `--families` 换成 `--families-reference`。带 `--sample` 最多 30 条首句，不带时最多 66 条。相同请求复用缓存。仅调整入片选择或后期参数时直接离线打包。
+
 以下保留历史角色的选声记录，包括[三人初选](cast.mjs)、[精修版三人对话](finals.mjs)和[堇雾专场](sumire.mjs)。
 
 ## 日语配音定选（九位角色已定稿）
