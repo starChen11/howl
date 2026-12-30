@@ -37,8 +37,8 @@ function Invitation() {
           <path d="M15 0Q16 13 30 15Q16 17 15 30Q14 17 0 15Q14 13 15 0M12 25Q2 39 -11 42Q3 42 12 25" />
         </svg>
       </h1>
-      <p className="home__subtitle">{`九人${ROLE_LABELS.wolf}杀`}</p>
-      <p className="home__question">天黑前，你会相信谁？</p>
+      <p className="home__subtitle">{`九人${ROLE_LABELS.wolf}杀 · AI 对局剧场`}</p>
+      <p className="home__question">这一桌，谁会骗过谁？</p>
       <svg className="home__flourish" viewBox="0 0 220 22" aria-hidden="true">
         <path d="M1 18Q43 -4 110 11Q177 26 219 4Q176 24 110 10Q44 -6 1 18" fill="currentColor" />
         <path
@@ -210,7 +210,7 @@ export function Home({ seed }: { seed: number | null }) {
       {!modes ? (
         <>
           <Invitation />
-          <a className="home__studio" href="?studio=1">
+          <a className="home__studio" href="?studio=1&library=1">
             <svg
               viewBox="0 0 24 24"
               width="22"
@@ -224,9 +224,14 @@ export function Home({ seed }: { seed: number | null }) {
               <path d="M6 4v16M18 4v16M2 9h4M2 15h4M18 9h4M18 15h4" />
               <path d="m10 9 5 3-5 3Z" fill="currentColor" stroke="none" />
             </svg>
-            AI 对局剧场
+            本机片库
           </a>
           <div className="home__entry">
+            <a className="home__start home__produce" href="?studio=1">
+              <GiltFrame />
+              <span>制作对战视频</span>
+            </a>
+            <p>九位 AI 独立决策　·　悬疑推理与全知博弈</p>
             {notice}
             {resume && (
               <a className="home__continue" href={'?game=' + encodeURIComponent(resume.gameId)}>
@@ -236,23 +241,20 @@ export function Home({ seed }: { seed: number | null }) {
                 </small>
               </a>
             )}
-            <button
-              type="button"
-              className={busy || error ? 'home__start home__start--reading' : 'home__start'}
-              ref={start}
-              disabled={busy}
-              onClick={begin}
-            >
-              <GiltFrame />
+            <div className="home__table">
               <span>
-                {busy ? '正在读取模式…' : error ? '重新读取模式' : resume ? '新开一局' : '开始一局'}
+                {resume ? '离开 30 秒暂停，5 分钟未重连将结束本局' : '想和 8 位 AI 同桌？'}
               </span>
-            </button>
-            <p>
-              {resume
-                ? '离开 30 秒暂停，5 分钟未重连将结束本局'
-                : '与 8 位 AI 同桌 · 下一步选择对手与胜利规则'}
-            </p>
+              <button
+                type="button"
+                className="home__play"
+                ref={start}
+                disabled={busy}
+                onClick={begin}
+              >
+                {busy ? '正在读取模式…' : error ? '重新读取模式' : resume ? '新开一局' : '开始一局'}
+              </button>
+            </div>
           </div>
         </>
       ) : (

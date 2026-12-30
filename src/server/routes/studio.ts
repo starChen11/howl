@@ -11,6 +11,8 @@ import {
   type StudioRequest,
 } from '@shared/studio';
 import { aiModesResponse } from '../ai-mode';
+import { uniqueModels } from '@shared/studio-cast';
+import { CHARACTER_IDS } from '@shared/characters';
 import { localCatalog } from '../llm/local';
 import type { MetaStore } from '../store/meta-store';
 import { projectFilm, type Film } from '../studio/film';
@@ -145,6 +147,17 @@ export function studioRoutes(
     const key = owner + '/' + request.id;
     const previous = await store.get<StudioProgress>(key);
     if (previous) return StudioProgressSchema.parse(jobs.get(key)?.progress ?? previous);
+    if (
+      request.source.kind === 'models' &&
+      uniqueModels(Object.values(request.source.cast), aiModesResponse().model) !==
+        CHARACTER_IDS.length
+    )
+      return res
+        .code(400)
+        .send({
+          error: 'DUPLICATE_CAST',
+          message: '新节目需要九款不同的模型，改变思考强度仍算同一款。',
+        });
     if (!(await available(request, voice())))
       return res
         .code(400)

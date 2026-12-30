@@ -10,6 +10,7 @@ import {
 } from '@shared/studio';
 import { CHARACTER_ROSTER } from '../characters/roster';
 import { catalog } from './api';
+import { modelName, recommendCast, uniqueModels } from '@shared/studio-cast';
 
 interface Props {
   data: StudioLibrary;
@@ -19,14 +20,13 @@ interface Props {
 }
 const levels = { low: '低', medium: '中', high: '高', xhigh: '极高' };
 const label = (item: StudioModel, name: string | null) =>
-  item === 'deepseek' ? (name ?? 'DeepSeek') : item.model + ' · ' + levels[item.effort];
+  item === 'deepseek' ? (name ?? 'DeepSeek') : modelName(item, name) + ' · ' + levels[item.effort];
 
 export function Casting({ data, locked, creating, start }: Props) {
   const [real, setReal] = useState(false);
   const [voice, setVoice] = useState(data.voice);
   const [local, setLocal] = useState<LocalCatalog>();
   const [mode, setMode] = useState<StudioRequest['mode']>('slaughter-side');
-  const [global, setGlobal] = useState(0);
   const [overrides, choose] = useState<Partial<Record<CharacterId, number>>>({});
   useEffect(() => {
     if (!real || local) return;
@@ -40,7 +40,15 @@ export function Casting({ data, locked, creating, start }: Props) {
   }, [real, local]);
   const models: StudioModel[] = [...(local ?? []).flatMap((l) => l.options)];
   if (data.deepseek) models.push('deepseek');
-  const ready = !real || !!(local && models.length);
+  const recommended = recommendCast(models, data.deepseek);
+  const selected = CHARACTER_ROSTER.map(({ id }, i) => overrides[id] ?? recommended[i] ?? -1);
+  const lineup = selected.flatMap((i) => models[i] ?? []);
+  const count = uniqueModels(lineup, data.deepseek);
+  const names = selected.map((i) => {
+    const item = models[i];
+    return item && modelName(item, data.deepseek).toLowerCase();
+  });
+  const ready = !real || (!!local && count === CHARACTER_ROSTER.length);
   const groups = ['codex', 'agy', 'deepseek'].map((provider) => {
     const items = models
       .map((m, i) => ({ m, i }))
@@ -64,9 +72,7 @@ export function Casting({ data, locked, creating, start }: Props) {
       void start({ mode, source: { kind: 'demo' } });
       return;
     }
-    const cast = Object.fromEntries(
-      CHARACTER_ROSTER.map(({ id }) => [id, models[overrides[id] ?? global]]),
-    );
+    const cast = Object.fromEntries(CHARACTER_ROSTER.map(({ id }, i) => [id, lineup[i]]));
     const source = StudioRequestSchema.shape.source.parse({
       kind: 'models',
       cast,
@@ -103,19 +109,17 @@ export function Casting({ data, locked, creating, start }: Props) {
             ) : !models.length ? (
               <p role="alert">没有可用模型。请在本机登录 Codex 或 agy，或配置 DeepSeek 后刷新。</p>
             ) : (
-              <label>
-                全员模型
-                <select
-                  value={global}
-                  onChange={(e) => {
-                    setGlobal(Number(e.target.value));
-                    choose({});
-                  }}
+              <div className="cast-allocation">
+                <span aria-live="polite">已选 {count} / 9 款不同模型</span>
+                <button
+                  type="button"
+                  className="theatre-minor"
                   disabled={locked}
+                  onClick={() => choose({})}
                 >
-                  {groups}
-                </select>
-              </label>
+                  恢复推荐阵容
+                </button>
+              </div>
             )}
             {local
               ?.filter((l) => !l.options.length)
@@ -126,9 +130,15 @@ export function Casting({ data, locked, creating, start }: Props) {
               ))}
           </div>
         )}
-        <div className={real && ready ? 'cast-grid cast-grid--editable' : 'cast-grid'}>
-          {CHARACTER_ROSTER.map((c) => (
-            <div className="cast-cell" key={c.id}>
+        <div className={real && models.length ? 'cast-grid cast-grid--editable' : 'cast-grid'}>
+          {CHARACTER_ROSTER.map((c, i) => (
+            <div
+              className="cast-cell"
+              key={c.id}
+              data-conflict={
+                real && !!names[i] && names.indexOf(names[i]) !== names.lastIndexOf(names[i])
+              }
+            >
               <div>
                 <img src={c.avatar} alt="" />
                 <div>
@@ -136,17 +146,24 @@ export function Casting({ data, locked, creating, start }: Props) {
                   <small>{CHARACTERS[c.id].trait}</small>
                 </div>
               </div>
-              {real && ready && (
+              {real && !!models.length && (
                 <select
                   aria-label={c.name + '的模型'}
-                  title={label(models[overrides[c.id] ?? global] ?? 'deepseek', data.deepseek)}
-                  value={overrides[c.id] ?? global}
+                  title={
+                    selected[i] === -1
+                      ? '请选择模型'
+                      : label(models[selected[i] ?? -1] ?? 'deepseek', data.deepseek)
+                  }
+                  value={selected[i]}
                   disabled={locked}
                   onChange={(e) => {
                     const value = Number(e.target.value);
                     choose((prev) => ({ ...prev, [c.id]: value }));
                   }}
                 >
+                  <option value="-1" disabled>
+                    待选模型
+                  </option>
                   {groups}
                 </select>
               )}
@@ -155,7 +172,11 @@ export function Casting({ data, locked, creating, start }: Props) {
         </div>
         <p className="cast-note">
           {real
-            ? '可逐人更换模型。更改全员模型会重置单人选择。'
+            ? recommended.length < 9
+              ? '请补齐九款不同的可用模型。思考强度不计入型号数。'
+              : ready
+                ? '一人一款模型。可逐人调整型号和思考强度。'
+                : '有角色选中了相同的模型，请换一个型号。只改变思考强度仍算同一款。'
             : '演示使用脚本和字幕，适合先看画面与导出效果。'}
         </p>
       </div>
@@ -209,7 +230,8 @@ export function Casting({ data, locked, creating, start }: Props) {
           </div>
           <p className="cast-cost">
             {real
-              ? '全局无出手倒计时。开始后会连续调用所选模型' +
+              ? (lineup.includes('deepseek') ? '已选 DeepSeek API，将按用量计费。' : '') +
+                '开始后会连续调用所选模型' +
                 (voice && data.voice ? '和火山配音' : '') +
                 '，消耗套餐或余额。'
               : '无需登录，不消耗模型或配音额度。'}

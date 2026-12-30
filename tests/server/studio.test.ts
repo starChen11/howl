@@ -40,6 +40,34 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
+  it('新节目不能用不同思考强度凑九个型号，拒绝时不启动对局', async () => {
+    const store = new InMemoryMetaStore();
+    const app = buildApp({ studioStore: store });
+    const owner = randomUUID();
+    const cast = Object.fromEntries(
+      CHARACTER_IDS.map((id, i) => [
+        id,
+        {
+          provider: 'agy',
+          model: i % 2 ? 'gemini-one-low' : 'gemini-one-high',
+          effort: i % 2 ? 'low' : 'high',
+        },
+      ]),
+    );
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/studio',
+        headers: { cookie: 'howl_studio=' + owner },
+        payload: { ...demo(), source: { kind: 'models', voice: false, cast } },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe('DUPLICATE_CAST');
+      expect(await store.keys(owner + '/')).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
   it('悬疑版选段只看公开发言，结算时先翻牌再回放与发言直接相连的原声', async () => {
     const { film, request } = await record();
     const proto = film.shots.find((s) => s.scene.kind === 'speech' && !s.scene.night)?.scene;
