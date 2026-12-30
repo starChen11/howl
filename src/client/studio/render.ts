@@ -182,7 +182,11 @@ function dialogue(
   if (partner) {
     c.save();
     c.filter = 'brightness(0.84) saturate(0.88)';
-    portrait(c, art, partner, style.wide ? 1460 : 1380, 249, 683);
+    // 听众留在右侧，避免横幅道具伸到发言人的手边。
+    portrait(c, art, partner, style.wide ? 1460 : 1380, 249, 683, undefined, {
+      width: 336,
+      bottom: 840,
+    });
     c.restore();
   }
   const aside =
@@ -191,7 +195,7 @@ function dialogue(
       : scene.cut?.kind === 'teaser' || scene.cut?.kind === 'excerpt'
         ? scene.cut.detail
         : undefined;
-  const speakerX = partner ? (style.wide ? 674 : 745) : (style.wide?.soloX ?? 960);
+  const speakerX = partner ? (style.wide ? 674 : 745) : 960;
   portrait(c, art, actor, aside ? 644 : speakerX, 155, 977, expression);
   if (aside) drawAside(c, art, s, aside);
   const shadow = c.createLinearGradient(0, 615, 0, 1080);

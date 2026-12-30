@@ -13,8 +13,8 @@ export type Performer = Pick<
   trait: string;
   /** 给立绘顶端留出的比例，保护角、耳和头饰。 */
   inset?: number;
-  /** 横幅立绘独立校准高度，让双翼、武器和头像落在面板可见区。 */
-  wide?: { scale: number; soloX: number };
+  /** 横幅按人物校准。scale 是图高相对取景高度的比例，centerX 是脸部中心在原图宽度中的位置。 */
+  wide?: { scale: number; centerX: number };
 };
 
 export type Artwork = Map<string, HTMLImageElement> & {

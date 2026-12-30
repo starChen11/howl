@@ -5,6 +5,7 @@ import {
   seatName,
   avatar,
   CREAM,
+  fadePortrait,
   gild,
   GOLD,
   panel,
@@ -69,13 +70,8 @@ function subject(c: Pen, art: Artwork, a: StudioActor, x: number, tint: string) 
   layer.height = 700;
   const figure = layer.getContext('2d');
   if (!figure) throw new Error('无法绘制夜间立绘');
-  portrait(figure, art, a, 296, 10, 821, undefined, { width: 592, bottom: 541 });
-  figure.globalCompositeOperation = 'destination-in';
-  const shade = figure.createLinearGradient(0, 382, 0, 650);
-  shade.addColorStop(0, '#000');
-  shade.addColorStop(1, '#0000');
-  figure.fillStyle = shade;
-  figure.fillRect(0, 0, 592, 700);
+  portrait(figure, art, a, 296, 10, 821);
+  fadePortrait(figure, 382, 650, Boolean(profile(art, a.character).wide));
   c.drawImage(layer, x - 296, 278);
   c.restore();
   panel(c, x - 189, 827, 378, 90, 45, '#241732ed', tint, 2);

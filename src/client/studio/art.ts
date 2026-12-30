@@ -127,7 +127,7 @@ export function portrait(
   y: number,
   h: number,
   expression?: 'confident' | 'sad' | 'smirk',
-  landscape?: { width: number; bottom: number },
+  column?: { width: number; bottom: number },
 ) {
   const p = profile(art, actor.character);
   const img = (expression ? art.get(p.expressions[expression]) : undefined) ?? art.get(p.portrait);
@@ -135,29 +135,48 @@ export function portrait(
     avatar(c, art, actor, center - h * 0.16, y + h * 0.15, h * 0.32);
     return;
   }
-  // 窄卡中横幅图按宽度完整取景，底端渐隐，避免两侧道具越过分栏遮住结果。
-  if (landscape && img.naturalWidth > img.naturalHeight) {
-    const layer = document.createElement('canvas');
-    layer.width = landscape.width;
-    layer.height = Math.round((landscape.width * img.naturalHeight) / img.naturalWidth);
-    const ctx = layer.getContext('2d');
-    if (!ctx) throw new Error('无法绘制横幅立绘');
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, layer.width, layer.height);
-    const fade = ctx.createLinearGradient(0, layer.height * 0.78, 0, layer.height);
-    fade.addColorStop(0, '#000');
-    fade.addColorStop(1, '#0000');
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 0, layer.width, layer.height);
-    c.drawImage(layer, center - layer.width / 2, landscape.bottom - layer.height);
+  const inset = p.inset ?? 0;
+  const top = y + h * inset;
+  const height = h * (p.wide?.scale ?? 1 - inset);
+  const width = (height * img.naturalWidth) / img.naturalHeight;
+  const offset = width * (p.wide?.centerX ?? 0.5);
+
+  // 同一镜头高度下，分栏宽度只决定裁切范围，保持单人发言时的人物比例。
+  if (!column || !p.wide) {
+    c.drawImage(img, center - offset, top, width, height);
     return;
   }
-  const inset = p.inset ?? 0;
-  y += h * inset;
-  h *= p.wide?.scale ?? 1 - inset;
-  const w = (h * img.naturalWidth) / img.naturalHeight;
-  c.drawImage(img, center - w / 2, y, w, h);
+  const layer = document.createElement('canvas');
+  layer.width = column.width;
+  layer.height = Math.ceil(column.bottom - top);
+  const ctx = layer.getContext('2d');
+  if (!ctx) throw new Error('无法绘制横幅立绘');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, layer.width / 2 - offset, 0, width, height);
+  fadePortrait(ctx, layer.height * 0.78, layer.height, true);
+  c.drawImage(layer, center - layer.width / 2, top);
+}
+
+/** 在独立的人物图层上渐隐，横幅两侧的翅膀和武器也过渡到背景。 */
+export function fadePortrait(ctx: Pen, from: number, to: number, sides: boolean) {
+  const { width, height } = ctx.canvas;
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  if (sides) {
+    const edge = ctx.createLinearGradient(0, 0, width, 0);
+    edge.addColorStop(0, '#0000');
+    edge.addColorStop(0.14, '#000');
+    edge.addColorStop(0.86, '#000');
+    edge.addColorStop(1, '#0000');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, width, height);
+  }
+  const fade = ctx.createLinearGradient(0, from, 0, to);
+  fade.addColorStop(0, '#000');
+  fade.addColorStop(1, '#0000');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
 }
 
 export function gild(c: Pen, center: number, y: number, r: number) {

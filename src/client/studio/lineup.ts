@@ -172,7 +172,7 @@ function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: num
     panel(c, 0, 0, 568, 808, 32, fill, '#ffd598cc', 3);
     c.clip();
     stars(c, 284, 309, 260);
-    portrait(c, art, a, 284, 23, 870, undefined, { width: 586, bottom: 525 });
+    portrait(c, art, a, 284, 23, 870, undefined, { width: 568, bottom: 808 });
     const shadow = c.createLinearGradient(0, 365, 0, 693);
     shadow.addColorStop(0, '#1e102c00');
     shadow.addColorStop(0.7, '#1e102ce8');
@@ -230,7 +230,7 @@ export function drawLineup(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
     c.restore();
     nameList(c, cast.names);
   } else {
-    portrait(c, art, cast.actor, x, 98, 1322);
+    portrait(c, art, cast.actor, x, 98, 1322, undefined, { width: 854, bottom: HEIGHT });
     solo(c, cast.actor, art);
   }
   const edge = c.createLinearGradient(0, 857, 0, 1080);
