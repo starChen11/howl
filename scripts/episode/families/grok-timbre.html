@@ -581,6 +581,65 @@
           margin-top: 9px;
         }
       }
+
+      .focus .anchor {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+      }
+      .focus #base,
+      .focus #other {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        gap: 8px;
+        font-size: 15px;
+      }
+      #other strong {
+        font: italic 700 24px Georgia;
+        color: var(--mint);
+      }
+      #other em {
+        font: normal 12px 'Microsoft YaHei';
+        color: var(--soft);
+        margin-left: auto;
+      }
+      #other.on {
+        border-color: #98e6d1a8;
+        background: #2b4547;
+        color: var(--mint);
+      }
+      .focus .rhead {
+        height: clamp(42px, 5.7vh, 58px);
+        margin-top: 6px;
+      }
+      .focus .tile .choose {
+        height: clamp(81px, 11.2vh, 116px);
+        padding: 10px 16px;
+      }
+      .focus .choose b {
+        font-size: 26px;
+      }
+      .focus .choose span {
+        font-size: 15px;
+      }
+      .focus .star {
+        top: 7px;
+        right: 7px;
+        font-size: 22px;
+      }
+      .focus .note {
+        padding: 13px 0;
+        min-height: 80px;
+        font-size: 14px;
+      }
+      .focus #queue {
+        white-space: nowrap;
+      }
+      .focus .current {
+        font-size: 14px;
+      }
     </style>
   </head>
   <body>
@@ -592,6 +651,15 @@
           <small>02 基准 &nbsp; / &nbsp; 18 个新版本</small>
         </div>
         <nav>
+          <a
+            id="peer"
+            href="opus-C-D.wav"
+            target="_blank"
+            rel="noopener"
+            title="对照三句「教教我」"
+            hidden
+            >OPUS → C → D ↗</a
+          >
           <a
             href="https://www.bilibili.com/video/BV1NiHn6RExP/?t=34"
             target="_blank"
@@ -644,7 +712,8 @@
             <button id="base" title="播放原声 02 · 按 2 往返当前候选">
               <img src="../art/grok-avatar.png" alt="" /><strong>02</strong>原声<em>按 2 切换</em>
             </button>
-            <button id="ab" class="hot"></button>
+            <button id="other" hidden><strong>14</strong>人声参照<em>按 4 切换</em></button
+            ><button id="ab" class="hot"></button>
             <button id="paired"></button>
           </div>
           <div id="groups"></div>
@@ -658,7 +727,9 @@
       </div>
       <div class="below">
         <span
-          ><kbd>空格</kbd> 暂停 / 播放　<kbd>2</kbd> 原声与候选切换　<kbd>←</kbd>
+          ><kbd>空格</kbd> 暂停 / 播放　<span id="keytips"><kbd>2</kbd> 原声与候选切换</span>　<kbd
+            >←</kbd
+          >
           <kbd>→</kbd> 轮听时换版　<kbd>Esc</kbd> 停止</span
         >
         <span
@@ -672,23 +743,47 @@
     </script>
     <script>
       const $ = (id) => document.getElementById(id);
-      const { versions, script, chapters } = JSON.parse($('data').textContent);
+      const { versions, script, chapters, focus } = JSON.parse($('data').textContent);
       const byCode = Object.fromEntries(versions.map((v) => [v.code, v]));
-      const groups = [
-        ['tone', '02 原音调色', '保留音高和停顿'],
-        ['guide', '02 借用新音色', '只借共鸣，保留原来的演法'],
-        ['drop', '02 降调', '保持原句长度'],
-        ['take', '火山重新配音', '同样的台词，新的表演'],
-      ];
+      const base = versions[0].code;
+      const isPick = (code) => byCode[code]?.group !== 'anchor';
+      const framed = (codes) => (focus ? [base, ...codes, '14'] : [base, ...codes]);
+      const tour = focus ? ['07', 'C', 'D', '14'] : ['02', '07', '16', '20', '13'];
+      const baseKey = focus ? '7' : '2';
+      const groups = focus
+        ? [
+            ['old', '保留原录音', '07 和 14 各做一版'],
+            ['fresh', '用 14 的底声重录', '同一声线，两种演法'],
+          ]
+        : [
+            ['tone', '02 原音调色', '保留音高和停顿'],
+            ['guide', '02 借用新音色', '只借共鸣，保留原来的演法'],
+            ['drop', '02 降调', '保持原句长度'],
+            ['take', '火山重新配音', '同样的台词，新的表演'],
+          ];
       const titles = ['警长竞选', '质疑与归票', '次日决断', '赛后复盘'];
-      const key = 'howl.half-vote.grok-timbre.stars';
+      const key = focus ? 'howl.half-vote.grok-07-14.stars' : 'howl.half-vote.grok-timbre.stars';
+      if (focus) {
+        document.body.classList.add('focus');
+        document.title = 'Grok 音色复选 · 07 × 14 · Howl';
+        document.querySelector('h1').textContent = 'Grok 音色复选';
+        document.querySelector('.brand small').textContent = '07 的音色 × 14 的人声质感';
+        $('base').innerHTML = '<strong>07</strong>音色参照<em>按 7 切换</em>';
+        $('other').hidden = false;
+        $('peer').hidden = false;
+        $('keytips').innerHTML = '<kbd>7</kbd> 切回 07　<kbd>4</kbd> 切回 14';
+        $('tour').textContent = '▶  先听四版 · 17 秒';
+        $('tour').title = '反问　' + tour.join(' → ');
+        $('all').textContent = '▶ 全 6 版轮听';
+        document.querySelector('a[href="all.wav"]').textContent = '反问合集 · 26 秒 ↗';
+      }
       let stars = new Set();
       try {
         stars = new Set(
-          JSON.parse(localStorage.getItem(key) || '[]').filter((c) => byCode[c] && c !== '02'),
+          JSON.parse(localStorage.getItem(key) || '[]').filter((c) => byCode[c] && isPick(c)),
         );
       } catch {}
-      let current = byCode['07'],
+      let current = byCode[focus ? 'C' : '07'],
         pick = current;
       let line = 6,
         chapter = 3,
@@ -723,6 +818,7 @@
         return el;
       }
       function triple() {
+        if (focus) return framed([pick.code]);
         if (pick.source) return ['02', pick.code, pick.source];
         if (pick.group === 'take')
           return ['02', versions.find((v) => v.source === pick.code).code, pick.code];
@@ -742,7 +838,7 @@
           head.append(
             h,
             note,
-            button('▶ 本组轮听', () => compare(['02', ...subset.map((v) => v.code)])),
+            button('▶ 本组轮听', () => compare(framed(subset.map((v) => v.code)))),
           );
           const tiles = document.createElement('div');
           tiles.className = 'tiles';
@@ -785,7 +881,7 @@
         }
         $('saved').disabled = !stars.size;
         $('saved').textContent = stars.size ? '▶ 星标轮听（' + stars.size + '）' : '☆ 星标轮听';
-        $('saved').title = '从 02 开始，按星标顺序轮听';
+        $('saved').title = '从 ' + base + ' 开始，按星标顺序轮听';
         $('copy').disabled = !stars.size;
       }
       function scenes() {
@@ -819,25 +915,28 @@
       function labels() {
         const v = current;
         $('now').textContent = v.code;
-        $('label').textContent = hidden && v.code !== '02' ? '候选' : v.title;
-        $('all').title = film ? '按当前实机选段依次播放 19 版' : '选定一句台词，依次播放 19 版';
+        $('label').textContent = hidden && isPick(v.code) ? '候选' : v.title;
+        $('all').title = film ? '按当前实机选段依次播放全部版本' : '按当前台词依次播放全部版本';
         $('queue').textContent = batch ? '轮听 ' + (batch.i + 1) + ' / ' + batch.items.length : '';
         $('notes').replaceChildren();
         const strong = document.createElement('strong');
         strong.textContent = hidden ? '试听 ' + v.code : v.code + ' ' + v.title;
         $('notes').append(
           strong,
-          hidden ? '已隐藏音色描述。点星标记录喜欢的版本，按 2 随时回听原声。' : v.note,
+          hidden
+            ? '已隐藏音色描述。点星标记录喜欢的版本，按 ' + baseKey + ' 随时回听参照。'
+            : v.note,
         );
         for (const [code, card] of cards) activate(card.play, code === v.code);
-        activate($('base'), v.code === '02');
+        activate($('base'), v.code === base);
+        if (focus) activate($('other'), v.code === '14');
         activate($('blind'), hidden);
         $('blind').textContent = hidden ? '显示描述' : '隐藏描述';
-        $('ab').textContent = '▶ 02 → ' + pick.code;
-        $('ab').title = '先听原声，再听 ' + pick.code;
+        $('ab').textContent = '▶ ' + base + ' → ' + pick.code;
+        $('ab').title = '先听 ' + base + '，再听 ' + pick.code;
         $('paired').textContent = '▶ ' + triple().join(' · ');
         $('paired').title = '三版连听，' + triple().join(' → ');
-        $('base').title = '播放 02 原声，按 2 在 02 和 ' + pick.code + ' 之间切换';
+        $('base').title = '按 ' + baseKey + ' 在 ' + base + ' 和 ' + pick.code + ' 之间切换';
         activate($('dry'), !film);
         activate($('film'), film);
         $('tail').hidden = film;
@@ -1014,7 +1113,7 @@
       }
       function step() {
         const { v, i } = batch.items[batch.i];
-        if (v.code !== '02') pick = v;
+        if (isPick(v.code)) pick = v;
         current = v;
         if (!film) line = i;
         load(true);
@@ -1027,7 +1126,7 @@
       function compare(codes) {
         sequence(codes.map((c) => ({ v: byCode[c], i: line })));
       }
-      // 02 和同一次表演逐时刻对应。重录以本句气口或本镜头为锚点，避免跳到别人的台词。
+      // 同一次表演逐时刻对应。重录以本句气口或本镜头为锚点，避免跳到别人的台词。
       function mapTime(next) {
         const t = medium().currentTime;
         const cuts = (v) => (film ? v.positions : [0, clip(v).cue, clip(v).seconds]);
@@ -1043,7 +1142,7 @@
       function select(v) {
         const mapped = !medium().paused && v !== current ? mapTime(v) : undefined;
         cancel();
-        if (v.code !== '02') pick = v;
+        if (isPick(v.code)) pick = v;
         current = v;
         load(true, mapped);
       }
@@ -1091,13 +1190,14 @@
         full = false;
         tail = false;
         line = 6;
-        compare(['02', '07', '16', '20', '13']);
+        compare(tour);
       };
       $('all').onclick = () => compare(versions.map((v) => v.code));
-      $('ab').onclick = () => compare(['02', pick.code]);
+      $('ab').onclick = () => compare([base, pick.code]);
       $('paired').onclick = () => compare(triple());
-      $('base').onclick = () => select(byCode['02']);
-      $('saved').onclick = () => compare(['02', ...stars]);
+      $('base').onclick = () => select(byCode[base]);
+      $('other').onclick = () => select(byCode['14']);
+      $('saved').onclick = () => compare(framed([...stars]));
       $('blind').onclick = () => {
         hidden = !hidden;
         $('groups').replaceChildren();
@@ -1105,7 +1205,8 @@
         labels();
       };
       $('copy').onclick = async () => {
-        const text = 'Grok 音色试镜　星标 ' + [...stars].join('、');
+        const text =
+          (focus ? 'Grok 07 × 14 复选　星标 ' : 'Grok 音色试镜　星标 ') + [...stars].join('、');
         try {
           await navigator.clipboard.writeText(text);
           $('notice').textContent = '已复制　' + text;
@@ -1115,7 +1216,8 @@
       };
       document.addEventListener('keydown', (e) => {
         if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-        if (e.key === '2') select(current.code === '02' ? pick : byCode['02']);
+        if (e.key === baseKey) select(current.code === base ? pick : byCode[base]);
+        else if (focus && e.key === '4') select(current.code === '14' ? pick : byCode['14']);
         else if (e.key === 'Escape') stop();
         else if (batch && e.target !== $('seek') && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
           e.preventDefault();
