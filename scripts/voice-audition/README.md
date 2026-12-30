@@ -6,22 +6,23 @@
 
 ### 中文声线定选
 
-主创在「中文试镜 03」确认了九席和一位备选。后续模型家族配音以[定选表](families/final.mjs)为准。第二轮与第三轮试镜中的 `picks` 仅记录当时的样片推荐，不代表定选。
+主创在「中文试镜 03」确认了九席和一位备选，随后将 Grok 定为 07 × 14 复选 B。后续模型家族配音以[定选表](families/final.mjs)为准。第二轮与第三轮试镜中的 `picks` 仅记录当时的样片推荐，不代表定选。
 
 | 模型 | 试听页选择 | 录音来源 |
 |---|---|---|
-| GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN | C | 第三轮 C |
+| GPT、OPUS、GEMINI、DeepSeek、KIMI、GLM、QWEN | C | 第三轮 C |
+| Grok | B | 07 × 14 复选 B，使用 14 的原录音并参考 07 调音 |
 | DOUBAO | 上轮 | 第二轮实际入片的 A |
 | MiniMax（备选） | C | 第三轮 C |
 
-Grok 沿用第三轮 C 的 Myra。主创更喜欢[精修 02](../episode/families/README.md#grok-原声精修)的语气和节奏，仍觉得音色偏机械。听过[19 版对照](../episode/families/README.md#grok-音色对照)后，主创偏好 07 的音色和 14 的人声质感。当前[复选页](../episode/families/README.md#grok-音色复选)固定 07、14，对比 A 至 D 四个候选。尚未替换定选。
+Grok 的[复选 B](../episode/families/README.md#grok-音色复选)保留 14 的气息和连读，逐句略微加速、升调，按 07 调整共鸣。[七句定稿](../episode/families/grok-final.mjs)记录了原始请求、调音参数和文件校验值。新台词沿用 14 的基础配置和 B 的音色方向，另听新录音再决定微调幅度。
 
-配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek 也共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
+配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek、Grok 与 OPUS 也分别共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
 
 - [九人完整中文对局试演](../episode/families/README.md)位于 `reports/productions/half-vote/index.html`。可按席位连播同一家在局内、心声或赛后问答中的表现。此片由 Agent 编排，使用定选参数录制 57 句新台词。
-- 配乐样片位于 `reports/model-family-casting/final/index.html`。九人主片有 20 句，MiniMax 备选片有 2 句。点右侧头像切到对应模型发言。
-- 干声位于 `reports/model-family-casting/final/listen.html`。直接使用选中版本的 WAV，保留原来听到的速度和停顿。历史试听页的浏览器偏好不会改变定选。
-- 仓库根目录运行 `node --import tsx scripts/voice-audition/families/pack.mjs --final` 即可离线重建。需要本机原图、图录、`second/audio/` 与 `third/audio/` 中的选中录音。不调用配音接口，不改写前几轮。
+- 初选短片存档位于 `reports/model-family-casting/final/index.html`。九人主片有 20 句，MiniMax 备选片有 2 句。点右侧头像切到对应模型发言。旧台本中的 Grok 保留初选 C，片内有当前定稿入口。
+- 干声位于 `reports/model-family-casting/final/listen.html`。在地址后附加 `#grok` 可直接连听复选 B 的七句原声。历史试听页的浏览器偏好不会改变定选。
+- 仓库根目录运行 `node --import tsx scripts/voice-audition/families/pack.mjs --final` 即可离线重建。需要本机原图、图录、`second/audio/` 与 `third/audio/` 中的初选录音，以及 `reports/productions/half-vote/grok-07-14/audio/` 中的 `B-0.wav` 至 `B-6.wav`。不调用配音接口，不改写前几轮。
 
 ### 首轮试镜
 
