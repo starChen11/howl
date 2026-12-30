@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Howl · 中文配音试映</title>
+    <style>
+      :root {
+        --ink: #282334;
+        --paper: #f5f3ec;
+        --accent: #77273c;
+        --line: #e6e1d8;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font:
+          15px 'Microsoft YaHei',
+          sans-serif;
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      main {
+        width: clamp(1020px, min(95vw, calc(177.78vh - 135px)), 1840px);
+        margin: 0 auto;
+        padding: 18px 0;
+      }
+      header,
+      nav,
+      footer,
+      .controls,
+      .cast button {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      header {
+        border-bottom: 2px solid;
+        padding-bottom: 12px;
+      }
+      header strong {
+        font: italic 700 36px Georgia;
+        color: var(--accent);
+      }
+      h1 {
+        font-size: 23px;
+        margin: 0;
+      }
+      header span {
+        font-size: 14px;
+        color: #736874;
+        margin-right: auto;
+      }
+      summary,
+      a {
+        cursor: pointer;
+        color: var(--accent);
+      }
+      a {
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      nav {
+        gap: 0;
+        border-bottom: 1px solid #cfc7bc;
+        margin-bottom: 14px;
+      }
+      button {
+        font: inherit;
+        background: none;
+        color: inherit;
+        border: none;
+        cursor: pointer;
+        text-align: left;
+      }
+      nav button {
+        padding: 15px 22px;
+        font-size: 16px;
+      }
+      nav button[aria-pressed='true'] {
+        box-shadow: inset 0 -4px var(--accent);
+        color: var(--accent);
+        font-weight: 700;
+      }
+      nav button:hover {
+        background: #fff9;
+      }
+      time {
+        font:
+          13px Consolas,
+          monospace;
+        color: #756974;
+      }
+      nav time {
+        margin-left: 15px;
+      }
+      nav label {
+        margin-left: auto;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      input {
+        accent-color: var(--accent);
+      }
+      section {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(244px, 19vw, 320px);
+        gap: 17px;
+      }
+      video {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        display: block;
+        background: #171323;
+      }
+      aside {
+        background: #fff;
+        position: relative;
+      }
+      .cast:not([hidden]) {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-rows: 35px repeat(var(--total), minmax(0, 1fr));
+      }
+      .cast small {
+        color: #776573;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        letter-spacing: 1px;
+      }
+      .cast button {
+        border-top: 1px solid var(--line);
+        width: 100%;
+        padding: 0 6%;
+        gap: 11px;
+      }
+      .cast button:hover,
+      .cast button[aria-current='true'] {
+        color: var(--brand);
+        background: color-mix(in srgb, var(--brand) 7%, white);
+      }
+      .cast button[aria-current='true'] {
+        box-shadow: inset 4px 0 var(--brand);
+      }
+      .cast b {
+        font: 700 clamp(15px, 1.1vw, 19px) Georgia;
+        margin-right: auto;
+      }
+      .face {
+        display: block;
+        overflow: hidden;
+        position: relative;
+        aspect-ratio: 1;
+        height: 79%;
+        border-radius: 50%;
+        background: white;
+      }
+      .face img {
+        position: absolute;
+        width: 245%;
+        height: auto;
+      }
+      .solo button {
+        flex-direction: column;
+        justify-content: center;
+      }
+      .solo b {
+        margin-right: 0;
+        font-size: 19px;
+      }
+      .solo .face {
+        height: 55%;
+        max-height: 195px;
+      }
+      .controls {
+        padding: 15px 0;
+        border-bottom: 1px solid #cfc7bc;
+      }
+      .controls > button {
+        background: var(--accent);
+        color: #fff;
+        padding: 9px 16px;
+        border-radius: 3px;
+      }
+      .controls span {
+        margin-right: auto;
+        font-size: 14px;
+      }
+      footer {
+        padding-top: 12px;
+        font-size: 13px;
+        color: #6e6870;
+        justify-content: space-between;
+        align-items: baseline;
+        line-height: 1.8;
+      }
+      details {
+        max-width: 45%;
+        font-size: 14px;
+      }
+      summary {
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong>Howl</strong>
+        <h1>中文配音试映</h1>
+        <span>内部选角　·　虚构对白</span><a href="listen.html">无配乐逐句试听</a
+        ><a href="album.html">原设图册 ↗</a>
+      </header>
+      <nav aria-label="选择短片">
+        <!--tabs--><label><input type="checkbox" checked id="chain" /> 连播三段</label>
+      </nav>
+      <section>
+        <video controls playsinline preload="auto" aria-label="中文试镜短片"></video>
+        <aside><!--cast--></aside>
+      </section>
+      <div class="controls">
+        <button id="replay">重听本句</button><span aria-live="polite" id="status"></span>
+        <a id="dry">单听当前声线</a><a id="film" download>下载 MP4</a
+        ><a id="subs" download>字幕 SRT</a>
+      </div>
+      <footer><!--credits--></footer>
+    </main>
+    <script id="timeline" type="application/json">
+      __TIMELINE__
+    </script>
+    <script>
+      const reels = JSON.parse(document.getElementById('timeline').textContent);
+      const find = (s) => document.querySelector(s),
+        video = find('video');
+      const tabs = [...document.querySelectorAll('[data-film]')];
+      let reel, list, active;
+      function show() {
+        const row = reel.rows.find((r) => video.currentTime < r.end) ?? reel.rows.at(-1);
+        if (active === row) return;
+        active = row;
+        for (const b of list.querySelectorAll('[data-key]'))
+          b.setAttribute('aria-current', b.dataset.key === row.key);
+        find('#status').textContent = row.name + '　' + row.text;
+        find('#dry').href = 'listen.html#' + row.key;
+      }
+      function play(time) {
+        video.currentTime = time;
+        show();
+        video.play().catch((e) => {
+          if (e.name !== 'AbortError')
+            find('#status').textContent = '请点播放器开始，或直接打开本段 MP4。';
+        });
+      }
+      function select(item, autoplay) {
+        video.pause();
+        reel = item;
+        active = null;
+        for (const b of tabs) b.setAttribute('aria-pressed', b.dataset.film === item.id);
+        for (const c of document.querySelectorAll('.cast')) c.hidden = c.id !== item.id;
+        list = document.getElementById(item.id);
+        video.poster = item.id + '.jpg';
+        video.src = item.id + '.mp4';
+        video.setAttribute('aria-label', item.title);
+        video.load();
+        find('#film').href = item.id + '.mp4';
+        find('#subs').href = item.id + '.srt';
+        if (autoplay) {
+          history.replaceState(null, '', '#' + item.id);
+          play(0);
+        } else show();
+      }
+      for (const b of tabs)
+        b.onclick = () =>
+          select(
+            reels.find((r) => r.id === b.dataset.film),
+            true,
+          );
+      for (const b of document.querySelectorAll('[data-key]'))
+        b.onclick = () => {
+          const cues = reel.rows.filter((r) => r.key === b.dataset.key);
+          const row = cues.find((r) => r.start >= video.currentTime - 0.04) ?? cues[0];
+          play(row.start);
+        };
+      find('#replay').onclick = () => play(active.start);
+      video.ontimeupdate = video.onseeked = show;
+      video.onended = () => {
+        const next = reels[reels.indexOf(reel) + 1];
+        if (next && find('#chain').checked) select(next, true);
+      };
+      select(reels.find((r) => r.id === location.hash.slice(1)) ?? reels[0], false);
+    </script>
+  </body>
+</html>

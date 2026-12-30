@@ -1,6 +1,33 @@
 # Howl 声音选秀
 
-这是手工试听工具。它使用 [cast.mjs](cast.mjs) 中三位角色的五句虚构台词、[精修版三人对话](finals.mjs)和[堇雾专场](sumire.mjs)。它不连接任何对局，也不修改游戏里的声音分配。
+手工试听工具，使用虚构对白。试镜与真实对局分开，选声不会改动已上线的声线分配。
+
+## 模型家族中文试镜
+
+在本机 Chrome 打开 `reports/model-family-casting/index.html`。点播放可连看三段，点右侧头像跳到该模型下一句，点「重听本句」回到当前发言开头。打开 `listen.html` 可按模型听无配乐录音，打开 `album.html` 可查看完整立绘与出处。
+
+| 本地文件 | 试镜内容 | 听看重点 |
+|---|---|---|
+| `table.mp4` | 《谁把逗号吃了？》20 句 | GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN、DOUBAO 依次为 1 至 9 号。看谁抢话、谁查原句、谁下判断 |
+| `sisters.mp4` | 《谁是姐姐？》5 句 | GPT 6.2 Astra 与 Sol 先念同一句再互相打趣。成熟版和年轻版均为选角示例，型号名称沿用主创示意 |
+| `reserve.mp4` | 《这段别剪》2 句 | MiniMax 单独试配导演口吻，保留九人主阵容 |
+
+每句一张静态试镜页。只用模型名、普通话女声与中文台词。曲目复用项目已有的《窗边的约定》和《散场以后》。片中发言均为编写的试音稿，不计作模型实战表现。OPUS 沿用 Claude 家族，DOUBAO 选用带豆包头套的 Seed 形象，Sol 使用原作者视频收录的 Q 版展示帧。
+
+### 本机重做
+
+1. [立绘清单](families/cast.mjs)的 `sources` 把本地文件名映射到 [AI Girls Atlas](https://github.com/HABAI182/ai-girls-atlas/blob/main/THIRD_PARTY_NOTICES.md) 的收录路径和 SHA-256。将获准用于此次试镜的 11 个原文件按清单放入 `reports/model-family-casting/reference/`，打包会逐图核验。主图来自 [ZipZipPipe 设定集](https://www.pixiv.net/artworks/148186519)，Q 版来自[同作者展示视频](https://www.bilibili.com/video/BV1tE9XBbErS/)。DeepSeek 原型由上善无形创作，女仆版为 ZipZipPipe 二创。保留逐图署名与使用说明，仅供本机非商业试镜。公开制作时另核授权。
+2. 已有录音时直接运行 `node --import tsx scripts/voice-audition/families/pack.mjs`。脚本从 `studio/` 选择与当前文本和表演参数完全匹配的录音。只读本地素材，合成 MP4、海报、SRT、图册及试听页。录音不齐会停下，打包不会发起付费请求。只检查立绘时可单独运行 `node scripts/voice-audition/families/album.mjs`。
+3. [试听稿与表演方向](families/readings.mjs)使用火山 Seed TTS 3.0 的中文女声预设。换行只控制排版。正文、声线、音高、语速或演绎改变才需要新录音。首轮合成 32 条，包含 OPUS、GLM 和 MiniMax 的 5 条重录，成片选用 27 条。现有克隆槽和历史选秀均保留。原图、试听音频、成片及制作缓存都留在本机的 `reports/` 下。
+
+只有需要新录音且已获该批费用授权时才运行下面的命令。第一条只试前五句，第二条补录整套缺失项。调用前确认本机已配置火山密钥。补录后再运行上面的离线打包命令。
+
+```powershell
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --families --sample
+node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --families
+```
+
+以下保留历史角色的选声记录，包括[三人初选](cast.mjs)、[精修版三人对话](finals.mjs)和[堇雾专场](sumire.mjs)。
 
 ## 日语配音定选（九位角色已定稿）
 
