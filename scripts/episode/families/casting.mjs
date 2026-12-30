@@ -13,11 +13,13 @@ export function casting({ cast, scenes, cues }) {
       const profile = finalTakes.find((t) => t.key === key);
       if (!profile?.style || !cues.get(text)) throw Error('缺少定选参数或演绎要求 ' + name);
       const request = { ...profile.request, text, instruction: profile.style + cues.get(text) };
-      const digest = createHash('sha256')
-        .update(JSON.stringify(request))
-        .digest('hex')
-        .slice(0, 18);
-      const id = key + '-' + digest;
-      return { id, path: vault + '/' + id + '.json', seat, name, request, tuning: profile.tuning };
+      return { ...recording(key, request), seat, name, tuning: profile.tuning };
     });
+}
+
+// 试听和正式入片共用同一份录音。只要语音请求不变就能复用。
+export function recording(key, request) {
+  const digest = createHash('sha256').update(JSON.stringify(request)).digest('hex').slice(0, 18);
+  const id = key + '-' + digest;
+  return { id, path: vault + '/' + id + '.json', request };
 }

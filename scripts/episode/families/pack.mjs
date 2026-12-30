@@ -55,6 +55,15 @@ try {
   });
   await page.goto(origin + '/');
   await page.addScriptTag({ content: script.code });
+  if (process.argv.includes('--grok')) {
+    const { packGrok } = await import('./pack-grok.mjs');
+    await packGrok(page, files, take);
+  } else await pack(page);
+} finally {
+  await browser.close();
+}
+
+async function pack(page) {
   const report = [];
   for (const { id, name, path, seat, request, tuning } of voices) {
     const { audio: mp3 } = JSON.parse(await readFile(path, 'utf8'));
@@ -119,6 +128,4 @@ try {
       console.log(shots.length, '镜头', result.rows.at(-1).end, '秒');
     }
   }
-} finally {
-  await browser.close();
 }

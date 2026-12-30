@@ -14,6 +14,8 @@
 | DOUBAO | 上轮 | 第二轮实际入片的 A |
 | MiniMax（备选） | C | 第三轮 C |
 
+Grok 正在[本片试音室](../episode/families/README.md#grok-中文复选)复选。复选页的「原版」就是上表的第三轮 C。新一轮 A 至 E 只用于本次试听，待主创确认后再更新绑定。
+
 配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek 也共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
 
 - [九人完整中文对局试演](../episode/families/README.md)位于 `reports/productions/half-vote/index.html`。可按席位连播同一家在局内、心声或赛后问答中的表现。此片由 Agent 编排，使用定选参数录制 57 句新台词。

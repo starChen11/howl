@@ -5,16 +5,19 @@ import { requestClip } from '../../voice-audition/clip.mjs';
 import { pilot } from './game.mjs';
 import { casting, vault } from './casting.mjs';
 
-const jobs = casting(await pilot());
+const args = process.argv.slice(2);
+const samples = args[0] === '--grok';
+if (samples) args.shift();
+const film = await pilot();
+const jobs = samples ? (await import('./grok.mjs')).auditionJobs(film) : casting(film);
 const ledger = vault + '/attempts';
 let used = existsSync(ledger) ? readdirSync(ledger).length : 0;
 const todo = jobs.filter((j) => !existsSync(j.path));
 console.log('台词', jobs.length, '待录', todo.length, '本片累计请求', used);
-if (process.argv.length > 2 && todo.length) {
-  const requested = /^--limit=([1-9]\d{0,2})$/.exec(process.argv[2]);
+if (args.length > 0 && todo.length) {
+  const requested = /^--limit=([1-9]\d{0,2})$/.exec(args[0]);
   const limit = Number(requested?.[1]);
-  if (!limit || limit > 500 || process.argv.length !== 3)
-    throw Error('需要有效的已授权总上限 --limit=N');
+  if (!limit || limit > 500 || args.length !== 1) throw Error('需要有效的已授权总上限 --limit=N');
   if (!process.env.VOLC_TTS_API_KEY?.trim()) throw Error('火山语音服务未配置');
   mkdirSync(ledger, { recursive: true });
   for (const { id, path, request, name } of todo) {
