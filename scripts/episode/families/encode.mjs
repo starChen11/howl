@@ -72,6 +72,8 @@ export async function encode({ cast, shots }) {
   output.addVideoTrack(video);
   output.addAudioTrack(audio, { languageCode: 'zho' });
   const rows = [];
+  // 选角片段直接从对话开始，取首个镜头作封面。
+  const cover = shots.find((s) => s.kind === 'poster') ?? shots[0];
   let poster;
   try {
     await output.start();
@@ -87,7 +89,7 @@ export async function encode({ cast, shots }) {
         ix === shots.length - 1,
       );
       const draw = frame(scene);
-      if (scene.kind === 'poster') {
+      if (scene === cover) {
         draw(ctx, 1, duration, true);
         poster = jpeg(ctx);
       }

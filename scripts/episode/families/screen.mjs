@@ -4,7 +4,7 @@ import { choices } from '../../voice-audition/families/final.mjs';
 import { dest } from './casting.mjs';
 import { sources } from './portraits.mjs';
 
-async function page(file, data) {
+export async function page(file, data) {
   const html = await readFile(new URL('./' + file, import.meta.url), 'utf8');
   return html
     .replace('%%ORIGINAL%%', credits.original)
