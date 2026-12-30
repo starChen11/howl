@@ -4,10 +4,9 @@ import { strict as assert } from 'node:assert';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
-import { CHARACTERS } from '../../src/shared/characters';
 import { timedText } from '../../src/shared/studio-subtitles';
 import { episodePaths } from './paths';
-import type { Film } from '../../src/server/studio/film';
+import { projectFilm, type Film } from '../../src/server/studio/film';
 
 const series = process.argv
   .find((a) => a.startsWith('--series='))
@@ -18,7 +17,17 @@ assert(new Set(episodes).size === episodes.length);
 for (const n of episodes) episodePaths(n);
 const folder = dirname(fileURLToPath(import.meta.url));
 async function prepare(number: string, previous?: string, next?: string) {
-  const { pilot, source, dest, check } = episodePaths(number);
+  const files = episodePaths(number);
+  const { filmPath } = files;
+  const draft = process.argv.includes('--draft');
+  if (draft && series) throw new Error('独立试剪只接受 --episode');
+  const dest = draft ? files.check + 'draft/' : files.dest;
+  const check = draft ? dest : files.check;
+  const film: Film = JSON.parse(await readFile(filmPath, 'utf8'));
+  const brief = projectFilm(film, 'audience', 'game').scenes.find(
+    (s) => s.cut?.kind === 'brief',
+  )?.cut;
+  const guide = brief?.kind === 'brief' ? brief.reference : [];
   let runtime = 0,
     hook = '';
   let portrait = '';
@@ -56,52 +65,26 @@ async function prepare(number: string, previous?: string, next?: string) {
     voice: boolean;
     original: number | null;
     edit?: string;
+    from?: number;
+    to?: number;
   };
-  async function pilotRows() {
-    const film: Film = JSON.parse(await readFile(source + 'film.json', 'utf8'));
-    const base: { timeline: { at: number; duration: number; marker: string }[] } = JSON.parse(
-      await readFile(source + 'validation-all.json', 'utf8'),
-    );
-    return base.timeline.map(({ at, duration, marker }) => {
-      const index = film.shots.findIndex((s) => s.scene.marker === marker);
-      const shot = film.shots[index];
-      assert(shot);
-      const { scene: s } = shot;
-      const actor = film.cast.find((a) => a.seat === s.seat);
-      return {
-        start: at,
-        end: at + duration,
-        original: index + 1,
-        title: s.title,
-        kind: s.kind,
-        text: s.text,
-        day: s.day,
-        ...(actor ? { actor: CHARACTERS[actor.character].name } : {}),
-        voice: !!s.audio,
-        part: shot.audience === 'review' ? 'review' : 'game',
-      };
-    });
-  }
   const nameToKey = new Map<string, number>();
   function syncKey(r: Row) {
-    if (r.edit && !['replay', 'detail', 'shot'].includes(r.edit))
-      return r.edit + (r.edit === 'excerpt' ? r.actor : '');
-    const id = String(r.original);
+    if (r.edit && !['replay', 'detail', 'shot', 'teaser', 'excerpt'].includes(r.edit))
+      return r.edit;
+    // 同一个人可以在预告里连续出现两次，重新定位要认原句和音频区间。
+    const id =
+      r.edit === 'excerpt' || r.edit === 'teaser'
+        ? [r.edit, r.original, r.from, r.to].join('/')
+        : String(r.original);
     if (!nameToKey.has(id)) nameToKey.set(id, nameToKey.size);
     return nameToKey.get(id);
   }
   const data: Record<string, unknown> = {};
   await mkdir(dest + 'subtitles', { recursive: true });
   let title = '';
-  if (pilot) {
-    await copyFile(pilot + 'Howl-all.mp4', dest + 'original.mp4');
-    await copyFile(source + 'poster.jpg', dest + 'original.jpg');
-  }
   for (const [id, v] of Object.entries(version)) {
-    const list: Row[] =
-      pilot && id === 'original'
-        ? await pilotRows()
-        : JSON.parse(await readFile(check + id + '.json', 'utf8'));
+    const list: Row[] = JSON.parse(await readFile(check + id + '.json', 'utf8'));
     if (id === 'suspense') title = list.find((r) => r.edit === 'title')?.title ?? '月夜九人局';
     if (id === 'story') {
       portrait = list.find((r) => r.edit === 'title')?.title.replace(/的这一局$/u, '') ?? '';
@@ -135,7 +118,9 @@ async function prepare(number: string, previous?: string, next?: string) {
       poster: id + '.jpg',
       length,
       chapters,
+      voiced: cast.some((r) => r.voice),
       reveal,
+      start: list.find((r) => r.edit === 'brief')?.end,
       decision: list.find(
         (r) => r.edit === 'choice' || r.edit === 'detail' || r.title === '警长归票',
       )?.start,
@@ -149,14 +134,18 @@ async function prepare(number: string, previous?: string, next?: string) {
   await writeFile(
     dest + 'index.html',
     page.replace(pattern, () =>
-      JSON.stringify({ episode: number, title, previous, next, cuts: data }).replaceAll(
-        '<',
-        '\\u003c',
-      ),
+      JSON.stringify({
+        episode: number,
+        title,
+        previous,
+        next,
+        cuts: data,
+        guide,
+        draft,
+      }).replaceAll('<', '\\u003c'),
     ),
   );
-  const film: Film = JSON.parse(await readFile(source + 'film.json', 'utf8'));
-  const cast = film.cast.map((s) => [CHARACTERS[s.character].name, s.model ?? '未标注']);
+  const cast = film.cast.map((s) => s.model ?? '未标注').sort((a, b) => a.localeCompare(b, 'en'));
   return { number, title, runtime, hook, cast, portrait };
 }
 const catalog: Awaited<ReturnType<typeof prepare>>[] = [];
@@ -166,10 +155,11 @@ if (series) {
   const page = await readFile(folder + '/series.html', 'utf8');
   const slot = /\/\*SHOWS\*\/\s*\[\]/;
   assert(slot.test(page));
-  await mkdir('reports/series', { recursive: true });
-  await copyFile(folder + '/feedback.html', 'reports/series/feedback.html');
+  const dir = episodePaths().root + 'series/';
+  await mkdir(dir, { recursive: true });
+  await copyFile(folder + '/feedback.html', dir + 'feedback.html');
   await writeFile(
-    'reports/series/index.html',
+    dir + 'index.html',
     page.replace(slot, () => JSON.stringify(catalog).replaceAll('<', '\\u003c')),
   );
 }

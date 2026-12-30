@@ -49,7 +49,7 @@ export function mixDialogue(pcm: Float32Array, character: CharacterId): Float32A
   return output;
 }
 
-function wave(pcm: Float32Array): Blob {
+export function wave(pcm: Float32Array): Blob {
   const data = new DataView(new ArrayBuffer(44 + pcm.length * 2));
   data.setUint32(0, 0x52494646); // RIFF
   data.setUint32(4, data.byteLength - 8, true);

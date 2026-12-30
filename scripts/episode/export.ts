@@ -1,6 +1,6 @@
 /**
  * 本机节目输出。只需要已授权的素材导出副本，不读取用户片库或密钥。
- * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview] [strategy|suspense|original|story] [--character=char-04]
+ * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview|--opening|--awards] [strategy|suspense|original|story|roles] [--character=char-04]
  */
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
@@ -9,37 +9,98 @@ import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { build } from 'vite';
 import { ALIAS } from '../../configs/alias';
-import { storyOf, type Edit, type Reel } from '../../src/shared/studio';
-import { direct } from '../../src/server/studio/director';
+import { isIntro, storyOf, type Edit, type Reel } from '../../src/shared/studio';
+import { direct, directStory } from '../../src/server/studio/director';
 import { CHARACTERS } from '../../src/shared/characters';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 import { projectEdition } from '../../src/server/studio/edition';
 import { pilot } from './pilot';
 import { episodePaths } from './paths';
-import type { render } from './render';
+import { editedFilm, applyEdits, daylight, editorSheet, EditListSchema } from './editor';
+import type { audition, render } from './render';
 
-const { dest, check, assets, source, pilot: first } = episodePaths();
+const { dest, check, assets, filmPath, pilot: first } = episodePaths();
 const preview = process.argv.includes('--preview');
-const draft = preview || process.argv.includes('--draft');
-const destination = draft ? check + 'draft' : dest.slice(0, -1);
+const opening = process.argv.includes('--opening');
+const awards = process.argv.includes('--awards');
+assert(!opening || !awards, '片头和颁奖需要分别预览');
+const draft = preview || opening || awards || process.argv.includes('--draft');
+const destination = preview
+  ? check + 'preview'
+  : awards
+    ? check + 'awards'
+    : opening
+      ? check + 'opening'
+      : draft
+        ? check + 'draft'
+        : dest.slice(0, -1);
 const privateDir = draft ? destination : check.slice(0, -1);
-type Export = Edit | 'original' | 'story';
-const views: Export[] = ['suspense', 'strategy'];
-if (!first) views.push('original');
+type Export = Edit | 'original' | 'story' | 'roles';
+const views: Export[] = ['suspense', 'strategy', 'original'];
 if (process.argv.includes('story')) views.push('story');
+if (process.argv.includes('roles')) views.push('roles');
 const wanted = views.filter((v) => process.argv.includes(v));
+let demo = false;
 if (!first) {
   const progress = JSON.parse(await readFile(check + 'progress.json', 'utf8'));
   assert.equal(progress.status, 'ready', '本集素材尚未就绪');
+  demo = progress.demo === true;
+  assert(
+    !demo || draft || process.argv.includes('--sheet') || process.argv.includes('--questions'),
+    '离线演示仅用于试剪，请使用 --draft',
+  );
 }
 await mkdir(destination, { recursive: true });
 await mkdir(destination + '/subtitles', { recursive: true });
 await mkdir(privateDir, { recursive: true });
-const film: Film = JSON.parse(await readFile(source + 'film.json', 'utf8'));
+const sourceFilm: Film = JSON.parse(await readFile(filmPath, 'utf8'));
+const editor = check + 'editor/';
+const edits = process.argv.includes('--edit')
+  ? EditListSchema.parse(JSON.parse(await readFile(editor + 'edit.json', 'utf8')))
+  : undefined;
+const film = edits ? await editedFilm(sourceFilm, edits, editor) : sourceFilm;
 const audience = projectFilm(film, 'audience', 'game');
+const sheet = process.argv.includes('--sheet');
+const questions = process.argv.includes('--questions');
+if (sheet || questions) {
+  await mkdir(editor, { recursive: true });
+  if (sheet)
+    await writeFile(editor + 'public.json', JSON.stringify(editorSheet(audience), null, 2) + '\n');
+  if (questions) {
+    const review = projectFilm(film, 'audience', 'review');
+    await writeFile(
+      editor + 'speeches.json',
+      JSON.stringify(
+        review.scenes
+          .filter((s) => s.seat)
+          .map(({ marker, seat, title, text, audio }) => ({
+            marker,
+            seat,
+            title,
+            text,
+            voiced: !!audio,
+          })),
+        null,
+        2,
+      ) + '\n',
+    );
+    await writeFile(
+      editor + 'review.json',
+      JSON.stringify(editorSheet(audience, review), null, 2) + '\n',
+    );
+  }
+  console.log('已生成选片表', editor);
+  process.exit(0);
+}
+const listen = process.argv
+  .find((a) => a.startsWith('--listen='))
+  ?.slice(9)
+  .split(',')
+  .map(Number);
 const plan = first ? pilot(audience) : undefined;
 const lead = (plan ?? direct(audience)).faces[0];
-const selected = process.argv.find((a) => a.startsWith('--character='))?.split('=')[1];
+const selected =
+  process.argv.find((a) => a.startsWith('--character='))?.split('=')[1] ?? edits?.story?.character;
 const actor = audience.cast.find((a) => (selected ? a.character === selected : a.seat === lead));
 if (!actor) throw Error('未找到单人故事主角');
 const hero = actor.character;
@@ -71,10 +132,14 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
       (s) =>
         s.scene.marker === scene.marker ||
         ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
-          s.scene.audio === scene.audio),
+          s.scene.kind === 'speech' &&
+          s.scene.seat === scene.seat &&
+          (scene.audio
+            ? s.scene.audio === scene.audio
+            : s.scene.text === scene.text && s.scene.day === scene.day)),
     );
     assert(end > start);
-    if (actor) assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
+    if (actor && !demo) assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
     return {
       i,
       start: +start.toFixed(3),
@@ -86,6 +151,7 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
       part: i < game.scenes.length ? 'game' : 'review',
       kind: scene.kind,
       edit: scene.cut?.kind,
+      ...(scene.cut?.kind === 'excerpt' ? { from: scene.cut.from, to: scene.cut.to } : {}),
       text: scene.text,
       voice: !!scene.audio,
       original: source < 0 ? null : source + 1,
@@ -102,26 +168,30 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
-  for (const view of wanted.length ? wanted : views) {
+  for (const view of listen ? (['suspense'] as const) : wanted.length ? wanted : views) {
     const point = view === 'original' ? 'all' : view === 'story' ? storyOf(hero) : view;
     const cut = (part: 'game' | 'review') => {
-      if (!plan || view === 'original' || view === 'story') return projectFilm(film, point, part);
-      const source = view === 'suspense' ? 'audience' : 'all';
-      return projectEdition(
-        film,
-        view,
-        projectFilm(film, source, 'game'),
-        part === 'review' ? projectFilm(film, source, part) : undefined,
-        plan,
-      );
+      if (view === 'original' || view === 'roles' || (!edits && (!plan || view === 'story')))
+        return projectFilm(film, point, part);
+      const source = view === 'story' ? hero : view === 'suspense' ? 'audience' : 'all';
+      const review = part === 'review' ? projectFilm(film, source, part) : undefined;
+      const base =
+        view === 'story' ? directStory(audience, hero, review) : (plan ?? direct(audience, review));
+      const decisions = edits
+        ? applyEdits(base, edits, audience, review, view === 'story' ? hero : undefined)
+        : base;
+      return projectEdition(film, view, projectFilm(film, source, 'game'), review, decisions);
     };
     const game = cut('game'),
       review = cut('review');
     assert.equal(review.scenes[0]?.kind, 'reveal');
     assert.equal(
       review.scenes.filter((s) => s.kind === 'question').length,
-      view === 'original' ? 9 : 4,
+      view === 'original' || view === 'roles' ? 9 : 4,
     );
+    if (view === 'roles') {
+      assert([...game.cast, ...review.cast].every((a) => a.role && !a.model));
+    }
     if (view === 'story') {
       const personal = projectFilm(film, hero, 'game');
       assert.deepEqual(game.cast, personal.cast);
@@ -130,13 +200,36 @@ try {
       assert.equal(review.cast.filter((a) => a.model).length, 1);
       console.log('单人故事', CHARACTERS[hero].name);
     }
-    if (view === 'suspense' || (first && view !== 'story'))
+    if (view === 'suspense' || (first && view === 'strategy'))
       assert.equal(
         game.scenes.filter((s) => s.kind === 'thought').length,
         view === 'strategy' ? 8 : 0,
       );
+    if (listen) {
+      const pool = daylight(audience);
+      game.scenes = listen.map((i) => {
+        const s = pool[i - 1];
+        assert(s?.audio, '请使用选片表里有原声的 line 序号');
+        return s;
+      });
+      review.scenes = [];
+    } else if (opening) {
+      const start = game.scenes.findIndex((s) => !isIntro(s));
+      assert(start > 0, '没有可预览的片头');
+      game.scenes = game.scenes.slice(0, start + 1);
+      review.scenes = [];
+    }
+    if (awards) {
+      const start = review.scenes.findIndex((s) => s.kind === 'mvp');
+      assert(start > 0, '本集没有录制 MVP');
+      game.scenes = [];
+      review.scenes = review.scenes
+        .slice(start)
+        .filter((s) => s.kind === 'mvp' || s.kind === 'acceptance');
+      assert(review.scenes.length > 1, '缺少获奖感言');
+    }
     for (const s of [...game.scenes, ...review.scenes])
-      if (s.seat) assert(s.audio, '有待处理的字幕镜头，未开始渲染');
+      if (s.seat && !demo) assert(s.audio, '有待处理的字幕镜头，未开始渲染');
     const allowed = new Map<string, string>();
     for (const [part, reel] of [
       ['game', game],
@@ -175,6 +268,23 @@ try {
     });
     await page.goto('http://127.0.0.1/');
     await page.addScriptTag({ content: script.code });
+    if (listen) {
+      await mkdir(editor, { recursive: true });
+      const wav = await page.evaluate(
+        (lines) =>
+          (
+            globalThis as unknown as { HowlEpisode: { audition: typeof audition } }
+          ).HowlEpisode.audition(lines),
+        game,
+      );
+      for (const [i, voice] of wav.entries()) {
+        const path = editor + 'line-' + listen[i] + '.wav';
+        await writeFile(path, Buffer.from(voice, 'base64'));
+        console.log(path);
+      }
+      await page.close();
+      break;
+    }
     const download = preview ? undefined : page.waitForEvent('download', { timeout: 0 });
     void download?.catch(() => {});
     const data = await page.evaluate(

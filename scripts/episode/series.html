@@ -223,7 +223,7 @@
           <p></p>
           <nav><a>▷　悬疑推理</a><a>全知博弈</a><a>全知原版</a><a>随机盲看</a></nav>
           <details>
-            <summary>本集阵容与模型</summary>
+            <summary>本集参赛模型</summary>
             <ul></ul>
           </details>
         </div></article
@@ -257,9 +257,10 @@
           '?blind=1',
         ];
         [...el.querySelectorAll('nav a')].forEach((a, i) => (a.href = url + cuts[i]));
-        for (const [actor, model] of ep.cast) {
+        for (const model of new Set(ep.cast)) {
           const li = document.createElement('li');
-          li.textContent = actor + '　' + model;
+          const count = ep.cast.filter((m) => m === model).length;
+          li.textContent = model + (count > 1 ? '　× ' + count : '');
           find('ul').append(li);
         }
         document.getElementById('shows').append(el);

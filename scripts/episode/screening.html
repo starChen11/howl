@@ -211,7 +211,7 @@
         gap: 13px;
         align-items: center;
         text-align: left;
-        padding: 10px 9px;
+        padding: clamp(3px, calc(1.5vh - 9px), 8px) 9px;
         border-radius: 8px;
         font-size: 14px;
       }
@@ -269,6 +269,20 @@
         width: min(92%, 540px);
         padding: 24px;
         max-height: 94svh;
+      }
+      #rulebook {
+        width: min(92%, 720px);
+        padding: 25px 35px;
+      }
+      #rulebook h3 {
+        color: var(--gold);
+        font-size: 18px;
+        margin: 16px 0 5px;
+      }
+      #rulebook p {
+        white-space: pre-line;
+        font-size: 15px;
+        line-height: 1.85;
       }
       dialog::backdrop {
         background: #0d061bce;
@@ -419,7 +433,10 @@
       </header>
       <div class="row">
         <div>
-          <div class="label">EP. <span id="number"></span>　／　九人狼人杀</div>
+          <div class="label">
+            <span id="draft" hidden>内部试剪　／　</span>EP.
+            <span id="number"></span>　／　九人狼人杀
+          </div>
           <h1 id="title"></h1>
         </div>
         <nav aria-label="选择剪辑" id="versions"></nav>
@@ -433,6 +450,8 @@
               <p id="desc"></p>
             </div>
             <div class="actions">
+              <button class="action" id="skip" hidden>跳过片头</button>
+              <button class="action" id="guide" hidden>完整规则</button>
               <button class="action" id="flag">标记此刻</button
               ><button class="action primary" id="open">看后打分</button>
             </div>
@@ -445,7 +464,7 @@
         </aside>
       </div>
       <footer>
-        <span>日语原声　·　中文字幕　·　1080p</span>
+        <span id="format"></span>
         <label id="align"
           ><input type="checkbox" id="resume" checked /> 换版时定位到同一幕或后续可见的一幕</label
         >
@@ -463,6 +482,12 @@
         <a class="action primary" id="after">观看下一集 →</a>
       </section>
     </main>
+    <dialog id="rulebook" aria-labelledby="guideTitle">
+      <div class="row">
+        <h2 id="guideTitle">本局规则</h2>
+        <button class="bare" id="dismiss">关闭</button>
+      </div>
+    </dialog>
     <dialog id="survey" aria-labelledby="ask">
       <form id="rating">
         <div class="row">
@@ -509,6 +534,7 @@
         params = new URLSearchParams(location.search);
       const blind = params.has('blind');
       $('number').textContent = episode;
+      $('draft').hidden = !show.draft;
       $('title').textContent = title;
       document.title = title + ' · Howl 月夜剧场';
       const from = new URLSearchParams(location.hash.slice(1));
@@ -596,6 +622,7 @@
         return to.align.filter((x) => x[0] < boundary).at(-1)?.[0] || 0;
       }
       function highlight() {
+        $('skip').hidden = !(player.currentTime < data[current].start);
         const n = data[current].chapters.findLastIndex((x) => x[0] <= player.currentTime + 0.03);
         if (n === active) return;
         active = n;
@@ -623,6 +650,7 @@
           el.setAttribute('aria-pressed', String(el.dataset.id === id));
         $('name').textContent = blind ? (id === 'suspense' ? '观众视角' : '全知视角') : v.name;
         $('desc').textContent = v.info;
+        $('format').textContent = (v.voiced ? '日语配音' : '离线演示') + '　·　中文字幕　·　1080p';
         $('duration').textContent = stamp(Math.round(v.length));
         $('movie').href = v.src;
         $('subtitles').href = 'subtitles/' + id + '.srt';
@@ -630,8 +658,7 @@
         $('chapters').replaceChildren();
         for (const [time, label] of v.chapters) {
           const el = button($('chapters'), label, () => {
-            player.currentTime = time;
-            player.play().catch(() => {});
+            playFrom(time);
           });
           const clock = document.createElement('time');
           clock.textContent = stamp(time);
@@ -648,6 +675,25 @@
         player.src = v.src;
         highlight();
       }
+      function playFrom(time) {
+        player.currentTime = time;
+        highlight();
+        player.play().catch(() => {});
+      }
+      $('skip').onclick = () => playFrom(data[current].start);
+      for (const page of show.guide) {
+        const heading = document.createElement('h3');
+        heading.textContent = page.title;
+        const details = document.createElement('p');
+        details.textContent = page.text;
+        $('rulebook').append(heading, details);
+      }
+      $('guide').hidden = !show.guide.length;
+      $('guide').onclick = () => {
+        player.pause();
+        $('rulebook').showModal();
+      };
+      $('dismiss').onclick = () => $('rulebook').close();
       $('flag').onclick = () => {
         const time = stamp(player.currentTime);
         if (!flags[current].includes(time)) flags[current].push(time);
@@ -666,6 +712,7 @@
         seen.add(current);
         $('status').textContent = '';
       };
+      player.onseeking = highlight;
       player.ontimeupdate = highlight;
       player.onended = () => {
         if (next) {

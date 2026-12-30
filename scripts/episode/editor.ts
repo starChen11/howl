@@ -1,0 +1,156 @@
+import { readFile } from 'node:fs/promises';
+import type { Film } from '../../src/server/studio/film';
+import { z } from 'zod';
+import { CHARACTER_IDS, CHARACTERS } from '../../src/shared/characters';
+import type { Reel } from '../../src/shared/studio';
+import { isPublicLine, type Plan } from '../../src/server/studio/edition';
+
+/** 剪辑单只接受素材引用。Agent 可以挑片和设切点，不能用自由文本替换角色对白或投票。 */
+const excerpt = z.strictObject({
+  marker: z.uuid(),
+  text: z.string().trim().min(1),
+  from: z.number().nonnegative(),
+  to: z.number().positive(),
+  seconds: z.number().positive().max(30),
+});
+const opening = z.array(excerpt).min(1);
+export const EditListSchema = z.strictObject({
+  version: z.literal(1),
+  pickups: z.array(z.uuid()).optional(),
+  opening: opening.optional(),
+  story: z.strictObject({ character: z.enum(CHARACTER_IDS), opening }).optional(),
+  interviews: z.array(z.uuid()).length(4).optional(),
+});
+export type EditList = z.infer<typeof EditListSchema>;
+
+/** 只应用本集为该句生成的补录，原片始终不改。重映之前用原有投影决定哪些人能听。 */
+export async function editedFilm(film: Film, edit: EditList, editor: string): Promise<Film> {
+  const replacements = new Map<string, string>();
+  for (const clip of edit.pickups ?? []) {
+    const { marker } = z
+      .strictObject({ marker: z.uuid(), clip: z.literal(clip) })
+      .parse(JSON.parse(await readFile(editor + clip + '.json', 'utf8')));
+    const matches = film.shots.filter(({ scene }) => scene.marker === marker);
+    const shot = matches[0];
+    if (
+      replacements.has(marker) ||
+      matches.length !== 1 ||
+      !shot?.scene.seat ||
+      !(
+        (shot.audience === 'public' && shot.scene.kind === 'speech') ||
+        (shot.audience === 'review' &&
+          ['question', 'answer', 'closing', 'acceptance'].includes(shot.scene.kind))
+      ) ||
+      film.shots.some(({ scene }) => scene.audio === clip)
+    )
+      throw new Error('补录须唯一对应本集的公开或赛后发言，不能挪用原片录音');
+    replacements.set(marker, clip);
+  }
+  return {
+    cast: film.cast,
+    shots: film.shots.map((s) => {
+      const audio = replacements.get(s.scene.marker);
+      return audio ? { ...s, scene: { ...s.scene, audio } } : s;
+    }),
+  };
+}
+
+export function daylight(publicGame: Reel) {
+  if (publicGame.cast.some((a) => a.role)) throw new Error('选片只读公开视角');
+  return publicGame.scenes.filter(isPublicLine);
+}
+
+export function editorSheet(publicGame: Reel, review?: Reel) {
+  if (review) {
+    return review.scenes.flatMap((s, i) => {
+      const answer = review.scenes[i + 1];
+      if (
+        s.kind !== 'question' ||
+        answer?.kind !== 'answer' ||
+        answer.seat !== s.target ||
+        answer.target !== s.seat
+      )
+        return [];
+      return [
+        {
+          marker: s.marker,
+          seat: s.seat,
+          target: s.target,
+          question: s.text,
+          answer: answer.text,
+          answerMarker: answer.marker,
+        },
+      ];
+    });
+  }
+  return daylight(publicGame).map((s, i) => {
+    const actor = publicGame.cast.find((a) => a.seat === s.seat);
+    if (!actor) throw new Error('原片缺少发言人');
+    return {
+      line: i + 1,
+      marker: s.marker,
+      day: s.day,
+      phase: s.title,
+      seat: s.seat,
+      character: actor.character,
+      name: CHARACTERS[actor.character].name,
+      text: s.text,
+      voiced: !!s.audio,
+    };
+  });
+}
+
+/** 局内和复盘分开套用。全知与悬疑的预告引用同一组公开发言，单人版可单独选。 */
+export function applyEdits(
+  base: Plan,
+  decisions: EditList,
+  publicGame: Reel,
+  review?: Reel,
+  story?: (typeof CHARACTER_IDS)[number],
+): Plan {
+  const plan = { ...base };
+  if (review) {
+    if (decisions.interviews) {
+      const sets = editorSheet(publicGame, review);
+      const chosen = sets
+        .filter((q) => decisions.interviews?.includes(q.marker))
+        .map((q) => q.seat);
+      if (chosen.length !== 4 || new Set(chosen).size !== 4 || chosen.some((s) => !s))
+        throw new Error('复盘须选本局四组不同的完整问答');
+      const focal = story && publicGame.cast.find((a) => a.character === story)?.seat;
+      if (!focal || chosen.includes(focal)) plan.interview = chosen.filter((s) => s !== undefined);
+    }
+  }
+  const clips = story
+    ? decisions.story?.character === story
+      ? decisions.story.opening
+      : undefined
+    : decisions.opening;
+  if (!clips) return plan;
+  const lines = daylight(publicGame);
+  let last = -1,
+    end = 0;
+  plan.preview = clips.map((clip) => {
+    const ix = lines.findIndex((s) => s.marker === clip.marker);
+    const source = lines[ix];
+    if (!source || !source.audio || !source.text.includes(clip.text))
+      throw new Error('片头须引用本局有原声的公开原话');
+    if (ix < last || (ix === last && clip.from < end))
+      throw new Error('请按原局顺序选择不重叠的片段');
+    if (clip.from >= clip.to || clip.to - clip.from + 0.18 > clip.seconds + 1e-6)
+      throw new Error('片头音画区间不匹配');
+    last = ix;
+    end = clip.to;
+    return { source, text: clip.text, from: clip.from, to: clip.to, seconds: clip.seconds };
+  });
+  if (story) {
+    const star = publicGame.cast.find((a) => a.character === story)?.seat;
+    if (!star || plan.faces[0] !== star || !plan.preview.some((q) => q.source.seat === star))
+      throw new Error('单人开场需要主角本人的公开发言');
+    // 人物版的片名、封面和收尾同用这一组立绘，搭档来自最终选段。
+    const partner = plan.preview.find((q) => q.source.seat !== star)?.source.seat;
+    plan.faces = partner ? [star, partner] : [star];
+  }
+  delete plan.teaser;
+  return plan;
+}
