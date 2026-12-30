@@ -55,6 +55,7 @@ export async function writeListeningPage(dest, recordings, choices) {
   const source = await readFile(new URL('./listen.html', import.meta.url), 'utf8');
   const html = source
     .replaceAll('__LISTEN_TITLE__', choices ? '中文声线定选' : '中文声线试镜')
+    .replace('__FILM__', choices ? '../../productions/half-vote/index.html' : 'index.html')
     .replace('__ALBUM__', prefix + 'album.html')
     .replace('__FORMAT__', choices ? 'wav' : 'mp3')
     .replace('<!--picks-->', picks)

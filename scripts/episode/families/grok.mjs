@@ -1,4 +1,5 @@
 import { casting, recording } from './casting.mjs';
+import { initialTakes } from '../../voice-audition/families/final.mjs';
 
 // 仅用于《警长，顺序反了！》这七条已听审的 Myra 录音。剪点均在字间或句末的气口。
 // start 和 cuts 以 10 ms 为单位，对应原版起点和收短过的停顿 [剪入点, 移除长度]。
@@ -52,7 +53,7 @@ const plan = [
 ];
 
 export function grokLines(film) {
-  const lines = casting(film).filter((t) => t.name === 'Grok');
+  const lines = casting(film, initialTakes).filter((t) => t.name === 'Grok');
   if (lines.length !== plan.length || lines.some((t, i) => t.id !== plan[i].id))
     throw Error('Grok 原录音或台词有变，请重新核对七句的剪点');
   return lines.map((line, i) => {

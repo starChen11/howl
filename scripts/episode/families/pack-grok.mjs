@@ -1,6 +1,7 @@
 // 只读本片缓存。试音使用独立目录，保留正式样片和录音，不改定选。
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { casting, dest } from './casting.mjs';
+import { initialTakes } from '../../voice-audition/families/final.mjs';
 import { wave } from '../../../src/client/voice-audio.ts';
 import { grokLines } from './grok.mjs';
 import { naturalGrok, polishGrok } from './grok-master.mjs';
@@ -55,7 +56,7 @@ export async function quickListen(out, parts, name) {
 }
 
 export function clipsFor(film, files, lines) {
-  for (const { seat, request, id } of casting(film)) {
+  for (const { seat, request, id } of casting(film, initialTakes)) {
     const shot = film.scenes.find((s) => s.seat === seat && s.text === request.text);
     shot.clip = '/audio/' + id + '.wav';
     files.set(shot.clip, dest + shot.clip);

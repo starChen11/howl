@@ -651,14 +651,8 @@
           <small>02 基准 &nbsp; / &nbsp; 18 个新版本</small>
         </div>
         <nav>
-          <a
-            id="peer"
-            href="opus-C-D.wav"
-            target="_blank"
-            rel="noopener"
-            title="对照三句「教教我」"
-            hidden
-            >OPUS → C → D ↗</a
+          <a id="peer" href="../index.html#grok" title="查看 Grok 的 7 句正式发言" hidden
+            >看定稿整局 ↗</a
           >
           <a
             href="https://www.bilibili.com/video/BV1NiHn6RExP/?t=34"
@@ -748,7 +742,8 @@
       const base = versions[0].code;
       const isPick = (code) => byCode[code]?.group !== 'anchor';
       const framed = (codes) => (focus ? [base, ...codes, '14'] : [base, ...codes]);
-      const tour = focus ? ['07', 'C', 'D', '14'] : ['02', '07', '16', '20', '13'];
+      const initial = focus ? 'B' : '07';
+      const tour = focus ? framed([initial]) : ['02', '07', '16', '20', '13'];
       const baseKey = focus ? '7' : '2';
       const groups = focus
         ? [
@@ -765,14 +760,14 @@
       const key = focus ? 'howl.half-vote.grok-07-14.stars' : 'howl.half-vote.grok-timbre.stars';
       if (focus) {
         document.body.classList.add('focus');
-        document.title = 'Grok 音色复选 · 07 × 14 · Howl';
-        document.querySelector('h1').textContent = 'Grok 音色复选';
+        document.title = 'Grok 复选 B 定稿 · 07 × 14 · Howl';
+        document.querySelector('h1').textContent = 'Grok 复选 B 定稿';
         document.querySelector('.brand small').textContent = '07 的音色 × 14 的人声质感';
         $('base').innerHTML = '<strong>07</strong>音色参照<em>按 7 切换</em>';
         $('other').hidden = false;
         $('peer').hidden = false;
         $('keytips').innerHTML = '<kbd>7</kbd> 切回 07　<kbd>4</kbd> 切回 14';
-        $('tour').textContent = '▶  先听四版 · 17 秒';
+        $('tour').textContent = '▶  07 → B → 14 · 13 秒';
         $('tour').title = '反问　' + tour.join(' → ');
         $('all').textContent = '▶ 全 6 版轮听';
         document.querySelector('a[href="all.wav"]').textContent = '反问合集 · 26 秒 ↗';
@@ -783,7 +778,7 @@
           JSON.parse(localStorage.getItem(key) || '[]').filter((c) => byCode[c] && isPick(c)),
         );
       } catch {}
-      let current = byCode[focus ? 'C' : '07'],
+      let current = byCode[initial],
         pick = current;
       let line = 6,
         chapter = 3,

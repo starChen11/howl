@@ -8,6 +8,7 @@ import { writeScreen } from './screen.mjs';
 import { montage } from './edit.mjs';
 import { pilot } from './game.mjs';
 import { casting, dest, vault } from './casting.mjs';
+import { readGrokB } from './grok-final.mjs';
 
 const take = await pilot();
 const voices = casting(take);
@@ -68,16 +69,22 @@ try {
   await browser.close();
 }
 
+async function audioFor(page, { id, path, tuning, master }) {
+  if (master) return readGrokB(master);
+  const { audio: mp3 } = JSON.parse(await readFile(path, 'utf8'));
+  const base64 = await page.evaluate((opts) => globalThis.Pilot.audition(opts), {
+    id,
+    mp3,
+    tuning,
+  });
+  return Buffer.from(base64, 'base64');
+}
+
 async function pack(page) {
   const report = [];
-  for (const { id, name, path, seat, request, tuning } of voices) {
-    const { audio: mp3 } = JSON.parse(await readFile(path, 'utf8'));
-    const base64 = await page.evaluate((opts) => globalThis.Pilot.audition(opts), {
-      id,
-      mp3,
-      tuning,
-    });
-    const wave = Buffer.from(base64, 'base64');
+  for (const voice of voices) {
+    const { id, name, seat, request } = voice;
+    const wave = await audioFor(page, voice);
     const clip = '/audio/' + id + '.wav';
     await writeFile(dest + clip, wave);
     files.set(clip, dest + clip);

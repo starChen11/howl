@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { wave } from '../../../src/client/voice-audio.ts';
 import { dest } from './casting.mjs';
 import { grokLines } from './grok.mjs';
-import { colorTake, readings } from './grok-colors.mjs';
+import { colorTake } from './grok-colors.mjs';
+import { grok14 as base, grokB } from './grok-final.mjs';
 import { match, resample } from './grok-master.mjs';
 import { tone } from './grok-spectrum.mjs';
 import { decode } from './pack-grok.mjs';
@@ -29,7 +30,6 @@ const check = {
     'c8522e2be28011d1',
   ],
 };
-const base = readings.find((v) => v.code === '14');
 
 // up 是每句用回放速度提升的半音数，兼顾音高、连读和气口。cue 对应处理前的毫秒数。
 export const focusOptions = [
@@ -56,24 +56,7 @@ export const focusOptions = [
       [8250, 1600, 3.7],
     ],
   },
-  {
-    code: 'B',
-    title: '提亮 14 的原声',
-    group: 'old',
-    note: '用 14 的原录音，保留这一次的换气和连读，逐句略微提速升调，再向 07 的音色靠近。',
-    id: '14',
-    up: [1.6, 1.55, 1.4, 1.37, 1.78, 1.18, 1.72],
-    transfer: 0.91,
-    ratio: 1.02,
-    soften: 0.12,
-    eq: [
-      [450, 350, -1.66],
-      [1500, 460, -1.3],
-      [3100, 720, 2.6],
-      [5420, 1200, 1.65],
-      [8850, 1500, -1.3],
-    ],
-  },
+  grokB,
   {
     code: 'C',
     title: '松弛带笑',

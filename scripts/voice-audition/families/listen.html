@@ -168,6 +168,24 @@
         line-height: 1.7;
         font-size: clamp(16px, 1.23vw, 21px);
       }
+      .reading:has(.lines button:nth-child(7)) {
+        h2 {
+          font-size: 41px;
+          margin-block: 5px;
+        }
+        .character {
+          margin: 4px 0 8px;
+        }
+        .lines button {
+          padding: 6px 9px;
+          font-size: clamp(14px, 1.01vw, 17px);
+          line-height: 1.45;
+          align-items: center;
+        }
+        .footer {
+          margin-top: 10px;
+        }
+      }
       .lines button span {
         font-size: 14px;
         line-height: 2;
@@ -226,7 +244,7 @@
       <header>
         <strong>Howl</strong>
         <h1>__LISTEN_TITLE__</h1>
-        <span>选一位听原声　·　点击台词可单独重听</span><a href="index.html">看配乐样片</a
+        <span>选一位听原声　·　点击台词可单独重听</span><a href="__FILM__">看配乐样片</a
         ><a href="__ALBUM__">查看立绘原图 ↗</a>
       </header>
       <div class="layout">
