@@ -1,3 +1,4 @@
+import { FAMILIES, familyMap } from '@shared/studio-families';
 import { TERMS } from '@shared/terms';
 import { useEffect, useState } from 'react';
 import { CHARACTERS, type CharacterId } from '@shared/characters';
@@ -10,7 +11,13 @@ import {
 } from '@shared/studio';
 import { CHARACTER_ROSTER } from '../characters/roster';
 import { catalog } from './api';
-import { modelName, recommendCast, uniqueModels } from '@shared/studio-cast';
+import {
+  configuredCast,
+  modelIdentity,
+  modelName,
+  recommendCast,
+  uniqueModels,
+} from '@shared/studio-cast';
 
 interface Props {
   data: StudioLibrary;
@@ -18,19 +25,27 @@ interface Props {
   creating: boolean;
   start: (input: Omit<StudioRequest, 'id'>) => Promise<void>;
 }
-const levels = { low: '低', medium: '中', high: '高', xhigh: '极高' };
+const levels = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高' };
 const label = (item: StudioModel, name: string | null) =>
-  item === 'deepseek' ? (name ?? 'DeepSeek') : modelName(item, name) + ' · ' + levels[item.effort];
+  modelName(item, name) + (item !== 'deepseek' && item.effort ? ' · ' + levels[item.effort] : '');
+const optionId = (item: StudioModel) =>
+  item === 'deepseek'
+    ? item
+    : item.provider === 'openai'
+      ? item.route
+      : [item.provider, item.model, item.effort].join(':');
 
 export function Casting({ data, locked, creating, start }: Props) {
-  const [real, setReal] = useState(false);
+  const [sourceKind, setSourceKind] = useState<'demo' | 'models' | 'custom'>('demo');
+  const real = sourceKind !== 'demo';
+  const custom = sourceKind === 'custom';
   const [voice, setVoice] = useState(data.voice);
   const [preview, setPreview] = useState(false);
   const [local, setLocal] = useState<LocalCatalog>();
   const [mode, setMode] = useState<StudioRequest['mode']>('slaughter-side');
-  const [overrides, choose] = useState<Partial<Record<CharacterId, number>>>({});
+  const [overrides, choose] = useState<Partial<Record<CharacterId, string>>>({});
   useEffect(() => {
-    if (!real || local) return;
+    if (!real || custom || local) return;
     const ctrl = new AbortController();
     catalog(ctrl.signal)
       .then(setLocal)
@@ -38,18 +53,40 @@ export function Casting({ data, locked, creating, start }: Props) {
         if (!ctrl.signal.aborted) setLocal([]);
       });
     return () => ctrl.abort();
-  }, [real, local]);
-  const models: StudioModel[] = [...(local ?? []).flatMap((l) => l.options)];
-  if (data.deepseek) models.push('deepseek');
-  const recommended = recommendCast(models, data.deepseek);
-  const selected = CHARACTER_ROSTER.map(({ id }, i) => overrides[id] ?? recommended[i] ?? -1);
+  }, [real, local, custom]);
+  const switchTo = (kind: typeof sourceKind) => {
+    if (kind === sourceKind) return;
+    setSourceKind(kind);
+    choose({});
+    setVoice(kind !== 'custom' && data.voice);
+  };
+  const models: StudioModel[] = [...(data.openai?.options ?? [])];
+  if (!custom) {
+    if (data.deepseek) models.push('deepseek');
+    models.push(...(local ?? []).flatMap((l) => l.options));
+  }
+  const recommended = custom ? configuredCast(models) : recommendCast(models, data.deepseek);
+  const selected = CHARACTER_ROSTER.map(({ id }, i) =>
+    overrides[id] ? models.findIndex((m) => optionId(m) === overrides[id]) : (recommended[i] ?? -1),
+  );
   const lineup = selected.flatMap((i) => models[i] ?? []);
   const count = uniqueModels(lineup, data.deepseek);
   const names = selected.map((i) => {
     const item = models[i];
-    return item && modelName(item, data.deepseek).toLowerCase();
+    return item && modelIdentity(item, data.deepseek);
   });
-  const ready = !real || (!!local && count === CHARACTER_ROSTER.length);
+  const ready = !real || ((custom || !!local) && count === CHARACTER_ROSTER.length);
+  const source =
+    real && ready
+      ? StudioRequestSchema.shape.source.parse({
+          kind: 'models',
+          cast: Object.fromEntries(CHARACTER_ROSTER.map(({ id }, i) => [id, lineup[i]])),
+          voice: false,
+        })
+      : undefined;
+  const families = source && familyMap(source);
+  const dub = voice && data.voice && !families;
+  const compatible = lineup.some((m) => m !== 'deepseek' && m.provider === 'openai');
   const groups = ['codex', 'agy', 'deepseek'].map((provider) => {
     const items = models
       .map((m, i) => ({ m, i }))
@@ -67,23 +104,21 @@ export function Casting({ data, locked, creating, start }: Props) {
       </optgroup>
     ) : null;
   });
+  const channels = [...new Set(data.openai?.options.map((m) => m.channel))];
   const begin = () => {
     if (locked || !ready) return;
     if (!real) {
       void start({ mode, source: { kind: 'demo' } });
       return;
     }
-    const cast = Object.fromEntries(CHARACTER_ROSTER.map(({ id }, i) => [id, lineup[i]]));
-    const source = StudioRequestSchema.shape.source.parse({
-      kind: 'models',
-      cast,
-      voice: voice && data.voice,
-      ...(voice && data.voice && preview ? { previewFirst: true } : {}),
-    });
-    void start({ mode, source });
+    if (source?.kind === 'models')
+      void start({
+        mode,
+        source: { ...source, voice: dub, ...(dub && preview ? { previewFirst: true } : {}) },
+      });
   };
   return (
-    <section className="casting" aria-label="新建对局">
+    <section data-custom={custom} className="casting" aria-label="新建对局">
       <div className="theatre-paper cast-editor">
         <div className="casting-heading">
           <span>01</span>
@@ -96,20 +131,40 @@ export function Casting({ data, locked, creating, start }: Props) {
             type="button"
             aria-pressed={!real}
             disabled={locked}
-            onClick={() => setReal(false)}
+            onClick={() => switchTo('demo')}
           >
             离线演示
           </button>
-          <button type="button" aria-pressed={real} disabled={locked} onClick={() => setReal(true)}>
+          <button
+            type="button"
+            aria-pressed={real && !custom}
+            disabled={locked}
+            onClick={() => switchTo('models')}
+          >
             真实模型
           </button>
+          {data.openai && (
+            <button
+              type="button"
+              aria-pressed={custom}
+              disabled={locked}
+              onClick={() => switchTo('custom')}
+            >
+              自定义阵容
+            </button>
+          )}
         </div>
         {real && (
           <div className="cast-model">
-            {local === undefined ? (
+            {data.openai?.notice && <small role="status">{data.openai.notice}</small>}
+            {!custom && local === undefined ? (
               <p role="status">正在检查本机 Codex 与 agy…</p>
             ) : !models.length ? (
-              <p role="alert">没有可用模型。请在本机登录 Codex 或 agy，或配置 DeepSeek 后刷新。</p>
+              <p role="alert">
+                {custom
+                  ? '请在服务端配置 OpenAI 兼容模型和密钥后刷新。'
+                  : '没有可用模型。请登录 Codex 或 agy，或配置 API 后刷新。'}
+              </p>
             ) : (
               <div className="cast-allocation">
                 <span aria-live="polite">已选 {count} / 9 款不同模型</span>
@@ -123,70 +178,120 @@ export function Casting({ data, locked, creating, start }: Props) {
                 </button>
               </div>
             )}
-            {local
-              ?.filter((l) => !l.options.length)
-              .map((l) => (
-                <small key={l.provider}>
-                  {l.provider} · {l.reason}
-                </small>
-              ))}
+            {!custom &&
+              local
+                ?.filter((l) => !l.options.length)
+                .map((l) => (
+                  <small key={l.provider}>
+                    {l.provider} · {l.reason}
+                  </small>
+                ))}
           </div>
         )}
         <div className={real && models.length ? 'cast-grid cast-grid--editable' : 'cast-grid'}>
-          {CHARACTER_ROSTER.map((c, i) => (
-            <div
-              className="cast-cell"
-              key={c.id}
-              data-conflict={
-                real && !!names[i] && names.indexOf(names[i]) !== names.lastIndexOf(names[i])
-              }
-            >
-              <div>
-                <img src={c.avatar} alt="" />
+          {CHARACTER_ROSTER.map((c, i) => {
+            const selectedModel = models[selected[i] ?? -1];
+            const channel =
+              selectedModel && selectedModel !== 'deepseek' && selectedModel.provider === 'openai'
+                ? selectedModel.channel
+                : undefined;
+            const family = families?.[c.id];
+            const actor = family ? FAMILIES[family] : undefined;
+            return (
+              <div
+                className="cast-cell"
+                data-custom={!!channel}
+                key={c.id}
+                data-conflict={
+                  real && !!names[i] && names.indexOf(names[i]) !== names.lastIndexOf(names[i])
+                }
+              >
                 <div>
-                  <strong>{c.name}</strong>
-                  <small>{CHARACTERS[c.id].trait}</small>
+                  <img
+                    src={family ? '/api/studio/art/' + family + '-avatar.png' : c.avatar}
+                    alt=""
+                  />
+                  <div>
+                    <strong>{actor?.name ?? c.name}</strong>
+                    <small>{actor?.tag ?? CHARACTERS[c.id].trait}</small>
+                  </div>
                 </div>
+                {real && !!models.length && (
+                  <select
+                    aria-label={(actor?.name ?? c.name) + '的模型'}
+                    title={
+                      selected[i] === -1
+                        ? '请选择模型'
+                        : (channel ? channel + ' · ' : '') +
+                          label(models[selected[i] ?? -1] ?? 'deepseek', data.deepseek)
+                    }
+                    value={selected[i]}
+                    disabled={locked}
+                    onChange={(e) => {
+                      const value = models[Number(e.target.value)];
+                      if (value) choose((prev) => ({ ...prev, [c.id]: optionId(value) }));
+                    }}
+                  >
+                    <option value="-1" disabled>
+                      待选模型
+                    </option>
+                    {groups}
+                    {channels.map((channel) => (
+                      <optgroup key={channel} label={'自定义 · ' + channel}>
+                        {models.map((m, i) =>
+                          m !== 'deepseek' && m.provider === 'openai' && m.channel === channel ? (
+                            <option value={i} key={m.route}>
+                              {label(m, null)}
+                            </option>
+                          ) : null,
+                        )}
+                      </optgroup>
+                    ))}
+                  </select>
+                )}
+                {channel && (
+                  <small className="cast-channel" title={channel}>
+                    {channel}
+                  </small>
+                )}
               </div>
-              {real && !!models.length && (
-                <select
-                  aria-label={c.name + '的模型'}
-                  title={
-                    selected[i] === -1
-                      ? '请选择模型'
-                      : label(models[selected[i] ?? -1] ?? 'deepseek', data.deepseek)
-                  }
-                  value={selected[i]}
-                  disabled={locked}
-                  onChange={(e) => {
-                    const value = Number(e.target.value);
-                    choose((prev) => ({ ...prev, [c.id]: value }));
-                  }}
-                >
-                  <option value="-1" disabled>
-                    待选模型
-                  </option>
-                  {groups}
-                </select>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
         <p className="cast-note">
           {real
-            ? recommended.length < 9
+            ? lineup.length < 9
               ? '请补齐九款不同的可用模型。思考强度不计入型号数。'
               : ready
-                ? '一人一款模型。可逐人调整型号和思考强度。'
+                ? families
+                  ? '九家中文阵容已就绪。定选形象与性格跟随型号。实际可用性取决于服务授权与余额。'
+                  : custom
+                    ? '按配置顺序选取九款 OpenAI 兼容模型。也可以在「真实模型」中混选本机渠道。'
+                    : '一人一款模型。可逐人调整型号和思考强度。'
                 : '有角色选中了相同的模型，请换一个型号。只改变思考强度仍算同一款。'
             : '演示使用脚本和字幕，适合先看画面与导出效果。'}
         </p>
       </div>
       <div className="theatre-paper cast-settings">
         <div className="cast-banner">
-          <img src="/characters/portrait-08-smirk.webp" alt="" />
-          <img src="/characters/portrait-05.webp" alt="" />
-          <img src="/characters/portrait-01-confident.webp" alt="" />
+          <img
+            src={
+              families ? '/api/studio/art/gemini-smirk.png' : '/characters/portrait-08-smirk.webp'
+            }
+            alt=""
+          />
+          <img
+            src={families ? '/api/studio/art/deepseek.png' : '/characters/portrait-05.webp'}
+            alt=""
+          />
+          <img
+            src={
+              families
+                ? '/api/studio/art/kimi-confident.png'
+                : '/characters/portrait-01-confident.webp'
+            }
+            alt=""
+          />
           <span>✦　一次开局 · 三种剪法　✦</span>
         </div>
         <div className="cast-controls">
@@ -213,18 +318,21 @@ export function Casting({ data, locked, creating, start }: Props) {
             </button>
           </div>
           <p>{(mode === 'slaughter-side' ? TERMS.slaughterSide : TERMS.slaughterAll).definition}</p>
-          {real && (
+          {families && (
+            <p className="cast-voice">中文台词 · 先制作字幕样片，审片后单独安排定选配音。</p>
+          )}
+          {real && !families && (
             <label className="cast-voice">
               <input
                 type="checkbox"
-                checked={voice && data.voice}
+                checked={dub}
                 disabled={locked || !data.voice}
                 onChange={(e) => setVoice(e.target.checked)}
               />
               日语配音 · 中文字幕 {data.voice ? '' : '（服务未配置）'}
             </label>
           )}
-          {real && voice && data.voice && (
+          {real && dub && (
             <label className="cast-voice">
               <input
                 type="checkbox"
@@ -245,13 +353,12 @@ export function Casting({ data, locked, creating, start }: Props) {
           </div>
           <p className="cast-cost">
             {real
-              ? (lineup.includes('deepseek') ? '已选 DeepSeek API，将按用量计费。' : '') +
+              ? (compatible ? '已选自定义 API，按各渠道实际用量计费。' : '') +
+                (lineup.includes('deepseek') ? '已选 DeepSeek API，将按用量计费。' : '') +
                 '开始后会连续调用所选模型' +
-                (voice && data.voice && !preview ? '和火山配音' : '') +
+                (dub && !preview ? '和火山配音' : '') +
                 '，消耗套餐或余额。MVP 评选需要 9 次投票，每位获奖者另生成 1 次感言。' +
-                (voice && data.voice && preview
-                  ? '可在成片后 30 分钟内回片库选配音。请保持服务运行。'
-                  : '')
+                (dub && preview ? '可在成片后 30 分钟内回片库选配音。请保持服务运行。' : '')
               : '无需登录，不消耗模型或配音额度。'}
           </p>
           <button
@@ -263,7 +370,7 @@ export function Casting({ data, locked, creating, start }: Props) {
             {creating
               ? '正在创建…'
               : real
-                ? voice && data.voice
+                ? dub
                   ? preview
                     ? '先制作字幕样片'
                     : '开始生成并配音'

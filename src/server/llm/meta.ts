@@ -1,3 +1,4 @@
+import type { OpenAISelection } from '@shared/studio';
 import type { SeatId } from '@shared/domain';
 import type { ProjectedPhase } from '@shared/project';
 
@@ -17,6 +18,10 @@ export interface CallMeta {
   /** 观察者视角的阶段（夜间折成 `'NIGHT'`，见 RFC-007 的 C-28）；赛后调用用 `'POSTMORTEM'`。 */
   phase: CallMetaPhase;
   model: string;
+  channel?: string;
+  effort?: OpenAISelection['effort'];
+  returnedModel?: string;
+  usageMissing?: boolean;
   thinking: boolean;
   latencyMs: number;
   inputTokens: number;
@@ -47,4 +52,25 @@ export class CallMetaLog implements CallMetaSink {
   get size(): number {
     return this.entries.length;
   }
+}
+
+type Counts = {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
+};
+
+const validCount = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+/** 上游缺报用量与实际 0 token 分开记录。不转发请求、响应或思维链。 */
+export function tokenStats(usage?: Counts) {
+  const input = usage?.prompt_tokens;
+  const output = usage?.completion_tokens;
+  const cached = usage?.prompt_tokens_details?.cached_tokens;
+  return {
+    inputTokens: validCount(input) ? input : 0,
+    outputTokens: validCount(output) ? output : 0,
+    cachedTokens: validCount(cached) ? cached : 0,
+    ...(!validCount(input) || !validCount(output) ? { usageMissing: true } : {}),
+  };
 }

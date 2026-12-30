@@ -278,3 +278,18 @@
     width: 100%;
   }
 }
+.film-usage {
+  margin: 8px 0;
+  color: #704552;
+  font-size: 0.85rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.film-usage summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.film-usage > div {
+  padding: 8px 0;
+  border-bottom: 1px solid #dfc8bc;
+}

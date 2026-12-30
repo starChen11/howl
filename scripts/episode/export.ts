@@ -11,12 +11,20 @@ import { build } from 'vite';
 import { ALIAS } from '../../configs/alias';
 import { isIntro, storyOf, type Edit, type Reel } from '../../src/shared/studio';
 import { direct, directStory } from '../../src/server/studio/director';
-import { CHARACTERS } from '../../src/shared/characters';
+import { studioName } from '../../src/shared/studio-families';
+import { familyArtPath } from '../../src/server/studio/family-art';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 import { projectEdition } from '../../src/server/studio/edition';
 import { pilot } from './pilot';
 import { episodePaths } from './paths';
-import { editedFilm, applyEdits, daylight, editorSheet, EditListSchema } from './editor';
+import {
+  chineseVoiceSheet,
+  editedFilm,
+  applyEdits,
+  daylight,
+  editorSheet,
+  EditListSchema,
+} from './editor';
 import type { audition, render } from './render';
 
 const { dest, check, assets, filmPath, pilot: first } = episodePaths();
@@ -41,10 +49,12 @@ if (process.argv.includes('story')) views.push('story');
 if (process.argv.includes('roles')) views.push('roles');
 const wanted = views.filter((v) => process.argv.includes(v));
 let demo = false;
+let subtitleDraft = false;
 if (!first) {
   const progress = JSON.parse(await readFile(check + 'progress.json', 'utf8'));
   assert.equal(progress.status, 'ready', '本集素材尚未就绪');
   demo = progress.demo === true;
+  subtitleDraft = draft && progress.voiced === false;
   assert(
     !demo || draft || process.argv.includes('--sheet') || process.argv.includes('--questions'),
     '离线演示仅用于试剪，请使用 --draft',
@@ -64,6 +74,18 @@ const sheet = process.argv.includes('--sheet');
 const questions = process.argv.includes('--questions');
 if (sheet || questions) {
   await mkdir(editor, { recursive: true });
+  if (audience.cast.every((a) => a.family)) {
+    if (sheet)
+      await writeFile(
+        editor + 'voice-public.zh.json',
+        JSON.stringify(chineseVoiceSheet(film, 'game'), null, 2) + '\n',
+      );
+    if (questions)
+      await writeFile(
+        editor + 'voice-review.zh.json',
+        JSON.stringify(chineseVoiceSheet(film, 'review'), null, 2) + '\n',
+      );
+  }
   if (sheet)
     await writeFile(editor + 'public.json', JSON.stringify(editorSheet(audience), null, 2) + '\n');
   if (questions) {
@@ -139,13 +161,14 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
             : s.scene.text === scene.text && s.scene.day === scene.day)),
     );
     assert(end > start);
-    if (actor && !demo) assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
+    if (actor && !demo && actor.family !== 'hidden' && !subtitleDraft)
+      assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
     return {
       i,
       start: +start.toFixed(3),
       end: +end.toFixed(3),
       title: scene.title,
-      actor: actor ? CHARACTERS[actor.character].name : undefined,
+      actor: actor ? studioName(actor) : undefined,
       day: scene.day,
       night: scene.night,
       part: i < game.scenes.length ? 'game' : 'review',
@@ -198,7 +221,7 @@ try {
       for (const s of game.scenes)
         if (s.audio) assert(personal.scenes.some((p) => p.audio === s.audio));
       assert.equal(review.cast.filter((a) => a.model).length, 1);
-      console.log('单人故事', CHARACTERS[hero].name);
+      console.log('单人故事', studioName(actor));
     }
     if (view === 'suspense' || (first && view === 'strategy'))
       assert.equal(
@@ -228,8 +251,11 @@ try {
         .filter((s) => s.kind === 'mvp' || s.kind === 'acceptance');
       assert(review.scenes.length > 1, '缺少获奖感言');
     }
-    for (const s of [...game.scenes, ...review.scenes])
-      if (s.seat && !demo) assert(s.audio, '有待处理的字幕镜头，未开始渲染');
+    for (const s of [...game.scenes, ...review.scenes]) {
+      const a = game.cast.find((a) => a.seat === s.seat);
+      if (s.seat && !demo && a?.family !== 'hidden' && !subtitleDraft)
+        assert(s.audio, '有待处理的字幕镜头，未开始渲染');
+    }
     const allowed = new Map<string, string>();
     for (const [part, reel] of [
       ['game', game],
@@ -260,6 +286,10 @@ try {
           contentType: 'text/html',
           body: '<!doctype html><meta charset="utf-8">',
         });
+      if (path.startsWith('/api/studio/art/')) {
+        const file = familyArtPath(path.slice('/api/studio/art/'.length));
+        return file ? route.fulfill({ path: file, contentType: 'image/png' }) : route.abort();
+      }
       const clip = allowed.get(path);
       if (clip) return route.fulfill({ path: clip, contentType: 'audio/mpeg' });
       if (/^\/(characters|observatory|music)\/[\w-]+\.(webp|mp3|svg)$/.test(path))

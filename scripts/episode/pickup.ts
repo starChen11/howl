@@ -20,6 +20,7 @@ const scene = [...scenes, ...projectFilm(film, 'audience', 'review').scenes].fin
 );
 const actor = cast.find((a) => a.seat === scene?.seat);
 if (!scene?.seat || !actor || actor.model === '离线演示') throw Error('未找到本集可补录的正式发言');
+if (actor.family) throw Error('该节目使用中文定选声线，不适用日语补录');
 const day = [
   'DAY_SHERIFF_SPEECH',
   'DAY_SHERIFF_PK',

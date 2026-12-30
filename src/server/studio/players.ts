@@ -1,8 +1,10 @@
+import { familyMap } from '@shared/studio-families';
 import { characterIdsBySeat } from '../../character-seats';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
 import type { StudioRequest } from '@shared/studio';
 import { createLlmAgent, scriptedAgent, type Decider } from '../ai/agent';
 import { loadLlmConfig, studioConfig, type LlmConfig } from '../llm/config';
+import { compatibleCatalog } from '../llm/compatible';
 import { aiModesResponse } from '../ai-mode';
 import { uniqueModels } from '@shared/studio-cast';
 import { CHARACTER_IDS } from '@shared/characters';
@@ -17,16 +19,31 @@ export interface ProductionControl {
 
 /** 复用同一局同一配置的本机运行时。运行时内部严格按席位开独立会话。 */
 export function players(request: StudioRequest, seed: number, control: ProductionControl) {
+  const families = familyMap(request.source);
   const configs = new Map<string, LlmConfig>();
   const characters = characterIdsBySeat(seed);
+  const catalog =
+    request.source.kind === 'models' &&
+    Object.values(request.source.cast).some((m) => m !== 'deepseek' && m.provider === 'openai')
+      ? compatibleCatalog()
+      : undefined;
   const configFor = (seat: SeatId) => {
     if (request.source.kind !== 'models') throw new Error('离线演示没有模型');
     const selection = request.source.cast[characters[seat]];
     const key = JSON.stringify(selection);
     const cached = configs.get(key);
     if (cached) return cached;
-    const base = selection === 'deepseek' ? loadLlmConfig(process.env) : localConfig(selection);
-    const config = studioConfig(base, control);
+    const base =
+      selection === 'deepseek'
+        ? loadLlmConfig(process.env)
+        : selection.provider === 'openai'
+          ? catalog?.resolve(selection)
+          : localConfig(selection);
+    if (!base) throw new Error('自定义模型已变更，请刷新后重选');
+    const config = studioConfig(
+      base,
+      families ? { ...control, family: families[characters[seat]] } : control,
+    );
     configs.set(key, config);
     return config;
   };
@@ -97,6 +114,11 @@ export async function checkCast(request: StudioRequest, voice: boolean) {
       error: 'DUPLICATE_CAST',
       message: '新节目需要九款不同的模型，改变思考强度仍算同一款。',
     };
+  if (request.source.kind === 'models' && request.source.voice && familyMap(request.source))
+    return {
+      error: 'CHINESE_CAST',
+      message: '九家中文节目请先制作字幕版，定选配音需在审片后单独制作。',
+    };
   if (!(await available(request, voice)))
     return { error: 'UNAVAILABLE', message: '选择的模型或日语配音不可用，请刷新后重新选择' };
   return null;
@@ -107,7 +129,13 @@ async function available(request: StudioRequest, voice: boolean) {
   if (process.env.HOWL_FAKE_AI === '1' || (request.source.voice && !voice)) return false;
   const cast = Object.values(request.source.cast);
   if (cast.includes('deepseek') && !aiModesResponse().modelAvailable) return false;
-  const choices = cast.filter((item) => item !== 'deepseek');
+  const selections = cast.filter((item) => item !== 'deepseek');
+  const custom = selections.filter((item) => item.provider === 'openai');
+  if (custom.length) {
+    const catalog = compatibleCatalog();
+    if (!custom.every((option) => catalog.resolve(option))) return false;
+  }
+  const choices = selections.filter((item) => item.provider !== 'openai');
   if (!choices.length) return true;
   const catalog = await localCatalog();
   return choices.every((c) =>

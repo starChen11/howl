@@ -1,7 +1,8 @@
+import { familyMap } from '@shared/studio-families';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { StudioProgress, StudioRequest } from '@shared/studio';
 import { phaseLabel } from '@shared/phase-labels';
-import { releaseUsage } from '../llm/usage';
+import { releaseUsage, studioUsageOf } from '../llm/usage';
 import { characterLine } from '../voice/line';
 import { deliveryCue } from '../voice/delivery';
 import { synthesizeVoice } from '../voice/tts';
@@ -25,9 +26,11 @@ export interface Job {
 
 export function initialProgress(request: StudioRequest): StudioProgress {
   const { source, id } = request;
+  const families = familyMap(source);
   return {
     id,
     created: Date.now(),
+    ...(families ? { families } : {}),
     demo: source.kind === 'demo',
     voiced: source.kind === 'models' && source.voice,
     status: 'game',
@@ -59,7 +62,7 @@ export async function dub(
       progress.recordings++;
       continue;
     }
-    if (!take || !scene.seat) {
+    if (!take?.ja || !scene.seat) {
       progress.missing++;
       continue;
     }
@@ -92,13 +95,21 @@ export async function dub(
 
 export async function produce(request: StudioRequest, job: Job): Promise<Film> {
   const { progress, signal } = job;
+  const families = familyMap(request.source);
+  if (families && request.source.kind === 'models' && request.source.voice)
+    throw new Error('中文节目请先制作字幕版');
   // 与真人游戏、其它浏览器以及请求幂等键隔离，绝不借用已存在的游戏 ID 或会话。
   const id = randomUUID();
   const seed = randomInt(1, 2 ** 31 - 1);
+  function syncUsage() {
+    const details = studioUsageOf(id);
+    if (details.length) progress.usage = details;
+  }
   const cast = players({ ...request, id }, seed, {
     signal,
     beforeRequest: () => {
       signal.throwIfAborted();
+      syncUsage();
       progress.calls++;
     },
   });
@@ -108,6 +119,7 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
         progress.day = day;
         progress.stage = phase.startsWith('NIGHT') ? '夜间行动' : phaseLabel(phase);
       });
+      syncUsage();
       const snapshot = snapshotOf(match);
       progress.status = 'review';
       const demo = request.source.kind === 'demo';
@@ -115,7 +127,7 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
         demo ? '离线演示' : cast.configFor(seat).model;
       if (!demo && job.saveGame) {
         progress.stage = '比赛已保存，准备复盘';
-        await job.saveGame(assembleFilm(match, snapshot, [], modelFor).film);
+        await job.saveGame(assembleFilm(match, snapshot, [], modelFor, families).film);
         signal.throwIfAborted();
       }
       const save = job.saveGame;
@@ -124,16 +136,20 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
         signal,
         ...(demo ? {} : { configFor: cast.configFor }),
         ...(!demo && save
-          ? { saveReview: (lines) => save(assembleFilm(match, snapshot, lines, modelFor).film) }
+          ? {
+              saveReview: (lines) =>
+                save(assembleFilm(match, snapshot, lines, modelFor, families).film),
+            }
           : {}),
         progress: (stage) => {
           progress.stage = stage;
         },
       });
-      return assembleFilm(match, snapshot, review, modelFor);
+      return assembleFilm(match, snapshot, review, modelFor, families);
     } finally {
-      await cast.close();
+      syncUsage();
       releaseUsage(id);
+      await cast.close();
     }
   };
   const { film, recordings } = await record();

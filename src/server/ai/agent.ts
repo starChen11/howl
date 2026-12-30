@@ -329,7 +329,7 @@ export function createLlmAgent(input: {
           const thought: { reason: string; reasonJa?: string; claim?: unknown } = {
             reason: outcome.decision.reason,
           };
-          if (config.studio && outcome.decision.reasonJa)
+          if (config.studio && !config.studio.family && outcome.decision.reasonJa)
             thought.reasonJa = outcome.decision.reasonJa;
           if (outcome.decision.claim !== undefined) thought.claim = outcome.decision.claim;
 
@@ -347,10 +347,15 @@ export function createLlmAgent(input: {
             if (
               (action.type === 'SPEECH' || action.type === 'WOLF_CHAT') &&
               action.text === outcome.decision.speech &&
-              speechJa
+              (speechJa || config.studio?.family)
             ) {
               const delivery = outcome.decision.delivery;
-              return { action, thought, speechJa, ...(delivery ? { delivery } : {}) };
+              return {
+                action,
+                thought,
+                ...(speechJa && !config.studio?.family ? { speechJa } : {}),
+                ...(delivery ? { delivery } : {}),
+              };
             }
             return { action, thought };
           }

@@ -1,8 +1,18 @@
-import { CHARACTERS, type CharacterId } from '@shared/characters';
+import { ROLE_LABELS } from '@shared/terms';
+import { studioName } from '@shared/studio-families';
+import type { CharacterId } from '@shared/characters';
 import type { SeatId } from '@shared/domain';
 import type { Reel, Scene } from '@shared/studio';
 import type { Plan } from './edition';
 import { badgeDispute } from './badge';
+
+const seerClaim = new RegExp(
+  `^(?:我(?:是|才是)${ROLE_LABELS.seer}[，,。！!]?|我)?(?:昨晚|昨夜|首夜|第一[晚夜])?我?(?:查验|查杀|验|查)(?:过|了|的是|的)?[1-9]号`,
+);
+const hunterClaim = new RegExp(`我(?:是|才是|就是)${ROLE_LABELS.hunter}`);
+const witchSave = new RegExp(
+  `^我(?:是${ROLE_LABELS.witch}[，,])?(?:首夜|第一[晚夜]|昨晚|昨夜)?救(?:了|的是)?([1-9])号`,
+);
 
 type Speech = Scene & { seat: SeatId };
 type Cited = { source: Speech; text: string };
@@ -54,9 +64,7 @@ function podium(speeches: Speech[]) {
       return (
         Array.from(line).length <= 32 &&
         !/[？?]/.test(line) &&
-        /^(?:我(?:是|才是)预言家[，,。！!]?|我)?(?:昨晚|昨夜|首夜|第一[晚夜])?我?(?:查验|查杀|验|查)(?:过|了|的是|的)?[1-9]号/.test(
-          clean,
-        ) &&
+        seerClaim.test(clean) &&
         /(金水|查杀|好人|是(?:个)?狼)/.test(clean)
       );
     });
@@ -155,7 +163,7 @@ function challenge(scenes: Scene[]) {
     if (
       !speech(claim) ||
       claim.title !== '轮流发言' ||
-      !/我(?:是|才是|就是)猎人/.test(claim.text) ||
+      !hunterClaim.test(claim.text) ||
       !/(开枪|带走)/.test(claim.text)
     )
       continue;
@@ -173,7 +181,7 @@ function challenge(scenes: Scene[]) {
           s.seat !== claim.seat &&
           s.seat === s.sheriff &&
           s.text.includes(claim.seat + '号') &&
-          /猎人|开枪/.test(s.text),
+          (s.text.includes(ROLE_LABELS.hunter) || s.text.includes('开枪')),
       );
     if (reply) return { claim, reply, vote };
   }
@@ -188,9 +196,7 @@ function rescueClaims(speeches: Speech[], details: NonNullable<Plan['details']>)
       if (text.length > 32 || /[？?]/.test(text)) continue;
       const clean = text.replace(/\s/g, '');
       const target =
-        /^我(?:是女巫[，,])?(?:首夜|第一[晚夜]|昨晚|昨夜)?救(?:了|的是)?([1-9])号/.exec(
-          clean,
-        )?.[1] ??
+        witchSave.exec(clean)?.[1] ??
         /^([1-9])号[，,]救你的(?:就)?是我/.exec(clean)?.[1] ??
         /^救(?:了)?([1-9])号的(?:就)?是我/.exec(clean)?.[1];
       if (!target) continue;
@@ -259,7 +265,7 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
   );
   const names = important.slice(0, 2).map((seat) => {
     const a = cast.find((actor) => actor.seat === seat);
-    return a ? CHARACTERS[a.character].name : seat + ' 号';
+    return a ? studioName(a) : seat + ' 号';
   });
   const plan: Plan = {
     faces: important.slice(0, 2),
@@ -336,7 +342,7 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
   }
   if (duel) {
     plan.title = '敢赌这一枪吗？';
-    plan.hook = '她说自己是猎人。换作你，还会投她吗？';
+    plan.hook = `她说自己是${ROLE_LABELS.hunter}。换作你，还会投她吗？`;
     plan.choice = {
       before: duel.vote,
       title: '你信她有枪吗？',
@@ -358,7 +364,7 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
   const score = (s: Speech) =>
     (badge && s.text.includes(badge.target + '号') && s.text.includes('验') ? 8 : 0) +
     Number(plan.faces.includes(s.seat)) * 2 +
-    Number(/查杀|预言家|翻牌|金水|警徽/.test(s.text)) * 4 +
+    Number(/查杀|翻牌|金水|警徽/.test(s.text) || s.text.includes(ROLE_LABELS.seer)) * 4 +
     Number(/[？?]$/.test(s.text)) -
     Array.from(s.text).length / 32;
   const opening = speeches
@@ -379,7 +385,7 @@ export function directStory(publicGame: Reel, id: CharacterId, review?: Reel): P
   const actor = publicGame.cast.find((a) => a.character === id);
   if (!actor) throw new Error('本场没有这位角色');
   const seat = actor.seat;
-  const name = CHARACTERS[id].name;
+  const name = studioName(actor);
   const plan = direct(publicGame);
   const day = publicGame.scenes.filter(speech);
   const mentioned = (s: Speech, who: SeatId) => s.text.replace(/\s/g, '').includes(who + '号');

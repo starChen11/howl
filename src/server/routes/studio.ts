@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { familyArtPath } from '../studio/family-art';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -11,6 +13,8 @@ import {
   type StudioProgress,
 } from '@shared/studio';
 import { aiModesResponse } from '../ai-mode';
+import { LlmError } from '../llm/client';
+import { compatibleCatalog } from '../llm/compatible';
 import { checkCast } from '../studio/players';
 import type { MetaStore } from '../store/meta-store';
 import { projectFilm, type Film } from '../studio/film';
@@ -73,6 +77,13 @@ export function studioRoutes(
           : '比赛已保存，复盘未完成';
     return true;
   }
+  app.get<{ Params: { file: string } }>('/art/:file', async (req, res) => {
+    const file = familyArtPath(req.params.file);
+    if (!file) return notFound(res);
+    const image = await readFile(file).catch(() => undefined);
+    if (!image) return notFound(res);
+    return res.header('cache-control', 'private, max-age=3600').type('image/png').send(image);
+  });
   app.get('/', async (req, res) => {
     let owner = ownerOf(req);
     if (!owner) {
@@ -112,6 +123,7 @@ export function studioRoutes(
     return StudioLibrarySchema.parse({
       productions: productions.sort((a, b) => b.created - a.created),
       deepseek: ai.modelAvailable ? ai.model : null,
+      openai: compatibleCatalog().published,
       voice: voice(),
     });
   });
@@ -158,11 +170,17 @@ export function studioRoutes(
           ? '已保存，部分台词仅有字幕'
           : '字幕版已保存'
         : '已完成';
-    } catch {
+    } catch (error) {
+      const failure = error instanceof LlmError ? error.code : undefined;
       if (!(await savedStatus(key, progress))) {
         progress.stage = signal.aborted
           ? '已停止制作'
-          : progress.stage + '未完成，请检查本机模型、登录或存储';
+          : progress.stage +
+            (failure === 'MODEL_MISMATCH'
+              ? '中止，返回型号与所选型号不符'
+              : failure
+                ? '未完成，模型调用失败'
+                : '未完成，请检查模型、登录或存储');
         progress.status = signal.aborted ? 'cancelled' : 'failed';
       }
       await Promise.allSettled([...unlinked].map((path) => store.delete(path)));

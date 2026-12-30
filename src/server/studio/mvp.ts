@@ -59,7 +59,7 @@ export async function recordMvp(
   ) {
     const raw = await complete(
       result ? bilingualConfig(config) : config,
-      awardMessages(actor, record, result),
+      awardMessages(actor, record, result, config.studio?.family),
       { gameId, seat: actor.seat, phase: 'POSTMORTEM', task: result ? 'speech' : 'vote', signal },
     );
     signal.throwIfAborted();
@@ -109,15 +109,20 @@ export async function recordMvp(
       lines.push({ kind: 'acceptance', seat, text: demoSpeech[actor.character] });
       continue;
     }
+    const config = configFor(seat);
     const { text, speechJa, delivery } = ModelAnswerSchema.parse(
-      await ask(actor, configFor(seat), { winners, votes: top }),
+      await ask(actor, config, { winners, votes: top }),
     );
-    const ja = checkedJapanese(text, speechJa, seat);
+    const ja = config.studio?.family ? undefined : checkedJapanese(text, speechJa, seat);
     lines.push({
       kind: 'acceptance',
       seat,
       text,
-      ...(ja ? { take: { ja, ...(delivery ? { delivery } : {}) } } : {}),
+      ...(ja
+        ? { take: { ja, ...(delivery ? { delivery } : {}) } }
+        : config.studio?.family && delivery
+          ? { take: { delivery } }
+          : {}),
     });
   }
   return lines;

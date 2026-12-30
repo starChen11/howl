@@ -1,3 +1,4 @@
+import { FAMILIES } from '@shared/studio-families';
 import { useRef, useState } from 'react';
 import { CHARACTERS, CHARACTER_IDS, type CharacterId } from '@shared/characters';
 import { storyOf, type StudioProgress } from '@shared/studio';
@@ -53,7 +54,7 @@ export function Screening({ film }: { film: StudioProgress }) {
             >
               {CHARACTER_IDS.map((id) => (
                 <option key={id} value={id}>
-                  {CHARACTERS[id].name}
+                  {film.families ? FAMILIES[film.families[id]].name : CHARACTERS[id].name}
                 </option>
               ))}
             </select>

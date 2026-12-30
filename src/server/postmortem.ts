@@ -1,4 +1,11 @@
-import { REVIEW_QUESTION, REVIEW_VOICE, REVIEW_ALIGN, STUDIO_TABLE } from './llm/prompts/studio';
+import { DELIVERY_PROMPT } from './llm/prompts/character';
+import {
+  CHINESE_TABLE,
+  REVIEW_QUESTION,
+  REVIEW_VOICE,
+  REVIEW_ALIGN,
+  STUDIO_TABLE,
+} from './llm/prompts/studio';
 import { optionalDelivery, type Delivery } from './delivery';
 import type { LlmConfig } from './llm/config';
 import { z } from 'zod';
@@ -88,9 +95,10 @@ export const ModelAnswerSchema = z.object({
   delivery: optionalDelivery,
 });
 
-function answerLine(raw: string, seat: number, record?: RecordLine): string {
+function answerLine(raw: string, seat: number, record?: RecordLine, requireObject = false): string {
   const start = raw.indexOf('{');
   // 保留仅返回中文正文的旧响应。不要将解析失败的 JSON 或日语稿展示为中文发言。
+  if (requireObject && start < 0) throw new Error('复盘回答缺少结构化正文');
   if (start < 0 && !/[ぁ-んァ-ヴ]|speechJa/.test(raw)) return raw;
   const answer = ModelAnswerSchema.parse(JSON.parse(raw.slice(start, raw.lastIndexOf('}') + 1)));
   record?.(seat, answer.text, answer.speechJa, ...(answer.delivery ? [answer.delivery] : []));
@@ -148,6 +156,7 @@ export async function answerPostmortem(
   local?: LlmConfig,
 ): Promise<PostmortemResponse> {
   const base = local ?? loadLlmConfig(env);
+  const family = base.studio?.family;
   const spoken = request.kind !== 'vote';
   const config = spoken ? bilingualConfig(base) : base;
   const last = snapshot.timeline[snapshot.timeline.length - 1];
@@ -165,13 +174,13 @@ export async function answerPostmortem(
         {
           role: 'system',
           content:
-            postmortemSystemPrompt(snapshot, seat, extra) +
-            (config.studio ? '\n' + STUDIO_TABLE : '') +
+            postmortemSystemPrompt(snapshot, seat, extra, family) +
+            (config.studio ? '\n' + (family ? CHINESE_TABLE : STUDIO_TABLE) : '') +
             (config.studio && (request.kind === 'answer' || request.kind === 'speech')
               ? '\n' + REVIEW_VOICE
               : '') +
-            (spoken ? '\n' + JAPANESE_LINE : '') +
-            (config.studio && spoken ? '\n' + REVIEW_ALIGN : ''),
+            (spoken ? '\n' + (family ? DELIVERY_PROMPT : JAPANESE_LINE) : '') +
+            (config.studio && spoken && !family ? '\n' + REVIEW_ALIGN : ''),
         },
         {
           role: 'user',
@@ -199,6 +208,7 @@ export async function answerPostmortem(
         allowed,
         request.history,
         config.studio ? REVIEW_QUESTION : undefined,
+        !!family,
       ),
     );
     return { kind: 'questions', questions: parseQuestions(text, request.seat, allowed, record) };
@@ -211,6 +221,7 @@ export async function answerPostmortem(
       request.target,
       request.question,
       request.history,
+      !!family,
     );
     return {
       kind: 'answer',
@@ -218,6 +229,7 @@ export async function answerPostmortem(
         await askModel(request.target, prompt, postmortemAnswerNote(snapshot, request.seat)),
         request.target,
         record,
+        !!config.compatible,
       ),
     };
   }
@@ -232,7 +244,9 @@ export async function answerPostmortem(
       request.seat,
       postmortemVotePrompt(snapshot, request.seat, voteCandidates, request.history),
     );
-    const target = Number(text.match(/\d+/)?.[0]);
+    const target = Number(
+      config.compatible ? text.match(/^([1-9])\s*号?$/)?.[1] : text.match(/\d+/)?.[0],
+    );
     if (config.studio && !voteCandidates.includes(target)) throw new Error('复盘投票无效');
     return {
       kind: 'vote',
@@ -243,9 +257,10 @@ export async function answerPostmortem(
   return {
     kind: 'speech',
     text: answerLine(
-      await askModel(request.seat, postmortemSpeechPrompt(snapshot, request.seat)),
+      await askModel(request.seat, postmortemSpeechPrompt(snapshot, request.seat, !!family)),
       request.seat,
       record,
+      !!config.compatible,
     ),
   };
 }

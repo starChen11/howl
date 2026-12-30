@@ -1,3 +1,4 @@
+import type { StudioUsage } from '@shared/studio';
 import type { CallMeta } from './meta';
 
 /**
@@ -18,7 +19,39 @@ export interface UsageTotals {
 
 const totals = new Map<string, UsageTotals>();
 
+// 只进入制作端片库，不进入比赛、回放席位或任何视角的投影。
+const customUsage = new Map<string, Map<string, StudioUsage>>();
+export function studioUsageOf(id: string) {
+  return Array.from(customUsage.get(id)?.values() ?? [], (row) => ({ ...row }));
+}
+
 export function recordUsage(gameId: string, meta: CallMeta): void {
+  if (meta.channel) {
+    const table = customUsage.get(gameId) ?? new Map<string, StudioUsage>();
+    const id = meta.channel + '\n' + meta.model;
+    const entry = table.get(id) ?? {
+      channel: meta.channel,
+      model: meta.model,
+      ...(meta.effort ? { effort: meta.effort } : {}),
+      calls: 0,
+      failed: 0,
+      missing: 0,
+      latencyMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+    };
+    entry.calls++;
+    if (meta.returnedModel) entry.returnedModel = meta.returnedModel;
+    if (!meta.ok) entry.failed++;
+    if (meta.usageMissing) entry.missing++;
+    entry.latencyMs += Math.max(0, meta.latencyMs);
+    entry.inputTokens += meta.inputTokens;
+    entry.outputTokens += meta.outputTokens;
+    entry.cachedTokens += meta.cachedTokens;
+    table.set(id, entry);
+    customUsage.set(gameId, table);
+  }
   const current = totals.get(gameId) ?? {
     calls: 0,
     inputTokens: 0,
@@ -40,11 +73,13 @@ export function usageOf(gameId: string): UsageTotals {
 
 export function releaseUsage(gameId: string): void {
   totals.delete(gameId);
+  customUsage.delete(gameId);
 }
 
 /** 测试用：清空统计。 */
 export function resetUsage(): void {
   totals.clear();
+  customUsage.clear();
 }
 
 /**

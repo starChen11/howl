@@ -1,13 +1,22 @@
 import type { Task } from './prompts/local';
-import OpenAI from 'openai';
 
 import type { SeatId } from '@shared/domain';
 
 import type { LlmConfig } from './config';
-import type { CallMetaPhase, CallMetaSink } from './meta';
+import { tokenStats, type CallMetaPhase, type CallMetaSink } from './meta';
 import { logGame } from '../diagnostics';
 import { usageMetaLog } from './usage';
-import { DEEPSEEK_BASE_URL, LlmError, RETRYABLE, mapError } from './client';
+import {
+  compatibleText,
+  checkedModel,
+  routeMeta,
+  modelClient,
+  requestOptions,
+  requestSignal,
+  LlmError,
+  RETRYABLE,
+  mapError,
+} from './client';
 
 export type TextMessage = { role: 'system' | 'user'; content: string };
 
@@ -40,14 +49,7 @@ export async function completeText(
   messages: TextMessage[],
   context: CompleteTextContext,
 ): Promise<string> {
-  const client =
-    config.local ??
-    new OpenAI({
-      apiKey: config.apiKey,
-      baseURL: DEEPSEEK_BASE_URL,
-      ...(context.fetchImpl === undefined ? {} : { fetch: context.fetchImpl }),
-      maxRetries: 0,
-    });
+  const client = modelClient(config, context.fetchImpl);
   const metaLog = context.metaLog ?? usageMetaLog;
   const baseContext = {
     gameId: context.gameId,
@@ -73,14 +75,14 @@ export async function completeText(
     const baseMeta = {
       ...baseContext,
       model: config.model,
+      ...routeMeta(config),
       thinking: config.thinking,
       attempt,
     };
+    let tokens = tokenStats();
+    let verified = {};
     try {
-      const signal =
-        context.signal === undefined
-          ? AbortSignal.timeout(remainingMs)
-          : AbortSignal.any([AbortSignal.timeout(remainingMs), context.signal]);
+      const signal = requestSignal(config, remainingMs, context.signal);
       const response =
         'run' in client
           ? await client.run({
@@ -92,40 +94,44 @@ export async function completeText(
             })
           : await client.chat.completions.create(
               {
-                model: config.model,
+                ...requestOptions(config, config.maxOutputTokens),
                 messages,
-                temperature: config.temperature,
-                ...(config.studio ? {} : { max_tokens: config.maxOutputTokens }),
               },
               { signal },
             );
-      const usage = response.usage;
-      const tokens = {
-        latencyMs: Date.now() - startedAt,
-        inputTokens: usage?.prompt_tokens ?? 0,
-        outputTokens: usage?.completion_tokens ?? 0,
-        cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
-      };
-      const content =
-        'content' in response
-          ? response.content.trim()
-          : (response.choices[0]?.message.content?.trim() ?? '');
-      if (content === '') {
+      tokens = tokenStats(response.usage);
+      verified = checkedModel(config, 'model' in response ? response.model : undefined);
+      const latencyMs = Date.now() - startedAt;
+      const raw =
+        'content' in response && !config.compatible
+          ? response.content
+          : 'choices' in response
+            ? response.choices?.[0]?.message?.content
+            : undefined;
+      const content = typeof raw === 'string' ? raw.trim() : '';
+      if (!content || (config.compatible && content.includes(config.apiKey))) {
         lastError = new LlmError('INVALID_OUTPUT', '模型返回空正文');
-        metaLog.record({ ...baseMeta, ...tokens, ok: false, errorCode: 'INVALID_OUTPUT' });
+        metaLog.record({
+          ...baseMeta,
+          ...verified,
+          ...tokens,
+          latencyMs,
+          ok: false,
+          errorCode: 'INVALID_OUTPUT',
+        });
         continue;
       }
-      metaLog.record({ ...baseMeta, ...tokens, ok: true });
-      return content;
+      const result = config.compatible ? compatibleText(content) : content;
+      metaLog.record({ ...baseMeta, ...verified, ...tokens, latencyMs, ok: true });
+      return result;
     } catch (error) {
       const mapped = mapError(error);
       lastError = mapped;
       metaLog.record({
         ...baseMeta,
         latencyMs: Date.now() - startedAt,
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedTokens: 0,
+        ...verified,
+        ...tokens,
         ok: false,
         errorCode: mapped.code,
       });

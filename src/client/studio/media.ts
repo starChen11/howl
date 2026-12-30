@@ -1,3 +1,4 @@
+import { FAMILIES, type Family } from '@shared/studio-families';
 import type { CharacterId } from '@shared/characters';
 import type { Reel, Scene } from '@shared/studio';
 import type { CharacterExpression } from '../characters/expression';
@@ -22,13 +23,45 @@ export type Artwork = Map<string, HTMLImageElement> & {
   edition?: string;
 };
 
-export async function loadArtwork(): Promise<Artwork> {
+/** 与中文定选样片共用同一组原画和横幅取景。隐藏家族不发送任何立绘请求。 */
+function costume(key: Family | 'hidden'): Performer {
+  const hidden = key === 'hidden';
+  const { name, tag, color } = hidden
+    ? { name: '未知选手', tag: '身份推理', color: '#7060a4' }
+    : FAMILIES[key];
+  const asset = (suffix = '') => (hidden ? '' : '/api/studio/art/' + key + suffix + '.png');
+  const wide =
+    key === 'gpt'
+      ? { scale: 0.84, centerX: 780 / 1536 }
+      : key === 'grok'
+        ? { scale: 0.83, centerX: 999 / 1536 }
+        : undefined;
+  return {
+    name,
+    trait: tag,
+    portrait: asset(),
+    avatar: asset('-avatar'),
+    expressions: { confident: asset('-confident'), sad: asset('-sad'), smirk: asset('-smirk') },
+    inset: key === 'seed' ? 0.065 : wide ? 0.073 : 0.082,
+    ...(wide ? { wide } : {}),
+    accentDay: color,
+    accentNight: '#ecc285',
+  };
+}
+export async function loadArtwork(cast?: Reel['cast']): Promise<Artwork> {
   const images: Artwork = new Map();
+  const performers = new Map<CharacterId, Performer>();
+  for (const actor of cast ?? [])
+    if (actor.family) performers.set(actor.character, costume(actor.family));
+  if (performers.size) images.performers = performers;
   const paths = [
     '/observatory/day.webp',
     '/observatory/night.webp',
     '/observatory/howl.svg',
-    ...CHARACTER_ROSTER.flatMap((c) => [c.avatar, c.portrait, ...Object.values(c.expressions)]),
+    ...CHARACTER_ROSTER.flatMap((original) => {
+      const c = performers.get(original.id) ?? original;
+      return [c.avatar, c.portrait, ...Object.values(c.expressions)].filter(Boolean);
+    }),
   ];
   await Promise.all(
     paths.map(async (path) => {

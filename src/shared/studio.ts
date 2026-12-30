@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FAMILY_IDS } from './studio-families';
 import { CHARACTER_IDS } from './characters';
 import { ROLES, SEAT_IDS } from './domain';
 import { LocalSelectionSchema } from './local-ai';
@@ -6,7 +7,29 @@ import { CountedVoteSchema, winModeSchema } from './schemas';
 
 const seat = z.literal(SEAT_IDS);
 const character = z.enum(CHARACTER_IDS);
-export const StudioModelSchema = z.union([z.literal('deepseek'), LocalSelectionSchema]);
+/** 浏览器只能回送服务端公布的选项。密钥、环境变量名和接口地址均不进请求。 */
+export const ModelIdSchema = z
+  .string()
+  .regex(/^(?!.*(?:\bsk-|:\/\/))[a-z0-9][a-z0-9._+:/@-]{0,127}$/i);
+export const ChannelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(48)
+  .regex(/^(?!.*\bsk-)[\p{L}\p{N} .·_()-]+$/iu);
+export const OpenAISelectionSchema = z.strictObject({
+  provider: z.literal('openai'),
+  channel: ChannelSchema,
+  model: ModelIdSchema,
+  route: z.string().regex(/^[a-f0-9]{24}$/),
+  effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
+});
+export type OpenAISelection = z.infer<typeof OpenAISelectionSchema>;
+export const StudioModelSchema = z.union([
+  z.literal('deepseek'),
+  LocalSelectionSchema,
+  OpenAISelectionSchema,
+]);
 export type StudioModel = z.infer<typeof StudioModelSchema>;
 export const StudioRequestSchema = z.strictObject({
   id: z.uuid(),
@@ -52,6 +75,21 @@ const OfferSchema = z.strictObject({
   library: count,
 });
 
+const StudioUsageSchema = z.strictObject({
+  channel: ChannelSchema,
+  model: ModelIdSchema,
+  returnedModel: ModelIdSchema.optional(),
+  effort: OpenAISelectionSchema.shape.effort,
+  calls: count,
+  failed: count,
+  missing: count,
+  latencyMs: count,
+  inputTokens: count,
+  outputTokens: count,
+  cachedTokens: count,
+});
+export type StudioUsage = z.infer<typeof StudioUsageSchema>;
+
 export const StudioProgressSchema = z.object({
   id: z.uuid(),
   created: z.number().int(),
@@ -65,11 +103,19 @@ export const StudioProgressSchema = z.object({
   missing: z.number().int(),
   total: z.number().int(),
   offer: OfferSchema.optional(),
+  families: z.record(character, z.enum(FAMILY_IDS)).optional(),
+  usage: z.array(StudioUsageSchema).max(9).optional(),
 });
 export type StudioProgress = z.infer<typeof StudioProgressSchema>;
 export const StudioLibrarySchema = z.object({
   productions: z.array(StudioProgressSchema),
   deepseek: z.string().nullable(),
+  openai: z
+    .object({
+      options: z.array(OpenAISelectionSchema),
+      notice: z.string().optional(),
+    })
+    .optional(),
   voice: z.boolean(),
 });
 export type StudioLibrary = z.infer<typeof StudioLibrarySchema>;
@@ -79,6 +125,7 @@ export const StudioActorSchema = z.strictObject({
   character,
   role: z.enum(ROLES).optional(),
   model: z.string().optional(),
+  family: z.enum([...FAMILY_IDS, 'hidden']).optional(),
 });
 export type StudioActor = z.infer<typeof StudioActorSchema>;
 

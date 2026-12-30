@@ -11,7 +11,7 @@ import { choiceOf } from '../replay/choice';
 import type { Delivery } from '../delivery';
 import { checkedJapanese } from '../voice/dialogue';
 
-export type Take = { ja: string; delivery?: Delivery };
+export type Take = { ja: string; delivery?: Delivery } | { ja?: never; delivery: Delivery };
 export interface RecordedMatch {
   state: GameState;
   events: GameEvent[];
@@ -40,7 +40,7 @@ function wolfSpeaker(state: GameState) {
   const lines = state.wolfChat ?? [];
   const first = active.find((s) => !lines.some((line) => line.seat === s.seat));
   if (first) return { seat: first.seat, instruction: CHAT_OPEN };
-  // 有队友说过话时给每位仍在场且未确认的狼人一次接话机会。只有她本人能决定是否使用。
+  // 有队友说过话时给每位仍在场且未确认的狼队成员一次接话机会。只有她本人能决定是否使用。
   const response = active.find(
     (s) =>
       lines.some((l) => l.seat !== s.seat) && lines.filter((l) => l.seat === s.seat).length === 1,
@@ -156,5 +156,7 @@ function remember(
     const ja = checkedJapanese(event.payload.text, decision.speechJa, seat);
     if (ja)
       takes.set(event.seq, { ja, ...(decision.delivery ? { delivery: decision.delivery } : {}) });
+    else if (!decision.speechJa && decision.delivery)
+      takes.set(event.seq, { delivery: decision.delivery });
   }
 }
