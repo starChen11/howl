@@ -17,6 +17,8 @@ import { TEMPO_DIR, tempoRequests } from './tempo.mjs';
 import { DUO_DIR, duoRequests } from './duo.mjs';
 import { YUZU_DIR, yuzuRequests } from './yuzu.mjs';
 import { ENSEMBLE_DIR, ensembleRequests } from './ensemble.mjs';
+import { dir as familyDir } from './families/cast.mjs';
+import { familyRequests } from './families/readings.mjs';
 
 const { japanese, groups, out } = auditionOptions(process.argv.slice(2));
 const finals = !japanese && groups.length === 1 && groups[0] === '--finals';
@@ -30,6 +32,7 @@ const rounds = new Map([
   ['--duo', { dir: DUO_DIR, jobs: duoRequests }],
   ['--yuzu', { dir: YUZU_DIR, jobs: yuzuRequests }],
   ['--ensemble', { dir: ENSEMBLE_DIR, jobs: ensembleRequests }],
+  ['--families', { dir: familyDir + '/studio', jobs: familyRequests }],
 ]);
 const dialogue =
   !japanese && (groups.length === 1 || (groups.length === 2 && groups[1] === '--sample'))

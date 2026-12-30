@@ -1,0 +1,103 @@
+// 从仓库根执行 node --import tsx scripts/voice-audition/families/pack.mjs。
+// 全程读取白名单内的本地素材。此入口不加载密钥、不调用配音、不运行对局。
+import { readFile, writeFile } from 'node:fs/promises';
+import { chromium } from '@playwright/test';
+import { build } from 'vite';
+import { ALIAS } from '../../../configs/alias.ts';
+import { dir, sources, main, twins, reserve } from './cast.mjs';
+import { scenes, takes } from './readings.mjs';
+import { makeAlbum, attribution, creditLine } from './album.mjs';
+import { listen, portrait } from './listen.mjs';
+
+await listen();
+await makeAlbum();
+const result = await build({
+  configFile: false,
+  envFile: false,
+  logLevel: 'error',
+  publicDir: false,
+  resolve: { alias: ALIAS },
+  build: {
+    target: 'es2022',
+    lib: {
+      entry: 'scripts/voice-audition/families/encode.mjs',
+      name: 'HowlVoices',
+      formats: ['iife'],
+    },
+    write: false,
+  },
+});
+const script = [result]
+  .flat()
+  .flatMap((r) => r.output ?? [])
+  .find((f) => f.type === 'chunk');
+if (!script) throw Error('无法组装离线试映页');
+
+const files = new Map();
+for (const f of Object.keys(sources)) files.set('/reference/' + f, dir + '/reference/' + f);
+for (const t of takes) files.set('/audio/' + t.id + '.mp3', dir + '/audio/' + t.id + '.mp3');
+for (const track of ['day', 'review'])
+  files.set('/music/' + track + '.mp3', 'public/music/' + track + '.mp3');
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const reels = [];
+try {
+  const page = await browser.newPage();
+  const origin = 'http://127.0.0.1';
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><meta charset="utf-8">',
+      });
+    const path = files.get(url.pathname);
+    return path ? route.fulfill({ path }) : route.abort();
+  });
+  await page.goto(origin + '/');
+  await page.addScriptTag({ content: script.code });
+  for (const { id, title, subtitle } of scenes) {
+    const lines = takes
+      .filter((t) => t.scene === id)
+      .map(({ id, key, name, text, rows }) => ({ id, key, name, text, rows }));
+    const [download, { poster, rows, srt }] = await Promise.all([
+      page.waitForEvent('download', { timeout: 120000 }),
+      page.evaluate((opts) => globalThis.HowlVoices.render(opts), { id, title, subtitle, lines }),
+    ]);
+    await download.saveAs(dir + '/' + id + '.mp4');
+    await writeFile(dir + '/' + id + '.jpg', Buffer.from(poster, 'base64'));
+    await writeFile(dir + '/' + id + '.srt', srt);
+    reels.push({ id, title, subtitle, rows });
+    console.log(id, rows.length + ' 句', rows.at(-1).end + ' 秒');
+  }
+} finally {
+  await browser.close();
+}
+const clock = (n) => new Date(1000 * n).toISOString().slice(14, 19);
+const labels = { table: '九人对话', sisters: 'GPT 双型号', reserve: 'MiniMax 备选' };
+const groups = { table: main, sisters: twins, reserve };
+const tabs = reels
+  .map(
+    ({ id, title, rows }) =>
+      `<button data-film="${id}">${labels[id]}　${title}<time>${clock(Math.round(rows.at(-1).end))}</time></button>`,
+  )
+  .join('');
+const cast = reels
+  .map(({ id, rows }) => {
+    const group = groups[id];
+    const buttons = group
+      .map((a) => {
+        const cues = rows.filter((t) => t.key === a.key);
+        return `<button data-key="${a.key}" style="--brand:${a.color}" title="${a.temper}">${portrait(a)}<b>${a.name}</b><time>${cues.length} 句</time></button>`;
+      })
+      .join('');
+    return `<div class="cast ${group.length < 3 ? 'solo' : ''}" style="--total:${group.length}" hidden id="${id}"><small>点头像跳到她的下一句</small>${buttons}</div>`;
+  })
+  .join('');
+const source = await readFile(new URL('./screen.html', import.meta.url), 'utf8');
+const html = source
+  .replace('<!--tabs-->', tabs)
+  .replace('<!--cast-->', cast)
+  .replace('<!--credits-->', creditLine + attribution)
+  .replace('__TIMELINE__', () => JSON.stringify(reels).replaceAll('<', '\\u003c'));
+await writeFile(dir + '/index.html', html);

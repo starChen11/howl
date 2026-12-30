@@ -1,0 +1,110 @@
+// 浏览器内离线装订静态试镜页。每句只画一次，声音与字幕共用同一组起止时间。
+import { AudioBufferSource, BufferTarget, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny';
+import { FilmMix } from '../../../src/client/studio/mix';
+import { LEAD, SAMPLE_RATE } from '../../../src/client/studio/media';
+import { timedText } from '../../../src/shared/studio-subtitles';
+import { sources } from './cast.mjs';
+import { printCard } from './plates.mjs';
+
+async function artbook() {
+  return new Map(
+    await Promise.all(
+      Object.keys(sources).map(async (name) => {
+        const image = new Image();
+        image.src = '/reference/' + name;
+        await image.decode();
+        return [name, image];
+      }),
+    ),
+  );
+}
+
+// 只收掉首尾多余的静音，保留包袱之前的气口以及不同声线原有的语速。
+async function readTake(decoder, id) {
+  const response = await fetch('/audio/' + id + '.mp3');
+  if (!response.ok) throw Error('缺少录音 ' + id);
+  const input = await decoder.decodeAudioData(await response.arrayBuffer());
+  const src = input.getChannelData(0);
+  let from = src.length,
+    to = 0,
+    peak = 0,
+    power = 0,
+    active = 0;
+  const step = SAMPLE_RATE / 100;
+  for (let pos = 0; pos < src.length; pos += step) {
+    const part = src.subarray(pos, pos + step);
+    let sum = 0;
+    for (const v of part) {
+      peak = Math.max(peak, Math.abs(v));
+      sum += v * v;
+    }
+    if (sum > 0.003 ** 2 * part.length) {
+      from = Math.min(from, pos);
+      to = pos + part.length;
+    }
+    if (sum > 0.01 ** 2 * part.length) {
+      power += sum;
+      active += part.length;
+    }
+  }
+  if (active < SAMPLE_RATE * 0.15) throw Error('没有足够的有效声音 ' + id);
+  const gain = Math.min(0.1 / Math.sqrt(power / active), 0.86 / peak);
+  const samples = src.subarray(Math.max(0, from - 7 * step), to + 13 * step);
+  const output = decoder.createBuffer(1, samples.length, SAMPLE_RATE);
+  const dest = output.getChannelData(0);
+  for (let i = 0; i < dest.length; i++)
+    dest[i] = samples[i] * gain * Math.min(1, i / 120, (dest.length - i) / 120);
+  return output;
+}
+
+export async function render(scene) {
+  const art = await artbook();
+  const canvas = document.createElement('canvas');
+  canvas.width = 1920;
+  canvas.height = 1080;
+  const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
+  const mix = new FilmMix(0.21, new AbortController().signal);
+  const segment = { part: scene.id === 'table' ? 'game' : 'review', scene: { night: false } };
+  const target = new BufferTarget();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const video = new CanvasSource(canvas, { codec: 'avc', bitrate: 4_500_000 });
+  const audio = new AudioBufferSource({ codec: 'aac', bitrate: 192_000 });
+  output.addVideoTrack(video);
+  output.addAudioTrack(audio, { languageCode: 'zho' });
+  const rows = [];
+  let poster = '';
+  try {
+    await output.start();
+    for (const [index, line] of scene.lines.entries()) {
+      const pcm = await readTake(decoder, line.id);
+      const last = index === scene.lines.length - 1;
+      const hold = last ? 1.25 : line.id === 'table-17' ? 0.7 : 0.36;
+      const start = rows.at(-1)?.end ?? 0;
+      const end = Math.ceil((start + LEAD + pcm.duration + hold) * 20) / 20;
+      const duration = end - start;
+      printCard(canvas, art, scene, line);
+      if (!index) poster = canvas.toDataURL('image/jpeg', 0.94).split(',')[1];
+      const block = await mix.block(segment, duration, pcm, last);
+      // 为播放器提供稳定的时钟，重复同一张静态页面，每次翻页均可单独定位。
+      const encode = async () => {
+        const count = Math.ceil(duration * 2);
+        for (let n = 0; n < count; n++)
+          await video.add(start + (n * duration) / count, duration / count, { keyFrame: n === 0 });
+      };
+      await Promise.all([encode(), audio.add(block)]);
+      rows.push({ id: line.id, key: line.key, name: line.name, text: line.text, start, end });
+    }
+    await output.finalize();
+    if (!target.buffer) throw Error('没有生成试镜文件');
+    const a = document.createElement('a');
+    a.download = scene.id + '.mp4';
+    a.href = URL.createObjectURL(new Blob([target.buffer], { type: 'video/mp4' }));
+    a.click();
+    const { srt } = timedText(
+      rows.map((r) => ({ ...r, actor: r.name, kind: 'speech', title: scene.title, day: 1 })),
+    );
+    return { poster, rows, srt };
+  } finally {
+    if (output.state === 'started') await output.cancel();
+  }
+}
