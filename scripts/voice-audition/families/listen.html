@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Howl · 中文声线试镜</title>
+    <title>Howl · __LISTEN_TITLE__</title>
     <style>
       :root {
         color-scheme: light;
@@ -225,9 +225,9 @@
     <main>
       <header>
         <strong>Howl</strong>
-        <h1>中文声线试镜</h1>
+        <h1>__LISTEN_TITLE__</h1>
         <span>选一位听原声　·　点击台词可单独重听</span><a href="index.html">看配乐样片</a
-        ><a href="album.html">查看立绘原图 ↗</a>
+        ><a href="__ALBUM__">查看立绘原图 ↗</a>
       </header>
       <div class="layout">
         <nav aria-label="选角"><!--picks--></nav>
@@ -257,7 +257,7 @@
       function start(button, series = false) {
         sequence = series;
         track = button;
-        voice.src = 'audio/' + button.dataset.track + '.mp3';
+        voice.src = 'audio/' + button.dataset.track + '.__FORMAT__';
         find('#message').textContent = '';
         voice.play().catch((e) => {
           if (e.name !== 'AbortError')
