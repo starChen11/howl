@@ -1,7 +1,7 @@
-import { CHARACTERS } from '@shared/characters';
-import type { Cut, StudioActor, Viewpoint } from '@shared/studio';
+import type { Cut, Viewpoint } from '@shared/studio';
 import {
   avatar,
+  seatName,
   CREAM,
   GOLD,
   gild,
@@ -19,7 +19,6 @@ import type { Artwork, Segment } from './media';
 const center = { align: 'center', family: SERIF, weight: 700 } as const;
 const rose = '#ffc3b9';
 const display = { family: SERIF, weight: 700 } as const;
-const id = (actor: StudioActor) => actor.seat + ' 号 · ' + CHARACTERS[actor.character].name;
 const actorAt = (s: Segment, seat?: number) => s.cast.find((a) => a.seat === seat);
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -52,11 +51,11 @@ function wash(c: Pen) {
   c.fillRect(0, 465, WIDTH, HEIGHT - 465);
 }
 
-function masthead(c: Pen, view: Viewpoint, label: string) {
+function masthead(c: Pen, art: Artwork, view: Viewpoint, label: string) {
   text(c, 'Howl', 90, 78, 50, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 250, 80, 9);
   text(c, label, 287, 78, 30, CREAM, { weight: 500 });
-  text(c, viewpointTitle(view), 1828, 78, 30, CREAM, { align: 'right', weight: 500 });
+  text(c, viewpointTitle(view, art), 1828, 78, 30, CREAM, { align: 'right', weight: 500 });
   panel(c, 40, 35, 1840, 1010, 9, 'transparent', '#edc18b68', 2);
 }
 
@@ -136,7 +135,7 @@ export function drawAside(c: Pen, art: Artwork, s: Segment, cut: Extract<Cut, { 
     if (!actor) continue;
     const y = top + 124 + i * 148;
     avatar(c, art, actor, x + 32, y - 23, 81);
-    text(c, id(actor), x + 136, y - 3, 27, rose);
+    text(c, seatName(art, actor), x + 136, y - 3, 27, rose);
     longLine(c, n.text, x + 136, y + 45, 32, 500, 15, CREAM);
   }
 }
@@ -146,9 +145,9 @@ function shot(c: Pen, art: Artwork, s: Segment, cut: Extract<Cut, { kind: 'shot'
     target = actorAt(s, cut.target);
   if (!actor || !target) throw new Error('开枪公告缺少角色');
   halo(c, 438, 510, 635);
-  portrait(c, art, actor, 419, 106, 1330, 'confident');
+  portrait(c, art, actor, 419, 106, 1330, 'confident', { width: 732, bottom: 836 });
   wash(c);
-  text(c, id(actor), 418, 913, 44, CREAM, center);
+  text(c, seatName(art, actor), 418, 913, 44, CREAM, center);
   text(c, '猎 人 的 选 择', 960, 283, 43, GOLD, center);
   divider(c, 960, 353, 280);
   return (ctx: Pen, t: number, _duration: number, still: boolean) => {
@@ -156,7 +155,7 @@ function shot(c: Pen, art: Artwork, s: Segment, cut: Extract<Cut, { kind: 'shot'
     ctx.save();
     ctx.globalAlpha = p;
     halo(ctx, 1490, 510, 635);
-    portrait(ctx, art, target, 1500, 106, 1330, 'sad');
+    portrait(ctx, art, target, 1500, 106, 1330, 'sad', { width: 732, bottom: 836 });
     ctx.restore();
     ctx.save();
     ctx.beginPath();
@@ -172,7 +171,7 @@ function shot(c: Pen, art: Artwork, s: Segment, cut: Extract<Cut, { kind: 'shot'
       ctx.save();
       ctx.globalAlpha = p;
       text(ctx, cut.target + ' 号出局', 960, 593, 88, rose, center);
-      text(ctx, id(target), 1500, 913, 44, CREAM, center);
+      text(ctx, seatName(art, target), 1500, 913, 44, CREAM, center);
       ctx.restore();
     }
     const length = still ? 1 : clamp((t - 0.14) / 1.3);
@@ -201,11 +200,11 @@ export function drawInsert(
   c.fillStyle = '#130e24c4';
   c.fillRect(0, 0, WIDTH, HEIGHT);
   if (cut.kind === 'shot') {
-    masthead(c, view, '第 ' + scene.day + ' 天   /   最后的行动');
+    masthead(c, art, view, '第 ' + scene.day + ' 天   /   最后的行动');
     return shot(c, art, s, cut);
   }
   if (cut.kind === 'summary') {
-    masthead(c, view, '第 ' + s.scene.day + ' 天   /   公开发言摘录');
+    masthead(c, art, view, '第 ' + s.scene.day + ' 天   /   公开发言摘录');
     text(c, scene.title, 960, 203, 68, CREAM, center);
     divider(c, 960, 282, 686);
     cut.notes.forEach((n, i) => {
@@ -214,7 +213,7 @@ export function drawInsert(
       const y = 383 + i * 190;
       panel(c, 246, y - 75, 1428, 152, 24, '#301b3bf5', '#e5b87e99');
       avatar(c, art, actor, 295, y - 53, 106);
-      text(c, id(actor), 449, y, 40, GOLD, display);
+      text(c, seatName(art, actor), 449, y, 40, GOLD, display);
       text(c, '「' + n.text + '」', 775, y, 44, CREAM, { weight: 500, max: 836 });
     });
     text(c, '发言意向   ·   尚未投票', 960, 945, 33, rose, center);
@@ -222,7 +221,7 @@ export function drawInsert(
     focusPair(c, art, s, cut.faces);
     const outro = cut.kind === 'outro',
       choice = cut.kind === 'choice';
-    masthead(c, view, outro ? '散 场 以 后' : choice ? '轮 到 你 判 断' : '月 夜 九 人 局');
+    masthead(c, art, view, outro ? '散 场 以 后' : choice ? '轮 到 你 判 断' : '月 夜 九 人 局');
     text(
       c,
       choice ? '第 ' + s.scene.day + ' 天' : outro ? '未 完 待 续' : '九 人 狼 人 杀',

@@ -2,7 +2,7 @@ import { Output, BufferTarget, CanvasSource, AudioBufferSource, Mp4OutputFormat 
 import { FilmMix } from '../../../src/client/studio/mix';
 import { LEAD, SAMPLE_RATE } from '../../../src/client/studio/media';
 import { timedText } from '../../../src/shared/studio-subtitles';
-import { printFrame } from './stage.mjs';
+import { stage } from './stage.mjs';
 export { audition } from '../../voice-audition/families/encode.mjs';
 
 function surface(w = 1920, h = 1080) {
@@ -11,32 +11,23 @@ function surface(w = 1920, h = 1080) {
   canvas.height = h;
   return canvas.getContext('2d', { alpha: false });
 }
-async function images(cast) {
-  const sources = ['/observatory/day.webp', '/observatory/night.webp', ...cast.map((a) => a.image)];
-  return new Map(
-    await Promise.all(
-      sources.map(async (key) => {
-        const img = new Image();
-        img.src = key.startsWith('/') ? key : '/reference/' + key;
-        await img.decode();
-        return [key, img];
-      }),
-    ),
-  );
-}
 const jpeg = (c) => c.canvas.toDataURL('image/jpeg', 0.94).split(',')[1];
 
 export async function proof({ cast, shots }, which) {
   const ctx = surface(),
-    art = await images(cast);
+    frame = await stage(cast);
+  const stills = {};
   const sheet = surface(4 * 448, Math.ceil(which.length / 4) * 252);
   sheet.imageSmoothingQuality = 'high';
   for (const [i, s] of shots.entries()) {
-    printFrame(ctx, art, cast, s);
+    const duration = s.seconds ?? 5;
+    frame(s)(ctx, duration * 0.72, duration, true);
     const j = which.indexOf(i);
-    if (j !== -1) sheet.drawImage(ctx.canvas, (j % 4) * 448, Math.floor(j / 4) * 252, 448, 252);
+    if (j === -1) continue;
+    stills[i] = jpeg(ctx);
+    sheet.drawImage(ctx.canvas, (j % 4) * 448, Math.floor(j / 4) * 252, 448, 252);
   }
-  return jpeg(sheet);
+  return { sheet: jpeg(sheet), stills };
 }
 
 async function sound(decoder, s) {
@@ -51,31 +42,6 @@ async function sound(decoder, s) {
   const out = decoder.createBuffer(1, to - from, SAMPLE_RATE);
   out.copyToChannel(src.getChannelData(0).subarray(from, to), 0);
   return out;
-}
-
-// 波形直接来自当前对白，不改变静态立绘。点亮的范围跟随已播放的样本。
-function waveform(voice, s, cast) {
-  const samples = voice.getChannelData(0);
-  const levels = Array.from({ length: 154 }, (_, i) => {
-    const size = samples.length / 154;
-    let sum = 0;
-    for (let k = Math.floor(i * size); k < Math.floor((i + 1) * size); k++) sum += samples[k] ** 2;
-    return Math.min(32, 4 + Math.round(140 * Math.sqrt(sum / size)));
-  });
-  return (c, t) => {
-    const played = ((t - LEAD) * levels.length) / voice.duration;
-    for (const [i, h] of levels.entries()) {
-      c.fillStyle =
-        i < played
-          ? s.night
-            ? '#ffde97'
-            : cast[s.seat - 1].color
-          : s.night
-            ? '#d5b69344'
-            : '#5a314433';
-      c.fillRect(847 + 6 * i, 883 - Math.floor(h / 2), 4, h);
-    }
-  };
 }
 
 function seconds(s, voice) {
@@ -95,8 +61,7 @@ function seconds(s, voice) {
 }
 
 export async function encode({ cast, shots }) {
-  const art = await images(cast),
-    base = surface(),
+  const frame = await stage(cast),
     ctx = surface();
   const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const beds = new FilmMix(0.21, new AbortController().signal);
@@ -121,15 +86,16 @@ export async function encode({ cast, shots }) {
         pcm,
         ix === shots.length - 1,
       );
-      printFrame(base, art, cast, scene);
-      if (scene.kind === 'poster') poster = jpeg(base);
-      const wave = pcm ? waveform(pcm, scene, cast) : null;
+      const draw = frame(scene);
+      if (scene.kind === 'poster') {
+        draw(ctx, 1, duration, true);
+        poster = jpeg(ctx);
+      }
       const frames = async () => {
-        const n = Math.ceil(duration * (pcm ? 8 : 2));
+        const n = Math.ceil(duration * 12);
         for (let f = 0; f < n; f++) {
           const t = (f * duration) / n;
-          ctx.drawImage(base.canvas, 0, 0);
-          if (wave) wave(ctx, t);
+          draw(ctx, t, duration);
           await video.add(start + t, duration / n, { keyFrame: f === 0 });
         }
       };

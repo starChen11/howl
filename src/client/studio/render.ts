@@ -1,4 +1,3 @@
-import { CHARACTERS } from '@shared/characters';
 import { ROLE_LABELS } from '@shared/terms';
 import { isPreview, type StudioActor, type Viewpoint } from '@shared/studio';
 import {
@@ -14,6 +13,7 @@ import {
   portrait,
   profile,
   roster,
+  seatName,
   SANS,
   SERIF,
   text,
@@ -38,7 +38,6 @@ export function surface() {
 
 const centered = { align: 'center', family: SERIF, weight: 700 } as const;
 const caption = { align: 'center', weight: 500 } as const;
-const seatName = (a: StudioActor) => a.seat + ' 号 · ' + CHARACTERS[a.character].name;
 
 function wrap(c: Pen, script: string, size: number, width: number) {
   c.font = '500 ' + size + 'px ' + SANS;
@@ -63,7 +62,7 @@ function wrap(c: Pen, script: string, size: number, width: number) {
   return lines;
 }
 
-function header(c: Pen, s: Segment, view: Viewpoint) {
+function header(c: Pen, s: Segment, view: Viewpoint, art: Artwork) {
   const { scene } = s;
   const bar = c.createLinearGradient(0, 0, 0, 98);
   bar.addColorStop(0, '#120c24fc');
@@ -86,7 +85,7 @@ function header(c: Pen, s: Segment, view: Viewpoint) {
   text(c, title, 224, 43, 30, CREAM, { family: SERIF });
   if (scene.kind !== 'reveal' && scene.kind !== 'opening' && !scene.board)
     text(c, scene.title, 960, 43, 35, CREAM, centered);
-  text(c, viewpointTitle(view), 1874, 42, 27, '#fae0ba', { align: 'right', weight: 500 });
+  text(c, viewpointTitle(view, art), 1874, 42, 27, '#fae0ba', { align: 'right', weight: 500 });
 }
 
 function ornament(c: Pen, y: number, width: number) {
@@ -112,7 +111,7 @@ function reveal(c: Pen, art: Artwork, s: Segment) {
     const y = 360 + Math.floor((actor.seat - 1) / 3) * 214;
     panel(c, x, y, 494, 182, 24, actor.role === 'wolf' ? '#731c3de8' : '#20192ff2', GOLD);
     avatar(c, art, actor, x + 30, y + 27, 128);
-    text(c, seatName(actor), x + 192, y + 43, 32, CREAM, { family: SERIF });
+    text(c, seatName(art, actor), x + 192, y + 43, 32, CREAM, { family: SERIF });
     if (actor.role)
       text(c, ROLE_LABELS[actor.role], x + 192, y + (actor.model ? 96 : 116), 41, GOLD, {
         family: SERIF,
@@ -145,9 +144,9 @@ function dialogue(
   const { scene } = s;
   const thought = scene.kind === 'thought';
   const winner = scene.kind === 'acceptance';
-  const style = profile(actor.character);
+  const style = profile(art, actor.character);
   const color = style?.accentDay ?? WINE;
-  const expression =
+  const automatic =
     scene.kind === 'closing' || scene.title.includes('遗言')
       ? 'sad'
       : scene.kind === 'question'
@@ -155,6 +154,7 @@ function dialogue(
         : winner || scene.kind === 'answer' || scene.title.includes('竞选')
           ? 'confident'
           : undefined;
+  const expression = s.expression === 'neutral' ? undefined : (s.expression ?? automatic);
   if (thought) {
     c.fillStyle = '#2115387a';
     c.fillRect(0, 0, WIDTH, HEIGHT);
@@ -182,7 +182,7 @@ function dialogue(
   if (partner) {
     c.save();
     c.filter = 'brightness(0.84) saturate(0.88)';
-    portrait(c, art, partner, 1380, 249, 683);
+    portrait(c, art, partner, style.wide ? 1460 : 1380, 249, 683);
     c.restore();
   }
   const aside =
@@ -191,7 +191,8 @@ function dialogue(
       : scene.cut?.kind === 'teaser' || scene.cut?.kind === 'excerpt'
         ? scene.cut.detail
         : undefined;
-  portrait(c, art, actor, aside ? 644 : partner ? 745 : 960, 155, 977, expression);
+  const speakerX = partner ? (style.wide ? 674 : 745) : (style.wide?.soloX ?? 960);
+  portrait(c, art, actor, aside ? 644 : speakerX, 155, 977, expression);
   if (aside) drawAside(c, art, s, aside);
   const shadow = c.createLinearGradient(0, 615, 0, 1080);
   shadow.addColorStop(0, '#1c0c2d00');
@@ -205,12 +206,12 @@ function dialogue(
   panel(c, 108, 751, 1704, 272, 25, '#00000000', '#cc9b5f', 1.6);
   panel(c, 146, 680, 385, 96, 48, thought ? '#5e3a73' : color, '#ffda98', 4);
   avatar(c, art, actor, 158, 691, 75);
-  text(c, seatName(actor), 261, 729, 40, '#fffefa', { family: SERIF, max: 240 });
+  text(c, seatName(art, actor), 261, 729, 40, '#fffefa', { family: SERIF, max: 240 });
   const context =
     winner && actor.model
       ? 'MVP　·　' + actor.model
       : partner
-        ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(partner)
+        ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(art, partner)
         : scene.title;
   c.font = '600 29px ' + SANS;
   const w = Math.min(1170, c.measureText(context).width + 78);
@@ -287,7 +288,7 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
     else notice(base, s);
     roster(base, art, cast, scene, view);
   }
-  if (!insert) header(base, s, view);
+  if (!insert) header(base, s, view, art);
   return (ctx: Pen, elapsed: number, duration: number, still = false) => {
     ctx.drawImage(base.canvas, 0, 0);
     if (!still && !actor && !insert) {

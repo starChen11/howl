@@ -9,7 +9,7 @@ import {
 } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import { CHARACTER_ROSTER } from '../characters/roster';
-import type { Artwork } from './media';
+import type { Artwork, Performer } from './media';
 
 export const WIDTH = 1920,
   HEIGHT = 1080;
@@ -20,17 +20,31 @@ export const INK = '#42223b',
   GOLD = '#ecc285',
   WINE = '#8d244b';
 export type Pen = CanvasRenderingContext2D;
-export const profile = (id: CharacterId) => CHARACTER_ROSTER.find((c) => c.id === id);
+const defaults = new Map(
+  CHARACTER_ROSTER.map((p) => [p.id, { ...p, trait: CHARACTERS[p.id].trait }]),
+);
 
-export function viewpointTitle(view: Viewpoint) {
+export function profile(art: Artwork, id: CharacterId): Performer {
+  const p = art.performers?.get(id) ?? defaults.get(id);
+  if (!p) throw new Error('未找到演员资料');
+  return p;
+}
+
+export const seatName = (art: Artwork, a: StudioActor) =>
+  a.seat + ' 号 · ' + profile(art, a.character).name;
+
+export function viewpointTitle(view: Viewpoint, art?: Artwork) {
   if (view === 'strategy') return '全知博弈';
   if (view === 'suspense') return '悬疑推理';
   if (view === 'roles') return '全知视角 · 只看身份';
-  if (view === 'all') return '全知视角 · 全部公开';
+  if (view === 'all') return '全知视角 · ' + (art?.edition ?? '全部公开');
   if (view === 'audience') return '观众视角 · 只看模型';
   const actor = focusOf(view);
   if (!actor) throw new Error('无法识别角色视角');
-  return CHARACTERS[actor].name + (isStory(view) ? ' · 单人故事' : '视角');
+  return (
+    (art?.performers?.get(actor)?.name ?? CHARACTERS[actor].name) +
+    (isStory(view) ? ' · 单人故事' : '视角')
+  );
 }
 
 export function panel(
@@ -97,9 +111,11 @@ export function avatar(c: Pen, art: Artwork, a: StudioActor, x: number, y: numbe
   c.lineWidth = 3;
   c.stroke();
   c.clip();
-  const img = art.get(profile(a.character)?.avatar ?? '');
-  if (img) c.drawImage(img, x, y, d, d);
-  else text(c, String(a.seat), x + d / 2, y + d / 2, d * 0.48, WINE, { align: 'center' });
+  const img = art.get(profile(art, a.character).avatar);
+  if (img) {
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, x, y, d, d);
+  } else text(c, String(a.seat), x + d / 2, y + d / 2, d * 0.48, WINE, { align: 'center' });
   c.restore();
 }
 
@@ -111,14 +127,35 @@ export function portrait(
   y: number,
   h: number,
   expression?: 'confident' | 'sad' | 'smirk',
+  landscape?: { width: number; bottom: number },
 ) {
-  const p = profile(actor.character);
-  if (!p) return;
+  const p = profile(art, actor.character);
   const img = (expression ? art.get(p.expressions[expression]) : undefined) ?? art.get(p.portrait);
   if (!img) {
     avatar(c, art, actor, center - h * 0.16, y + h * 0.15, h * 0.32);
     return;
   }
+  // 窄卡中横幅图按宽度完整取景，底端渐隐，避免两侧道具越过分栏遮住结果。
+  if (landscape && img.naturalWidth > img.naturalHeight) {
+    const layer = document.createElement('canvas');
+    layer.width = landscape.width;
+    layer.height = Math.round((landscape.width * img.naturalHeight) / img.naturalWidth);
+    const ctx = layer.getContext('2d');
+    if (!ctx) throw new Error('无法绘制横幅立绘');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, layer.width, layer.height);
+    const fade = ctx.createLinearGradient(0, layer.height * 0.78, 0, layer.height);
+    fade.addColorStop(0, '#000');
+    fade.addColorStop(1, '#0000');
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, layer.width, layer.height);
+    c.drawImage(layer, center - layer.width / 2, landscape.bottom - layer.height);
+    return;
+  }
+  const inset = p.inset ?? 0;
+  y += h * inset;
+  h *= p.wide?.scale ?? 1 - inset;
   const w = (h * img.naturalWidth) / img.naturalHeight;
   c.drawImage(img, center - w / 2, y, w, h);
 }
@@ -166,9 +203,10 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
     if (departed && !focus) c.globalAlpha = 0.48;
     avatar(c, art, a, x + 12, y + 13, 62);
     c.restore();
+    const name = profile(art, a.character).name;
     text(
       c,
-      a.seat + ' · ' + CHARACTERS[a.character].name,
+      a.seat + (name.length > 5 ? '·' : ' · ') + name,
       x + 84,
       y + (anonymous && !focus ? 44 : 29),
       26,

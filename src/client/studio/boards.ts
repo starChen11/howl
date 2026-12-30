@@ -1,4 +1,3 @@
-import { CHARACTERS } from '@shared/characters';
 import type { Scene, StudioActor } from '@shared/studio';
 import { TERMS } from '@shared/terms';
 import {
@@ -8,7 +7,20 @@ import {
   tallyCountedVotes,
   type CountedVote,
 } from '@shared/votes';
-import { avatar, CREAM, gild, GOLD, panel, type Pen, portrait, SERIF, text, WINE } from './art';
+import {
+  profile,
+  seatName,
+  avatar,
+  CREAM,
+  gild,
+  GOLD,
+  panel,
+  type Pen,
+  portrait,
+  SERIF,
+  text,
+  WINE,
+} from './art';
 import type { Artwork, Segment } from './media';
 import { drawNight } from './night';
 
@@ -73,7 +85,7 @@ function sheriff(c: Pen, art: Artwork, s: Segment, actor: StudioActor, final: bo
   light.addColorStop(1, '#e55e8200');
   c.fillStyle = light;
   c.fillRect(114, 324, 970, 592);
-  portrait(c, art, actor, 535, 303, 962, 'confident');
+  portrait(c, art, actor, 535, 303, 962, 'confident', { width: 826, bottom: 913 });
   const fade = c.createLinearGradient(0, 785, 0, 916);
   fade.addColorStop(0, '#25162c00');
   fade.addColorStop(1, '#25162cf5');
@@ -84,7 +96,7 @@ function sheriff(c: Pen, art: Artwork, s: Segment, actor: StudioActor, final: bo
   badge(c, x, 425);
   text(c, s.scene.title, x, 552, 94, ivory, heading);
   rule(c, x, 635, 359);
-  text(c, actor.seat + ' 号 · ' + CHARACTERS[actor.character].name, x, 709, 54, GOLD, heading);
+  text(c, seatName(art, actor), x, 709, 54, GOLD, heading);
   const cue = final
     ? '总结发言后进入' + TERMS.banish.label + '投票'
     : TERMS.banish.label +
@@ -113,7 +125,7 @@ function nominees(c: Pen, art: Artwork, s: Segment, seats: StudioActor['seat'][]
       avatar(ctx, art, actor, x - d / 2, y - d / 2, d);
       panel(ctx, x - 53, y + d / 2 - 24, 106, 49, 24, WINE, GOLD);
       text(ctx, seat + ' 号', x, y + d / 2 + 1, 26, ivory, center);
-      text(ctx, CHARACTERS[actor.character].name, x, y + d / 2 + 78, 43, ivory, heading);
+      text(ctx, profile(art, actor.character).name, x, y + d / 2 + 78, 43, ivory, heading);
       ctx.restore();
     }
   };
@@ -152,12 +164,12 @@ function placard(
     text(c, actor.seat + ' 号', label, y - (compact ? 17 : 24), compact ? 22 : 28, GOLD, center);
     text(
       c,
-      CHARACTERS[actor.character].name,
+      profile(art, actor.character).name,
       label,
       y + (compact ? 15 : 23),
       compact ? 30 : 43,
       ivory,
-      heading,
+      { ...heading, max: compact ? 124 : 202 },
     );
   } else text(c, '弃权', x + (compact ? 106 : 162), y, compact ? 29 : 41, CREAM, heading);
 }
