@@ -1,6 +1,8 @@
 # Howl
 
-在浏览器里与 AI 对战的狼人杀。
+Howl 用九位常驻 AI 角色的真实狼人杀对局制作多视角视频，也保留浏览器真人对战。
+
+从[制作九人 AI 对局视频](#制作九人-ai-对局视频)开始使用。后续迭代见[视频制作路线图](ROADMAP.md)。首期的[同局试剪单](docs/experience/VIDEO-PILOT.md)列出了三版对照和盲看方法。
 
 ## 关于名字
 
@@ -12,13 +14,14 @@ README 只保留**启动、操作、排障**这类需要直接看的说明。项
 
 | 想了解 | 权威文档 |
 |---|---|
+| 视频制作方向、八个阶段、选角与追更目标 | [`ROADMAP.md`](ROADMAP.md) |
 | 产品需求与决策 | [`PRD.md`](PRD.md) |
-| 功能清单与优先级 | [`FEATURES.md`](FEATURES.md) |
+| 既有功能清单与 v1 优先级 | [`FEATURES.md`](FEATURES.md) |
 | 工程规则、规则裁决 | [`RULES.md`](RULES.md) |
 | RFC 列表、实现/评审状态 | [`RFCS.md`](RFCS.md) |
 | 每个 RFC 的测试计划 | [`TEST-STRATEGY.md`](TEST-STRATEGY.md) |
 
-当前代码包含：共享契约、纯函数事件流引擎、Fastify 服务端、LLM 编排与投影、React 对局界面、警长竞选、遗言、复盘和赛后拷问。具体完成到哪一步以 [`RFCS.md`](RFCS.md) 为准。
+当前剧场支持九席自动对局、赛后问答、多视角播放与视频导出。跨模型平台 API 和自动导演属于后续计划。正式 RFC 的实现和评审状态仍查 [`RFCS.md`](RFCS.md)。
 
 在仓库根目录执行。首次运行和完整测试的依赖见[开发与测试环境](#开发与测试环境)。
 
@@ -154,7 +157,7 @@ Get-Content logs/games/<gameId>.jsonl -Tail 20
 
 用 Codex 打开仓库根目录。检查 [项目配置](.codex/config.toml) 后，在你信任的项目中新建会话。确认模型选择器显示 **GPT-6.3 Astra**。CLI 也可用 `codex -m gpt-6.3-astra` 启动，实际可用性取决于账号和工作区。开发模型与牌局中的 DeepSeek 分开配置。
 
-直接说希望改完能怎么玩。默认一个 Agent 负责到可试用、验证和回退，日常不用建 RFC 或另约评审。
+直接说希望看到什么样的成片，或要改进哪一步操作。默认一个 Agent 负责到可试用、验证和回退，日常不用建 RFC 或另约评审。
 
 | 发给 Codex 的话 | 应该看到什么 |
 |---|---|
