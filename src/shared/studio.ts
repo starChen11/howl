@@ -22,7 +22,13 @@ export const StudioRequestSchema = z.strictObject({
 });
 export type StudioRequest = z.infer<typeof StudioRequestSchema>;
 
-export const ViewpointSchema = z.union([character, z.enum(['audience', 'roles', 'all'])]);
+export const EditSchema = z.enum(['strategy', 'suspense']);
+export type Edit = z.infer<typeof EditSchema>;
+export const ViewpointSchema = z.union([
+  character,
+  z.enum(['audience', 'roles', 'all']),
+  EditSchema,
+]);
 export type Viewpoint = z.infer<typeof ViewpointSchema>;
 
 export const StudioProgressSchema = z.object({
@@ -83,6 +89,32 @@ const BoardSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('vote'), votes: z.array(CountedVoteSchema).min(1).max(9) }),
 ]);
 
+// 剪辑说明只引用已获准的角色和原话。原始素材、未选镜头和完整剪辑单留在服务端。
+const quote = z.strictObject({ seat, text: z.string().min(1) });
+const seconds = z.number().positive().max(30);
+const CutSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('excerpt'),
+    from: z.number().nonnegative(),
+    to: z.number().positive(),
+    seconds,
+  }),
+  z.strictObject({
+    kind: z.enum(['title', 'choice', 'outro']),
+    faces: z.array(seat).max(2),
+    seconds,
+  }),
+  z.strictObject({ kind: z.literal('summary'), notes: z.array(quote).min(1).max(3), seconds }),
+  z.strictObject({ kind: z.literal('shot'), shooter: seat, target: seat, seconds }),
+  z.strictObject({
+    kind: z.literal('detail'),
+    label: z.string(),
+    notes: z.array(quote).min(1).max(2),
+  }),
+  z.strictObject({ kind: z.literal('replay') }),
+]);
+export type Cut = z.infer<typeof CutSchema>;
+
 export const SceneSchema = z.strictObject({
   // 跨视角对齐同一幕，随机值不会暴露不可见动作的数量或时序。
   marker: z.uuid(),
@@ -113,6 +145,7 @@ export const SceneSchema = z.strictObject({
     })
     .optional(),
   board: BoardSchema.optional(),
+  cut: CutSchema.optional(),
   audio: z.uuid().optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;

@@ -40,6 +40,131 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
+  it('悬疑版选段只看公开发言，结算时先翻牌再回放与发言直接相连的原声', async () => {
+    const { film, request } = await record();
+    const proto = film.shots.find((s) => s.scene.kind === 'speech' && !s.scene.night)?.scene;
+    if (!proto) throw Error('缺少公开发言');
+    const ask = {
+      ...proto,
+      marker: randomUUID(),
+      seat: 3 as const,
+      sheriff: 3 as const,
+      text: '8号，你为什么改票？',
+    };
+    const clip = randomUUID();
+    const reply = {
+      ...ask,
+      marker: randomUUID(),
+      seat: 8 as const,
+      text: '3号，票型不对，我要改。',
+      audio: randomUUID(),
+    };
+    const thought = {
+      ...reply,
+      marker: randomUUID(),
+      kind: 'thought' as const,
+      text: '只发生在当时的心声',
+      audio: clip,
+    };
+    film.shots.splice(
+      4,
+      0,
+      { scene: ask, audience: 'public' },
+      { scene: thought, audience: [8] },
+      { scene: reply, audience: 'public' },
+    );
+    const copy = structuredClone(film);
+    const game = projectFilm(film, 'suspense', 'game');
+    expect(game.cast.every((a) => a.model && !a.role)).toBe(true);
+    expect(
+      game.scenes.some((s) => s.kind === 'thought' || s.cut?.kind === 'replay' || s.audio === clip),
+    ).toBe(false);
+    const i = game.scenes.findIndex((s) => s.marker === reply.marker);
+    expect(game.scenes[i - 1]?.cut?.kind).toBe('choice');
+    expect(game.scenes[i]?.cut).toMatchObject({
+      kind: 'detail',
+      notes: [{ seat: 3, text: ask.text }],
+    });
+    const review = projectFilm(film, 'suspense', 'review');
+    expect(review.scenes.slice(0, 3).map((s) => s.kind)).toEqual(['reveal', 'thought', 'speech']);
+    expect(review.scenes[1]).toMatchObject({
+      text: thought.text,
+      audio: clip,
+      cut: { kind: 'replay' },
+    });
+    expect(review.scenes[2]).toMatchObject({
+      text: reply.text,
+      audio: reply.audio,
+      cut: { kind: 'replay' },
+    });
+    const open = projectFilm(film, 'strategy', 'game');
+    expect(open.scenes[open.scenes.findIndex((s) => s.marker === reply.marker) - 1]?.audio).toBe(
+      clip,
+    );
+    expect(projectFilm(film, 'all', 'game').scenes.some((s) => s.audio === clip)).toBe(false);
+    expect(
+      projectFilm(film, 'strategy', 'review').scenes.some((s) => s.cut?.kind === 'replay'),
+    ).toBe(false);
+    expect(film).toEqual(copy);
+    const owner = randomUUID(),
+      store = new InMemoryMetaStore(),
+      key = owner + '/' + request.id;
+    await store.set(key + '.film', film);
+    await store.set(key + '.' + clip, Buffer.from([3, 8]).toString('base64'));
+    const app = buildApp({ studioStore: store });
+    const audio = async (view: string, part: string) =>
+      app.inject({
+        method: 'GET',
+        url: ['/api/studio', request.id, view, part, clip].join('/'),
+        headers: { cookie: 'howl_studio=' + owner },
+      });
+    try {
+      expect((await audio('suspense', 'game')).statusCode).toBe(404);
+      expect((await audio('suspense', 'review')).statusCode).toBe(200);
+      expect((await audio('strategy', 'game')).statusCode).toBe(200);
+      expect((await audio('strategy', 'review')).statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+    for (const actor of film.cast) actor.role = 'wolf';
+    film.shots = film.shots.filter((s) => s.audience === 'public');
+    const omitMarker = (reel: typeof game) => reel.scenes.map((s) => ({ ...s, marker: '' }));
+    expect(omitMarker(projectFilm(film, 'suspense', 'game'))).toEqual(omitMarker(game));
+  });
+
+  it('正片在不同对局中保留三页规则、完整票型、配对问答、并列感言和夜间权限', async () => {
+    for (const seed of [3, 8, 42]) {
+      const { film } = await record(seed);
+      const original = projectFilm(film, 'all', 'game');
+      const ending = projectFilm(film, 'all', 'review');
+      for (const view of ['strategy', 'suspense'] as const) {
+        const game = projectFilm(film, view, 'game');
+        expect(game.scenes.slice(1, 4).map((s) => s.rules?.page)).toEqual([1, 2, 3]);
+        expect(game.cast.every((a) => !!a.role === (view === 'strategy'))).toBe(true);
+        expect(game.scenes.filter((s) => s.board?.kind === 'vote')).toEqual(
+          original.scenes.filter((s) => s.board?.kind === 'vote'),
+        );
+        const review = projectFilm(film, view, 'review');
+        const q = review.scenes.filter((s) => s.kind === 'question');
+        expect(q).toHaveLength(4);
+        for (const entry of q)
+          expect(review.scenes[review.scenes.indexOf(entry) + 1]).toMatchObject({
+            kind: 'answer',
+            seat: entry.target,
+            target: entry.seat,
+          });
+        expect(review.scenes.find((s) => s.kind === 'verdict')?.board).toMatchObject({
+          kind: 'vote',
+        });
+        expect(review.scenes.filter((s) => s.kind === 'closing')).toEqual(
+          ending.scenes.filter((s) => s.kind === 'closing'),
+        );
+        expect(review.scenes.at(-1)?.cut?.kind).toBe('outro');
+        expect(game.scenes.some((s) => s.title === '女巫用药')).toBe(view === 'strategy');
+      }
+    }
+  });
+
   it('九席都经投影行动，事件能独立重放，九人问答与票选均在终局后', async () => {
     const { match, review, film } = await record();
     expect(match.state.phase).toBe('FINISHED');
@@ -311,9 +436,9 @@ describe('自动局和影片视角', () => {
           actor.role === 'witch' ? 200 : 404,
         );
       }
-      for (const view of ['all', 'roles', 'audience']) {
+      for (const view of ['all', 'roles', 'audience', 'strategy', 'suspense']) {
         expect((await audio(view, 'game', owner, secret)).statusCode).toBe(
-          view === 'audience' ? 404 : 200,
+          view === 'audience' || view === 'suspense' ? 404 : 200,
         );
         expect((await audio(view, 'review', owner, secret)).statusCode).toBe(404);
       }
@@ -321,6 +446,7 @@ describe('自动局和影片视角', () => {
       expect(own.rawPayload).toEqual(Buffer.from([12, 34]));
       expect(own.headers['cache-control']).toContain('no-store');
       expect((await audio('audience', 'game')).statusCode).toBe(404);
+      expect((await audio('suspense', 'game')).statusCode).toBe(404);
       expect((await audio(focal.character, 'game', randomUUID())).statusCode).toBe(404);
       expect((await audio(focal.character, 'review')).statusCode).toBe(404);
       expect((await audio('audience', 'review')).statusCode).toBe(404);

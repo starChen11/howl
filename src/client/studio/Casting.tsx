@@ -164,7 +164,7 @@ export function Casting({ data, locked, creating, start }: Props) {
           <img src="/characters/portrait-08-smirk.webp" alt="" />
           <img src="/characters/portrait-05.webp" alt="" />
           <img src="/characters/portrait-01-confident.webp" alt="" />
-          <span>✦　一次开局 · 四种视角　✦</span>
+          <span>✦　一次开局 · 两版正片　✦</span>
         </div>
         <div className="cast-controls">
           <div className="casting-heading">
@@ -204,7 +204,7 @@ export function Casting({ data, locked, creating, start }: Props) {
           <div className="cast-details">
             <strong>片中包含</strong>
             <p>
-              跟随一位角色听她的心声，也可选择只看模型、只看身份或全部公开。结算揭晓身份后，九人一起复盘。
+              一次对局可导出悬疑推理和全知博弈两版正片。另有九位角色及三种完整视角，保留完整问答、票选和感言。
             </p>
           </div>
           <p className="cast-cost">

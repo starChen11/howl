@@ -71,7 +71,7 @@ export function ProjectionPlayer({
         : {
             part: current.part,
             markers: list.slice(index).map((item) => item.scene.marker),
-            ...(current.scene.night ? { nightDay: current.scene.day } : {}),
+            ...(current.scene.night && !current.scene.cut ? { nightDay: current.scene.day } : {}),
           };
   }, [cursor, current, index, list, finished]);
 
@@ -317,7 +317,7 @@ export function ProjectionPlayer({
                 <button
                   type="button"
                   disabled={locked}
-                  onClick={() => toggle(list.findIndex((s) => !s.scene.rules))}
+                  onClick={() => toggle(list.findIndex((s, i) => i > index && !s.scene.rules))}
                 >
                   跳过规则
                 </button>

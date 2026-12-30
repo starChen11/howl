@@ -22,7 +22,10 @@ function Archive({
   return (
     <section className="theatre-paper film-library" aria-label="本机片库">
       <h1>本机片库</h1>
-      <p>同一局可以反复换视角和导出。请保留本浏览器的站点数据，用同一地址回到片库。</p>
+      <p>
+        一局素材可以剪成悬疑推理、全知博弈两版正片，也可回看 12
+        个完整视角。请用同一浏览器和地址返回。
+      </p>
       {!items.length && <p className="library-empty">片库还是空的。可以先制作一局离线演示。</p>}
       <ol>
         {items.map((p) => {
@@ -70,7 +73,7 @@ function Archive({
               </div>
               {p.status === 'ready' && (
                 <a className="theatre-action" href={'?studio=1&film=' + p.id}>
-                  选择视角
+                  选择剪辑与视角
                 </a>
               )}
               {active(p) && (

@@ -6,6 +6,8 @@ import { MusicProvider } from '../audio/MusicControl';
 import { ProjectionPlayer } from './ProjectionPlayer';
 
 const options = [
+  ['suspense', '悬疑推理', '跟着公开发言做判断。结算揭晓身份，回看关键交锋和精选问答。'],
+  ['strategy', '全知博弈', '公开身份与模型，跟进夜间行动，在关键选择时听心声。'],
   ['focal', '角色视角', '跟随她的夜间行动和心声，局内只显示她的身份和模型。'],
   ['audience', '只看模型', '局内隐藏底牌与私密行动。结算时揭晓所有身份，随后进入赛后问答。'],
   ['roles', '只看身份', '上帝视角 · 可看夜间行动、查验和用药心声，隐藏模型名称。'],
@@ -13,7 +15,7 @@ const options = [
 ] as const;
 
 export function Screening({ film }: { film: StudioProgress }) {
-  const [mode, choose] = useState<(typeof options)[number][0]>('audience');
+  const [mode, choose] = useState<(typeof options)[number][0]>('suspense');
   const [character, follow] = useState<CharacterId>('char-01');
   const cursor = useRef<Playhead | null>(null);
   const [muted, mute] = useState(false);
@@ -52,7 +54,10 @@ export function Screening({ film }: { film: StudioProgress }) {
             </select>
           )}
         </div>
-        <p>{options.find((o) => o[0] === mode)?.[2]}</p>
+        <p>
+          <strong>{mode === 'suspense' || mode === 'strategy' ? '正片' : '完整版'}</strong>{' '}
+          {options.find((o) => o[0] === mode)?.[2]}
+        </p>
       </div>
       <MusicProvider key={view}>
         <ProjectionPlayer

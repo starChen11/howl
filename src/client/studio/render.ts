@@ -24,6 +24,7 @@ import {
 import { captionAt, HOLD, type Artwork, type Segment } from './media';
 import { drawBoard } from './boards';
 import { drawRules } from './rules';
+import { drawAside, drawInsert } from './episode-art';
 
 export function surface() {
   const element = document.createElement('canvas');
@@ -70,7 +71,14 @@ function header(c: Pen, s: Segment, view: Viewpoint) {
   text(c, 'Howl', 42, 43, 45, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 188, 42, 11);
   const when = '第 ' + scene.day + (scene.night ? ' 夜' : ' 天');
-  const title = s.part === 'game' ? when : scene.kind === 'reveal' ? '终局揭晓' : '赛后复盘';
+  const title =
+    scene.cut?.kind === 'replay'
+      ? '结算回放'
+      : s.part === 'game'
+        ? when
+        : scene.kind === 'reveal'
+          ? '终局揭晓'
+          : '赛后复盘';
   text(c, title, 224, 43, 30, CREAM, { family: SERIF });
   if (scene.kind !== 'reveal' && scene.kind !== 'opening' && !scene.board)
     text(c, scene.title, 960, 43, 35, CREAM, centered);
@@ -181,7 +189,9 @@ function dialogue(
     portrait(c, art, partner, 1380, 249, 683);
     c.restore();
   }
-  portrait(c, art, actor, partner ? 745 : 960, 155, 977, expression);
+  const aside = scene.cut?.kind === 'detail' ? scene.cut : undefined;
+  portrait(c, art, actor, aside ? 644 : partner ? 745 : 960, 155, 977, expression);
+  if (aside) drawAside(c, art, s, aside);
   const shadow = c.createLinearGradient(0, 615, 0, 1080);
   shadow.addColorStop(0, '#1c0c2d00');
   shadow.addColorStop(1, '#1c0c2dfe');
@@ -255,7 +265,10 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
   const actor = cast.find((a) => a.seat === scene.seat);
   const partner = cast.find((a) => a.seat === scene.target);
   let write: ReturnType<typeof dialogue> | undefined;
-  if (scene.rules) drawRules(base, scene.title, scene.rules);
+  const insert =
+    scene.cut && scene.cut.kind !== 'replay' && scene.cut.kind !== 'detail' ? scene.cut : undefined;
+  if (insert) write = drawInsert(base, art, s, view, insert);
+  else if (scene.rules) drawRules(base, scene.title, scene.rules);
   else if (scene.kind === 'reveal') reveal(base, art, s);
   else {
     if (scene.kind === 'opening') opening(base, art, s, view);
@@ -264,10 +277,10 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
     else notice(base, s);
     roster(base, art, cast, scene, view);
   }
-  if (!scene.rules) header(base, s, view);
+  if (!scene.rules && !insert) header(base, s, view);
   return (ctx: Pen, elapsed: number, duration: number, still = false) => {
     ctx.drawImage(base.canvas, 0, 0);
-    if (!still && !actor) {
+    if (!still && !actor && !insert) {
       // 轻微闪烁，保留完整的台词和投票画面。
       for (let i = 0; i < 22; i++) {
         ctx.save();

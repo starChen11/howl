@@ -93,24 +93,30 @@ export class Soundtrack {
     const id = scene.audio;
     const actor = cast.find((a) => a.seat === scene.seat);
     if (!id || !actor) return undefined;
-    const saved = this.cache.get(id);
+    const excerpt = scene.cut?.kind === 'excerpt' ? scene.cut : undefined;
+    const key = excerpt ? id + '/' + excerpt.from + '/' + excerpt.to : id;
+    const saved = this.cache.get(key);
     if (saved) return saved;
-    const audio = this.read(path + '/' + id, actor.character);
-    this.cache.set(id, audio);
+    const audio = this.read(path + '/' + id, actor.character, excerpt);
+    this.cache.set(key, audio);
     // 复用预加载的下一句，长片导出不在内存里保留整局未压缩音频。
     if (this.cache.size > 4) this.cache.delete(this.cache.keys().next().value ?? '');
-    void audio.catch(() => this.cache.delete(id));
+    void audio.catch(() => this.cache.delete(key));
     return audio;
   }
-  private async read(path: string, id: CharacterId) {
+  private async read(path: string, id: CharacterId, excerpt?: { from: number; to: number }) {
     const response = await fetch(path, { signal: this.signal });
     if (!response.ok) throw new Error('未能读取本句录音，请重试');
     this.decoder ??= new OfflineAudioContext(1, 1, SAMPLE_RATE);
     const audio = await this.decoder.decodeAudioData(await response.arrayBuffer());
     const pcm = mixDialogue(audio.getChannelData(0), id);
     const mixed = id === 'char-05' ? compressSpeech(pcm) : pcm;
-    const result = this.decoder.createBuffer(1, mixed.length, SAMPLE_RATE);
-    result.getChannelData(0).set(mixed);
+    const samples = excerpt
+      ? mixed.subarray(Math.round(excerpt.from * SAMPLE_RATE), Math.round(excerpt.to * SAMPLE_RATE))
+      : mixed;
+    if (!samples.length) throw new Error('片头原声区间无效');
+    const result = this.decoder.createBuffer(1, samples.length, SAMPLE_RATE);
+    result.getChannelData(0).set(samples);
     return result;
   }
 }
@@ -139,6 +145,10 @@ export function captionAt(lengths: number[], elapsed: number, duration: number) 
 }
 
 export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) {
+  if (scene.cut && 'seconds' in scene.cut) {
+    if (audio && audio.duration + LEAD > scene.cut.seconds) throw new Error('片头原声超过镜头长度');
+    return scene.cut.seconds;
+  }
   if (scene.rules) return scene.rules.page === 1 ? 8 : 10;
   if (scene.kind === 'opening') return 3.2;
   if (scene.kind === 'reveal') return 6;

@@ -51,7 +51,7 @@ export async function exportFilm(
   art: Artwork,
   signal: AbortSignal,
   musicGain: number,
-  progress: (count: number, total: number) => void,
+  progress: (count: number, total: number, end: number) => void,
 ) {
   const voiced = scenes.some((s) => !!s.scene.audio);
   const sound = voiced || musicGain > 0;
@@ -79,7 +79,7 @@ export async function exportFilm(
       const pcm = await soundtrack.get(s);
       const duration = durationOf(s.scene, pcm);
       const draw = createFrame(s, view, art);
-      const fps = s.scene.board ? 15 : s.scene.seat ? 10 : 3;
+      const fps = s.scene.board || s.scene.cut ? 15 : s.scene.seat ? 10 : 3;
       const frames = Math.ceil(duration * fps);
       const encodeVideo = async () => {
         for (let i = 0; i < frames; i++) {
@@ -95,7 +95,7 @@ export async function exportFilm(
       signal.throwIfAborted();
       await Promise.all([encodeVideo(), block && audioTrack?.add(block)]);
       start += duration;
-      progress(index + 1, scenes.length);
+      progress(index + 1, scenes.length, start);
     }
     signal.throwIfAborted();
     await output.finalize();

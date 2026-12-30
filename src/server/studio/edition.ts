@@ -1,0 +1,239 @@
+import { randomUUID } from 'node:crypto';
+import type { SeatId } from '@shared/domain';
+import { countVotes } from '@shared/votes';
+import { ReelSchema, type Cut, type Edit, type Reel, type Scene } from '@shared/studio';
+import type { Film } from './film';
+
+type Quote = { source: Scene; text: string };
+type Detail = { label: string; quotes: Quote[] };
+
+/** 剪辑决定由制作端给出。所有能影响悬疑版局内内容的选择只读公开镜头。 */
+export interface Plan {
+  faces: SeatId[];
+  title: string;
+  hook: string;
+  outro: string;
+  preview?: (Quote & { from: number; to: number; seconds: number })[];
+  choice?: { before: Scene; title: string; question: string };
+  omit?: Scene[];
+  summary?: { title: string; lines: Quote[]; seconds: number };
+  details?: Map<string, Detail>;
+  thoughts: Scene[];
+  replay?: Scene;
+  interview: SeatId[];
+}
+
+function blank(anchor: Scene, title: string, text: string, cut: Cut): Scene {
+  const { day, night, out, sheriff } = anchor;
+  return {
+    marker: randomUUID(),
+    kind: 'event',
+    title,
+    text,
+    day,
+    night,
+    out,
+    ...(sheriff ? { sheriff } : {}),
+    cut,
+  };
+}
+
+function snippet(available: Map<string, Scene>, { source, text }: Quote) {
+  const s = available.get(source.marker);
+  if (!s?.seat || s.kind !== 'speech' || !s.text.includes(text))
+    throw new Error('摘录必须能在本视角原发言中找到');
+  return { seat: s.seat, text };
+}
+
+// 只取与本次发言或开枪直接相邻的原始独白，不跨天、不将复盘的解释当成当时的决定。
+function before(film: Film, anchor: Scene) {
+  const index = film.shots.findIndex((s) => s.scene.marker === anchor.marker);
+  const previous = film.shots[index - 1];
+  const actor = anchor.seat ?? shotOf(anchor)?.shooter;
+  if (
+    !actor ||
+    !previous ||
+    previous.scene.kind !== 'thought' ||
+    previous.scene.seat !== actor ||
+    previous.scene.day !== anchor.day ||
+    previous.scene.night !== anchor.night ||
+    !Array.isArray(previous.audience) ||
+    !previous.audience.includes(actor)
+  )
+    return;
+  return previous.scene;
+}
+
+// 兼容已完成片库中没有单独开枪字段的公开公告。只认引擎固定文案。
+function shotOf(scene: Scene): Extract<Cut, { kind: 'shot' }> | undefined {
+  if (scene.kind !== 'event' || scene.title !== '开枪决定') return;
+  const match = /^([1-9]) 号开枪带走 ([1-9]) 号。$/.exec(scene.text);
+  if (!match) return;
+  return {
+    kind: 'shot',
+    shooter: Number(match[1]) as SeatId,
+    target: Number(match[2]) as SeatId,
+    seconds: 5.4,
+  };
+}
+
+function intro(scenes: Scene[], plan: Plan, sources: Map<string, Scene>) {
+  const first = scenes[0];
+  if (!first) throw new Error('影片未开局');
+  const opening: Scene[] = (plan.preview ?? []).map(({ source, text, from, to, seconds }) => {
+    const line = snippet(sources, { source, text });
+    const audio = sources.get(source.marker)?.audio;
+    if (from >= to || to - from + 0.18 > seconds) throw new Error('片头原声时长不符');
+    return {
+      ...blank(first, '本局片段', line.text, { kind: 'excerpt', from, to, seconds }),
+      seat: line.seat,
+      ...(audio ? { audio } : {}),
+    };
+  });
+  opening.push(
+    blank(first, plan.title, plan.hook, {
+      kind: 'title',
+      faces: plan.faces,
+      seconds: opening.length ? 3 : 5,
+    }),
+  );
+  return opening;
+}
+
+/** 安全合并重复阶段提示。平票、分票和弃票必须原样保留。 */
+function compact(list: Scene[]) {
+  const result: Scene[] = [];
+  for (const [i, s] of list.entries()) {
+    const next = list[i + 1];
+    const prev = result.at(-1);
+    if (s.kind === 'event' && s.title === '上警' && next?.board?.kind === 'candidates') continue;
+    if (
+      s.kind === 'event' &&
+      s.title === '警长定序' &&
+      prev?.title === '天亮公布' &&
+      prev.day === s.day
+    ) {
+      result[result.length - 1] = { ...prev, text: prev.text + '\n' + s.text };
+      continue;
+    }
+    const votes = s.board;
+    const attack = next?.board;
+    if (
+      s.day > 1 &&
+      votes?.kind === 'nightVote' &&
+      !votes.tied?.length &&
+      next?.day === s.day &&
+      attack?.kind === 'attack' &&
+      votes.votes.length === attack.wolves.length &&
+      attack.wolves.every((w) =>
+        votes.votes.some((v) => v.seat === w && v.target === attack.target),
+      )
+    )
+      continue;
+    result.push(s);
+  }
+  return result;
+}
+
+function editGame(game: Reel, plan: Plan, film?: Film) {
+  const sources = new Map(game.scenes.map((s) => [s.marker, s]));
+  const scenes: Scene[] = intro(game.scenes, plan, sources);
+  const skip = new Set((plan.omit ?? []).map((s) => s.marker));
+  const summary = plan.summary;
+  const thoughtAt = new Set(plan.thoughts.map((s) => s.marker));
+  for (const s of compact(game.scenes)) {
+    if (summary?.lines[0]?.source.marker === s.marker) {
+      const notes = summary.lines.map((q) => snippet(sources, q));
+      scenes.push(
+        blank(s, summary.title, notes.map((n) => n.seat + ' 号 · ' + n.text).join('\n'), {
+          kind: 'summary',
+          notes,
+          seconds: summary.seconds,
+        }),
+      );
+    }
+    if (
+      s.kind === 'speech' &&
+      (skip.has(s.marker) || summary?.lines.some((q) => q.source.marker === s.marker))
+    )
+      continue;
+    if (!film && plan.choice?.before.marker === s.marker) {
+      scenes.push(
+        blank(s, plan.choice.title, plan.choice.question, {
+          kind: 'choice',
+          faces: plan.faces,
+          seconds: 4.5,
+        }),
+      );
+    }
+    const shot = shotOf(s);
+    if (film && (thoughtAt.has(s.marker) || shot)) {
+      const thought = before(film, s);
+      if (thought) scenes.push(thought);
+    }
+    const detail = plan.details?.get(s.marker);
+    if (s.kind === 'speech' && detail) {
+      const notes = detail.quotes.map((q) => snippet(sources, q));
+      scenes.push({ ...s, cut: { kind: 'detail', label: detail.label, notes } });
+    } else if (shot) scenes.push({ ...s, cut: shot });
+    else scenes.push(s);
+  }
+  return ReelSchema.parse({ cast: game.cast, scenes });
+}
+
+function verdict(s: Scene): Scene {
+  const result = { ...s, title: '角色票选 · 本局最大责任人' };
+  const first = s.text.split('\n')[0] ?? '';
+  if (!/^[1-9]→[1-9](?:\s+[1-9]→[1-9]){8}$/.test(first)) return result;
+  const votes = first.split(/\s+/).map((pair) => ({
+    seat: Number(pair[0]) as SeatId,
+    target: Number(pair[2]) as SeatId,
+  }));
+  if (new Set(votes.map((v) => v.seat)).size !== 9) return result;
+  return { ...result, board: { kind: 'vote', votes: countVotes(votes, null) } };
+}
+
+function editReview(review: Reel, game: Reel, plan: Plan, film?: Film) {
+  const start = review.scenes[0];
+  if (start?.kind !== 'reveal') throw new Error('复盘必须先揭晓身份');
+  const scenes: Scene[] = [start];
+  const anchor = game.scenes.find((s) => s.marker === plan.replay?.marker && s.kind === 'speech');
+  if (film && anchor) {
+    const thought = before(film, anchor);
+    if (thought) {
+      for (const s of [thought, anchor]) {
+        scenes.push({
+          ...s,
+          cut: { kind: 'replay' },
+          title: '第 ' + s.day + ' 天 · ' + (s.kind === 'thought' ? '当时的心声' : '公开回答'),
+        });
+      }
+    }
+  }
+  // 以完整问答为单位选择，原有顺序、票选和全部获选者感言不变。
+  for (const [i, s] of review.scenes.entries()) {
+    if (s.kind === 'question' && s.seat && plan.interview.includes(s.seat)) {
+      const answer = review.scenes[i + 1];
+      if (answer?.kind === 'answer' && s.target === answer.seat && answer.target === s.seat)
+        scenes.push(s, answer);
+    }
+    if (s.kind === 'verdict') scenes.push(verdict(s));
+    if (s.kind === 'closing') scenes.push(s);
+  }
+  scenes.push(
+    blank(start, '下次再遇见', plan.outro, { kind: 'outro', faces: plan.faces, seconds: 6 }),
+  );
+  return ReelSchema.parse({ cast: review.cast, scenes });
+}
+
+export function projectEdition(
+  film: Film,
+  view: Edit,
+  game: Reel,
+  review: Reel | undefined,
+  plan: Plan,
+) {
+  if (review) return editReview(review, game, plan, view === 'suspense' ? film : undefined);
+  if (view === 'suspense' && game.cast.some((a) => a.role)) throw new Error('悬疑版只接收公开投影');
+  return editGame(game, plan, view === 'strategy' ? film : undefined);
+}

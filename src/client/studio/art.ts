@@ -16,6 +16,8 @@ export type Pen = CanvasRenderingContext2D;
 export const profile = (id: CharacterId) => CHARACTER_ROSTER.find((c) => c.id === id);
 
 export function viewpointTitle(view: Viewpoint) {
+  if (view === 'strategy') return '全知博弈';
+  if (view === 'suspense') return '悬疑推理';
   if (view === 'roles') return '全知视角 · 只看身份';
   if (view === 'all') return '全知视角 · 全部公开';
   if (view === 'audience') return '观众视角 · 只看模型';

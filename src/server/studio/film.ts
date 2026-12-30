@@ -20,6 +20,8 @@ import type { RecordedMatch, Take } from './match';
 import type { ReviewLine } from './review';
 import { innerTitle, nightCard } from './night';
 import { ruleCards } from './intro';
+import { projectEdition } from './edition';
+import { direct } from './director';
 
 interface Shot {
   scene: Scene;
@@ -365,6 +367,12 @@ export function assembleFilm(
 
 /** 模型的可见性不随结算改变。身份在 review 第一帧统一揭晓。 */
 export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'): Reel {
+  if (view === 'strategy' || view === 'suspense') {
+    const publicGame = projectFilm(film, 'audience', 'game');
+    const game = view === 'strategy' ? projectFilm(film, 'all', 'game') : publicGame;
+    const review = part === 'review' ? projectFilm(film, 'audience', 'review') : undefined;
+    return projectEdition(film, view, game, review, direct(publicGame));
+  }
   const focal = film.cast.find((actor) => actor.character === view)?.seat;
   const god = view === 'roles' || view === 'all';
   const reveal = part === 'review';
