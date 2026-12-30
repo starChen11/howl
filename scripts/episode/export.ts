@@ -1,6 +1,6 @@
 /**
- * 本机首期试剪。只需要已授权的素材导出副本，不读取用户片库或密钥。
- * 运行 pnpm exec tsx scripts/episode/export.ts [--preview] [strategy|suspense]
+ * 本机节目输出。只需要已授权的素材导出副本，不读取用户片库或密钥。
+ * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview] [strategy|suspense|original]
  */
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
@@ -14,20 +14,27 @@ import { CHARACTERS } from '../../src/shared/characters';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 import { projectEdition } from '../../src/server/studio/edition';
 import { pilot } from './pilot';
+import { episodePaths } from './paths';
 import type { render } from './render';
 
-const assets = 'reports/ai-theatre-5650a19-materials';
-const destination = 'reports/episode-01';
-const privateDir = destination + '-check';
+const { dest, check, assets, source, pilot: first } = episodePaths();
+const destination = dest.slice(0, -1);
+const privateDir = check.slice(0, -1);
 const preview = process.argv.includes('--preview');
-const views: Edit[] = ['strategy', 'suspense'];
+type Export = Edit | 'original';
+const views: Export[] = ['suspense', 'strategy'];
+if (!first) views.push('original');
 const wanted = views.filter((v) => process.argv.includes(v));
+if (!first) {
+  const progress = JSON.parse(await readFile(check + 'progress.json', 'utf8'));
+  assert.equal(progress.status, 'ready', '本集素材尚未就绪');
+}
 await mkdir(destination, { recursive: true });
 await mkdir(destination + '/subtitles', { recursive: true });
 await mkdir(privateDir, { recursive: true });
-const film: Film = JSON.parse(await readFile(assets + '/rule-edition-final/film.json', 'utf8'));
+const film: Film = JSON.parse(await readFile(source + 'film.json', 'utf8'));
 const audience = projectFilm(film, 'audience', 'game');
-const plan = pilot(audience);
+const plan = first ? pilot(audience) : undefined;
 const result = await build({
   configFile: false,
   envFile: false,
@@ -45,7 +52,7 @@ const script = (Array.isArray(result) ? result : [result])
   .find((f) => f.type === 'chunk');
 if (script?.type !== 'chunk') throw Error('没有生成本地放映器');
 
-async function report(view: Edit, game: Reel, review: Reel, ends: number[]) {
+async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
   const list = [...game.scenes, ...review.scenes];
   assert.equal(list.length, ends.length);
   const rows = list.map((scene, i) => {
@@ -87,16 +94,32 @@ async function report(view: Edit, game: Reel, review: Reel, ends: number[]) {
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   for (const view of wanted.length ? wanted : views) {
-    const source = view === 'suspense' ? 'audience' : 'all';
-    const base = projectFilm(film, source, 'game');
-    const game = projectEdition(film, view, base, undefined, plan);
-    const review = projectEdition(film, view, base, projectFilm(film, source, 'review'), plan);
+    const point = view === 'original' ? 'all' : view;
+    const cut = (part: 'game' | 'review') => {
+      if (!plan || view === 'original') return projectFilm(film, point, part);
+      const source = view === 'suspense' ? 'audience' : 'all';
+      return projectEdition(
+        film,
+        view,
+        projectFilm(film, source, 'game'),
+        part === 'review' ? projectFilm(film, source, part) : undefined,
+        plan,
+      );
+    };
+    const game = cut('game'),
+      review = cut('review');
     assert.equal(review.scenes[0]?.kind, 'reveal');
-    assert.equal(review.scenes.filter((s) => s.kind === 'question').length, 4);
     assert.equal(
-      game.scenes.filter((s) => s.kind === 'thought').length,
-      view === 'strategy' ? 8 : 0,
+      review.scenes.filter((s) => s.kind === 'question').length,
+      view === 'original' ? 9 : 4,
     );
+    if (view === 'suspense' || first)
+      assert.equal(
+        game.scenes.filter((s) => s.kind === 'thought').length,
+        view === 'strategy' ? 8 : 0,
+      );
+    for (const s of [...game.scenes, ...review.scenes])
+      if (s.seat) assert(s.audio, '有待处理的字幕镜头，未开始渲染');
     const allowed = new Map<string, string>();
     for (const [part, reel] of [
       ['game', game],
@@ -145,7 +168,7 @@ try {
           review,
           preview,
         ),
-      { view, game, review, preview },
+      { view: point, game, review, preview } as const,
     );
     if (data.frames)
       for (const [n, frame] of Object.entries(data.frames))

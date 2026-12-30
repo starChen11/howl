@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>漏听的半句 · Howl 月夜剧场</title>
+    <title>Howl 月夜剧场</title>
     <style>
       :root {
         --gold: #f0ca89;
@@ -411,12 +411,16 @@
     <main>
       <header>
         <div class="logo">Howl<i>✦</i><small>月夜剧场</small></div>
-        <a id="blind" href="?blind=1">随机盲看 ↗</a>
+        <div class="actions">
+          <a hidden id="library" href="../series/index.html">全系列</a
+          ><a id="blind" href="?blind=1">随机盲看 ↗</a
+          ><a id="next" class="action primary" hidden>下一集 →</a>
+        </div>
       </header>
       <div class="row">
         <div>
-          <div class="label">EP. 01　／　九人狼人杀</div>
-          <h1>漏听的半句</h1>
+          <div class="label">EP. <span id="number"></span>　／　九人狼人杀</div>
+          <h1 id="title"></h1>
         </div>
         <nav aria-label="选择剪辑" id="versions"></nav>
       </div>
@@ -450,6 +454,13 @@
           ><a class="action" id="movie" download>保存 MP4 ↓</a>
         </div>
       </footer>
+      <section class="box row" id="follow" hidden>
+        <div>
+          <h2>下一局，换你来推理</h2>
+          <p class="fine">全新对局，点击后自行播放。</p>
+        </div>
+        <a class="action primary" id="after">观看下一集 →</a>
+      </section>
     </main>
     <dialog id="survey" aria-labelledby="ask">
       <form id="rating">
@@ -457,7 +468,7 @@
           <h2 id="ask">这局值得追吗？</h2>
           <button type="button" class="bare" id="close">关闭</button>
         </div>
-        <p class="fine">只会在本机生成一份反馈文件，无需登录。可中途退出。</p>
+        <p class="fine">反馈只保存为本机文件，含播放进度、标记和是否从上一集进入。可中途退出。</p>
         <label for="score">看完或看到这里，你会打几分？</label
         ><input
           id="score"
@@ -487,11 +498,26 @@
       </form>
     </dialog>
     <script>
-      const data = /*DATA*/ {};
+      const show = /*DATA*/ {};
+      const { cuts: data, episode, title, previous, next } = show;
       const $ = (id) => document.getElementById(id);
       const player = $('screen'),
         params = new URLSearchParams(location.search);
       const blind = params.has('blind');
+      $('number').textContent = episode;
+      $('title').textContent = title;
+      document.title = title + ' · Howl 月夜剧场';
+      const from = new URLSearchParams(location.hash.slice(1));
+      const referred = !!previous && from.get('from') === previous;
+      if ((next || previous) && !blind) $('library').hidden = false;
+      if (next) {
+        $('next').hidden = false;
+        $('next').textContent = '下一集 · ' + next + ' →';
+        for (const el of [$('next'), $('after')]) {
+          el.href =
+            '../episode-' + next + '/index.html' + (blind ? '?blind=1' : '') + '#from=' + episode;
+        }
+      }
       const choices = Object.keys(data);
       let current = '',
         active = -1;
@@ -513,7 +539,7 @@
         let sum = 0;
         for (let i = 0; i < player.played.length; i++)
           sum += player.played.end(i) - player.played.start(i);
-        return Math.round(sum);
+        return Math.floor(sum);
       };
       function alignTime(from, to, at) {
         if (at < 0.1 || !from) return 0;
@@ -547,6 +573,7 @@
           prior = data[current],
           at = $('resume').checked ? alignTime(prior, v, player.currentTime) : 0;
         player.pause();
+        $('follow').hidden = true;
         current = id;
         active = -1;
         flags[id] ??= [];
@@ -599,10 +626,30 @@
         $('status').textContent = '';
       };
       player.ontimeupdate = highlight;
+      player.onended = () => {
+        if (next) {
+          $('follow').hidden = false;
+          $('status').textContent = '本集结束。可以留下观感，或点开下一集。';
+        }
+      };
+      const reached = (instant) => {
+        if (instant === undefined) return null;
+        for (let i = 0; i < player.played.length; i++)
+          if (player.played.start(i) <= instant && player.played.end(i) >= instant) return true;
+        return false;
+      };
       $('rating').onsubmit = (e) => {
         e.preventDefault();
         const rating = {
-          episode: 1,
+          episode: Number(episode),
+          hasNext: !!next,
+          duration: data[current].length,
+          enteredFrom: referred ? Number(previous) : null,
+          continued60: referred ? playedSeconds() >= 60 : null,
+          reached30: reached(30),
+          reachedDecision: reached(data[current].decision),
+          reachedReveal: reached(data[current].reveal),
+          reachedEnd: reached(data[current].length - 0.5),
           variant: current,
           blind,
           viewedVariants: seen.size,
@@ -616,7 +663,7 @@
         );
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'Howl-01-feedback.json';
+        a.download = 'Howl-' + episode + '-feedback.json';
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         $('survey').close();
@@ -624,7 +671,7 @@
       };
       if (blind) {
         for (const el of ['versions', 'align', 'save', 'blind']) $(el).hidden = true;
-        pick(choices[Math.floor(Math.random() * choices.length)]);
+        pick(choices[crypto.getRandomValues(new Uint32Array(1))[0] % choices.length]);
       } else {
         for (const id of choices) {
           const v = data[id],

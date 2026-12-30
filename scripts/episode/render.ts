@@ -4,12 +4,12 @@ import { loadArtwork, segments, Soundtrack, durationOf } from '../../src/client/
 import { createFrame, surface } from '../../src/client/studio/render';
 import { exportFilm } from '../../src/client/studio/export';
 
-export async function render(view: Edit, game: Reel, review: Reel, preview: boolean) {
+export async function render(view: Edit | 'all', game: Reel, review: Reel, preview: boolean) {
   const signal = new AbortController().signal;
   const art = await loadArtwork();
   if (art.size !== 48) throw Error('画面素材缺失 · ' + art.size);
   const list = [...segments(game, 'game', '/game'), ...segments(review, 'review', '/review')];
-  const title = list.find((s) => s.scene.cut?.kind === 'title');
+  const title = view === 'all' ? list[0] : list.find((s) => s.scene.cut?.kind === 'title');
   if (!title) throw Error('缺少片名');
   const cover = surface();
   createFrame(title, view, art)(cover, 1.5, 3, true);
