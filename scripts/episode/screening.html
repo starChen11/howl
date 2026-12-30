@@ -450,7 +450,8 @@
           ><input type="checkbox" id="resume" checked /> 换版时定位到同一幕或后续可见的一幕</label
         >
         <div class="actions" id="save">
-          <a id="subtitles" class="action" download>字幕 SRT</a
+          <a id="chapterfile" class="action" download>章节 TXT</a
+          ><a id="subtitles" class="action" download>字幕 SRT</a
           ><a class="action" id="movie" download>保存 MP4 ↓</a>
         </div>
       </footer>
@@ -586,6 +587,7 @@
         $('duration').textContent = stamp(Math.round(v.length));
         $('movie').href = v.src;
         $('subtitles').href = 'subtitles/' + id + '.srt';
+        $('chapterfile').href = 'subtitles/' + id + '-chapters.txt';
         $('chapters').replaceChildren();
         for (const [time, label] of v.chapters) {
           const el = button($('chapters'), label, () => {

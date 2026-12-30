@@ -17,6 +17,7 @@ export const StudioRequestSchema = z.strictObject({
       kind: z.literal('models'),
       cast: z.record(character, StudioModelSchema),
       voice: z.boolean(),
+      previewFirst: z.literal(true).optional(),
     }),
   ]),
 });
@@ -30,6 +31,19 @@ export const ViewpointSchema = z.union([
   EditSchema,
 ]);
 export type Viewpoint = z.infer<typeof ViewpointSchema>;
+export const DubRequestSchema = z.strictObject({
+  token: z.uuid(),
+  scope: z.enum(['suspense', 'strategy', 'library']),
+});
+export type DubRequest = z.infer<typeof DubRequestSchema>;
+const count = z.number().int().nonnegative();
+const OfferSchema = z.strictObject({
+  token: z.uuid(),
+  expires: z.number().int(),
+  suspense: count,
+  strategy: count,
+  library: count,
+});
 
 export const StudioProgressSchema = z.object({
   id: z.uuid(),
@@ -43,6 +57,7 @@ export const StudioProgressSchema = z.object({
   recordings: z.number().int(),
   missing: z.number().int(),
   total: z.number().int(),
+  offer: OfferSchema.optional(),
 });
 export type StudioProgress = z.infer<typeof StudioProgressSchema>;
 export const StudioLibrarySchema = z.object({
@@ -93,6 +108,7 @@ const BoardSchema = z.discriminatedUnion('kind', [
 const quote = z.strictObject({ seat, text: z.string().min(1) });
 const seconds = z.number().positive().max(30);
 const CutSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('teaser') }),
   z.strictObject({
     kind: z.literal('excerpt'),
     from: z.number().nonnegative(),

@@ -44,7 +44,9 @@ function wrap(c: Pen, script: string, size: number, width: number) {
   const lines: string[] = [];
   for (const paragraph of script.split('\n')) {
     let row = '';
-    for (const letter of paragraph) {
+    for (const letter of paragraph.match(
+      /[“「『（]?\d+(?:\.\d+)? *(?:号|票|天|轮|番)?|[“「『（]?./gu,
+    ) ?? []) {
       if (
         row &&
         c.measureText(row + letter).width > width &&

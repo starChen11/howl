@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import {
+  DubRequestSchema,
   StudioLibrarySchema,
   StudioProgressSchema,
   StudioRequestSchema,
@@ -16,7 +17,8 @@ import { CHARACTER_IDS } from '@shared/characters';
 import { localCatalog } from '../llm/local';
 import type { MetaStore } from '../store/meta-store';
 import { projectFilm, type Film } from '../studio/film';
-import { initialProgress, produce } from '../studio/production';
+import { countMaterial, DubbingShelf } from '../studio/dubbing';
+import { dub, initialProgress, produce, type Job, type Material } from '../studio/production';
 import { isVoiceTtsConfigured } from '../voice/tts';
 import { isLocal } from './presence';
 
@@ -64,6 +66,7 @@ export function studioRoutes(
   make: typeof produce = produce,
 ) {
   const jobs = new Map<string, Work>();
+  const shelf = new DubbingShelf();
   const voice = () => voicePack && isVoiceTtsConfigured() && process.env.HOWL_FAKE_AI !== '1';
   app.addHook('onRequest', async (req, res) => {
     res.header('cache-control', 'private, no-store');
@@ -73,7 +76,19 @@ export function studioRoutes(
   app.addHook('preClose', async () => {
     for (const job of jobs.values()) job.abort.abort();
     await Promise.allSettled([...jobs.values()].map((j) => j.done));
+    shelf.close();
   });
+  // 服务重启后，只要有已提交的素材就允许播放。日语稿仅存内存，不能从进度记录重新合成。
+  async function savedStatus(key: string, status: StudioProgress) {
+    const saved = await store.get<Film>(key + '.film');
+    if (!saved) return false;
+    countMaterial(status, saved);
+    status.status = 'ready';
+    status.stage = saved.shots.some((s) => s.scene.kind === 'verdict')
+      ? '配音中断，已保留影片和成功录音'
+      : '比赛已保存，复盘未完成';
+    return true;
+  }
   app.get('/', async (req, res) => {
     let owner = ownerOf(req);
     if (!owner) {
@@ -93,13 +108,20 @@ export function studioRoutes(
     const productions = await Promise.all(
       keys.map(async (key) => {
         const live = jobs.get(key);
-        if (live) return live.progress;
+        if (live)
+          return live.progress.status === 'ready'
+            ? { ...live.progress, status: 'dubbing', stage: '正在保存影片' }
+            : live.progress;
         const status = StudioProgressSchema.parse(await store.get(key));
-        if (['game', 'review', 'dubbing'].includes(status.status)) {
+        if (
+          ['game', 'review', 'dubbing'].includes(status.status) &&
+          !(await savedStatus(key, status))
+        ) {
           status.status = 'failed';
           status.stage = '上次制作被中断';
         }
-        return status;
+        const offer = shelf.offer(key);
+        return offer ? { ...status, offer } : status;
       }),
     );
     const ai = aiModesResponse();
@@ -110,34 +132,73 @@ export function studioRoutes(
     });
   });
 
-  async function run(key: string, request: StudioRequest, job: Work) {
-    const { progress, abort } = job;
-    const signal = abort.signal;
-    const written: string[] = [];
+  async function run(key: string, work: Work, record: (control: Job) => Promise<Film>) {
+    const { progress, abort } = work;
+    const { signal } = abort;
+    const file = key + '.film';
+    const unlinked = new Set<string>();
+    let material: Material | undefined;
     try {
       await store.set(key, progress);
-      const film = await make(request, {
+      const film = await record({
         progress,
         signal,
+        saveGame: async (game) => {
+          await store.set(file, game);
+          await store.set(key, progress);
+        },
+        prepare: async (data) => {
+          await store.set(file, data.film);
+          material = data;
+          progress.status = 'dubbing';
+          progress.stage = '准备日语配音';
+          await store.set(key, progress);
+        },
         saveAudio: async (id, audio) => {
-          const file = key + '.' + id;
-          await store.set(file, Buffer.from(audio).toString('base64'));
-          written.push(file);
+          const path = key + '.' + id;
+          await store.set(path, Buffer.from(audio).toString('base64'));
+          unlinked.add(path);
+        },
+        linked: async () => {
+          if (!material) throw new Error('请先保存字幕素材');
+          await store.set(file, material.film);
+          unlinked.clear();
         },
       });
       signal.throwIfAborted();
-      await store.set(key + '.film', film);
+      await store.set(file, film);
+      countMaterial(progress, film);
       progress.status = 'ready';
-      progress.stage = progress.missing ? '已完成，部分台词仅有字幕' : '已完成';
+      progress.stage = progress.missing
+        ? progress.recordings
+          ? '已保存，部分台词仅有字幕'
+          : '字幕版已保存'
+        : '已完成';
     } catch {
-      progress.stage = signal.aborted
-        ? '已停止制作'
-        : progress.stage + '未完成，请检查本机模型、登录或存储';
-      progress.status = signal.aborted ? 'cancelled' : 'failed';
-      await Promise.allSettled(written.map((file) => store.delete(file)));
+      if (!(await savedStatus(key, progress))) {
+        progress.stage = signal.aborted
+          ? '已停止制作'
+          : progress.stage + '未完成，请检查本机模型、登录或存储';
+        progress.status = signal.aborted ? 'cancelled' : 'failed';
+      }
+      await Promise.allSettled([...unlinked].map((path) => store.delete(path)));
     }
     await store.set(key, progress);
+    if (material && progress.status === 'ready' && progress.missing) shelf.keep(key, material);
   }
+  function launch(key: string, progress: StudioProgress, record: (job: Job) => Promise<Film>) {
+    const job: Work = { progress, abort: new AbortController(), done: Promise.resolve() };
+    jobs.set(key, job);
+    job.done = run(key, job, record)
+      .catch(() => {
+        app.log.error('影片写入失败');
+      })
+      .finally(() => {
+        jobs.delete(key);
+      });
+    return StudioProgressSchema.parse(progress);
+  }
+  const busy = (owner: string) => [...jobs.keys()].some((k) => k.startsWith(owner + '/'));
   app.post('/', async (req, res) => {
     const owner = ownerOf(req);
     const result = StudioRequestSchema.safeParse(req.body);
@@ -152,12 +213,10 @@ export function studioRoutes(
       uniqueModels(Object.values(request.source.cast), aiModesResponse().model) !==
         CHARACTER_IDS.length
     )
-      return res
-        .code(400)
-        .send({
-          error: 'DUPLICATE_CAST',
-          message: '新节目需要九款不同的模型，改变思考强度仍算同一款。',
-        });
+      return res.code(400).send({
+        error: 'DUPLICATE_CAST',
+        message: '新节目需要九款不同的模型，改变思考强度仍算同一款。',
+      });
     if (!(await available(request, voice())))
       return res
         .code(400)
@@ -166,22 +225,48 @@ export function studioRoutes(
     const started = await store.get<StudioProgress>(key);
     const same = jobs.get(key)?.progress ?? started;
     if (same) return StudioProgressSchema.parse(same);
-    if ([...jobs.keys()].some((k) => k.startsWith(owner + '/')))
+    if (busy(owner))
       return res.code(409).send({ error: 'BUSY', message: '当前片库已有一部影片正在制作' });
-    const job: Work = {
-      progress: initialProgress(request),
-      abort: new AbortController(),
-      done: Promise.resolve(),
-    };
-    jobs.set(key, job);
-    job.done = run(key, request, job)
-      .catch(() => {
-        app.log.error('影片写入失败');
-      })
-      .finally(() => {
-        jobs.delete(key);
+    return res
+      .code(202)
+      .send(launch(key, initialProgress(request), (control) => make(request, control)));
+  });
+  app.post('/:id/dub', async (req, res) => {
+    const owner = ownerOf(req),
+      id = z.object({ id: idSchema }).safeParse(req.params).data?.id;
+    if (!owner || !id) return notFound(res);
+    const body = DubRequestSchema.safeParse(req.body);
+    if (!body.success)
+      return res.code(400).send({ error: 'INVALID_DUB', message: '请在片库选择配音范围' });
+    const key = owner + '/' + id;
+    const status = await store.get<StudioProgress>(key);
+    if (!status) return notFound(res);
+    if (busy(owner))
+      return res.code(409).send({ error: 'BUSY', message: '片库正在制作，请稍后再试' });
+    if (!voice()) return res.code(409).send({ error: 'UNAVAILABLE', message: '日语配音暂不可用' });
+    // 一次性领取。相同按钮被双击或请求重发时，不能重复消耗额度。
+    const pending = status.status === 'ready' && status.voiced && shelf.take(key, body.data);
+    if (!pending)
+      return res.code(409).send({
+        error: 'EXPIRED',
+        message: '配音清单已更新或过期，请刷新片库。已保存的影片仍可观看。',
       });
-    return res.code(202).send(StudioProgressSchema.parse(job.progress));
+    const { material, selected } = pending;
+    const progress: StudioProgress = {
+      ...status,
+      status: 'dubbing',
+      stage: '准备日语配音',
+      total: selected.length,
+      recordings: 0,
+      missing: 0,
+    };
+    return res.code(202).send(
+      launch(key, progress, async (control) => {
+        await control.prepare?.(material);
+        await dub(selected, material.seed, control);
+        return material.film;
+      }),
+    );
   });
   app.post('/:id/cancel', async (req, res) => {
     const owner = ownerOf(req);

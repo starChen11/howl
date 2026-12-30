@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
 import { CHARACTERS } from '../../src/shared/characters';
+import { timedText } from '../../src/shared/studio-subtitles';
 import { episodePaths } from './paths';
 import type { Film } from '../../src/server/studio/film';
 
@@ -71,8 +72,6 @@ async function prepare(number: string, previous?: string, next?: string) {
       };
     });
   }
-  const time = (seconds: number) =>
-    new Date(Math.round(seconds * 1000)).toISOString().slice(11, 23).replace('.', ',');
   const nameToKey = new Map<string, number>();
   function syncKey(r: Row) {
     if (r.edit && !['replay', 'detail', 'shot'].includes(r.edit))
@@ -109,44 +108,10 @@ async function prepare(number: string, previous?: string, next?: string) {
         Math.abs(length - (await audio.computeDuration())) < 0.05,
     );
     input.dispose();
-    const chapters: [number, string][] = [];
-    for (const r of list) {
-      const label =
-        r.start === 0
-          ? '片头'
-          : r.title === '第一夜'
-            ? '九人入座'
-            : r.title === '警长候选人'
-              ? '警长竞选'
-              : r.title === '天亮公布'
-                ? '第 ' + r.day + ' 天发言'
-                : r.title === '警长归票' && r.kind === 'event'
-                  ? '第 ' + r.day + ' 天归票'
-                  : r.kind === 'reveal'
-                    ? '身份揭晓'
-                    : r.kind === 'question'
-                      ? '赛后问答'
-                      : r.kind === 'verdict'
-                        ? '票选与感言'
-                        : '';
-      if (label && !chapters.some((c) => c[1] === label)) chapters.push([r.start, label]);
-    }
+    const { chapters, plain, srt } = timedText(list);
     const cast = list.filter((r) => r.actor);
-    const captions = cast
-      .map((r, i) =>
-        [
-          i + 1,
-          time(r.start) + ' --> ' + time(r.end - (r.edit === 'excerpt' ? 0 : 0.3)),
-          r.actor + (r.kind === 'thought' ? '（心声）' : '') + '　' + r.text,
-          '',
-        ].join('\n'),
-      )
-      .join('\n');
-    await writeFile(dest + 'subtitles/' + id + '.srt', captions);
-    await writeFile(
-      dest + 'subtitles/' + id + '-chapters.txt',
-      chapters.map(([t, label]) => time(t).slice(3, 8) + ' ' + label).join('\n') + '\n',
-    );
+    await writeFile(dest + 'subtitles/' + id + '.srt', srt);
+    await writeFile(dest + 'subtitles/' + id + '-chapters.txt', plain);
     const reveal = list.find((s) => s.kind === 'reveal')?.start;
     assert(reveal);
     data[id] = {

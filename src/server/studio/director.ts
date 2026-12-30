@@ -53,7 +53,7 @@ function podium(speeches: Speech[]) {
       return (
         Array.from(line).length <= 32 &&
         !/[？?]/.test(line) &&
-        /^(?:我(?:是|才是)预言家[，,。！!]?|我)?(?:昨晚|昨夜|首夜|第一[晚夜])?我?(?:查验|验|查)(?:过|了|的是|的)?[1-9]号/.test(
+        /^(?:我(?:是|才是)预言家[，,。！!]?|我)?(?:昨晚|昨夜|首夜|第一[晚夜])?我?(?:查验|查杀|验|查)(?:过|了|的是|的)?[1-9]号/.test(
           clean,
         ) &&
         /(金水|查杀|好人|是(?:个)?狼)/.test(clean)
@@ -141,6 +141,92 @@ function interviews(review: Reel, important: SeatId[]) {
   return chosen;
 }
 
+// 以两人当时说的话制造悬念。无论后面有没有人真正开枪，开场和投票前的提示都一样。
+function challenge(scenes: Scene[]) {
+  for (const [i, claim] of scenes.entries()) {
+    if (
+      !speech(claim) ||
+      claim.title !== '轮流发言' ||
+      !/我(?:是|才是|就是)猎人/.test(claim.text) ||
+      !/(开枪|带走)/.test(claim.text)
+    )
+      continue;
+    const rest = scenes.slice(i + 1);
+    const at = rest.findIndex(
+      (s) => s.day === claim.day && s.board?.kind === 'vote' && s.title.startsWith('放逐'),
+    );
+    const vote = rest[at];
+    if (!vote) continue;
+    const reply = rest
+      .slice(0, at)
+      .find(
+        (s): s is Speech =>
+          speech(s) &&
+          s.seat !== claim.seat &&
+          s.seat === s.sheriff &&
+          s.text.includes(claim.seat + '号') &&
+          /猎人|开枪/.test(s.text),
+      );
+    if (reply) return { claim, reply, vote };
+  }
+  return undefined;
+}
+
+/** 两个相同的公开救人声明可对照，不能拿夜间用药记录来替观众判断。 */
+function rescueClaims(speeches: Speech[], details: NonNullable<Plan['details']>) {
+  const prior = new Map<string, Cited>();
+  for (const source of speeches) {
+    for (const text of sentences(source)) {
+      if (text.length > 32 || /[？?]/.test(text)) continue;
+      const clean = text.replace(/\s/g, '');
+      const target =
+        /^我(?:是女巫[，,])?(?:首夜|第一[晚夜]|昨晚|昨夜)?救(?:了|的是)?([1-9])号/.exec(
+          clean,
+        )?.[1] ??
+        /^([1-9])号[，,]救你的(?:就)?是我/.exec(clean)?.[1] ??
+        /^救(?:了)?([1-9])号的(?:就)?是我/.exec(clean)?.[1];
+      if (!target) continue;
+      const first = prior.get(target);
+      if (first && first.source.seat !== source.seat && !details.has(source.marker)) {
+        details.set(source.marker, {
+          label: '都说救过 ' + target + ' 号',
+          quotes: [first, { source, text }],
+        });
+        return;
+      }
+      prior.set(target, { source, text });
+    }
+  }
+}
+
+function earlierQuestion(speeches: Speech[], details: NonNullable<Plan['details']>) {
+  for (const line of speeches) {
+    if (
+      line.day <= 1 ||
+      details.has(line.marker) ||
+      !/(首日|第一天)/.test(line.text) ||
+      !/(?:反问|为什么)/.test(line.text)
+    )
+      continue;
+    const questions = speeches
+      .filter((s) => s.title === '轮流发言' && s.day === 1 && line.text.includes(s.seat + '号'))
+      .flatMap((source) =>
+        sentences(source)
+          .filter(
+            (text) =>
+              text.length <= 32 &&
+              /为什么.*[？?]$/.test(text) &&
+              [...text.matchAll(/[1-9]号/g)].some(
+                (m) => m[0] !== source.seat + '号' && line.text.includes(m[0]),
+              ),
+          )
+          .map((text) => ({ source, text })),
+      );
+    if (questions.length === 1)
+      details.set(line.marker, { label: '回到第一天 · 原话', quotes: questions });
+  }
+}
+
 /** 选题只读观众可见的局内投影。即便换掉所有底牌、心声和私下行动，悬疑版也应选出同一组镜头。 */
 export function direct(publicGame: Reel, review?: Reel): Plan {
   const { cast, scenes } = publicGame;
@@ -149,8 +235,10 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
   const speeches = scenes.filter(speech);
   const claims = podium(speeches);
   const [left, right] = claims;
+  const duel = challenge(scenes);
   const important = Array.from(
     new Set([
+      ...(duel ? [duel.claim.seat, duel.reply.seat] : []),
       ...(highlight ? [highlight.ask.seat, highlight.reply.seat] : []),
       ...claims.map((c) => c.source.seat),
       ...scenes.flatMap((s) => (s.board?.kind === 'final' && s.sheriff ? [s.sheriff] : [])),
@@ -221,6 +309,42 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
       details.set(later.marker, { label: '竞选发言 · 两种说法', quotes: [left, right] });
     plan.thoughts.push(left.source, right.source);
   }
+  if (duel) {
+    plan.title = '敢赌这一枪吗？';
+    plan.hook = '她说自己是猎人。换作你，还会投她吗？';
+    plan.choice = {
+      before: duel.vote,
+      title: '你信她有枪吗？',
+      question: '如果只差你这一票，你会怎么选？',
+    };
+    plan.thoughts.push(duel.claim, duel.reply);
+    plan.replay =
+      scenes.find(
+        (s) =>
+          s.day === duel.claim.day &&
+          s.title === '开枪决定' &&
+          s.text.startsWith(duel.claim.seat + ' 号开枪带走 '),
+      ) ?? duel.claim;
+  }
+  rescueClaims(speeches, details);
+  earlierQuestion(speeches, details);
   references(speeches, details);
+  // 保留完整的声音和句义，只选第一轮公开疑问。优先主线当事人，不碰遗言和投票结果。
+  const score = (s: Speech) =>
+    Number(plan.faces.includes(s.seat)) * 2 +
+    Number(/查杀|预言家|翻牌|金水|警徽/.test(s.text)) * 4 +
+    Number(/[？?]$/.test(s.text)) -
+    Array.from(s.text).length / 32;
+  const opening = speeches
+    .filter(
+      (s) =>
+        s.day === 1 &&
+        s.title === '轮流发言' &&
+        /[？?]/.test(s.text) &&
+        s.text.length >= 14 &&
+        Array.from(s.text).length <= 54,
+    )
+    .sort((a, b) => score(b) - score(a))[0];
+  if (opening) plan.teaser = opening;
   return plan;
 }

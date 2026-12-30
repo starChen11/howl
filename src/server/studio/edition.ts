@@ -14,6 +14,7 @@ export interface Plan {
   hook: string;
   outro: string;
   preview?: (Quote & { from: number; to: number; seconds: number })[];
+  teaser?: Scene;
   choice?: { before: Scene; title: string; question: string };
   omit?: Scene[];
   summary?: { title: string; lines: Quote[]; seconds: number };
@@ -90,6 +91,24 @@ function intro(scenes: Scene[], plan: Plan, sources: Map<string, Scene>) {
       ...(audio ? { audio } : {}),
     };
   });
+  if (plan.teaser) {
+    const source = sources.get(plan.teaser.marker);
+    if (
+      !source?.seat ||
+      source.kind !== 'speech' ||
+      source.night ||
+      source.day !== 1 ||
+      source.title !== '轮流发言'
+    )
+      throw new Error('片头需要第一天的公开发言');
+    opening.push({
+      ...blank(first, '本局片段', source.text, { kind: 'teaser' }),
+      kind: 'speech',
+      night: false,
+      seat: source.seat,
+      ...(source.audio ? { audio: source.audio } : {}),
+    });
+  }
   opening.push(
     blank(first, plan.title, plan.hook, {
       kind: 'title',
@@ -197,15 +216,22 @@ function editReview(review: Reel, game: Reel, plan: Plan, film?: Film) {
   const start = review.scenes[0];
   if (start?.kind !== 'reveal') throw new Error('复盘必须先揭晓身份');
   const scenes: Scene[] = [start];
-  const anchor = game.scenes.find((s) => s.marker === plan.replay?.marker && s.kind === 'speech');
+  const anchor = game.scenes.find(
+    (s) => s.marker === plan.replay?.marker && (s.kind === 'speech' || shotOf(s)),
+  );
   if (film && anchor) {
     const thought = before(film, anchor);
     if (thought) {
+      const shot = shotOf(anchor);
       for (const s of [thought, anchor]) {
         scenes.push({
           ...s,
-          cut: { kind: 'replay' },
-          title: '第 ' + s.day + ' 天 · ' + (s.kind === 'thought' ? '当时的心声' : '公开回答'),
+          cut: s === anchor && shot ? shot : { kind: 'replay' },
+          title:
+            '第 ' +
+            s.day +
+            ' 天 · ' +
+            (s.kind === 'thought' ? '当时的心声' : shot ? '开枪决定' : '公开回答'),
         });
       }
     }

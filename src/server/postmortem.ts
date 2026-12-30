@@ -1,4 +1,4 @@
-import { REVIEW_QUESTION, REVIEW_VOICE, STUDIO_TABLE } from './llm/prompts/studio';
+import { REVIEW_QUESTION, REVIEW_VOICE, REVIEW_ALIGN, STUDIO_TABLE } from './llm/prompts/studio';
 import { optionalDelivery, type Delivery } from './delivery';
 import type { LlmConfig } from './llm/config';
 import { z } from 'zod';
@@ -170,7 +170,8 @@ export async function answerPostmortem(
             (config.studio && (request.kind === 'answer' || request.kind === 'speech')
               ? '\n' + REVIEW_VOICE
               : '') +
-            (spoken ? '\n' + JAPANESE_LINE : ''),
+            (spoken ? '\n' + JAPANESE_LINE : '') +
+            (config.studio && spoken ? '\n' + REVIEW_ALIGN : ''),
         },
         {
           role: 'user',

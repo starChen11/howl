@@ -18,9 +18,10 @@ import { episodePaths } from './paths';
 import type { render } from './render';
 
 const { dest, check, assets, source, pilot: first } = episodePaths();
-const destination = dest.slice(0, -1);
-const privateDir = check.slice(0, -1);
 const preview = process.argv.includes('--preview');
+const draft = preview || process.argv.includes('--draft');
+const destination = draft ? check + 'draft' : dest.slice(0, -1);
+const privateDir = draft ? destination : check.slice(0, -1);
 type Export = Edit | 'original';
 const views: Export[] = ['suspense', 'strategy'];
 if (!first) views.push('original');
@@ -62,7 +63,8 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
     const source = film.shots.findIndex(
       (s) =>
         s.scene.marker === scene.marker ||
-        (scene.cut?.kind === 'excerpt' && s.scene.audio === scene.audio),
+        ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
+          s.scene.audio === scene.audio),
     );
     assert(end > start);
     if (actor) assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');

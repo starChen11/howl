@@ -155,13 +155,14 @@ export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) 
   if (scene.board?.kind === 'vote') return 5 + 0.35 * scene.board.votes.length;
   if (scene.board?.kind === 'candidates') return 3 + 0.25 * scene.board.seats.length;
   if (scene.board?.kind === 'nightVote') return 4.5 + scene.board.votes.length * 0.5;
-  if (scene.night && scene.kind === 'event' && scene.title !== '入夜')
+  if (scene.night && scene.kind === 'event' && scene.title !== '入夜' && !scene.seat)
     return Math.max(4.5, Math.ceil(scene.text.length / 7));
   if (scene.board) return 3.2;
   const read = Array.from(scene.text).length;
+  const hold = scene.cut?.kind === 'teaser' ? 0.75 : HOLD;
   const duration = !scene.seat
     ? Math.max(2.4, read / 9)
-    : (audio ? Math.max(LEAD + audio.duration, read / 11, 2.25) : Math.max(2.75, read / 6)) + HOLD;
+    : (audio ? Math.max(LEAD + audio.duration, read / 11, 2.25) : Math.max(2.75, read / 6)) + hold;
   // 以 24kHz 整数样本为时基，长片逐段相加不累积误差。
   return Math.ceil(duration * 20) / 20;
 }

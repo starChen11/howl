@@ -3,7 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as tts from '@server/voice/tts';
+import { DubbingShelf, OFFER_MS } from '@server/studio/dubbing';
 import { replay } from '@engine/replay';
 import { CHARACTERS, CHARACTER_IDS } from '@shared/characters';
 import { SEAT_IDS } from '@shared/domain';
@@ -44,6 +46,75 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
+  it('赌枪只看公开对话，真开枪与诈身份的投票前镜头一致，揭晓后才能回看开枪心声', async () => {
+    const { film } = await record();
+    const line = (text: string, seat: 1 | 2, title = '轮流发言') => ({
+      kind: 'speech' as const,
+      day: 1,
+      night: false,
+      out: [],
+      seat,
+      sheriff: 2 as const,
+      marker: randomUUID(),
+      title,
+      text,
+    });
+    const claim = line('我是猎人，放逐我就开枪。', 1),
+      reply = line('1号说自己是猎人，我不信。', 2, '警长归票');
+    const base = { day: 1, night: false, out: [], kind: 'event' as const };
+    const vote = {
+      ...base,
+      marker: randomUUID(),
+      title: '放逐投票',
+      text: '投票',
+      board: { kind: 'vote' as const, votes: countVotes([{ seat: 2, target: 1 }], 2) },
+    };
+    const shot = { ...base, marker: randomUUID(), title: '开枪决定', text: '1 号开枪带走 2 号。' };
+    const inner = {
+      ...line('只有我自己知道的理由。', 1),
+      kind: 'thought' as const,
+      audio: randomUUID(),
+    };
+    const answers = film.shots.filter((s) => s.audience === 'review');
+    film.shots = [
+      { scene: claim, audience: 'public' },
+      { scene: reply, audience: 'public' },
+      { scene: vote, audience: 'public' },
+      ...answers,
+    ];
+    const without = projectFilm(film, 'suspense', 'game');
+    expect(without.scenes.at(-2)?.cut?.kind).toBe('choice');
+    film.shots.splice(3, 0, { scene: inner, audience: [1] }, { scene: shot, audience: 'public' });
+    const withGun = projectFilm(film, 'suspense', 'game');
+    const signature = (s: (typeof withGun.scenes)[number]) => ({ ...s, marker: '' });
+    expect(withGun.scenes.slice(0, -1).map(signature)).toEqual(without.scenes.map(signature));
+    expect(withGun.scenes.at(-1)?.cut).toMatchObject({ kind: 'shot', shooter: 1, target: 2 });
+    const review = projectFilm(film, 'suspense', 'review');
+    expect(review.scenes[0]?.kind).toBe('reveal');
+    expect(review.scenes[1]?.audio).toBe(inner.audio);
+    expect(review.scenes[2]?.cut?.kind).toBe('shot');
+    expect(projectFilm(film, 'strategy', 'game').scenes.at(-2)?.audio).toBe(inner.audio);
+  });
+  it('两人分别宣称救过同一座号时才显示双人说法', async () => {
+    const { film } = await record();
+    const game = projectFilm(film, 'audience', 'game');
+    const a = {
+      kind: 'speech' as const,
+      day: 3,
+      night: false,
+      out: [],
+      seat: 4 as const,
+      marker: randomUUID(),
+      title: '轮流发言',
+      text: '我是女巫，首夜救了1号。',
+    };
+    const b = { ...a, seat: 5 as const, marker: randomUUID(), text: '1号，救你的是我。' };
+    const detail = (text: string) =>
+      direct({ ...game, scenes: [a, { ...b, text }] }).details?.get(b.marker);
+    expect(detail(b.text)?.quotes.map((q) => q.text)).toEqual([a.text, b.text]);
+    expect(detail('4号说她救了1号。')).toBeUndefined();
+    expect(detail('7号，救你的是我。')).toBeUndefined();
+  });
   it('对跳对照卡只摘本人说出的完整句，不把旁人转述或推测认作查验', async () => {
     const { film } = await record();
     const game = projectFilm(film, 'audience', 'game');
@@ -671,6 +742,153 @@ it('自动局的 DeepSeek 决策和复盘均不附加应用 token 限额，普�
 });
 
 describe('片库隔离与任务生命周期', () => {
+  it('预览后只给选定剪辑配音，中断可补缺，重发、越权和重启均不能触发重复合成', async () => {
+    const { film, recordings, match, request } = await record(17);
+    const visible = new Set(projectFilm(film, 'suspense', 'game').scenes.map((s) => s.marker));
+    const [a, b] = recordings.filter((r) => visible.has(r.scene.marker));
+    const other = recordings.find((r) => r.scene.night && r.scene.kind === 'speech');
+    if (!a || !b || !other) throw Error('测试局缺少夜聊或公开发言');
+    a.take = { ja: 'テスト一。' };
+    b.take = { ja: 'テスト二。' };
+    other.take = { ja: '非公開のテスト。' };
+    const store = new InMemoryMetaStore(),
+      owner = randomUUID(),
+      key = owner + '/' + request.id;
+    const headers = { cookie: 'howl_studio=' + owner };
+    const calls: string[] = [];
+    const app = Fastify();
+    vi.stubEnv('HOWL_FAKE_AI', '0');
+    const available = vi.spyOn(tts, 'isVoiceTtsConfigured').mockReturnValue(true);
+    const voice = vi.spyOn(tts, 'synthesizeVoice').mockImplementation(async (input, opt) => {
+      calls.push(input.text);
+      if (calls.length === 2)
+        await new Promise<void>((resolve) =>
+          opt?.signal?.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      return { ok: true, audio: new Uint8Array([1, 2, calls.length]), contentType: 'audio/mpeg' };
+    });
+    let matches = 0;
+    studioRoutes(app, store, true, async (_, job) => {
+      matches++;
+      job.progress.voiced = true;
+      await job.prepare?.({ film, recordings, seed: match.state.seed });
+      return film;
+    });
+    const library = async () =>
+      (await app.inject({ method: 'GET', url: '/', headers })).json().productions[0];
+    const url = '/' + request.id + '/dub';
+    const send = (token: string, scope = 'suspense') =>
+      app.inject({ method: 'POST', url, headers, payload: { token, scope } });
+    try {
+      expect(
+        (await app.inject({ method: 'POST', url: '/', headers, payload: request })).statusCode,
+      ).toBe(202);
+      await expect.poll(async () => (await library()).status).toBe('ready');
+      const offer = (await library()).offer;
+      expect(offer).toMatchObject({ library: 3, suspense: 2 });
+      expect(calls).toEqual([]);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            headers: { cookie: 'howl_studio=' + randomUUID() },
+            payload: { token: offer.token, scope: 'library' },
+          })
+        ).statusCode,
+      ).toBe(404);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            headers,
+            payload: { token: offer.token, scope: 'library', text: '不能注入' },
+          })
+        ).statusCode,
+      ).toBe(400);
+      const two = await Promise.all([send(offer.token), send(offer.token)]);
+      expect(two.map((r) => r.statusCode).sort()).toEqual([202, 409]);
+      await expect.poll(() => calls.length).toBe(2);
+      const stop = await app.inject({ method: 'POST', url: '/' + request.id + '/cancel', headers });
+      expect(stop.json()).toMatchObject({ status: 'ready', recordings: 1 });
+      const first = a.scene.audio;
+      expect(first).toBeTruthy();
+      const next = (await library()).offer;
+      expect(next).toMatchObject({ library: 2, suspense: 1 });
+      expect((await send(offer.token)).statusCode).toBe(409);
+      expect((await send(next.token)).statusCode).toBe(202);
+      await expect.poll(async () => (await library()).status).toBe('ready');
+      expect((await library()).offer).toMatchObject({ library: 1, suspense: 0 });
+      expect(a.scene.audio).toBe(first);
+      expect(b.scene.audio).toBeTruthy();
+      expect(other.scene.audio).toBeUndefined();
+      expect(calls).toEqual(['テスト一。', 'テスト二。', 'テスト二。']);
+      expect(matches).toBe(1);
+      for (const k of await store.keys(owner + '/'))
+        expect(JSON.stringify(await store.get(k))).not.toMatch(
+          /テスト|reasonJa|speechJa|"take"|"offer"/,
+        );
+      await app.close();
+      const again = Fastify();
+      studioRoutes(again, store, true);
+      try {
+        const prev = await store.get<Record<string, unknown>>(key);
+        await store.set(key, { ...prev, status: 'dubbing', recordings: 0 });
+        const status = (await again.inject({ method: 'GET', url: '/', headers })).json()
+          .productions[0];
+        expect(status).toMatchObject({ status: 'ready', recordings: 2 });
+        expect(status.offer).toBeUndefined();
+        expect(
+          (
+            await again.inject({
+              method: 'GET',
+              url: '/' + request.id + '/suspense/game/' + first,
+              headers,
+            })
+          ).statusCode,
+        ).toBe(200);
+        expect(
+          (
+            await again.inject({
+              method: 'POST',
+              url,
+              headers,
+              payload: { token: next.token, scope: 'library' },
+            })
+          ).statusCode,
+        ).toBe(409);
+        expect(calls).toHaveLength(3);
+      } finally {
+        await again.close();
+      }
+    } finally {
+      await app.close();
+      available.mockRestore();
+      voice.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+  it('日语余稿到期即不可领取，只保留已有镜头', async () => {
+    const { film, recordings } = await record();
+    const first = recordings[0];
+    if (!first) throw Error('缺少镜头');
+    first.take = { ja: 'テスト。' };
+    const desk = new DubbingShelf();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      desk.keep('key', { film, recordings, seed: 17 });
+      const offer = desk.offer('key');
+      expect(offer?.library).toBe(1);
+      clock.mockReturnValue(now + OFFER_MS);
+      expect(desk.take('key', { token: offer?.token ?? '', scope: 'library' })).toBeUndefined();
+      expect(desk.offer('key')).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+      desk.close();
+    }
+  });
   it('同一制作单幂等，跨浏览器和非本机不可读，服务重开后同一片库仍可播放', async () => {
     const path = await mkdtemp(join(tmpdir(), 'howl-studio-'));
     const open = () => buildApp({ studioStore: new StudioStore(path) });

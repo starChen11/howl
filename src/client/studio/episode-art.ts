@@ -204,7 +204,7 @@ export function drawInsert(
     masthead(c, view, '第 ' + scene.day + ' 天   /   最后的行动');
     return shot(c, art, s, cut);
   }
-  if (cut.kind === 'excerpt') {
+  if (cut.kind === 'excerpt' || cut.kind === 'teaser') {
     const who = actorAt(s, scene.seat);
     if (!who) throw new Error('片头缺少说话人');
     halo(c, 1430, 560, 748);
@@ -219,7 +219,36 @@ export function drawInsert(
     masthead(c, view, '本 局 片 段');
     text(c, '“', 126, 308, 193, GOLD, { family: 'Georgia,serif' });
     text(c, id(who), 155, 384, 43, rose, display);
-    longLine(c, scene.text, 147, 539, 68, 891, 12, CREAM);
+    if (cut.kind === 'teaser') {
+      const glyphs = Array.from(scene.text);
+      const rows = Math.ceil(glyphs.length / 18);
+      for (let i = 0; i < rows; i++) {
+        const left = rows - i - 1;
+        let at = Math.ceil(glyphs.length / (left + 1));
+        if (left > 0) {
+          for (let j = Math.min(at + 3, glyphs.length - 1); j >= at - 4; j--) {
+            if (
+              j > 0 &&
+              '，。！？；'.includes(glyphs[j - 1] ?? ' ') &&
+              glyphs.length - j <= left * 19
+            ) {
+              at = j;
+              break;
+            }
+          }
+          if (glyphs[at] === '号' || '，。！？、」”'.includes(glyphs[at] ?? ' ')) at++;
+        }
+        text(
+          c,
+          glyphs.splice(0, at).join(''),
+          147,
+          578 + (i - (rows - 1) / 2) * 85,
+          rows > 2 ? 54 : 62,
+          CREAM,
+          { ...display, max: 945 },
+        );
+      }
+    } else longLine(c, scene.text, 147, 539, 68, 891, 12, CREAM);
     divider(c, 543, 780, 410);
   } else if (cut.kind === 'summary') {
     masthead(c, view, '第 ' + s.scene.day + ' 天   /   公开发言摘录');
@@ -263,11 +292,11 @@ export function drawInsert(
     const p = clamp(t / 0.48);
     ctx.save();
     ctx.globalAlpha = 0.62;
-    const start = cut.kind === 'excerpt' ? 135 : 620;
-    const width = cut.kind === 'excerpt' ? 820 : 680;
+    const short = cut.kind === 'excerpt' || cut.kind === 'teaser';
+    const start = short ? 135 : 620;
+    const width = short ? 820 : 680;
     const x = start + width * (1 - (1 - p) ** 3);
-    if (cut.kind !== 'summary')
-      gild(ctx, x, cut.kind === 'excerpt' ? 780 : 629, 9 + 5 * Math.sin(t * 3));
+    if (cut.kind !== 'summary') gild(ctx, x, short ? 780 : 629, 9 + 5 * Math.sin(t * 3));
     ctx.restore();
     if (cut.kind === 'outro' && t > duration - 1) {
       ctx.fillStyle = 'rgba(15,10,26,' + clamp(t - duration + 1) + ')';

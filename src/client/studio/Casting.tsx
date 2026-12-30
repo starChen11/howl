@@ -25,6 +25,7 @@ const label = (item: StudioModel, name: string | null) =>
 export function Casting({ data, locked, creating, start }: Props) {
   const [real, setReal] = useState(false);
   const [voice, setVoice] = useState(data.voice);
+  const [preview, setPreview] = useState(false);
   const [local, setLocal] = useState<LocalCatalog>();
   const [mode, setMode] = useState<StudioRequest['mode']>('slaughter-side');
   const [overrides, choose] = useState<Partial<Record<CharacterId, number>>>({});
@@ -77,6 +78,7 @@ export function Casting({ data, locked, creating, start }: Props) {
       kind: 'models',
       cast,
       voice: voice && data.voice,
+      ...(voice && data.voice && preview ? { previewFirst: true } : {}),
     });
     void start({ mode, source });
   };
@@ -222,6 +224,17 @@ export function Casting({ data, locked, creating, start }: Props) {
               日语配音 · 中文字幕 {data.voice ? '' : '（服务未配置）'}
             </label>
           )}
+          {real && voice && data.voice && (
+            <label className="cast-voice">
+              <input
+                type="checkbox"
+                checked={preview}
+                disabled={locked}
+                onChange={(e) => setPreview(e.target.checked)}
+              />
+              先看字幕，再选配音范围
+            </label>
+          )}
           <div className="cast-details">
             <strong>片中包含</strong>
             <p>
@@ -232,8 +245,11 @@ export function Casting({ data, locked, creating, start }: Props) {
             {real
               ? (lineup.includes('deepseek') ? '已选 DeepSeek API，将按用量计费。' : '') +
                 '开始后会连续调用所选模型' +
-                (voice && data.voice ? '和火山配音' : '') +
-                '，消耗套餐或余额。'
+                (voice && data.voice && !preview ? '和火山配音' : '') +
+                '，消耗套餐或余额。' +
+                (voice && data.voice && preview
+                  ? '可在成片后 30 分钟内回片库选配音。请保持服务运行。'
+                  : '')
               : '无需登录，不消耗模型或配音额度。'}
           </p>
           <button
@@ -246,7 +262,9 @@ export function Casting({ data, locked, creating, start }: Props) {
               ? '正在创建…'
               : real
                 ? voice && data.voice
-                  ? '开始生成并配音'
+                  ? preview
+                    ? '先制作字幕样片'
+                    : '开始生成并配音'
                   : '开始生成字幕版'
                 : '制作离线演示'}{' '}
             <span aria-hidden="true">▷</span>
