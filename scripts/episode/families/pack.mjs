@@ -55,9 +55,10 @@ try {
   });
   await page.goto(origin + '/');
   await page.addScriptTag({ content: script.code });
-  if (process.argv.includes('--grok')) {
+  const natural = process.argv.includes('--grok-natural');
+  if (natural || process.argv.includes('--grok')) {
     const { packGrok } = await import('./pack-grok.mjs');
-    await packGrok(page, files, take);
+    await packGrok(page, files, take, natural);
   } else await pack(page);
 } finally {
   await browser.close();

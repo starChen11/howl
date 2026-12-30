@@ -285,7 +285,7 @@
       }
       #list {
         display: grid;
-        grid-template-rows: repeat(3, 1fr);
+        grid-auto-rows: 1fr;
         flex: 1;
         gap: 7px;
       }
@@ -320,7 +320,7 @@
         width: 36px;
         text-align: center;
       }
-      .row:first-child b {
+      .row.base b {
         font: 600 15px 'Microsoft YaHei';
       }
       .row:first-child {
@@ -481,7 +481,8 @@
             target="_blank"
             rel="noreferrer"
             >牢大百科 · 00:34 ↗</a
-          ><a href="line-6.wav">13 秒速听 ↗</a><a href="../index.html#grok">返回样片 →</a>
+          ><a id="quick" href="line-6.wav">13 秒速听 ↗</a
+          ><a href="../index.html#grok">返回样片 →</a>
         </nav>
       </header>
       <div class="desk">
@@ -533,7 +534,7 @@
           </div>
         </aside>
       </div>
-      <details>
+      <details id="clarity">
         <summary>这次改了什么？<span>三版都沿用第三轮 C</span></summary>
         <p>
           原版是样片的实际干声。01
@@ -543,6 +544,16 @@
           02 沿用 01 的开头。只在气口之后接入同一
           Myra、同一演绎提示的补录，保留每句长度。绿色标记是补录范围。「猫爬架」沿用整句
           01。三版按相近响度试听，星标只保存在本机。
+        </p>
+      </details>
+      <details id="natural" hidden>
+        <summary>03 改了哪些地方？<span>同一声线 Myra · 同一套台词</span></summary>
+        <p>
+          02 用来听原来那股得意劲。03 在火山合成时把音高设为
+          0，播放时保持录音原速。轻重、连读和笑意都来自录音，只整理停顿、气口和音量。
+        </p>
+        <p>
+          竞选、试探和出九号用了上轮的整句补录，另外四句重新录制。两版各按真实句长剪辑。切换时，干声按前后半句对齐，视频按同一镜头的相对进度对齐。星标只保存在本机。
         </p>
       </details>
       <footer>
@@ -555,12 +566,24 @@
     </script>
     <script>
       const $ = (id) => document.getElementById(id);
-      const { versions, script } = JSON.parse($('material').textContent);
-      const labels = ['样片原版', '原录音精修', '精修与局部补录'];
+      const { versions, script, natural } = JSON.parse($('material').textContent);
+      const labels = natural
+        ? ['上轮 · 情绪参照', '原调 · 自然发声']
+        : ['样片原版', '原录音精修', '精修与局部补录'];
+      if (natural) {
+        document.title = 'Grok 自然发声 · 警长，顺序反了！ · Howl';
+        document.querySelector('h1').textContent = 'Grok 自然发声';
+        $('quick').textContent = '9 秒速听 ↗';
+        $('clarity').hidden = true;
+        $('natural').hidden = false;
+        document.querySelector('footer span').textContent = '《警长，顺序反了！》· Grok';
+        document.querySelector('footer span:last-child').textContent =
+          '快捷键　2 上轮　 3 新版　 空格 播放或暂停　 Esc 停止';
+      }
       const cues = [
         '警徽给我吧',
         '我要真是',
-        null,
+        '要是冤枉了她',
         '一号跟九号',
         '我今晚要是倒了',
         '九号最后那一嗓子',
@@ -575,15 +598,15 @@
         (paused ? 'M6 3L21 12 6 21Z' : 'M5 4h5v16H5zM14 4h5v16h-5z') +
         '"/></svg>';
       const stamp = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-      const key = 'howl.half-vote.grok-clarity';
+      const key = natural ? 'howl.half-vote.grok-natural' : 'howl.half-vote.grok-clarity';
       const audio = $('sound'),
         video = $('video');
       let favorite;
       try {
         favorite = localStorage.getItem(key);
       } catch {}
-      let current = versions[0],
-        line = 1,
+      let current = natural ? versions[1] : versions[0],
+        line = natural ? 6 : 1,
         movie = false;
       let media = audio,
         queue = [],
@@ -613,7 +636,7 @@
       }
       $('copy').onclick = async () => {
         const pick = versions.find((v) => v.code === favorite);
-        const text = 'Grok 原声精修 · ' + notation(pick);
+        const text = document.querySelector('h1').textContent + ' · ' + notation(pick);
         try {
           await navigator.clipboard.writeText(text);
           $('hint').textContent = '已复制，粘贴到对话里即可';
@@ -631,31 +654,48 @@
       }
       const rows = versions.map((v, n) => {
         const box = document.createElement('div');
-        box.className = 'row';
+        box.className = v.code === 'old' ? 'row base' : 'row';
         $('list').append(box);
         const play = button(box, '', () => switchTo(n), 'listen');
         play.setAttribute('aria-label', '播放' + notation(v));
         play.innerHTML =
           '<span></span><b>' +
-          (n ? v.code : '原版') +
+          (v.code === 'old' ? '原版' : v.code) +
           '</b><div class="track"><strong></strong><div class="wave"></div></div><small></small>';
         play.querySelector('strong').textContent = labels[n];
         const star = button(box, '☆', () => selectVersion(v), 'star');
         star.setAttribute('aria-label', '首选' + notation(v));
         return box;
       });
+      // 03 不挤压元音来凑时长。干声对齐相同气口，视频对齐相同镜头。
+      function alignedTime(target) {
+        const t = media.currentTime;
+        if (!natural) return t;
+        const points = (v) => (movie ? v.positions : [0, v.clips[line].cue, v.clips[line].seconds]);
+        const from = points(current),
+          to = points(target);
+        const i = from.findIndex((s) => s > t);
+        if (i < 1) return 0;
+        const fraction = (t - from[i - 1]) / (from[i] - from[i - 1]);
+        return to[i - 1] + fraction * (to[i] - to[i - 1]);
+      }
       function switchTo(n) {
         const item = live(n, line);
         if ($('sync').checked && current !== versions[n] && !media.paused)
-          item.at = media.currentTime;
+          item.at = alignedTime(versions[n]);
         start([item]);
       }
       function compare(jump) {
         if (running === 'round') return stop();
-        const options = movie || script[line].patches.length ? versions : versions.slice(0, 2);
-        const at = jump ? Math.max(0, script[line].patches[0][0] - 0.25) : undefined;
+        const options =
+          natural || movie || script[line].patches.length ? versions : versions.slice(0, 2);
         start(
-          options.map((_, n) => ({ ...live(n, line), at })),
+          options.map((v, n) => {
+            const cue = v.clips[line].cue ?? script[line].patches[0]?.[0];
+            // 03 只听后半句，避开上一个字。旧版从补录前起播，便于听清拼接。
+            const leadIn = natural ? 0.035 : 0.25;
+            return { ...live(n, line), at: jump ? Math.max(0, cue - leadIn) : undefined };
+          }),
           'round',
         );
       }
@@ -666,19 +706,26 @@
         $('caption').textContent = movie
           ? '原片配乐和对手声线保留，点击章节可跳转。'
           : '只听人声。点正在听的版本，可从句首重播。';
-        const patched = script[line].patches.length > 0;
+        const patched = natural || script[line].patches.length > 0;
         $('heading').textContent = movie
           ? '听她怎样接话'
-          : patched
-            ? '精修 02 · 绿色为补录段'
-            : '这句保留整段原录音';
+          : natural
+            ? '对比「' + cues[line] + '」前后的发声'
+            : patched
+              ? '精修 02 · 绿色为补录段'
+              : '这句保留整段原录音';
         $('explain').textContent = movie
-          ? '三版的剪点、配乐和另外三人的对白都相同。选一段，用 0、1、2 对比。'
-          : patched
-            ? '从「' + cues[line] + '」开始，听句尾是否还发紧。'
-            : '「猫爬架」的笑意更贴合原版，01 和 02 相同。轮听时只播原版和 01。';
+          ? natural
+            ? '按 2 或 3 切到同一镜头。两版都保留了原来的配乐和对手对白。'
+            : '三版的剪点、配乐和另外三人的对白都相同。选一段，用 0、1、2 对比。'
+          : natural
+            ? '按 2 听上轮，按 3 听原调。绿色部分从同一处断句开始。'
+            : patched
+              ? '从「' + cues[line] + '」开始，听句尾是否还发紧。'
+              : '「猫爬架」的笑意更贴合原版，01 和 02 相同。轮听时只播原版和 01。';
         $('jump').hidden = movie || !patched;
-        $('jump').textContent = running === 'round' ? '停止轮听' : '从改动处轮听';
+        $('jump').textContent =
+          running === 'round' ? '停止轮听' : natural ? '只听后半句' : '从改动处轮听';
         for (const [i, box] of rows.entries()) {
           const v = versions[i],
             clip = v.clips[line];
@@ -691,7 +738,10 @@
             .map((p, j) => {
               const t = ((j + 0.5) * clip.seconds) / peaks.length;
               const picked =
-                i === 2 && !movie && script[line].patches.some(([a, b]) => a <= t && t < b);
+                !movie &&
+                (natural
+                  ? t >= clip.cue
+                  : i === 2 && script[line].patches.some(([a, b]) => a <= t && t < b));
               return (
                 '<i class="' +
                 (picked ? 'touched' : '') +
@@ -857,7 +907,7 @@
       };
       document.addEventListener('keydown', (e) => {
         if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
-        const n = '012'.indexOf(e.key);
+        const n = (natural ? '23' : '012').indexOf(e.key);
         if (e.key === 'Escape') stop();
         else if (n >= 0) switchTo(n);
         else if (e.key === ' ' && !['VIDEO', 'INPUT', 'SUMMARY'].includes(e.target.tagName)) {

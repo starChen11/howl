@@ -6,10 +6,15 @@ import { pilot } from './game.mjs';
 import { casting, vault } from './casting.mjs';
 
 const args = process.argv.slice(2);
-const samples = args[0] === '--grok';
-if (samples) args.shift();
 const film = await pilot();
-const jobs = samples ? (await import('./grok.mjs')).auditionJobs(film) : casting(film);
+let jobs;
+if (args[0] === '--grok-natural') {
+  args.shift();
+  jobs = (await import('./grok-takes.mjs')).naturalJobs(film);
+} else if (args[0] === '--grok') {
+  args.shift();
+  jobs = (await import('./grok.mjs')).auditionJobs(film);
+} else jobs = casting(film);
 const ledger = vault + '/attempts';
 let used = existsSync(ledger) ? readdirSync(ledger).length : 0;
 const todo = jobs.filter((j) => !existsSync(j.path));

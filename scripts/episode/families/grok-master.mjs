@@ -59,17 +59,17 @@ function energy(samples) {
   for (const y of samples) sum += y * y;
   return sum;
 }
-// 用相同的高通和高频加权比较两条等长波形的能量，防止试听偏爱较响的一条。
+// 用相同的高通和高频加权比较波形能量，防止试听偏爱较响的一条。
 function level(src) {
   const y = band(src, 45, Math.SQRT1_2, 'highpass');
   tilt(y, 1600, 4, 'highpass');
   return energy(y);
 }
-function match(input, model) {
+function match(input, model, lengthRatio = 1) {
   let peak = 0;
   for (const y of input) peak = Math.max(peak, Math.abs(y));
   if (!(peak > 0)) throw Error('Grok 试听段缺少有效波形');
-  const gain = Math.min(Math.sqrt(level(model) / level(input)), 0.895 / peak);
+  const gain = Math.min(Math.sqrt((level(model) / level(input)) * lengthRatio), 0.895 / peak);
   for (let i = 0; i < input.length; i++) input[i] *= gain;
   return input;
 }
@@ -148,4 +148,27 @@ function repair(input, supplement, patches) {
 export function polishGrok(line, reference, original, pickup) {
   const first = restore(original, reference, line.tuning, line.edit);
   return [first, repair(first, pickup, line.edit.patches)];
+}
+
+// 03 始终以原始采样率播放。只在听审过的停顿中收短留白，保持元音、重音和辅音完整。
+export function naturalGrok(raw, reference, { duration, keep, breath }) {
+  const ms = rate / 1000;
+  if (raw.length !== duration * ms) throw Error('Grok 03 录音长度有变，请重新听审并标记气口');
+  const result = new Float32Array(keep.reduce((n, [a, b]) => n + (b - a) * ms, 0));
+  let dest = 0;
+  for (const [start, end] of keep) {
+    const part = raw.subarray(start * ms, end * ms);
+    for (let i = 0; i < part.length; i++) {
+      let gain = Math.min(1, i / 128, (part.length - 1 - i) / 180);
+      if (breath) {
+        // 「教教我」之后的短吸气比对白贴耳。保留呼吸，两端各用约 33 ms 平滑过渡。
+        const [from, to, db] = breath,
+          t = start + i / ms;
+        gain *= 1 - (1 - amp(db)) * Math.min(1, Math.max(0, Math.min(t - from, to - t) * 0.03));
+      }
+      result[dest++] = part[i] * gain;
+    }
+  }
+  // 03 每句可长可短，按平均响度匹配。旧版补录补静音至目标长度，仍按整段能量匹配。
+  return match(result, reference, result.length / reference.length);
 }
