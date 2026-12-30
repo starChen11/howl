@@ -8,7 +8,10 @@ import { casting, vault } from './casting.mjs';
 const args = process.argv.slice(2);
 const film = await pilot();
 let jobs;
-if (args[0] === '--grok-natural') {
+if (args[0] === '--grok-timbre') {
+  args.shift();
+  jobs = (await import('./grok-colors.mjs')).colorJobs(film);
+} else if (args[0] === '--grok-natural') {
   args.shift();
   jobs = (await import('./grok-takes.mjs')).naturalJobs(film);
 } else if (args[0] === '--grok') {

@@ -1,0 +1,1139 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="../art/grok-avatar.png" />
+    <title>Grok 音色试镜 · 警长，顺序反了！ · Howl</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --paper: #fff0da;
+        --soft: #cfc0cf;
+        --gold: #ffcf8c;
+        --mint: #98e6d1;
+        --line: #f5ce9b2b;
+        --pad: clamp(12px, 1.2vw, 20px);
+        --tile: clamp(58px, 7.85vh, 78px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-width: 1130px;
+        min-height: 100vh;
+        background:
+          radial-gradient(ellipse at 8% -13%, #49263e 0, transparent 54%),
+          radial-gradient(ellipse at 89% 92%, #231b35 0, transparent 55%), #130f1c;
+        color: var(--paper);
+        font:
+          14px/1.5 'Microsoft YaHei',
+          'PingFang SC',
+          sans-serif;
+      }
+      button,
+      a,
+      input {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button,
+      a {
+        transition:
+          color 0.16s,
+          background 0.16s,
+          border-color 0.16s;
+      }
+      button {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: #fff6dc07;
+        padding: 7px 13px;
+        white-space: nowrap;
+      }
+      button:hover:enabled,
+      a:hover {
+        color: #fff3d6;
+        background: #ffcf8c19;
+        border-color: #ffdb9e7a;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.47;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mint);
+        outline-offset: 2px;
+      }
+      button.on,
+      [aria-pressed='true']:not(.star) {
+        color: var(--gold);
+        background: #ffce8717;
+        border-color: #ffcc838f;
+      }
+      .hot,
+      .hot:hover:enabled {
+        font-weight: 700;
+        background: linear-gradient(110deg, #ffe1ad, #f2bb83);
+        color: #321f29;
+        border-color: transparent;
+        box-shadow: 0 2px 14px #f6a55412;
+      }
+      .hot:hover:enabled {
+        filter: brightness(1.08);
+      }
+      a {
+        text-decoration: none;
+      }
+      main {
+        max-width: 1560px;
+        width: 95%;
+        margin: auto;
+        padding-bottom: 18px;
+      }
+      header,
+      .brand,
+      nav,
+      .row,
+      .tools,
+      .transport,
+      .switch,
+      .current,
+      .shortlist,
+      .rhead,
+      .below {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      .row,
+      .rhead,
+      .below {
+        justify-content: space-between;
+      }
+      header {
+        height: clamp(70px, 9.3vh, 95px);
+      }
+      .brand {
+        gap: 14px;
+      }
+      .mark {
+        font:
+          italic 700 28px Georgia,
+          serif;
+        color: var(--gold);
+        letter-spacing: 1px;
+        padding-right: 20px;
+        border-right: 1px solid #f7c68455;
+      }
+      .mark::before {
+        content: '✦';
+        font: 18px Georgia;
+        margin-right: 9px;
+        vertical-align: 3px;
+      }
+      h1 {
+        font:
+          600 clamp(22px, 1.9vw, 32px) Georgia,
+          'Microsoft YaHei',
+          serif;
+        margin: 0;
+        letter-spacing: 1.2px;
+      }
+      .brand small {
+        color: var(--soft);
+        font-size: 13px;
+        letter-spacing: 0.4px;
+      }
+      nav a,
+      .below a {
+        color: var(--soft);
+        padding: 5px 9px;
+        border-radius: 8px;
+      }
+      nav .hot {
+        padding: 10px 20px;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(498px, 39vw, 610px);
+        gap: clamp(14px, 1.5vw, 26px);
+        align-items: start;
+      }
+      .box {
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: linear-gradient(150deg, #2c2031ef, #1d192af2 68%);
+        box-shadow: 0 14px 42px #0806112b;
+      }
+      .viewer {
+        overflow: hidden;
+      }
+      .tools {
+        justify-content: space-between;
+        padding: 10px var(--pad);
+      }
+      .switch {
+        border-radius: 10px;
+        padding: 3px;
+        gap: 0;
+        background: #160f20c9;
+      }
+      .switch button {
+        border: 0;
+        padding: 5px 13px;
+        background: none;
+        color: var(--soft);
+        border-radius: 7px;
+        font-size: 13px;
+      }
+      .switch button.on {
+        color: var(--paper);
+        background: #594055;
+      }
+      .current {
+        font-size: 16px;
+        font-weight: 600;
+        gap: 8px;
+      }
+      #now {
+        font: italic 700 24px Georgia;
+        color: var(--gold);
+      }
+      #queue {
+        color: var(--mint);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .small {
+        font-size: 13px;
+        padding: 5px 10px;
+        border-radius: 8px;
+      }
+      .stage {
+        width: 100%;
+        aspect-ratio: 16/9;
+        background: #130f1e;
+        position: relative;
+        cursor: pointer;
+      }
+      .stage img,
+      video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .transport {
+        padding: 10px var(--pad);
+        gap: 11px;
+      }
+      #play,
+      #stop,
+      #expand {
+        font-size: 17px;
+        line-height: 1;
+        display: grid;
+        place-content: center;
+        padding: 0;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        flex: none;
+      }
+      #play {
+        width: 40px;
+        height: 40px;
+      }
+      #expand {
+        font-size: 21px;
+      }
+      .track {
+        position: relative;
+        height: 40px;
+        flex: 1;
+        --played: 0%;
+        overflow: hidden;
+      }
+      .track canvas,
+      .track input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+      .track input {
+        opacity: 0;
+      }
+      .track:focus-within {
+        outline: 1px solid #94ead3;
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
+      .track::after {
+        content: '';
+        position: absolute;
+        left: var(--played);
+        height: 90%;
+        top: 5%;
+        width: 2px;
+        background: var(--gold);
+        pointer-events: none;
+      }
+      time {
+        font:
+          14px Consolas,
+          monospace;
+        letter-spacing: -0.4px;
+        color: var(--soft);
+      }
+      #file {
+        color: var(--gold);
+        padding: 4px;
+        border-radius: 5px;
+        font-size: 12px;
+      }
+      .scenes {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 13px;
+      }
+      .scenes button {
+        font-size: 13px;
+        padding: 10px 4px;
+        background: #fff3df06;
+      }
+      .scenes b {
+        font: italic 16px Georgia;
+        color: #c7a9bf;
+        margin-right: 7px;
+      }
+      .scenes .on {
+        background: #f1bd7a1a;
+        border-color: #efc083a0;
+      }
+      .scenes .on b {
+        color: var(--gold);
+      }
+      #run {
+        color: var(--mint);
+        border-color: #99e5d23d;
+      }
+      #speech {
+        margin: 12px 4px 0;
+        color: var(--soft);
+        font-size: 14px;
+        min-height: 21px;
+      }
+      .panel {
+        padding: var(--pad);
+      }
+      .anchor {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+      }
+      .anchor img {
+        width: 37px;
+        height: 37px;
+        object-fit: cover;
+        object-position: top;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1px #e9b592ab;
+        background: #3a2945;
+      }
+      #base {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        text-align: left;
+        flex: 1;
+        padding: 7px 10px;
+      }
+      #base strong {
+        font: italic bold 24px Georgia;
+        color: var(--gold);
+      }
+      #base em {
+        font-size: 12px;
+        font-style: normal;
+        color: var(--soft);
+        margin-left: auto;
+      }
+      .anchor button:not(#base) {
+        padding: 10px 12px;
+        font-size: 13px;
+      }
+      #paired {
+        color: var(--mint);
+        border-color: #8bddba6b;
+        background: #83f4c50a;
+      }
+      #paired:hover:enabled {
+        background: #83f4c51f;
+      }
+      .rhead {
+        height: clamp(34px, 4.7vh, 49px);
+        margin: 2px 0 0;
+        gap: 9px;
+      }
+      .rhead h2 {
+        margin: 0;
+        font:
+          600 14px 'Microsoft YaHei',
+          sans-serif;
+        color: #f9e6d0;
+      }
+      .rhead span {
+        font-size: 12px;
+        color: #bdacbf;
+        flex: 1;
+      }
+      .rhead button {
+        padding: 2px 5px;
+        color: var(--mint);
+        border-color: transparent;
+        background: transparent;
+        font-size: 12px;
+      }
+      .tiles {
+        display: grid;
+        gap: 7px;
+      }
+      .tile {
+        position: relative;
+      }
+      .tile .choose {
+        display: block;
+        width: 100%;
+        height: var(--tile);
+        text-align: left;
+        line-height: 1.1;
+        padding: 5px 0 6px clamp(9px, 0.85vw, 14px);
+        border-color: #eacfed22;
+        background: #ffeaef08;
+      }
+      .choose b {
+        display: block;
+        font: italic 700 clamp(20px, 1.55vw, 25px) Georgia;
+        color: #f4d8ae;
+        margin-bottom: 5px;
+      }
+      .choose span {
+        font-size: 13px;
+        color: #ded1dc;
+      }
+      .tile .choose.on {
+        border-color: #fac77d;
+        background: linear-gradient(120deg, #88533796, #59335080);
+        box-shadow: inset 0 0 0 1px #ffc47323;
+      }
+      .choose.on span,
+      .choose.on b {
+        color: #ffda9e;
+      }
+      .star {
+        position: absolute;
+        right: 2px;
+        top: 2px;
+        padding: 1px 3px;
+        font-size: 18px;
+        line-height: 22px;
+        border: 0;
+        color: #b8a5b4;
+        background: none;
+      }
+      .star[aria-pressed='true'] {
+        color: var(--gold);
+      }
+      .note {
+        margin: 14px 0 0;
+        padding: 10px 0 12px;
+        border-block: 1px solid var(--line);
+        font-size: 13px;
+        color: var(--soft);
+        min-height: 62px;
+        line-height: 1.55;
+      }
+      .note strong {
+        color: var(--gold);
+        margin-right: 8px;
+      }
+      .shortlist {
+        margin-top: 13px;
+        gap: 7px;
+      }
+      .shortlist button {
+        font-size: 13px;
+        padding: 7px 10px;
+      }
+      #saved {
+        flex: 1;
+        color: var(--gold);
+        font-weight: 600;
+      }
+      #copy {
+        color: var(--soft);
+      }
+      #notice {
+        display: block;
+        word-break: break-all;
+        font-size: 13px;
+        margin-top: 7px;
+        user-select: all;
+        color: var(--mint);
+      }
+      #notice:empty {
+        display: none;
+      }
+      .below {
+        margin-top: 10px;
+        color: #c2b1c5;
+        font-size: 12px;
+      }
+      .below a {
+        color: #ddc3b5;
+      }
+      #all {
+        color: var(--mint);
+        border-color: #98e6d133;
+        padding: 4px 10px;
+      }
+      kbd {
+        font: 12px Consolas;
+        padding: 2px 5px;
+        background: #f8e1d40b;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+      }
+      @media (min-width: 1450px) and (min-height: 860px) {
+        body {
+          font-size: 15px;
+        }
+        .tile .choose span,
+        .scenes button,
+        .note,
+        .rhead h2 {
+          font-size: 15px;
+        }
+        .scenes button {
+          padding: 13px 6px;
+        }
+        .rhead span,
+        .rhead button,
+        .below,
+        .shortlist button,
+        .anchor button:not(#base) {
+          font-size: 14px;
+        }
+        .rhead {
+          margin-top: 5px;
+        }
+        .tools,
+        .transport {
+          padding-block: 13px;
+        }
+        .tile .choose {
+          padding-left: 15px;
+        }
+        .note {
+          padding-block: 14px;
+          min-height: 76px;
+        }
+        .shortlist {
+          margin-top: 16px;
+        }
+      }
+      @media (max-height: 800px) {
+        .anchor img {
+          width: 29px;
+          height: 29px;
+        }
+        .note {
+          margin-top: 10px;
+        }
+        .shortlist {
+          margin-top: 10px;
+        }
+        .scenes {
+          margin-top: 10px;
+          gap: 6px;
+        }
+        .scenes button {
+          padding-block: 7px;
+        }
+        .tools,
+        .transport {
+          padding-block: 7px;
+        }
+        #speech {
+          margin-top: 9px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <a href="../index.html" class="mark" title="返回九家样片">Howl</a>
+          <h1>Grok 音色试镜</h1>
+          <small>02 基准 &nbsp; / &nbsp; 18 个新版本</small>
+        </div>
+        <nav>
+          <a
+            href="https://www.bilibili.com/video/BV1NiHn6RExP/?t=34"
+            target="_blank"
+            rel="noopener noreferrer"
+            >牢大百科 · 00:34 ↗</a
+          >
+          <button class="hot" id="tour" title="干声，02 → 07 → 16 → 20 → 13">
+            ▶ &nbsp;先听五版 · 22 秒
+          </button>
+        </nav>
+      </header>
+      <div class="layout">
+        <section aria-label="播放器">
+          <div class="box viewer">
+            <div class="tools">
+              <div class="switch">
+                <button id="dry">只听人声</button><button id="film">实机对话</button>
+              </div>
+              <div class="current">
+                <span id="now"></span><span id="label"></span><span id="queue" role="status"></span>
+              </div>
+              <button class="small" id="tail">只听后半句</button>
+              <button class="small" id="full" hidden>整片播放</button>
+            </div>
+            <div class="stage" id="stage" title="点击播放或暂停">
+              <img id="still" alt="Grok 在本局中的发言卡" /><video
+                id="movie"
+                preload="metadata"
+                playsinline
+                hidden
+              ></video>
+            </div>
+            <audio id="audio" preload="auto"></audio>
+            <div class="transport">
+              <button class="hot" id="play" title="播放或暂停 · 空格" aria-label="播放">▶</button>
+              <button id="stop" aria-label="停止" title="停止轮听 · Esc">■</button>
+              <div class="track" id="track">
+                <canvas id="wave"></canvas
+                ><input id="seek" type="range" min="0" step=".01" value="0" aria-label="播放进度" />
+              </div>
+              <time></time><a id="file" target="_blank" rel="noopener">WAV ↗</a
+              ><button id="expand" title="全屏" hidden>⛶</button>
+            </div>
+          </div>
+          <div id="scenes" class="scenes"></div>
+          <p id="speech"></p>
+        </section>
+        <aside class="box panel" aria-label="音色版本">
+          <div class="anchor">
+            <button id="base" title="播放原声 02 · 按 2 往返当前候选">
+              <img src="../art/grok-avatar.png" alt="" /><strong>02</strong>原声<em>按 2 切换</em>
+            </button>
+            <button id="ab" class="hot"></button>
+            <button id="paired"></button>
+          </div>
+          <div id="groups"></div>
+          <div class="note" id="notes"></div>
+          <div class="shortlist">
+            <button id="saved">☆ 星标轮听</button><button id="copy">复制选角单</button
+            ><button id="blind" aria-pressed="false">隐藏描述</button>
+          </div>
+          <output id="notice"></output>
+        </aside>
+      </div>
+      <div class="below">
+        <span
+          ><kbd>空格</kbd> 暂停 / 播放　<kbd>2</kbd> 原声与候选切换　<kbd>←</kbd>
+          <kbd>→</kbd> 轮听时换版　<kbd>Esc</kbd> 停止</span
+        >
+        <span
+          >星标仅存本机　<button id="all">▶ 全 19 版轮听</button
+          ><a target="_blank" rel="noopener" href="all.wav">反问合集 · 85 秒 ↗</a></span
+        >
+      </div>
+    </main>
+    <script type="application/json" id="data">
+      %%MATERIAL%%
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const { versions, script, chapters } = JSON.parse($('data').textContent);
+      const byCode = Object.fromEntries(versions.map((v) => [v.code, v]));
+      const groups = [
+        ['tone', '02 原音调色', '保留音高和停顿'],
+        ['guide', '02 借用新音色', '只借共鸣，保留原来的演法'],
+        ['drop', '02 降调', '保持原句长度'],
+        ['take', '火山重新配音', '同样的台词，新的表演'],
+      ];
+      const titles = ['警长竞选', '质疑与归票', '次日决断', '赛后复盘'];
+      const key = 'howl.half-vote.grok-timbre.stars';
+      let stars = new Set();
+      try {
+        stars = new Set(
+          JSON.parse(localStorage.getItem(key) || '[]').filter((c) => byCode[c] && c !== '02'),
+        );
+      } catch {}
+      let current = byCode['07'],
+        pick = current;
+      let line = 6,
+        chapter = 3,
+        film = false,
+        full = false,
+        tail = false,
+        hidden = false;
+      let batch = null,
+        timer = 0,
+        finished = false,
+        animation = 0,
+        generation = 0;
+      const medium = () => (film ? $('movie') : $('audio'));
+      const clip = (v = current) => v.clips[line];
+      const moviePart = (v) =>
+        full ? [0, v.end] : [v.starts[chapter], v.starts[chapter + 1] ?? v.end];
+      const bounds = (v = current) =>
+        film ? moviePart(v) : [tail ? Math.max(0, clip(v).cue - 0.085) : 0, clip(v).seconds];
+      const activate = (el, yes) => {
+        el.classList.toggle('on', yes);
+        el.setAttribute('aria-pressed', yes);
+      };
+      const two = (x) => String(x).padStart(2, '0');
+      const clock = (sec) =>
+        film ? Math.floor(sec / 60) + ':' + two(Math.floor(sec % 60)) : sec.toFixed(1);
+      const indexAt = (cuts, t) => cuts.findLastIndex((p) => p <= t);
+      function button(text, fn, cls = '') {
+        const el = document.createElement('button');
+        el.className = cls;
+        el.textContent = text;
+        el.onclick = fn;
+        return el;
+      }
+      function triple() {
+        if (pick.source) return ['02', pick.code, pick.source];
+        if (pick.group === 'take')
+          return ['02', versions.find((v) => v.source === pick.code).code, pick.code];
+        const peer = { '04': '09', '09': '04', '05': '08', '08': '05', 18: '19', 19: '18' };
+        return ['02', pick.code, peer[pick.code]];
+      }
+      const cards = new Map();
+      function palette() {
+        for (const [n, [group, title, subtitle]] of groups.entries()) {
+          const subset = versions.filter((v) => v.group === group);
+          const head = document.createElement('div');
+          head.className = 'rhead';
+          const h = document.createElement('h2'),
+            note = document.createElement('span');
+          h.textContent = hidden ? '第 ' + (n + 1) + ' 组' : title;
+          note.textContent = hidden ? '' : subtitle;
+          head.append(
+            h,
+            note,
+            button('▶ 本组轮听', () => compare(['02', ...subset.map((v) => v.code)])),
+          );
+          const tiles = document.createElement('div');
+          tiles.className = 'tiles';
+          tiles.style.gridTemplateColumns = 'repeat(' + subset.length + ',1fr)';
+          for (const v of subset) {
+            const tile = document.createElement('div');
+            tile.className = 'tile';
+            const play = button('', () => select(v), 'choose');
+            play.dataset.code = v.code;
+            const number = document.createElement('b'),
+              text = document.createElement('span');
+            number.textContent = v.code;
+            text.textContent = hidden ? '试听' : v.title;
+            play.append(number, text);
+            const mark = button('☆', () => star(v.code), 'star');
+            mark.title = '星标 ' + v.code;
+            mark.setAttribute('aria-label', mark.title);
+            tile.append(play, mark);
+            tiles.append(tile);
+            cards.set(v.code, { play, mark });
+          }
+          $('groups').append(head, tiles);
+        }
+      }
+      function star(c) {
+        if (stars.has(c)) stars.delete(c);
+        else stars.add(c);
+        $('notice').textContent = '';
+        try {
+          localStorage.setItem(key, JSON.stringify([...stars]));
+        } catch {
+          $('notice').textContent = '浏览器未允许本地保存，关闭前请复制选角单。';
+        }
+        showStars();
+      }
+      function showStars() {
+        for (const [code, { mark }] of cards) {
+          mark.textContent = stars.has(code) ? '★' : '☆';
+          mark.setAttribute('aria-pressed', stars.has(code));
+        }
+        $('saved').disabled = !stars.size;
+        $('saved').textContent = stars.size ? '▶ 星标轮听（' + stars.size + '）' : '☆ 星标轮听';
+        $('saved').title = '从 02 开始，按星标顺序轮听';
+        $('copy').disabled = !stars.size;
+      }
+      function scenes() {
+        const el = $('scenes');
+        el.replaceChildren();
+        const labels = film ? titles : script.map((s) => s.title);
+        labels.forEach((name, i) => {
+          const b = button(name, () => {
+            cancel();
+            if (film) {
+              chapter = i;
+              full = false;
+            } else line = i;
+            load(true);
+          });
+          const num = document.createElement('b');
+          num.textContent = two(i + 1);
+          b.prepend(num);
+          activate(b, film ? !full && chapter === i : line === i);
+          el.append(b);
+        });
+        if (!film) {
+          const run = button('▶ 七句连播', () => {
+            tail = false;
+            sequence(script.map((_, i) => ({ v: current, i })));
+          });
+          run.id = 'run';
+          el.append(run);
+        }
+      }
+      function labels() {
+        const v = current;
+        $('now').textContent = v.code;
+        $('label').textContent = hidden && v.code !== '02' ? '候选' : v.title;
+        $('all').title = film ? '按当前实机选段依次播放 19 版' : '选定一句台词，依次播放 19 版';
+        $('queue').textContent = batch ? '轮听 ' + (batch.i + 1) + ' / ' + batch.items.length : '';
+        $('notes').replaceChildren();
+        const strong = document.createElement('strong');
+        strong.textContent = hidden ? '试听 ' + v.code : v.code + ' ' + v.title;
+        $('notes').append(
+          strong,
+          hidden ? '已隐藏音色描述。点星标记录喜欢的版本，按 2 随时回听原声。' : v.note,
+        );
+        for (const [code, card] of cards) activate(card.play, code === v.code);
+        activate($('base'), v.code === '02');
+        activate($('blind'), hidden);
+        $('blind').textContent = hidden ? '显示描述' : '隐藏描述';
+        $('ab').textContent = '▶ 02 → ' + pick.code;
+        $('ab').title = '先听原声，再听 ' + pick.code;
+        $('paired').textContent = '▶ ' + triple().join(' · ');
+        $('paired').title = '三版连听，' + triple().join(' → ');
+        $('base').title = '播放 02 原声，按 2 在 02 和 ' + pick.code + ' 之间切换';
+        activate($('dry'), !film);
+        activate($('film'), film);
+        $('tail').hidden = film;
+        $('full').hidden = !film;
+        $('expand').hidden = !film;
+        activate($('tail'), tail);
+        activate($('full'), full);
+        $('speech').textContent = film
+          ? full
+            ? '从警长竞选播到赛后复盘。'
+            : titles[chapter] + '　·　片段播完暂停，点「整片播放」听完整对话。'
+          : script[line].text;
+        $('file').href = film ? v.code + '.mp4' : clip().file;
+        $('file').textContent = film ? 'MP4 ↗' : 'WAV ↗';
+        scenes();
+        showStars();
+      }
+
+      function progress() {
+        const m = medium(),
+          [a, b] = bounds();
+        const position = finished ? b : Math.min(b, Math.max(a, m.currentTime));
+        const fraction = (position - a) / (b - a);
+        const slider = $('seek');
+        slider.max = b - a;
+        slider.value = position - a;
+        document.querySelector('time').textContent = clock(position - a) + ' / ' + clock(b - a);
+        $('track').style.setProperty('--played', fraction * 100 + '%');
+        const canvas = $('wave'),
+          w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        const scale = window.devicePixelRatio;
+        if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
+          canvas.width = Math.round(w * scale);
+          canvas.height = Math.round(h * scale);
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        if (film) {
+          current.positions.forEach((start, i) => {
+            if (start < a || start >= b) return;
+            const end = current.positions[i + 1];
+            const x = ((start - a) / (b - a)) * w,
+              part = ((end - start) / (b - a)) * w - 2;
+            ctx.fillStyle = '#66506b';
+            ctx.fillRect(x, h / 2 - 4, part, 8);
+            ctx.fillStyle = '#ffce87';
+            ctx.fillRect(x, h / 2 - 4, Math.min(part, Math.max(0, fraction * w - x)), 8);
+          });
+        } else {
+          const bars = clip().peaks;
+          const shown = bars.slice(Math.floor((a / b) * bars.length)),
+            step = w / shown.length;
+          shown.forEach((peak, i) => {
+            const height = Math.max(3, (peak * h) / 34);
+            ctx.fillStyle = (i + 0.5) / shown.length <= fraction ? '#ffce87' : '#987e9d';
+            ctx.fillRect(i * step, (h - height) / 2, Math.max(1, step * 0.62), height);
+          });
+          if (!tail) {
+            ctx.fillStyle = '#91e0cd';
+            ctx.fillRect((clip().cue / b) * w, 3, 2, h - 6);
+          }
+        }
+      }
+      function icon() {
+        const playing = !medium().paused || Boolean(timer);
+        $('play').textContent = playing ? 'Ⅱ' : '▶';
+        $('play').setAttribute('aria-label', playing ? '暂停' : '播放');
+      }
+      function cancel() {
+        clearTimeout(timer);
+        timer = 0;
+        batch = null;
+        $('queue').textContent = '';
+        icon();
+      }
+      function fail() {
+        cancel();
+        $('notice').textContent = '未能播放，请点播放器右侧的文件链接直接试听。';
+      }
+      function play() {
+        const m = medium(),
+          seq = generation;
+        if (finished || m.currentTime >= bounds()[1] - 0.02) m.currentTime = bounds()[0];
+        finished = false;
+        m.play().catch((error) => {
+          if (generation === seq && error.name !== 'AbortError') fail();
+        });
+        icon();
+      }
+      function load(auto, at = bounds()[0]) {
+        ++generation;
+        $('audio').pause();
+        $('movie').pause();
+        $('movie').hidden = !film;
+        $('still').hidden = film;
+        if (!film) $('still').src = 'line-' + line + '.jpg';
+        labels();
+        const m = medium(),
+          file = $('file').getAttribute('href');
+        if (m.getAttribute('src') !== file) m.src = file;
+        finished = false;
+        m.currentTime = at;
+        if (auto) play();
+        progress();
+        icon();
+      }
+      function finish() {
+        if (finished) return;
+        finished = true;
+        medium().pause();
+        progress();
+        if (!batch || batch.i === batch.items.length - 1) {
+          cancel();
+          return;
+        }
+        timer = setTimeout(() => {
+          timer = 0;
+          batch.i++;
+          step();
+        }, 420);
+        icon();
+      }
+      function tick() {
+        const m = medium();
+        if (!m.paused && !finished) {
+          if (film && !full && m.currentTime >= bounds()[1] - 0.045) {
+            finish();
+            return;
+          }
+          progress();
+          animation = requestAnimationFrame(tick);
+        }
+      }
+      for (const m of [$('movie'), $('audio')]) {
+        m.onplay = () => {
+          if (m === medium()) {
+            icon();
+            cancelAnimationFrame(animation);
+            animation = requestAnimationFrame(tick);
+          }
+        };
+        m.onpause = icon;
+        m.onended = () => {
+          if (m === medium() && m.ended) finish();
+        };
+        m.onerror = () => {
+          if (m === medium()) fail();
+        };
+        m.onseeked = () => {
+          if (m === medium()) progress();
+        };
+        m.ontimeupdate = () => {
+          if (m === medium() && film && !full && !m.paused && m.currentTime >= bounds()[1] - 0.1)
+            finish();
+        };
+      }
+      function toggle() {
+        if (timer) {
+          cancel();
+          return;
+        }
+        if (medium().paused) play();
+        else medium().pause();
+      }
+      function stop() {
+        cancel();
+        medium().pause();
+        finished = false;
+        medium().currentTime = bounds()[0];
+        progress();
+        icon();
+      }
+      function step() {
+        const { v, i } = batch.items[batch.i];
+        if (v.code !== '02') pick = v;
+        current = v;
+        if (!film) line = i;
+        load(true);
+      }
+      function sequence(items) {
+        cancel();
+        batch = { items, i: 0 };
+        step();
+      }
+      function compare(codes) {
+        sequence(codes.map((c) => ({ v: byCode[c], i: line })));
+      }
+      // 02 和同一次表演逐时刻对应。重录以本句气口或本镜头为锚点，避免跳到别人的台词。
+      function mapTime(next) {
+        const t = medium().currentTime;
+        const cuts = (v) => (film ? v.positions : [0, clip(v).cue, clip(v).seconds]);
+        const a = cuts(current),
+          b = cuts(next);
+        const k = Math.min(a.length - 2, indexAt(a, t));
+        const ratio = (t - a[k]) / (a[k + 1] - a[k]);
+        return Math.max(
+          bounds(next)[0],
+          Math.min(bounds(next)[1] - 0.035, b[k] + ratio * (b[k + 1] - b[k])),
+        );
+      }
+      function select(v) {
+        const mapped = !medium().paused && v !== current ? mapTime(v) : undefined;
+        cancel();
+        if (v.code !== '02') pick = v;
+        current = v;
+        load(true, mapped);
+      }
+      function mode(isFilm) {
+        if (film === isFilm) return;
+        const playing = !medium().paused;
+        cancel();
+        if (isFilm) chapter = indexAt(chapters, script[line].shot);
+        else {
+          const shot =
+            full || playing ? indexAt(current.positions, medium().currentTime) : chapters[chapter];
+          const section = indexAt(chapters, shot);
+          if (playing || indexAt(chapters, script[line].shot) !== section) {
+            line = script.findIndex((s) => s.shot >= shot);
+            if (line < 0) line = script.length - 1;
+          }
+        }
+        film = isFilm;
+        full = false;
+        load(playing);
+      }
+      $('seek').oninput = () => {
+        if (timer) cancel();
+        finished = false;
+        medium().currentTime = bounds()[0] + Number($('seek').value);
+        progress();
+      };
+      $('play').onclick = $('stage').onclick = toggle;
+      $('stop').onclick = stop;
+      $('expand').onclick = () => $('movie').requestFullscreen();
+      $('dry').onclick = () => mode(false);
+      $('film').onclick = () => mode(true);
+      $('tail').onclick = () => {
+        cancel();
+        tail = !tail;
+        load(true);
+      };
+      $('full').onclick = () => {
+        cancel();
+        full = true;
+        load(true);
+      };
+      $('tour').onclick = () => {
+        film = false;
+        full = false;
+        tail = false;
+        line = 6;
+        compare(['02', '07', '16', '20', '13']);
+      };
+      $('all').onclick = () => compare(versions.map((v) => v.code));
+      $('ab').onclick = () => compare(['02', pick.code]);
+      $('paired').onclick = () => compare(triple());
+      $('base').onclick = () => select(byCode['02']);
+      $('saved').onclick = () => compare(['02', ...stars]);
+      $('blind').onclick = () => {
+        hidden = !hidden;
+        $('groups').replaceChildren();
+        palette();
+        labels();
+      };
+      $('copy').onclick = async () => {
+        const text = 'Grok 音色试镜　星标 ' + [...stars].join('、');
+        try {
+          await navigator.clipboard.writeText(text);
+          $('notice').textContent = '已复制　' + text;
+        } catch {
+          $('notice').textContent = text;
+        }
+      };
+      document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+        if (e.key === '2') select(current.code === '02' ? pick : byCode['02']);
+        else if (e.key === 'Escape') stop();
+        else if (batch && e.target !== $('seek') && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          e.preventDefault();
+          clearTimeout(timer);
+          timer = 0;
+          batch.i = Math.max(
+            0,
+            Math.min(batch.items.length - 1, batch.i + (e.key === 'ArrowLeft' ? -1 : 1)),
+          );
+          step();
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          toggle();
+        }
+      });
+      window.addEventListener('resize', progress);
+      palette();
+      load(false);
+    </script>
+  </body>
+</html>
