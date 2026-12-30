@@ -4,7 +4,7 @@
 
 **当前进度 · 2026-12-30**　[四集历史试映](docs/experience/VIDEO-SERIES.md)仅作内部测试，不计正式集数或联赛战绩。第三集已试做[Agent 主导的剪辑](docs/experience/VIDEO-EDITOR.md)，用四句真实交锋开场，按视角介绍参赛者，规则速览停留 5.5 秒。复盘后新增本局 MVP。真实票选、原声切点、四版视频及另一次离线并列获奖都已核对。
 
-**中文声线基准**　[定选表和试听入口](scripts/voice-audition/README.md#中文声线定选)按主创的「中文试镜 03」选角单固定了九席和一位备选。GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN 及备选 MiniMax 使用第三轮 C，DOUBAO 使用第二轮入片的 A。Grok 的精修只比较音质与局部演绎。定选仍见[模型与录音对应表](scripts/voice-audition/families/final.mjs)。社区立绘与虚构台词用于本机试镜，不计比赛战绩。GPT 双型号示例保留在[首轮](scripts/voice-audition/README.md#模型家族中文试镜)。
+**中文声线基准**　[定选表和试听入口](scripts/voice-audition/README.md#中文声线定选)按主创的「中文试镜 03」选角单固定了九席和一位备选。GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN 及备选 MiniMax 使用第三轮 C，DOUBAO 使用第二轮入片的 A。Grok 保留 Myra，按上轮精修 02 的情绪调整发声。定选仍见[模型与录音对应表](scripts/voice-audition/families/final.mjs)。社区立绘与虚构台词用于本机试镜，不计比赛战绩。GPT 双型号示例保留在[首轮](scripts/voice-audition/README.md#模型家族中文试镜)。
 
 **九家中文编排样片**　[《警长，顺序反了！》](scripts/episode/families/README.md)已用定选声线走完一局全知视角试演。打开 `reports/productions/half-vote/index.html` 可按章或按角色连播。Agent 编排对白与选择，引擎裁决，未调用模型参赛。导出 1080p 约 7 分 29 秒，逐镜核对 92 个画面，逐段核对 57 句原声及 5 段截取，已测单席连播和返回整局。
 
@@ -14,9 +14,9 @@
 
 **QWEN 和 DeepSeek 的狡黠**　QWEN 去掉下唇大片粉色与高光。DeepSeek 沿用常态的睁眼表情，脸侧发丝向内收，闭口轻笑。已重导样片并核对 92 个镜头和 62 段语音，另 43 张图、原配音、时间轴和字幕未变。可先看[19 秒对照短片](scripts/episode/families/README.md#看头像和表情)。
 
-**Grok 原声精修**　主创认可第三轮 C 的语调，反馈原声不够通透、机械感重。已停止 A 至 E 的换声比较，保留 Myra 和原演绎，对照[牢大百科第 10 期 00:34](https://www.bilibili.com/video/BV1NiHn6RExP/?t=34)。[试音室](scripts/episode/families/README.md#grok-原声精修)可原位切换原版、01 原录音精修和 02 同声线局部补录。七句时长一致，已核对补录边界、三段视频的 30 次发言和切换操作。本次新增 7 次火山请求，本片累计 116 次。
+**Grok 自然发声**　主创认可精修 02 的情绪，认为音色仍有明显的变声感。以[牢大百科第 10 期 00:34](https://www.bilibili.com/video/BV1NiHn6RExP/?t=34)为听感参照，[试音室](scripts/episode/families/README.md#grok-自然发声)只比较 02 和同一 Myra 的 03。03 采用火山原调，按实际录音剪辑，不在后期变调或加速。已核对 02 七句文件与上轮一致、03 七句沿用原速，两段视频共 20 次发言和两个试听页的切换操作。本次新增 57 次火山请求，样片累计 173 次。
 
-**下一项**　由主创确认 Grok 配音保留原版、采用 01 或采用 02。若采用精修，复用选中的七句干声，重听「我要真是昨晚的刀口」的片头切点，再更新整片。核对公开使用范围后再把中文定选接入真实比赛制作。下一次真实制作前确认跨平台的品牌与可用型号，选择九款不同模型，单独确认新局和用量授权。由 Agent 先看公开素材选主线，审听关键句后决定是否值得剪成正式节目。观众评分与自愿续看均未测。此前三场新局额度已用完。
+**下一项**　由主创听 03 的音色与自然度。若采用 03，复用七条已选干声，片头「我要真是昨晚的刀口」按试听的 2.70 秒入点重剪，再核对整片。核对公开使用范围后再把中文定选接入真实比赛制作。下一次真实制作前确认跨平台的品牌与可用型号，选择九款不同模型，单独确认新局和用量授权。由 Agent 先看公开素材选主线，审听关键句后决定是否值得剪成正式节目。观众评分与自愿续看均未测。此前三场新局额度已用完。
 
 **产品决策**见 [PRD 的 D69、D70](PRD.md#decisions)。本页维护视频迭代的优先级、交付物和验收依据。下文的八个阶段属于产品路线图，与[正式 RFC 流程](docs/process/WORKFLOW.md#3-阶段总表)独立。列入计划不代表功能已上线或已获付费授权。
 

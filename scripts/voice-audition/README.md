@@ -14,7 +14,7 @@
 | DOUBAO | 上轮 | 第二轮实际入片的 A |
 | MiniMax（备选） | C | 第三轮 C |
 
-Grok 沿用第三轮 C 的 Myra。主创希望保留接近牢大百科的语调，只减轻机械感、改善通透度。换音色的 A 至 E 已退出候选。[原声精修页](../episode/families/README.md#grok-原声精修)用同一预设对比样片原声、原录音精修与局部补录，不改定选。
+Grok 沿用第三轮 C 的 Myra。主创认可[上轮精修 02](../episode/families/README.md#grok-原声精修)的情绪，认为人声仍偏机械。当前[自然发声对照页](../episode/families/README.md#grok-自然发声)只放 02 与 03。03 保持合成音高 0，用轻重音、连读和气息表现调侃，去除后期变调和加速。新候选尚未替换定选。
 
 配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek 也共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
 
