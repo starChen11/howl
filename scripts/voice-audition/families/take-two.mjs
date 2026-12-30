@@ -196,6 +196,7 @@ function record(original, index) {
   return {
     ...original,
     request,
+    style: common + style,
     choice,
     path: second + '/studio/' + id + '-' + session + '-' + version + '.json',
   };

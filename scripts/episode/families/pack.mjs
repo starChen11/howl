@@ -1,0 +1,123 @@
+// 离线装片，不加载环境文件。浏览器只收投影后的镜头、选定录音及素材白名单。
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chromium } from '@playwright/test';
+import { build } from 'vite';
+import { ALIAS } from '../../../configs/alias.ts';
+import { dir } from '../../voice-audition/families/cast.mjs';
+import { checkReferences } from '../../voice-audition/families/album.mjs';
+import { writeScreen } from './screen.mjs';
+import { montage } from './edit.mjs';
+import { pilot } from './game.mjs';
+import { casting, dest, vault } from './casting.mjs';
+
+const take = await pilot();
+const voices = casting(take);
+const { cast, scenes } = take;
+const files = new Map();
+await checkReferences(cast.map((a) => a.image));
+for (const { image } of cast) files.set('/reference/' + image, dir + '/reference/' + image);
+for (const phase of ['day', 'night']) {
+  const path = '/observatory/' + phase + '.webp';
+  files.set(path, 'public' + path);
+}
+for (const cue of ['day', 'night', 'review'])
+  files.set('/music/' + cue + '.mp3', 'public/music/' + cue + '.mp3');
+const dry = process.argv.includes('--voice');
+const entry = dry
+  ? 'scripts/voice-audition/families/encode.mjs'
+  : 'scripts/episode/families/encode.mjs';
+const result = await build({
+  configFile: false,
+  envFile: false,
+  logLevel: 'error',
+  publicDir: false,
+  resolve: { alias: ALIAS },
+  build: { target: 'es2022', lib: { entry, name: 'Pilot', formats: ['iife'] }, write: false },
+});
+const script = [result]
+  .flat()
+  .flatMap((r) => r.output ?? [])
+  .find((f) => f.type === 'chunk');
+if (!script) throw Error('无法打包离线渲染器');
+await mkdir(dest + '/audio', { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const page = await browser.newPage();
+  const origin = 'http://127.0.0.1';
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><meta charset="utf-8">',
+      });
+    const path = files.get(url.pathname);
+    return path ? route.fulfill({ path }) : route.abort();
+  });
+  await page.goto(origin + '/');
+  await page.addScriptTag({ content: script.code });
+  const report = [];
+  for (const { id, name, path, seat, request, tuning } of voices) {
+    const { audio: mp3 } = JSON.parse(await readFile(path, 'utf8'));
+    const base64 = await page.evaluate((opts) => globalThis.Pilot.audition(opts), {
+      id,
+      mp3,
+      tuning,
+    });
+    const wave = Buffer.from(base64, 'base64');
+    const clip = '/audio/' + id + '.wav';
+    await writeFile(dest + clip, wave);
+    files.set(clip, dest + clip);
+    const scene = scenes.find((s) => s.seat === seat && s.text === request.text);
+    scene.clip = clip;
+    report.push({
+      id,
+      name,
+      seat,
+      text: scene.text,
+      title: scene.title,
+      duration: (wave.length - 44) / 48000,
+    });
+  }
+  await writeFile(vault + '/readings.json', JSON.stringify(report, null, 2));
+  console.log(
+    '就绪',
+    report.length,
+    '句，净时长',
+    Math.round(report.reduce((t, d) => t + d.duration, 0)),
+    '秒',
+  );
+  if (!dry) {
+    const shots = montage(scenes);
+    const material = { cast, shots };
+    const list = shots
+      .map((s, i) => [i, s.title, s.seat, s.text?.slice(0, 11)].join(' '))
+      .join('\n');
+    await writeFile(vault + '/cuts.txt', list);
+    if (process.argv.includes('--proof')) {
+      const which = [
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 18, 19, 23, 25, 27, 33, 35, 37, 39, 48, 49, 51, 59,
+        61, 69, 70, 71, 89, 90, 91,
+      ];
+      const sheet = await page.evaluate(
+        ([data, ix]) => globalThis.Pilot.proof(data, ix),
+        [material, which],
+      );
+      await writeFile(vault + '/proof.jpg', Buffer.from(sheet, 'base64'));
+    } else {
+      const [file, result] = await Promise.all([
+        page.waitForEvent('download', { timeout: 600000 }),
+        page.evaluate((data) => globalThis.Pilot.encode(data), material),
+      ]);
+      await file.saveAs(dest + '/half-vote.mp4');
+      await writeFile(dest + '/cover.jpg', Buffer.from(result.poster, 'base64'));
+      await writeFile(dest + '/half-vote.srt', result.srt);
+      await writeFile(vault + '/timeline.json', JSON.stringify(result.rows, null, 2));
+      await writeScreen(result.rows);
+      console.log(shots.length, '镜头', result.rows.at(-1).end, '秒');
+    }
+  }
+} finally {
+  await browser.close();
+}

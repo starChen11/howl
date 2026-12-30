@@ -5,8 +5,9 @@ import { pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { dir, main, reserve, twins, sources, credits } from './cast.mjs';
 
-export async function checkReferences() {
-  for (const [filename, source] of Object.entries(sources)) {
+export async function checkReferences(filenames = Object.keys(sources)) {
+  for (const filename of filenames) {
+    const source = sources[filename];
     const data = await readFile(resolve(dir, 'reference', filename));
     if (createHash('sha256').update(data).digest('hex') !== source.sha256)
       throw new Error('校对源图失败 ' + filename);
