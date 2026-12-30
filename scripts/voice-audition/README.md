@@ -16,6 +16,7 @@
 
 配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek 也共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
 
+- [九人完整中文对局试演](../episode/families/README.md)位于 `reports/productions/half-vote/index.html`。可按席位连播同一家在局内、心声或赛后问答中的表现。此片由 Agent 编排，使用定选参数录制 57 句新台词。
 - 配乐样片位于 `reports/model-family-casting/final/index.html`。九人主片有 20 句，MiniMax 备选片有 2 句。点右侧头像切到对应模型发言。
 - 干声位于 `reports/model-family-casting/final/listen.html`。直接使用选中版本的 WAV，保留原来听到的速度和停顿。历史试听页的浏览器偏好不会改变定选。
 - 仓库根目录运行 `node --import tsx scripts/voice-audition/families/pack.mjs --final` 即可离线重建。需要本机原图、图录、`second/audio/` 与 `third/audio/` 中的选中录音。不调用配音接口，不改写前几轮。

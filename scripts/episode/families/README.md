@@ -1,0 +1,32 @@
+# 《警长，顺序反了！》九家中文对局样片
+
+这是一局**编排试演**，用于听和看角色。九席名称、社区立绘与[中文定选](../../voice-audition/README.md#中文声线定选)对应。Agent 写好各席选择、发言、夜间心声、赛后问答与选票。正式引擎按座次和规则裁决，只有全知视角进入本片。未请求九家模型参赛，不进入真实片库、联赛和角色记忆。
+
+## 在本机看片
+
+打开 `reports/productions/half-vote/index.html`，用章节跳转，或点某席头像，在右侧逐句选听、连续播放该席发言。单席列表不重复收录片头和回看。可单独打开同目录的 `half-vote.mp4`，另有 `half-vote.srt` 和 `chapters.txt`。片内有发言卡，SRT 供剪辑，句内时间按字数估算。
+
+| 约从这里看 | 试听点 |
+|---|---|
+| 00:00 | DeepSeek 问、GEMINI 抢答、Grok 反问。三句来自正片原声。 |
+| 01:45 | 注意 GEMINI 和 DeepSeek 的语气是否容易区分，再听 OPUS 和 KIMI 分别如何抠字眼。 |
+| 03:14 | GPT 和 QWEN 轮流商量战术。二者共用基础预设，保留不同音高、表演指导和后期。 |
+| 04:58 | DOUBAO 出局前的提醒，紧接两句按原顺序回放的证词。 |
+| 05:42 | 九组问答，包含 GLM 的冷笑话、奶茶和火锅的后续。最后是九票评奖和获奖感言。 |
+
+## 离线复做
+
+从仓库根目录执行。需要本机 Chrome、本次使用的九张原图（`reports/model-family-casting/reference/`）及本片火山录音缓存（`reports/productions/half-vote/studio/`）。媒体与录音不随仓库发布。仅内部非商业试镜，立绘来源与许可登记见看片页和[选角资料](../../voice-audition/families/cast.mjs)，公开发布前另核使用范围。
+
+```powershell
+node --import tsx scripts/episode/families/record.mjs
+node --import tsx scripts/episode/families/pack.mjs
+```
+
+第一条只跑编排对局、核对待录数量和累计用量。第二条从缓存重建成片和看片页。为第二条加 `--voice` 可只准备干声，加 `--proof` 则排版并检查分镜，不编码视频。离线流程不调用模型或配音服务。
+
+- [台本与逐句演绎](script.mjs)和[行动表](game.mjs)按剧本种子 2486 重放。通过 `recordMatch`、`assembleFilm`、`projectFilm` 生成镜头。夜间独白取本次行动的 `reason`。对局投票由引擎计数，赛后按九席一人一票计数。
+- [选声](casting.mjs)读每家定选首句的参数，替换文本和单句演绎。补录需在已获授权的范围内，由服务端单独运行 `node --env-file-if-exists=.env --import tsx scripts/episode/families/record.mjs --limit=N`。将 N 换为已授权的本片累计上限，失败也计入，缓存命中不重录。此命令会消耗火山额度。
+- [剪辑](edit.mjs)的五处原声切点以这版录音为准。更换录音后，先核听切点两侧的气口，再做全片导出，避免混入相邻音节。成片录音与角色的对应关系在本机 `studio/readings.json`，镜头与时间在 `studio/timeline.json`。
+
+本次成片 1920 × 1080，约 448.8 秒，92 个镜头，17 个章节。57 句独立台词共用 64 次火山请求（含 7 次补录）。逐句听过干声，按 MP4 解码结果核对 62 段语音与 92 个镜头的中间帧。已实测在本地 Chrome 切章节、选角和单席连播。尚待主创判断各席的形象、性格和声线是否吻合。
