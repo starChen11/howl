@@ -1,8 +1,8 @@
-// 离线装片。只读取 02 与同一句的火山缓存。每个版本除 Grok 七句外共享实机镜头和音乐。
+// 离线装片。只读取已选基准和同一句的火山缓存。每个版本除 Grok 七句外共享实机镜头和音乐。
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { wave } from '../../../src/client/voice-audio.ts';
-import { dest } from './casting.mjs';
+import { casting, dest } from './casting.mjs';
 import { grokLines } from './grok.mjs';
 import { match } from './grok-master.mjs';
 import { colorTake, options, prepareTake, readings } from './grok-colors.mjs';
@@ -17,9 +17,8 @@ import {
   waveform,
 } from './pack-grok.mjs';
 import { page } from './screen.mjs';
+import { focusOptions, focusVersions } from './grok-focus.mjs';
 
-const folder = '/grok-timbre';
-const out = dest + folder;
 // 锁定主创听过的成品 WAV，包含字间停顿和原补录剪点。
 const originals = [
   'f076fe03aeb9fde0',
@@ -63,13 +62,28 @@ async function lineVersions(tab, line, i) {
   return parts;
 }
 
-export async function packTimbre(tab, files, film) {
+// 同一预置的 OPUS 和 Grok 在本片里都说了「教教我」，适合听辨两席。
+export async function compareOpus(film, out) {
+  const peer = casting(film).find((t) => t.name === 'OPUS' && t.request.text.includes('教教我'));
+  if (!peer) throw Error('请核对 OPUS 的「教教我」原句');
+  const paths = [
+    dest + '/audio/' + peer.id + '.wav',
+    out + '/audio/C-6.wav',
+    out + '/audio/D-6.wav',
+  ];
+  await quickListen(out, await Promise.all(paths.map((path) => readFile(path))), 'opus-C-D');
+}
+
+export async function packTimbre(tab, files, film, focus) {
+  const folder = focus ? '/grok-07-14' : '/grok-timbre';
+  const out = dest + folder;
+  const prepare = focus ? focusVersions : lineVersions;
   const lines = grokLines(film);
   const { cast } = film;
   const { sceneList, indices, chapters } = clipsFor(film, files, lines);
   await mkdir(out + '/audio', { recursive: true });
   await saveStills(tab, cast, sceneList, indices, out);
-  const versions = options.map(({ code, title, group, note, source }) => ({
+  const versions = (focus ? focusOptions : options).map(({ code, title, group, note, source }) => ({
     code,
     title,
     group,
@@ -78,7 +92,7 @@ export async function packTimbre(tab, files, film) {
     clips: [],
   }));
   for (const [i, line] of lines.entries()) {
-    const parts = await lineVersions(tab, line, i);
+    const parts = await prepare(tab, line, i);
     for (const { code, clips } of versions) {
       const { wav, cue } = parts[code];
       const file = 'audio/' + code + '-' + i + '.wav';
@@ -99,15 +113,23 @@ export async function packTimbre(tab, files, film) {
         name,
       );
     if (i === 6) {
-      await listen('first-02-04-05-07', ['02', '04', '05', '07']);
-      await listen('pair-02-07-06', ['02', '07', '06']);
-      await listen('tour-02-07-16-20-13', ['02', '07', '16', '20', '13']);
+      if (focus) {
+        await listen('07-C-D-14', ['07', 'C', 'D', '14']);
+        await compareOpus(film, out);
+      } else {
+        await listen('first-02-04-05-07', ['02', '04', '05', '07']);
+        await listen('pair-02-07-06', ['02', '07', '06']);
+        await listen('tour-02-07-16-20-13', ['02', '07', '16', '20', '13']);
+      }
       await listen(
         'all',
         versions.map((v) => v.code),
       );
     }
-    if (i === 1) await listen('cat-02-16-20-13', ['02', '16', '20', '13']);
+    if (i === 1) {
+      if (focus) await listen('cat-07-C-D-14', ['07', 'C', 'D', '14']);
+      else await listen('cat-02-16-20-13', ['02', '16', '20', '13']);
+    }
     console.log(roles[i], versions.length, '版已就绪');
   }
   for (const v of versions) {
@@ -124,6 +146,6 @@ export async function packTimbre(tab, files, film) {
   const script = lines.map((l, i) => ({ title: roles[i], text: l.request.text, shot: indices[i] }));
   await writeFile(
     out + '/index.html',
-    await page('grok-timbre.html', { versions, script, chapters }),
+    await page('grok-timbre.html', { versions, script, chapters, focus }),
   );
 }
