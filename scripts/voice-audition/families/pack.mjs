@@ -6,11 +6,20 @@ import { build } from 'vite';
 import { ALIAS } from '../../../configs/alias.ts';
 import { dir, sources, main, twins, reserve } from './cast.mjs';
 import { scenes, takes } from './readings.mjs';
-import { makeAlbum, attribution, creditLine } from './album.mjs';
+import { checkReferences, makeAlbum, attribution, creditLine } from './album.mjs';
 import { listen, portrait } from './listen.mjs';
+import { chosen, second } from './take-two.mjs';
+import { prepareComparison, writeComparison } from './compare.mjs';
 
-await listen();
-await makeAlbum();
+const compare = process.argv.includes('--compare');
+const dest = compare ? second : dir;
+const recordings = compare ? chosen : takes;
+const prefix = compare ? '../' : '';
+if (compare) await checkReferences();
+else {
+  await listen();
+  await makeAlbum();
+}
 const result = await build({
   configFile: false,
   envFile: false,
@@ -35,7 +44,8 @@ if (!script) throw Error('无法组装离线试映页');
 
 const files = new Map();
 for (const f of Object.keys(sources)) files.set('/reference/' + f, dir + '/reference/' + f);
-for (const t of takes) files.set('/audio/' + t.id + '.mp3', dir + '/audio/' + t.id + '.mp3');
+if (!compare)
+  for (const t of takes) files.set('/audio/' + t.id + '.mp3', dir + '/audio/' + t.id + '.mp3');
 for (const track of ['day', 'review'])
   files.set('/music/' + track + '.mp3', 'public/music/' + track + '.mp3');
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -56,17 +66,25 @@ try {
   });
   await page.goto(origin + '/');
   await page.addScriptTag({ content: script.code });
+  if (compare) await prepareComparison(page, files);
   for (const { id, title, subtitle } of scenes) {
-    const lines = takes
+    const lines = recordings
       .filter((t) => t.scene === id)
       .map(({ id, key, name, text, rows }) => ({ id, key, name, text, rows }));
+    if (!lines.length) continue;
     const [download, { poster, rows, srt }] = await Promise.all([
       page.waitForEvent('download', { timeout: 120000 }),
-      page.evaluate((opts) => globalThis.HowlVoices.render(opts), { id, title, subtitle, lines }),
+      page.evaluate((opts) => globalThis.HowlVoices.render(opts), {
+        id,
+        title,
+        subtitle,
+        lines,
+        prepared: compare,
+      }),
     ]);
-    await download.saveAs(dir + '/' + id + '.mp4');
-    await writeFile(dir + '/' + id + '.jpg', Buffer.from(poster, 'base64'));
-    await writeFile(dir + '/' + id + '.srt', srt);
+    await download.saveAs(dest + '/' + id + '.mp4');
+    await writeFile(dest + '/' + id + '.jpg', Buffer.from(poster, 'base64'));
+    await writeFile(dest + '/' + id + '.srt', srt);
     reels.push({ id, title, subtitle, rows });
     console.log(id, rows.length + ' 句', rows.at(-1).end + ' 秒');
   }
@@ -88,7 +106,7 @@ const cast = reels
     const buttons = group
       .map((a) => {
         const cues = rows.filter((t) => t.key === a.key);
-        return `<button data-key="${a.key}" style="--brand:${a.color}" title="${a.temper}">${portrait(a)}<b>${a.name}</b><time>${cues.length} 句</time></button>`;
+        return `<button data-key="${a.key}" style="--brand:${a.color}" title="${a.temper}">${portrait(a, prefix)}<b>${a.name}</b><time>${cues.length} 句</time></button>`;
       })
       .join('');
     return `<div class="cast ${group.length < 3 ? 'solo' : ''}" style="--total:${group.length}" hidden id="${id}"><small>点头像跳到她的下一句</small>${buttons}</div>`;
@@ -96,8 +114,14 @@ const cast = reels
   .join('');
 const source = await readFile(new URL('./screen.html', import.meta.url), 'utf8');
 const html = source
+  .replaceAll('__LISTEN__', compare ? 'index.html' : 'listen.html')
+  .replace('__ALBUM__', prefix + 'album.html')
+  .replace('__AUDIO__', compare ? '同句 A/B 试听' : '无配乐逐句试听')
+  .replace('__EDITION__', compare ? '第二轮选角' : '内部选角')
+  .replace('__CHAIN__', compare ? '连播两段' : '连播三段')
   .replace('<!--tabs-->', tabs)
   .replace('<!--cast-->', cast)
   .replace('<!--credits-->', creditLine + attribution)
   .replace('__TIMELINE__', () => JSON.stringify(reels).replaceAll('<', '\\u003c'));
-await writeFile(dir + '/index.html', html);
+await writeFile(dest + (compare ? '/film.html' : '/index.html'), html);
+if (compare) await writeComparison();

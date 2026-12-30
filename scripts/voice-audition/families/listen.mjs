@@ -5,8 +5,8 @@ import { dir, main, twins, reserve } from './cast.mjs';
 import { takes } from './readings.mjs';
 import { attribution, checkReferences, creditLine } from './album.mjs';
 
-export function portrait(a) {
-  return `<span class="face"><img src="reference/${a.image}" style="left:${50 - 2.45 * a.x}%;top:${49 - 4.36 * a.y}%;" alt=""></span>`;
+export function portrait(a, prefix = '') {
+  return `<span class="face"><img src="${prefix}reference/${a.image}" style="left:${50 - 2.45 * a.x}%;top:${49 - 4.36 * a.y}%;" alt=""></span>`;
 }
 export async function listen() {
   await checkReferences();
