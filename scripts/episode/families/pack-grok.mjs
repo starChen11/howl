@@ -1,12 +1,15 @@
 // 只读本片缓存。试音使用独立目录，保留正式样片和录音，不改定选。
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { casting, dest } from './casting.mjs';
-import { grokLines, voices, take, control } from './grok.mjs';
+import { wave } from '../../../src/client/voice-audio.ts';
+import { grokLines } from './grok.mjs';
+import { polishGrok } from './grok-master.mjs';
 import { montage } from './edit.mjs';
 import { page as template } from './screen.mjs';
 
-const out = dest + '/grok';
-const codes = ['old', ...voices.map((_, i) => String.fromCharCode(65 + i))];
+const folder = '/grok-clarity';
+const out = dest + folder;
+const codes = ['old', '01', '02'];
 const roles = [
   '竞选 · 接茬',
   '质疑 · 小猫',
@@ -28,26 +31,29 @@ function waveform(wav) {
   return peaks.map((p) => Math.round(32 * Math.sqrt(p / 32768)));
 }
 
-async function unpack(tab, job, file) {
-  const { audio: mp3 } = JSON.parse(await readFile(job.path, 'utf8'));
-  // 只统一响度和两端静音。保留音区、句内停顿与呼吸。
-  const data = await tab.evaluate((opts) => globalThis.Pilot.audition(opts), {
-    id: job.id,
-    mp3,
-    original: true,
-  });
-  const buf = Buffer.from(data, 'base64');
-  await writeFile(out + '/' + file, buf);
-  return buf;
+async function decode(tab, job) {
+  const { audio } = JSON.parse(await readFile(job.path, 'utf8'));
+  const bytes = await tab.evaluate(async (b64) => {
+    const ctx = new OfflineAudioContext(1, 1, 24000);
+    const input = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const frame = await ctx.decodeAudioData(input.buffer);
+    const floatBytes = new Uint8Array(frame.getChannelData(0).buffer);
+    let str = '';
+    for (let i = 0; i < floatBytes.length; i += 16000)
+      str += String.fromCharCode(...floatBytes.subarray(i, i + 16000));
+    return btoa(str);
+  }, audio);
+  const raw = Buffer.from(bytes, 'base64');
+  return new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
 }
 
-// 同一句按样片原版、A 到 E 的顺序播放。采样率和声道与本片 WAV 一致。
-async function quickListen(parts) {
-  const gap = Buffer.alloc(Math.round(parts[0].readUInt32LE(28) * 0.55));
+// 同一句按样片原版、精修 01、精修 02 播放，每次切换空 450 ms。
+async function quickListen(parts, i) {
+  const gap = Buffer.alloc(Math.round(parts[0].readUInt32LE(28) * 0.45));
   const wav = Buffer.concat([parts[0], ...parts.slice(1).flatMap((p) => [gap, p.subarray(44)])]);
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.writeUInt32LE(wav.length - 44, 40);
-  await writeFile(out + '/quick.wav', wav);
+  await writeFile(out + '/line-' + i + '.wav', wav);
 }
 
 function clipsFor(film, files, lines) {
@@ -90,30 +96,45 @@ export async function packGrok(tab, files, film) {
   );
   for (const [i, index] of indices.entries())
     await writeFile(out + '/line-' + i + '.jpg', Buffer.from(stills[index], 'base64'));
-  await unpack(tab, lines[1], 'audio/raw.wav');
-  await unpack(tab, control(lines[1]), 'audio/neutral.wav');
-  const samples = [];
-  const options = [];
-  for (const [n, code] of codes.entries()) {
-    const shots = sceneList.map((s) => ({ ...s }));
-    const clips = [];
-    for (const [i, line] of lines.entries()) {
-      const shot = shots[indices[i]];
-      let file = '..' + shot.clip;
-      let wav;
-      if (n !== 0) {
+  const options = codes.map((code) => ({
+    code,
+    shots: sceneList.map((s) => ({ ...s })),
+    clips: [],
+  }));
+  for (const [i, line] of lines.entries()) {
+    const clip = sceneList[indices[i]].clip;
+    const original = await readFile(dest + clip);
+    if (
+      original.readUInt32LE(24) !== 24000 ||
+      original.readUInt16LE(22) !== 1 ||
+      original.readUInt16LE(34) !== 16
+    )
+      throw Error('本片基准需要 24 kHz 单声道 16 位干声');
+    const pcm = Float32Array.from(
+      new Int16Array(original.buffer, original.byteOffset + 44, (original.length - 44) / 2),
+      (x) => x / 32768,
+    );
+    const source = await decode(tab, line);
+    const pickup = line.pickup ? await decode(tab, line.pickup) : null;
+    const edits = polishGrok(line, pcm, source, pickup);
+    const parts = [original];
+    for (const samples of edits) parts.push(Buffer.from(await wave(samples).arrayBuffer()));
+    for (const [n, { code, shots, clips }] of options.entries()) {
+      const wav = parts[n];
+      if (wav.length !== original.length) throw Error('Grok 试听长度与原版不符');
+      let file = '..' + clip;
+      if (n) {
         file = 'audio/' + code + '-' + i + '.wav';
-        wav = await unpack(tab, take(line, i, voices[n - 1]), file);
-        shot.clip = '/grok/' + file;
-        files.set(shot.clip, out + '/' + file);
-      } else wav = await readFile(dest + shot.clip);
-      if (i === 6) samples.push(wav);
-      clips.push({ file, seconds: (wav.length - 44) / wav.readUInt32LE(28), peaks: waveform(wav) });
+        const path = folder + '/' + file;
+        await writeFile(dest + path, wav);
+        files.set(path, dest + path);
+        shots[indices[i]].clip = path;
+      }
+      clips.push({ file, seconds: pcm.length / 24000, peaks: waveform(wav) });
     }
-    options.push({ code, clips, shots });
+    if (i === 1 || i === 6) await quickListen(parts, i);
   }
-  await quickListen(samples);
-  console.log('干声就绪', options.length * lines.length, '句及两组对照');
+  console.log('七句已对齐，共', options.length * lines.length, '条干声');
   const versions = [];
   for (const { code, clips, shots } of options) {
     const [download, { rows }] = await Promise.all([
@@ -123,16 +144,14 @@ export async function packGrok(tab, files, film) {
     await download.saveAs(out + '/' + code + '.mp4');
     const starts = chapters.map((i) => rows[i].start);
     const end = rows.at(-1).end;
-    versions.push({
-      code,
-      clips,
-      starts,
-      end,
-      voice: code === 'old' ? 'myra' : voices[codes.indexOf(code) - 1],
-    });
+    versions.push({ code, clips, starts, end });
     console.log(code, rows.length, '镜头', end, '秒');
   }
-  const script = lines.map((l, i) => ({ title: roles[i], text: l.request.text }));
+  const script = lines.map((l, i) => ({
+    title: roles[i],
+    text: l.request.text,
+    patches: l.edit.patches.map(([from, to]) => [from, to]),
+  }));
   const data = { versions, script };
   await writeFile(out + '/index.html', await template('grok.html', data));
 }
