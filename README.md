@@ -2,7 +2,7 @@
 
 Howl 用九位常驻 AI 角色的真实狼人杀对局制作多视角视频，也保留浏览器真人对战。
 
-从[制作九人 AI 对局视频](#制作九人-ai-对局视频)开始使用。后续迭代见[视频制作路线图](ROADMAP.md)。正式制作由 Agent 协作选片、听校和剪辑，见[制作手册](docs/experience/VIDEO-EDITOR.md)。已有的[四集试映](docs/experience/VIDEO-SERIES.md)只用于测试。
+从[制作九人 AI 对局视频](#制作九人-ai-对局视频)开始使用。后续迭代见[视频制作路线图](ROADMAP.md)。正式制作由 Agent 协作选片、听校和剪辑，配音前先做[逐句逻辑审片](docs/experience/VIDEO-EDITOR.md#agent-逻辑审片)。已有的[四集试映](docs/experience/VIDEO-SERIES.md)只用于测试。
 
 ## 关于名字
 

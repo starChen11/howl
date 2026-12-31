@@ -6,7 +6,7 @@ import { CHARACTER_IDS } from '../../src/shared/characters';
 import { isIntro, type Reel, type Scene } from '../../src/shared/studio';
 import { isPublicLine, type Plan } from '../../src/server/studio/edition';
 
-/** 编辑题签仅用于节目卡。演员对白必须逐字引用原片，不允许修改投票。 */
+/** 编辑题签仅用于节目卡。节选按原序逐字引用，称呼和转述另核，不能修改投票。 */
 const excerpt = z.strictObject({
   marker: z.uuid(),
   text: z.string().trim().min(1),
@@ -26,6 +26,16 @@ const quote = z.strictObject({ marker: z.uuid(), text: z.string().trim().min(1).
 export const EditListSchema = z.strictObject({
   version: z.literal(1),
   pickups: z.array(z.uuid()).optional(),
+  adjustments: z
+    .array(
+      z.strictObject({
+        marker: z.uuid(),
+        from: z.string().min(1),
+        to: z.string().min(1),
+        cite: quote.optional(),
+      }),
+    )
+    .optional(),
   opening: opening.optional(),
   story: z.strictObject({ character: z.enum(CHARACTER_IDS), opening }).optional(),
   interviews: z.array(z.uuid()).length(4).optional(),
@@ -228,15 +238,24 @@ export function applyEdits(
     plan.thoughts = [plan.replay];
   }
   if (decisions.notes) {
+    // 遗言可以承接和引用此前的公开发言，不能拿来冒充竞选或常规轮次。
+    const spoken = publicGame.scenes.filter(
+      (s) => s.kind === 'speech' && s.seat && !s.night && !isIntro(s),
+    );
     const details: NonNullable<Plan['details']> = new Map();
     for (const { at, label, quotes } of decisions.notes) {
-      const current = find(at);
+      const current = spoken.find((s) => s.marker === at);
+      if (!current) throw Error('提示卡须放在公开发言或遗言上');
       if (details.has(at)) throw new Error('同一幕只能有一张引文卡');
       details.set(at, {
         label,
         quotes: quotes.map(({ marker, text }) => {
-          const source = find(marker);
-          if (lines.indexOf(source) >= lines.indexOf(current) || !source.text.includes(text))
+          const source = spoken.find((s) => s.marker === marker);
+          if (
+            !source ||
+            spoken.indexOf(source) >= spoken.indexOf(current) ||
+            !source.text.includes(text)
+          )
             throw new Error('引文必须出自此前的公开发言');
           return { source, text };
         }),
