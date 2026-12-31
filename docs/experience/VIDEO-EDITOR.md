@@ -63,7 +63,7 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --questi
 | `opening` | B、C 两版共用的预告段落，按对局顺序排列。字幕原片每段填 `marker`、`text`、`subtitle: true`，一条公开发言最多取一段，沿用发言卡自动计算阅读时间。有声原片每段含 `marker`、`text`、`from`、`to` 和 `seconds`。从公开表复制原句标识和连续的中文字串。起止秒取试听 WAV 的实际切点，镜头秒数须覆盖原声及 0.18 秒起音余量 |
 | `story` | 单人版的 `character` 和独立 `opening`，其中必须有主角本人的公开发言。封面、片名和收尾选用主角与片头中首位与她同场发言的角色，只有主角发言时仅展示她本人 |
 | `interviews` | 四个不同问题的 `marker`。若没有主角的问题，单人版沿用以她为主的问答选择 |
-| `feature` | 悬疑和全知博弈共用的节目卡。两位主角用公开发言 `leads` 的两个标识确定。用 `title`、`hook`、`outro` 设片名、问题和收尾。用 `pause` 的 `before`、`title`、`question` 指定在哪次公开发言前留出判断时间。用 `replay` 指向揭晓后要回放的原话。悬疑版只回放有当时心声的原话。题签不能剧透或代角色说话 |
+| `feature` | 悬疑和全知博弈共用的节目卡。两位主角用公开发言 `leads` 的两个标识确定。用 `title`、`hook`、`outro` 设片名、问题和收尾。用 `pause` 的 `before`、`title`、`question` 指定在哪次公开发言前留出判断时间。悬疑版揭晓后直接进入问答。旧单的 `replay` 可省略，保留时只指定全知版局内心声的位置。题签不能剧透或代角色说话 |
 | `notes` | 每项用 `at` 指向发言、`label` 标注前情、`quotes` 放一至两条更早的白天发言原句。每条填 `marker` 和 `text`，引文不能倒用后面的证词。各版均公开型号，保留原话的称呼，不替换座号 |
 | `subtitles` | 供无声原片试剪和定剪后另录中文使用。用 `charactersPerSecond` 设置每秒阅读字数（5 至 10），`trims` 中每项以 `marker` 指向白天发言或遗言，`keep` 放按顺序截出的连续原文。镜头标明“节选”，多段中间加省略号。全知原版保留原句与默认速度。做有声剪辑前重新听校原声切点，不复用无声切点 |
 | `adjustments` | 无原声的公开对白或赛后发言，每句最多一处。用 `marker` 定位，用 `from` 指定唯一原串，`to` 指定同席名字或登记过的昵称、自称。局内优先保留座号，直接接话才考虑替换。补引前文时用 `cite` 指向被点名者的 `marker` 与逐字 `text`，只能在直接称呼后逐字接话，例如「Qwen，你说她“给自己留了一晚回旋”。可」。可选「你说」「你刚才说」及其带「她」的形式，引文后用句号，按原句语境决定是否接「可」 |
@@ -82,7 +82,7 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --questi
 | 回应机会 | 被点名后，到指责成立之前，有没有轮到她再发言？观众漏看了哪轮？ | 若原局有答复就保留。没有轮次时保留原局争议，标出发言顺序，题签不能认定她故意躲答 |
 | 称呼与语气 | 这是试探、交换、对抗，还是复盘时的熟人玩笑？ | 原句优先。直接接话才考虑名字。报验、归票和重点指认保留座号。外号和口癖没有配额。不能靠语气凭空补出亲近、敌意或确定性 |
 | 原局与后期 | 矛盾来自原话，还是剪掉条件、挪错对象或读错语气？ | 后期造成的断点先返修。角色自己的误判、谎话、口误原样保留，用同屏原话或时间定位供观众判断。禁止替选手补推理、改行动、改票或重写赛果 |
-| 赛后与声音 | 复盘是否回答了当场的问题？片头、回放和字幕是否仍是同一版？ | 保留原问答配对。只用当时记录的心声。听完干声再听前后相接的混音，重点核对读音、停顿、截尾、跨页与反问重音 |
+| 赛后与声音 | 复盘是否回答了当场的问题？揭晓后是否直接接首问？片头、正片和字幕是否仍是同一版？ | 保留原问答配对。只用当时记录的心声。听完干声再听前后相接的混音，重点核对读音、停顿、截尾、跨页与反问重音 |
 
 以 `show` 的独立剪辑 `cut-b` 为例。把 `edit.json` 放到本集 `editor/cut-b/`，执行以下离线步骤。每版选一个视角。命名试剪的字幕片写入 `episode-01-check/cut-b/subtitles/`，与有声版分开。下一版另取名字，保留上一版供对照。
 
@@ -90,7 +90,7 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --questi
 node --import tsx scripts/episode/export.ts --project=show --episode=01 --cut=cut-b suspense --logic-sheet
 ```
 
-1. 先看 `suspense.public.json`。把 `publicCut` 每句的 `original` 和成片 `text` 对读，回看 `omitted` 及提示卡的 `references`。只把此前确实播出的发言和公告当作可引用证据。再看 `suspense.post.json` 的赛后对白，`replayOf` 指向原发言。两个文件均只留在本机。
+1. 先看 `suspense.public.json`。把 `publicCut` 每句的 `original` 和成片 `text` 对读，回看 `omitted` 及提示卡的 `references`。只把此前确实播出的发言和公告当作可引用证据。再看 `suspense.post.json` 的赛后对白。悬疑版核对揭晓后第一句为赛后提问，每组回答紧跟对应问题。两个文件均只留在本机。
 2. 用 `suspense.pending.json` 做工作底稿，另存为 `suspense.decisions.json`。重新出底稿不覆盖旧决定。保留 `version`、`revision` 和从零开始的镜头编号 `i`。逐句填写 `reasoning`（依据及判断）、`delivery`（语气与重音）和 `status`（通过或原局争议）。有后期错误时先改剪辑单再出底稿，不能用“原局争议”放过后期错误。
 3. `evidence` 填更早镜头的 `i` 与其中连续原文 `text`，重要接话要主动补证据。底稿只预填可定位的提示卡与转述引文，逐个核对。涉及回应机会时加 `reply`，其中 `after` 是先前提醒或提问的镜头号，`seat` 是应答席位，`evidence` 要含该提醒。程序会查明这之间是没有发言、正常发言还是剪掉了发言。它只识别部分典型措辞，其他改口、答非所问或倒推由 Agent 主动标出。
 4. 运行核对。剪辑、称呼、选段或依据变化后重审受影响的上下文。不要只换版本号。剪辑器不自动填写结论，空表、串用旧表、引用没播出的前文、缺审和重复审都会失败。
@@ -103,7 +103,7 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --cut=cu
 
 ### 中文有声精剪
 
-现有中文制作入口用于九家无声原片的悬疑主剪。先确认有本次配音授权，使用[定选声线](../../scripts/voice-audition/README.md#中文声线定选)录音、听校。只把这句要播出的文字及演绎提示交给合成服务。为读音写的中文读法只用于干声。镜头、字幕和选手名字仍与审片稿一致。片头截取相应发言的原声，回放复用整句，不能另外改词。
+现有中文制作入口用于九家无声原片的悬疑主剪。先确认有本次配音授权，使用[定选声线](../../scripts/voice-audition/README.md#中文声线定选)录音、听校。只把这句要播出的文字及演绎提示交给合成服务。为读音写的中文读法只用于干声。镜头、字幕和选手名字仍与审片稿一致。片头截取相应发言的原声，不能另外改词。结算后不插入局内心声和公开发言的回放。
 
 将选定的 24 kHz 单声道干声放在 `episode-01-check/cut-b/audio/<i>.wav`，把录音表保存在 `editor/cut-b/suspense.zh.json`。表内 `revision` 取自当版审片单。按定剪顺序填写 `clips` 数组，每幕一项，非发言填 `null`。有声项填 `seat`、`text`、`starts`、`sha256`。字界 `starts` 是从干声起点计算的秒数，按屏幕原文每个 Unicode 码点一项，最后再加一句读完的时刻。`sha256` 是听校通过的整份 WAV 文件的十六进制摘要。
 
@@ -175,7 +175,7 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 
 ### 首集中文配音
 
-这版保留作历史对照，最新交付请看下方[有声精剪](#首集有声精剪对照)。
+这版保留作历史对照，最新交付请看下方[揭晓后直接问答版](#首集揭晓后直接问答版)。
 
 在本机打开 `reports/productions/nine-table/episode-01-check/voiced/index.html`。右上角可切换整片和九人串听。下方头像跳到对应发言，右边可单听无配乐的整句，再听成片。同目录 `suspense.mp4` 是悬疑推理版，时长约 11:03，1080p，中文配音。请搭配此目录的字幕和章节表。`highlights.wav` 从成片摘出 12 段，约 57 秒，末段含复盘。`address/` 与 `draft/` 保留作对照。
 
@@ -197,6 +197,16 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 
 **实际范围**　沿用原局、九席声线、70 幕与全部投票。37 段独立发言中 21 段逐字保留，13 段仅改称呼或自称，2 段长发言按原序节选，1 段补引在先原话。17 张提示卡与接话共核对 29 处引文，逐段审片记录含 113 条前文依据。四处追问或归票时当事人尚未再次发言，均按原局争议处理。36 段重录、1 段心声沿用原声，另有 3 段片头、1 段结算回放。获准使用的火山合成共 46 次，含 6 条 Grok 调音参考和 4 次补录。没有新增对局、对战模型请求或记忆写入。
 
-**复查和回退**　将上方命令的项目改成 `nine-table`、剪辑名改成 `logic`。使用 `--check-logic --mandarin` 可只读核对本版 37 条决定和 41 处录音。制作资料在本机 `inspection/recut/`，使用 `node --import tsx` 运行其中的 `regression.mjs`，可复验删除 Qwen 那句理由、丢失引文、错判发言机会都会被阻止。重新导出后依次运行 `report.mjs`、`qc.mjs`、`decode.mjs` 检查时间表、混音、字幕和完整视频帧。`compare.mjs` 只读校验对照页，加 `--save` 按两版时间表与审片决定重建本机页面。变更时间码时再核对审听切点和投稿备忘，使用 `listen-test.mjs` 核对同段切换、连听与回看原话。回退时直接打开上一版 `voiced/index.html`，不替换原片。
+**复查和回退**　以下为历史版本，重新生成含回放的旧剪辑请使用当时的代码 `199b1a0`。将上方命令的项目改成 `nine-table`、剪辑名改成 `logic`。使用 `--check-logic --mandarin` 可只读核对本版 37 条决定和 41 处录音。制作资料在本机 `inspection/recut/`，使用 `node --import tsx` 运行其中的 `regression.mjs`，可复验删除 Qwen 那句理由、丢失引文、错判发言机会都会被阻止。重新导出后依次运行 `report.mjs`、`qc.mjs`、`decode.mjs` 检查时间表、混音、字幕和完整视频帧。`compare.mjs` 只读校验对照页，加 `--save` 按两版时间表与审片决定重建本机页面。变更时间码时再核对审听切点和投稿备忘，使用 `listen-test.mjs` 核对同段切换、连听与回看原话。回退时直接打开上一版 `voiced/index.html`，不替换原片。
 
 **验片依据**　1080p 正片已从头连续放至结尾，按时间定位和顺序播放各核对 78 处画面，覆盖 70 幕与全部跨页。独立解码 9,040 帧，时间戳无缺口。对照 41 处干声核验成片混音，全部能定位，未检出削波。140 条外挂字幕逐字对应口播稿，最短 1.28 秒，附 16 个章节。
+
+### 首集揭晓后直接问答版
+
+打开本机 `reports/productions/nine-table/episode-01-check/direct/index.html`。A 是上一版 `logic/`（11:44），B 是新版 `direct/`（11:26）。点“从新版结算看”或“对比结算 A → B”。单独看新版用同目录的 `suspense.mp4`、`suspense.srt` 和 `suspense-chapters.txt`。旧版的时间码在揭晓后不再适用。
+
+**镜头与依据**　上一版揭晓后的 GPT 心声与公开发言都来自第一天的警徽票争议。实际首问讨论的是放逐票与被查验的压力。新版去掉中间两段回放，保留局内原发言。09:08 揭晓，09:14 DeepSeek 提问，09:23.55 GPT 回应。四组问答、责任票选、MVP 票选与感言均沿用原顺序。缩短 17.95 秒，原局、模型记忆和两版旧片均未改动。
+
+**型号**　[画面名称](../../src/shared/studio-cast.ts)仅将五种已知型号中分隔版本数字的横线显示为小数点。保留渠道的日期、档位和其他后缀。首集带日期的四个 ID 均来自方舟，见[实际请求记录汇总](VIDEO-OPENAI.md#首场九家实战)。对战请求、响应比对和统计始终使用完整原始型号。
+
+**复验**　在仓库根目录运行 `node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --cut=direct suspense --check-logic --mandarin`。按新顺序核验 36 段独立发言、29 处引文和 111 条前文依据。39 处人声均匹配上一版录音，含 3 处片头摘录。无新增模型或配音调用。核对 68 幕、135 条字幕和 16 个章节，定位检查 76 处画面，连续解码 8,770 帧，并在播放器原速复查揭晓到第一组问答的切换。制作核验脚本在本机 `inspection/direct/`。回退时直接打开 `logic/index.html`。

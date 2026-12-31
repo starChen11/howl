@@ -68,7 +68,6 @@ export function pilot(publicGame: Reel): Plan {
       [at(43, 9, '我是猎人').marker, { label: '警长归票', quotes: [line(40, 5, '今天归9号。')] }],
     ]),
     thoughts: [at(21, 6, '我警长票就给了8号'), answer.source],
-    replay: answer.source,
     interview: [4, 5, 6, 8],
   };
 }

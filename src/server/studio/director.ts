@@ -288,14 +288,12 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
     if (Array.from(short).length >= 4 && Array.from(short).length <= 12) plan.title = short;
     plan.hook = names[0] + '问了' + names[1] + '一句。你会信她的回答吗？';
     if (!badge) plan.thoughts.push(reply);
-    plan.replay = reply;
     plan.choice = { before: reply, title: '换你来回答', question: quote };
   } else {
     const final = scenes.findIndex((s) => s.board?.kind === 'final');
     const next = scenes[final + 1];
     if (final >= 0 && speech(next) && next.seat === next.sheriff) {
       plan.thoughts.push(next);
-      plan.replay = next;
       plan.choice = {
         before: next,
         title: '警长即将归票',
@@ -338,7 +336,6 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
       quotes: [badge.quote],
     });
     plan.thoughts.push(badge.claim, badge.answer);
-    plan.replay = badge.answer;
   }
   if (duel) {
     plan.title = '敢赌这一枪吗？';
@@ -349,13 +346,6 @@ export function direct(publicGame: Reel, review?: Reel): Plan {
       question: '如果只差你这一票，你会怎么选？',
     };
     plan.thoughts.push(duel.claim, duel.reply);
-    plan.replay =
-      scenes.find(
-        (s) =>
-          s.day === duel.claim.day &&
-          s.title === '开枪决定' &&
-          s.text.startsWith(duel.claim.seat + ' 号开枪带走 '),
-      ) ?? duel.claim;
   }
   rescueClaims(speeches, details);
   earlierQuestion(speeches, details);

@@ -4,6 +4,7 @@ import { strict as assert } from 'node:assert';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_FORMATS, FilePathSource, Input } from 'mediabunny';
+import { studioModelLabel } from '../../src/shared/studio-cast';
 import { timedText } from '../../src/shared/studio-subtitles';
 import { episodePaths } from './paths';
 import { projectFilm, type Film } from '../../src/server/studio/film';
@@ -39,7 +40,7 @@ async function prepare(number: string, previous?: string, next?: string) {
     suspense: {
       code: 'C',
       name: '悬疑推理',
-      info: '只看公开发言和模型。结算才揭晓身份，随后回放关键时刻。',
+      info: '只看公开发言和模型。结算揭晓身份，随后进入四组赛后问答。',
     },
     strategy: {
       code: 'B',
@@ -150,7 +151,9 @@ async function prepare(number: string, previous?: string, next?: string) {
       }).replaceAll('<', '\\u003c'),
     ),
   );
-  const cast = film.cast.map((s) => s.model ?? '未标注').sort((a, b) => a.localeCompare(b, 'en'));
+  const cast = film.cast
+    .map((s) => (s.model ? studioModelLabel(s.model) : '未标注'))
+    .sort((a, b) => a.localeCompare(b, 'en'));
   return { number, title, runtime, hook, cast, portrait };
 }
 const catalog: Awaited<ReturnType<typeof prepare>>[] = [];

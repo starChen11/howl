@@ -21,7 +21,6 @@ export interface Plan {
   summary?: { title: string; lines: Quote[]; seconds: number };
   details?: Map<string, Detail>;
   thoughts: Scene[];
-  replay?: Scene;
   interview: SeatId[];
 }
 
@@ -231,30 +230,11 @@ function verdict(s: Scene): Scene {
   return { ...result, board: { kind: 'vote', votes: countVotes(votes, null) } };
 }
 
-function editReview(review: Reel, game: Reel, plan: Plan, film?: Film) {
+/** 揭晓后直接开始赛后问答。局内发言、心声和行动只在各自的对局视角出现。 */
+function editReview(review: Reel, plan: Plan) {
   const start = review.scenes[0];
   if (start?.kind !== 'reveal') throw new Error('复盘必须先揭晓身份');
   const scenes: Scene[] = [start];
-  const anchor = game.scenes.find(
-    (s) => s.marker === plan.replay?.marker && (s.kind === 'speech' || shotOf(s)),
-  );
-  if (film && anchor) {
-    const thought = before(film, anchor);
-    if (thought) {
-      const shot = shotOf(anchor);
-      for (const s of [thought, anchor]) {
-        scenes.push({
-          ...s,
-          cut: s === anchor && shot ? shot : { kind: 'replay' },
-          title:
-            '第 ' +
-            s.day +
-            ' 天 · ' +
-            (s.kind === 'thought' ? '当时的心声' : shot ? '开枪决定' : '公开回答'),
-        });
-      }
-    }
-  }
   // 以完整问答为单位选择，原有顺序、票选和全部获选者感言不变。
   for (const [i, s] of review.scenes.entries()) {
     if (s.kind === 'question' && s.seat && plan.interview.includes(s.seat)) {
@@ -278,7 +258,7 @@ export function projectEdition(
   review: Reel | undefined,
   plan: Plan,
 ) {
-  if (review) return editReview(review, game, plan, view === 'suspense' ? film : undefined);
+  if (review) return editReview(review, plan);
   if (view === 'suspense' && game.cast.some((a) => a.role)) throw new Error('悬疑版只接收公开投影');
   if (view === 'story' && game.cast.some((a) => Boolean(a.role) !== (a.seat === plan.faces[0])))
     throw new Error('单人故事只接收该角色的投影');

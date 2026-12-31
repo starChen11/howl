@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { configuredCast, modelName, recommendCast, uniqueModels } from '@shared/studio-cast';
+import {
+  configuredCast,
+  modelName,
+  modelIdentity,
+  studioModelLabel,
+  recommendCast,
+  uniqueModels,
+} from '@shared/studio-cast';
 import type { StudioModel } from '@shared/studio';
 
 it('一席一款，默认交替本机渠道，档位与别名渠道不计作对手，不自动补重复型号', () => {
@@ -42,4 +49,38 @@ it('只有主动选择自定义阵容才按清单顺序选取。同一模型的�
   expect(configuredCast(items)).toEqual([0, 2, 3, 4, 5, 6, 7, 8, 9]);
   expect(recommendCast(items, null)).toEqual([]);
   expect(uniqueModels(items, null)).toBe(9);
+});
+
+it('观众看到小数点版本号，保留日期和档位后缀以及接口用的原始 ID', () => {
+  const labels = [
+    ['glm-5-4-261123', 'glm-5.4-261123'],
+    ['claude-opus-5-6', 'claude-opus-5.6'],
+    ['kimi-k3-2-flash-261221', 'kimi-k3.2-flash-261221'],
+    ['deepseek-v4-1-flash-261214', 'deepseek-v4.1-flash-261214'],
+    ['doubao-seed-2-1-pro-260915', 'doubao-seed-2.1-pro-260915'],
+    ['vendor/Claude-Opus-5-10', 'vendor/Claude-Opus-5.10'],
+  ] as const;
+  for (const [id, display] of labels) {
+    expect(studioModelLabel(id)).toBe(display);
+    expect(studioModelLabel(display)).toBe(display);
+    const item: StudioModel = {
+      provider: 'openai',
+      channel: '选角',
+      route: '0'.repeat(24),
+      model: id,
+    };
+    expect(modelName(item, null)).toBe(id);
+    expect(modelIdentity(item, null)).toBe(id.toLowerCase().split('/').at(-1));
+  }
+  for (const id of [
+    'glm-5-261123',
+    'gpt-6.3-astra',
+    'gemini-4-neon',
+    'grok-4.7',
+    'qwen4-max',
+    'other-5-6',
+    'custom-glm-5-4',
+  ]) {
+    expect(studioModelLabel(id)).toBe(id);
+  }
 });

@@ -1,3 +1,4 @@
+import { studioModelLabel } from '@shared/studio-cast';
 import { ROLE_LABELS } from '@shared/terms';
 import { isPreview, type StudioActor, type Viewpoint } from '@shared/studio';
 import {
@@ -117,7 +118,11 @@ function reveal(c: Pen, art: Artwork, s: Segment) {
       text(c, ROLE_LABELS[actor.role], x + 192, y + (actor.model ? 96 : 116), 41, GOLD, {
         family: SERIF,
       });
-    if (actor.model) text(c, actor.model, x + 192, y + 143, 27, CREAM, { max: 272, weight: 400 });
+    if (actor.model)
+      text(c, studioModelLabel(actor.model), x + 192, y + 143, 27, CREAM, {
+        max: 272,
+        weight: 400,
+      });
   }
   ornament(c, 1014, 340);
 }
@@ -214,7 +219,7 @@ function dialogue(
   text(c, seatName(art, actor), 261, 729, 40, '#fffefa', { family: SERIF, max: 240 });
   const context =
     winner && actor.model
-      ? 'MVP　·　' + actor.model
+      ? 'MVP　·　' + studioModelLabel(actor.model)
       : partner
         ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(art, partner)
         : scene.title;
