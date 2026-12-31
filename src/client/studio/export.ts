@@ -56,7 +56,8 @@ export async function exportFilm(
   progress: (count: number, total: number, end: number) => void,
   charactersPerSecond = 6,
 ) {
-  const voiced = scenes.some((s) => !!s.scene.audio);
+  const mandarin = scenes.some((s) => s.mandarin);
+  const voiced = mandarin || scenes.some((s) => !!s.scene.audio);
   const sound = voiced || musicGain > 0;
   const { format, video, audio, ext } = await formats(sound, musicGain > 0);
   const ctx = surface();
@@ -71,7 +72,8 @@ export async function exportFilm(
   const audioTrack = sound
     ? new AudioBufferSource({ codec: audio, bitrate: musicGain ? 192_000 : 128_000 })
     : undefined;
-  if (audioTrack) output.addAudioTrack(audioTrack, { languageCode: voiced ? 'jpn' : 'zxx' });
+  if (audioTrack)
+    output.addAudioTrack(audioTrack, { languageCode: mandarin ? 'zho' : voiced ? 'jpn' : 'zxx' });
   const mix = new FilmMix(musicGain, signal);
   const soundtrack = new Soundtrack(signal);
   const timeline: TimedScene[] = [];
@@ -109,6 +111,7 @@ export async function exportFilm(
         day,
         ...(cut ? { edit: cut.kind } : {}),
         ...(actor ? { actor: studioName(actor) } : {}),
+        ...(s.mandarin ? { boundaries: s.mandarin.boundaries } : {}),
       });
       start += duration;
       progress(index + 1, scenes.length, start);
