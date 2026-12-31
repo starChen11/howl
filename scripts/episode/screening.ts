@@ -1,4 +1,5 @@
 /** 组装可离线拷贝的三版对照页。--stories 加入独立单人故事，保持三版盲看分组不变。 */
+import { existsSync } from 'node:fs';
 import { copyFile, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { strict as assert } from 'node:assert';
 import { dirname } from 'node:path';
@@ -120,6 +121,7 @@ async function prepare(number: string, previous?: string, next?: string) {
       ...v,
       ...(id === 'story' ? { name: portrait + '视角' } : {}),
       src,
+      description: existsSync(dest + id + '-description.txt'),
       poster: id + '.jpg',
       length,
       chapters,
