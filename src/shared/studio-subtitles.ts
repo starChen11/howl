@@ -1,4 +1,4 @@
-/** 只使用导出视角已经放映的文字及实际编码的起止时刻。句内按字数估时，不做日语转写。 */
+/** 只使用导出视角已经放映的文字及实际编码的起止时刻。按实录字界分句，缺省按字数估时。 */
 export interface TimedScene {
   start: number;
   end: number;
@@ -8,6 +8,8 @@ export interface TimedScene {
   kind: string;
   text: string;
   edit?: string;
+  /** 可选的实录时间。第 i 个值为第 i 个可见字符的起点，末值为读完的时刻。 */
+  boundaries?: readonly number[];
 }
 
 function label(s: TimedScene) {
@@ -37,14 +39,18 @@ function time(milliseconds: number) {
 }
 
 const size = (s: string) => Array.from(s).length;
-function lines(text: string, duration: number) {
+function lines(text: string, duration: number, boundaries?: readonly number[]) {
   const parts: string[] = [];
   let rest = text.replace(/[\r\n]+/g, ' ').trim();
+  const total = Math.max(1, size(text));
+  const at = (i: number) => boundaries?.[i] ?? (duration * i) / total;
   // 尽量在完整短句处换字幕，避免把座号和“号”拆开。
   while (size(rest) > 30) {
     const chars = Array.from(rest);
     let end = 26;
     for (let i = 26; i >= 10; i--) {
+      // 尾句读得快时提前一个分句点，给它留下充足的阅读时间。
+      if (boundaries && at(total) - at(total - chars.length + i) < 1.1) continue;
       if ('。！？!?，；：、'.includes(chars[i - 1] ?? '')) {
         end = i;
         break;
@@ -58,10 +64,15 @@ function lines(text: string, duration: number) {
   if (rest) parts.push(rest);
   // 极短的片段或句尾依附到相邻字幕，避免一闪而过。
   while (parts.length > 1) {
-    const i = parts.findIndex((line) => (duration * size(line)) / Math.max(1, size(text)) < 1.1);
+    let offset = 0;
+    const i = parts.findIndex((line) => {
+      const start = offset;
+      offset += size(line);
+      return at(offset) - at(start) < 1.1;
+    });
     if (i < 0) break;
-    const at = i === 0 ? 0 : i - 1;
-    parts.splice(at, 2, parts.slice(at, at + 2).join(''));
+    const first = Math.max(0, i - 1);
+    parts.splice(first, 2, parts.slice(first, first + 2).join(''));
   }
   return parts;
 }
@@ -75,12 +86,16 @@ export function timedText(list: TimedScene[]) {
     if (!item.actor) continue;
     const duration = item.end - item.start;
     const spoken = duration - (item.edit === 'excerpt' ? 0 : Math.min(0.3, duration / 5));
-    const parts = lines(item.text, spoken);
+    const parts = lines(item.text, spoken, item.boundaries);
     const total = size(parts.join(''));
     let offset = 0;
     const actor = item.actor + (item.kind === 'thought' ? '（心声）' : '');
     const at = (position: number) =>
-      time(Math.round(1000 * (item.start + (spoken * position) / total)));
+      time(
+        Math.round(
+          1000 * (item.start + (item.boundaries?.[position] ?? (spoken * position) / total)),
+        ),
+      );
     for (const part of parts) {
       const from = at(offset);
       offset += size(part);
@@ -88,6 +103,6 @@ export function timedText(list: TimedScene[]) {
     }
   }
   const plain =
-    chapters.map(([t, n]) => time(Math.floor(t) * 1000).slice(0, 8) + ' ' + n).join('\n') + '\n';
+    chapters.map(([t, n]) => time(Math.round(t * 1000)).slice(0, 8) + ' ' + n).join('\n') + '\n';
   return { chapters, plain, srt: cues.join('\n') };
 }

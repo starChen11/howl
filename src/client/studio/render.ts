@@ -232,7 +232,13 @@ function dialogue(
   const pages = captionPages(reflow(scene.text), scene.audio ? undefined : reflow);
   const lengths = pages.map((lines) => Array.from(lines.join('')).length);
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
-    const { page, letters: visible } = captionAt(lengths, t, duration, speechHold(scene));
+    const { page, letters: visible } = captionAt(
+      lengths,
+      t,
+      duration,
+      speechHold(scene),
+      s.mandarin?.boundaries,
+    );
     const slice = pages[page] ?? [];
     let remaining = still ? Infinity : visible;
     const y = 892 - (slice.length - 1) * 34;
@@ -251,7 +257,7 @@ function dialogue(
     });
     if (pages.length > 1)
       text(ctx, page + 1 + ' / ' + pages.length, 1630, 992, 22, thought ? GOLD : WINE);
-    if (scene.audio) {
+    if (scene.audio || s.mandarin) {
       for (let i = 0; i < 5; i++) {
         const h =
           t >= duration - speechHold(scene)

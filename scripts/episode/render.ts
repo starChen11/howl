@@ -1,6 +1,14 @@
 import type { Viewpoint, Reel } from '../../src/shared/studio';
 import { DEFAULT_VOLUME } from '../../src/client/audio/music';
-import { loadArtwork, segments, Soundtrack, durationOf } from '../../src/client/studio/media';
+import {
+  LEAD,
+  SAMPLE_RATE,
+  loadArtwork,
+  segments,
+  Soundtrack,
+  durationOf,
+  type Segment,
+} from '../../src/client/studio/media';
 import { createFrame, surface } from '../../src/client/studio/render';
 import { wave } from '../../src/client/voice-audio';
 import { exportFilm } from '../../src/client/studio/export';
@@ -22,17 +30,55 @@ export async function audition(publicLines: Reel) {
   return files;
 }
 
+/** 对应已投影、定剪的一句对白。时间从这条干声的起点算起，单位为秒。 */
+export interface MandarinTake {
+  seat: number;
+  text: string;
+  starts: number[];
+}
+
+export function matchMandarin(s: Segment, take: MandarinTake | null, pcm?: AudioBuffer) {
+  if (!s.scene.seat && !take) return;
+  if (!take || !pcm || s.scene.audio || s.scene.seat !== take.seat || s.scene.text !== take.text)
+    throw Error('中文配音缺失或与本镜头的发言人和台词不符');
+  const { starts } = take;
+  if (
+    pcm.sampleRate !== SAMPLE_RATE ||
+    pcm.numberOfChannels !== 1 ||
+    starts.length !== Array.from(take.text).length + 1 ||
+    starts.some((t, i) => !Number.isFinite(t) || t < (starts[i - 1] ?? 0) || t > pcm.duration) ||
+    (starts.at(-1) ?? 0) <= (starts[0] ?? 0)
+  )
+    throw Error('中文干声格式或时间标记不符');
+  s.mandarin = { pcm, boundaries: starts.map((t) => LEAD + t) };
+}
+
 export async function render(
   view: Viewpoint,
   game: Reel,
   review: Reel,
   preview: boolean,
   charactersPerSecond = 6,
+  mandarin?: (MandarinTake | null)[],
 ) {
   const signal = new AbortController().signal;
   const art = await loadArtwork(game.cast);
   if (art.size !== 3 + 5 * game.cast.length) throw Error('画面素材缺失 · ' + art.size);
   const list = [...segments(game, 'game', '/game'), ...segments(review, 'review', '/review')];
+  if (mandarin) {
+    if (mandarin.length !== list.length) throw Error('中文配音清单与剪辑版本不一致');
+    const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
+    for (const [i, s] of list.entries()) {
+      const take = mandarin[i] ?? null;
+      let pcm: AudioBuffer | undefined;
+      if (take) {
+        const res = await fetch('/dubbing/' + i + '.wav', { signal });
+        if (!res.ok) throw Error('缺少中文母带片段 ' + i);
+        pcm = await decoder.decodeAudioData(await res.arrayBuffer());
+      }
+      matchMandarin(s, take, pcm);
+    }
+  }
   const title =
     view === 'all' || list[0]?.scene.kind === 'mvp'
       ? list[0]
@@ -70,12 +116,14 @@ export async function render(
     }
     return { ends, frames, poster };
   }
+  // 中文干声已调过响度，使用首集听校时的配乐电平。
+  const musicGain = mandarin ? 0.21 : DEFAULT_VOLUME / 100;
   const result = await exportFilm(
     list,
     view,
     art,
     signal,
-    DEFAULT_VOLUME / 100,
+    musicGain,
     (n, total, end) => {
       ends.push(end);
       if (n % 10 === 0 || n === total) console.log(view + ' · ' + n + '/' + total);
@@ -87,5 +135,5 @@ export async function render(
   a.href = URL.createObjectURL(result.blob);
   a.download = view + '.mp4';
   a.click();
-  return { ends, poster };
+  return { ends, poster, srt: result.subtitles, chapters: result.chapters };
 }

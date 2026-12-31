@@ -125,6 +125,8 @@ export interface Segment {
   path: string;
   /** 编排片可根据已经公开的台词指定表情，缺省沿用原有阶段映射。 */
   expression?: CharacterExpression;
+  /** 制作端已听校的单声道中文干声。字界时间以本镜头起点为零，包含片头留白。 */
+  mandarin?: { pcm: AudioBuffer; boundaries: readonly number[] };
 }
 export function cueOf({ part, scene }: Segment): Cue {
   return part === 'review' ? 'review' : scene.night ? 'night' : 'day';
@@ -138,7 +140,9 @@ export class Soundtrack {
   private cache = new Map<string, Promise<AudioBuffer>>();
   private decoder: OfflineAudioContext | undefined;
   constructor(private signal: AbortSignal) {}
-  get({ scene, path, cast }: Segment) {
+  get({ scene, path, cast, mandarin }: Segment) {
+    // 预混中文包含了定选声线的调速、音高与剪点，不再套用真人局角色的日语处理。
+    if (mandarin) return Promise.resolve(mandarin.pcm);
     const id = scene.audio;
     const actor = cast.find((a) => a.seat === scene.seat);
     if (!id || !actor) return undefined;
@@ -216,14 +220,25 @@ export function captionPages(lines: string[], reflow?: (text: string) => string[
   return pages;
 }
 
-/** 翻页按字数分配说话时间。句尾停顿只留给最后一页，页内尽快给出全文。 */
-export function captionAt(lengths: number[], elapsed: number, duration: number, hold = HOLD) {
+/** 有实录字界时跟随下一页首字翻页，其他片段按字数估时。页内尽快给出全文。 */
+export function captionAt(
+  lengths: number[],
+  elapsed: number,
+  duration: number,
+  hold = HOLD,
+  boundaries?: readonly number[],
+) {
   let total = 0;
   for (const length of lengths) total += length;
   const secondsPerChar = Math.max(0.01, duration - hold) / Math.max(1, total);
   let t = elapsed;
+  let offset = 0;
+  let previous = 0;
   for (const [page, length] of lengths.entries()) {
-    const span = secondsPerChar * length;
+    offset += length;
+    const next = boundaries?.[offset];
+    const span = next === undefined ? secondsPerChar * length : next - previous;
+    previous += span;
     if (t < span || page === lengths.length - 1) {
       const reveal = Math.min(2.4, length / 28, span * 0.35);
       return {
