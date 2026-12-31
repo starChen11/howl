@@ -26,23 +26,55 @@ import {
   editorSheet,
   EditListSchema,
 } from './editor';
-import type { audition, render } from './render';
+import type { audition, render, MandarinTake } from './render';
+import {
+  applyAddresses,
+  checkLogic,
+  logicSheet,
+  reviewTemplate,
+  checkedTakes,
+} from './logic-review';
 
 const { dest, check, assets, filmPath, pilot: first } = episodePaths();
 const preview = process.argv.includes('--preview');
 const opening = process.argv.includes('--opening');
 const awards = process.argv.includes('--awards');
 assert(!opening || !awards, '片头和颁奖需要分别预览');
-const draft = preview || opening || awards || process.argv.includes('--draft');
-const destination = preview
-  ? check + 'preview'
-  : awards
-    ? check + 'awards'
-    : opening
-      ? check + 'opening'
-      : draft
-        ? check + 'draft'
-        : dest.slice(0, -1);
+const sheetLogic = process.argv.includes('--logic-sheet');
+const checkOnly = process.argv.includes('--check-logic');
+const inspect = sheetLogic || checkOnly;
+const mandarin = process.argv.includes('--mandarin');
+const cutName = process.argv.find((a) => a.startsWith('--cut='))?.slice(6);
+if (
+  cutName !== undefined &&
+  (!/^[a-z][a-z0-9-]{0,47}$/.test(cutName) ||
+    ['draft', 'editor', 'opening', 'preview', 'awards', 'sound', 'voiced', 'address'].includes(
+      cutName,
+    ))
+)
+  throw Error('请用独立的英文剪辑名');
+if (
+  (inspect || mandarin || cutName) &&
+  (preview ||
+    opening ||
+    awards ||
+    process.argv.some((a) => a.startsWith('--listen=') || a === '--questions' || a === '--sheet'))
+)
+  throw Error('按整片审查独立剪辑，预览与选片请分开运行');
+if (sheetLogic && (checkOnly || mandarin)) throw Error('生成审片单请与核对和配音导出分开运行');
+const draft =
+  !!cutName || inspect || preview || opening || awards || process.argv.includes('--draft');
+const destination = cutName
+  ? check + cutName + (mandarin ? '' : '/subtitles')
+  : preview
+    ? check + 'preview'
+    : awards
+      ? check + 'awards'
+      : opening
+        ? check + 'opening'
+        : draft
+          ? check + 'draft'
+          : dest.slice(0, -1);
 const privateDir = draft ? destination : check.slice(0, -1);
 type Export = Edit | 'original' | 'story';
 const views: Export[] = ['suspense', 'strategy', 'original'];
@@ -50,6 +82,10 @@ if (process.argv.includes('story')) views.push('story');
 if (process.argv.includes('roles') || process.argv.includes('--roles'))
   throw new Error('已取消隐藏模型的视角。请用 original 看完整全知版。');
 const wanted = views.filter((v) => process.argv.includes(v));
+if ((inspect || cutName || mandarin) && (wanted.length !== 1 || wanted[0] === 'original'))
+  throw Error('请指定单一节目剪辑视角，如 suspense');
+if (mandarin && (!cutName || wanted[0] !== 'suspense'))
+  throw Error('中文配音使用独立剪辑的公开悬疑视角，请指定 --cut 和 suspense');
 let demo = false;
 let subtitleDraft = false;
 if (!first) {
@@ -69,13 +105,15 @@ if (!first) {
   );
 }
 const sourceFilm: Film = JSON.parse(await readFile(filmPath, 'utf8'));
-const editor = check + 'editor/';
-const edits = process.argv.includes('--edit')
-  ? EditListSchema.parse(JSON.parse(await readFile(editor + 'edit.json', 'utf8')))
-  : undefined;
+const editor = check + 'editor/' + (cutName ? cutName + '/' : '');
+const edits =
+  cutName || process.argv.includes('--edit')
+    ? EditListSchema.parse(JSON.parse(await readFile(editor + 'edit.json', 'utf8')))
+    : undefined;
 const film = edits ? await editedFilm(sourceFilm, edits, editor) : sourceFilm;
 if (edits?.subtitles && (!subtitleDraft || film.shots.some((s) => s.scene.audio)))
   throw Error('字幕节选只用于无配音的 --draft 试剪');
+if (mandarin && (!subtitleDraft || demo)) throw Error('中文配音要使用已定剪的真实字幕局');
 const audience = projectFilm(film, 'audience', 'game');
 const sheet = process.argv.includes('--sheet');
 const questions = process.argv.includes('--questions');
@@ -121,9 +159,11 @@ if (sheet || questions) {
   console.log('已生成选片表', editor);
   process.exit(0);
 }
-await mkdir(destination, { recursive: true });
-await mkdir(destination + '/subtitles', { recursive: true });
-await mkdir(privateDir, { recursive: true });
+if (!inspect) {
+  await mkdir(destination, { recursive: true });
+  if (!cutName) await mkdir(destination + '/subtitles', { recursive: true });
+  await mkdir(privateDir, { recursive: true });
+}
 const listen = process.argv
   .find((a) => a.startsWith('--listen='))
   ?.slice(9)
@@ -136,22 +176,26 @@ const selected =
 const actor = audience.cast.find((a) => (selected ? a.character === selected : a.seat === lead));
 if (!actor) throw Error('未找到单人故事主角');
 const hero = actor.character;
-const result = await build({
-  configFile: false,
-  envFile: false,
-  logLevel: 'error',
-  resolve: { alias: ALIAS },
-  publicDir: false,
-  build: {
-    target: 'es2022',
-    lib: { entry: 'scripts/episode/render.ts', name: 'HowlEpisode', formats: ['iife'] },
-    write: false,
-  },
-});
-const script = (Array.isArray(result) ? result : [result])
-  .flatMap((r) => ('output' in r ? r.output : []))
-  .find((f) => f.type === 'chunk');
-if (script?.type !== 'chunk') throw Error('没有生成本地放映器');
+async function renderer() {
+  const result = await build({
+    configFile: false,
+    envFile: false,
+    logLevel: 'error',
+    resolve: { alias: ALIAS },
+    publicDir: false,
+    build: {
+      target: 'es2022',
+      lib: { entry: 'scripts/episode/render.ts', name: 'HowlEpisode', formats: ['iife'] },
+      write: false,
+    },
+  });
+  const script = (Array.isArray(result) ? result : [result])
+    .flatMap((r) => ('output' in r ? r.output : []))
+    .find((f) => f.type === 'chunk');
+  if (script?.type !== 'chunk') throw Error('没有生成本地放映器');
+  return script;
+}
+const script = inspect ? undefined : await renderer();
 
 async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
   const list = [...game.scenes, ...review.scenes];
@@ -190,7 +234,7 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
       edit: scene.cut?.kind,
       ...(scene.cut?.kind === 'excerpt' ? { from: scene.cut.from, to: scene.cut.to } : {}),
       text: scene.text,
-      voice: !!scene.audio,
+      voice: !!scene.audio || (!!scene.seat && mandarin),
       original: source < 0 ? null : source + 1,
     };
   });
@@ -203,7 +247,7 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
   );
 }
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser = inspect ? undefined : await chromium.launch({ channel: 'chrome', headless: true });
 try {
   for (const view of listen ? (['suspense'] as const) : wanted.length ? wanted : views) {
     const point = view === 'original' ? 'all' : view === 'story' ? storyOf(hero) : view;
@@ -220,8 +264,12 @@ try {
       const reel = projectEdition(film, view, projectFilm(film, source, 'game'), review, decisions);
       return edits && part === 'game' ? trimDaylight(reel, audience, edits) : reel;
     };
-    const game = cut('game'),
-      review = cut('review');
+    const rawGame = cut('game'),
+      rawReview = cut('review');
+    const { game, review } =
+      edits && view !== 'original'
+        ? applyAddresses(rawGame, rawReview, edits)
+        : { game: rawGame, review: rawReview };
     assert.equal(review.scenes[0]?.kind, 'reveal');
     if (!opening)
       assert.equal(
@@ -246,6 +294,52 @@ try {
         game.scenes.filter((s) => s.kind === 'thought').length,
         view === 'strategy' ? 8 : 0,
       );
+    const approved = new Map<string, Buffer>();
+    let takes: (MandarinTake | null)[] | undefined;
+    if (view !== 'original' && !listen && (inspect || mandarin || !draft)) {
+      const proof = logicSheet(audience, game, review, edits, rawReview);
+      const prefix = editor + view;
+      if (sheetLogic) {
+        await mkdir(editor, { recursive: true });
+        await writeFile(
+          prefix + '.public.json',
+          JSON.stringify({ revision: proof.revision, ...proof.live }, null, 2) + '\n',
+        );
+        await writeFile(
+          prefix + '.post.json',
+          JSON.stringify({ revision: proof.revision, post: proof.post }, null, 2) + '\n',
+        );
+        await writeFile(
+          prefix + '.pending.json',
+          JSON.stringify(reviewTemplate(proof), null, 2) + '\n',
+        );
+        console.log('仅供 Agent 分区审片，局内与复盘请分开核对', prefix, proof.revision);
+        continue;
+      }
+      if (!existsSync(prefix + '.decisions.json'))
+        throw Error('尚无 Agent 逻辑审片决定，请先 --logic-sheet 并审片。试剪使用 --draft');
+      const summary = checkLogic(
+        proof,
+        JSON.parse(await readFile(prefix + '.decisions.json', 'utf8')),
+      );
+      console.log('逻辑核对', view, summary);
+      if (mandarin) {
+        const plan = JSON.parse(await readFile(prefix + '.zh.json', 'utf8'));
+        takes = await checkedTakes(
+          proof.revision,
+          plan,
+          [...game.scenes, ...review.scenes],
+          async (i) => {
+            const wav = await readFile(destination + '/audio/' + i + '.wav');
+            approved.set('/dubbing/' + i + '.wav', wav);
+            return wav;
+          },
+        );
+        console.log('已核对中文录音', approved.size, '处');
+      }
+      if (checkOnly) continue;
+    }
+    if (!browser || !script) throw Error('审片未完成');
     if (listen) {
       const pool = daylight(audience);
       game.scenes = listen.map((i) => {
@@ -306,6 +400,8 @@ try {
         const file = familyArtPath(path.slice('/api/studio/art/'.length));
         return file ? route.fulfill({ path: file, contentType: 'image/png' }) : route.abort();
       }
+      const master = approved.get(path);
+      if (master) return route.fulfill({ body: master, contentType: 'audio/wav' });
       const clip = allowed.get(path);
       if (clip) return route.fulfill({ path: clip, contentType: 'audio/mpeg' });
       if (/^\/(characters|observatory|music)\/[\w-]+\.(webp|mp3|svg)$/.test(path))
@@ -336,24 +432,29 @@ try {
     const charactersPerSecond =
       view === 'original' ? 6 : (edits?.subtitles?.charactersPerSecond ?? 6);
     const data = await page.evaluate(
-      ({ view, game, review, preview, charactersPerSecond }) =>
+      ({ view, game, review, preview, charactersPerSecond, takes }) =>
         (globalThis as unknown as { HowlEpisode: { render: typeof render } }).HowlEpisode.render(
           view,
           game,
           review,
           preview,
           charactersPerSecond,
+          takes,
         ),
-      { view: point, game, review, preview, charactersPerSecond } as const,
+      { view: point, game, review, preview, charactersPerSecond, takes } as const,
     );
     if (data.frames)
       for (const [n, frame] of Object.entries(data.frames))
         await writeFile(privateDir + '/' + view + '-' + n + '.jpg', Buffer.from(frame, 'base64'));
     await writeFile(destination + '/' + view + '.jpg', Buffer.from(data.poster, 'base64'));
     if (download) await (await download).saveAs(destination + '/' + view + '.mp4');
+    if (takes && data.srt && data.chapters) {
+      await writeFile(destination + '/' + view + '.srt', data.srt);
+      await writeFile(destination + '/' + view + '-chapters.txt', data.chapters);
+    }
     await report(view, game, review, data.ends);
     await page.close();
   }
 } finally {
-  await browser.close();
+  await browser?.close();
 }
