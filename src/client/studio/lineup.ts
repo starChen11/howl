@@ -1,4 +1,5 @@
 import { ROLE_LABELS } from '@shared/terms';
+import { publicFamilyLineup } from '@shared/studio-families';
 import { focusOf, type StudioActor, type Viewpoint } from '@shared/studio';
 import {
   CREAM,
@@ -29,6 +30,14 @@ export function presentedCast(cast: StudioActor[], view: Viewpoint) {
     return { kind: 'solo', actor } as const;
   }
   if (view === 'audience' || view === 'suspense') {
+    if (publicFamilyLineup(cast)) {
+      const people = cast.map(({ seat, character, model }) => ({
+        seat,
+        character,
+        ...(model ? { model } : {}),
+      }));
+      return { kind: 'table', people } as const;
+    }
     const counts = new Map<string, number>();
     for (const { model } of cast) if (model) counts.set(model, (counts.get(model) ?? 0) + 1);
     return {

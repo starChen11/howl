@@ -23,6 +23,8 @@ async function prepare(number: string, previous?: string, next?: string) {
   if (draft && series) throw new Error('独立试剪只接受 --episode');
   const dest = draft ? files.check + 'draft/' : files.dest;
   const check = draft ? dest : files.check;
+  const demo =
+    draft && JSON.parse(await readFile(files.check + 'progress.json', 'utf8')).demo === true;
   const film: Film = JSON.parse(await readFile(filmPath, 'utf8'));
   const brief = projectFilm(film, 'audience', 'game').scenes.find(
     (s) => s.cut?.kind === 'brief',
@@ -40,9 +42,18 @@ async function prepare(number: string, previous?: string, next?: string) {
     strategy: {
       code: 'B',
       name: '全知博弈',
-      info: '从开局看见身份与模型。跟进夜间行动，听见关键抉择前的心声。',
+      info: '从开局看见身份与模型，跟进夜间行动和关键抉择前的心声。',
     },
     original: { code: 'A', name: '全知原版', info: '原始全知视角，保留完整发言、九组问答和票选。' },
+    ...(process.argv.includes('--roles')
+      ? {
+          roles: {
+            code: 'E',
+            name: '只看身份',
+            info: '看懂夜间行动，保留完整复盘。全程用座号隐藏模型。',
+          },
+        }
+      : {}),
     ...(process.argv.includes('--stories')
       ? {
           story: {
@@ -141,6 +152,7 @@ async function prepare(number: string, previous?: string, next?: string) {
         next,
         cuts: data,
         guide,
+        demo,
         draft,
       }).replaceAll('<', '\\u003c'),
     ),

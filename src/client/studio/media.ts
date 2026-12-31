@@ -180,6 +180,45 @@ export const HOLD = 1.5;
 export const speechHold = (s: Scene) =>
   s.cut?.kind === 'teaser' ? 0.75 : s.cut?.kind === 'excerpt' ? 0 : HOLD;
 
+/** 无声长段优先在完整句子或分句之后翻页，不加页。配音镜头保留原来每三行一页的时间点。 */
+export function captionPages(lines: string[], reflow?: (text: string) => string[]) {
+  const pages: string[][] = [];
+  let rest = lines;
+  while (rest.length > 3) {
+    let page = rest.slice(0, 3);
+    let next = rest.slice(3);
+    if (reflow) {
+      const capacity = page.join('');
+      const full = capacity + next.join('');
+      const count = Math.ceil(rest.length / 3);
+      const ideal = full.length / count;
+      const breaks = [...capacity.matchAll(/[。！？!?；…，,、：]+[”」』）]*/gu)]
+        .map((m) => {
+          const end = (m.index ?? 0) + m[0].length;
+          const penalty = /[。！？!?；…]/u.test(m[0]) ? 0 : capacity.length / 5;
+          return { end, cost: Math.abs(ideal - end) + penalty };
+        })
+        .filter(
+          ({ end }) => end >= capacity.length / 2 && !/[。！？…，、”」』）]/u.test(full[end] ?? ''),
+        )
+        .sort((a, b) => a.cost - b.cost);
+      for (const { end } of breaks) {
+        const remaining = reflow(full.slice(end));
+        if (remaining.length > (count - 1) * 3) continue;
+        const current = reflow(full.slice(0, end));
+        if (current.length > 3) continue;
+        page = current;
+        next = remaining;
+        break;
+      }
+    }
+    pages.push(page);
+    rest = next;
+  }
+  pages.push(rest);
+  return pages;
+}
+
 /** 翻页按字数分配说话时间。句尾停顿只留给最后一页，页内尽快给出全文。 */
 export function captionAt(lengths: number[], elapsed: number, duration: number, hold = HOLD) {
   let total = 0;
@@ -200,7 +239,11 @@ export function captionAt(lengths: number[], elapsed: number, duration: number, 
   return { page: 0, letters: 0 };
 }
 
-export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) {
+export function durationOf(
+  scene: Scene,
+  audio?: Pick<AudioBuffer, 'duration'>,
+  charactersPerSecond = 6,
+) {
   if (scene.cut && 'seconds' in scene.cut) {
     if (audio && audio.duration + LEAD > scene.cut.seconds) throw new Error('片头原声超过镜头长度');
     return scene.cut.seconds;
@@ -217,7 +260,9 @@ export function durationOf(scene: Scene, audio?: Pick<AudioBuffer, 'duration'>) 
   const hold = speechHold(scene);
   const duration = !scene.seat
     ? Math.max(2.4, read / 9)
-    : (audio ? Math.max(LEAD + audio.duration, read / 11, 2.25) : Math.max(2.75, read / 6)) + hold;
+    : (audio
+        ? Math.max(LEAD + audio.duration, read / 11, 2.25)
+        : Math.max(2.75, read / charactersPerSecond)) + hold;
   // 以 24kHz 整数样本为时基，长片逐段相加不累积误差。
   return Math.ceil(duration * 20) / 20;
 }

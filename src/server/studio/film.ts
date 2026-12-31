@@ -1,5 +1,5 @@
 import { CHARACTER_IDS } from '@shared/characters';
-import type { FamilyMap } from '@shared/studio-families';
+import { publicFamilyLineup, type FamilyMap } from '@shared/studio-families';
 import { randomUUID } from 'node:crypto';
 import { characterIdsBySeat } from '../../character-seats';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
@@ -442,7 +442,7 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
   }
   const projected = ReelSchema.parse({
     cast,
-    scenes: reveal ? scenes : watchOpening(scenes, view),
+    scenes: reveal ? scenes : watchOpening(scenes, view, publicFamilyLineup(cast)),
   });
   for (const scene of projected.scenes) {
     if (scene.audio && cast.find((a) => a.seat === scene.seat)?.family === 'hidden')

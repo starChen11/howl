@@ -154,13 +154,17 @@ function placard(
   x: number,
   y: number,
   h: number,
+  width: number,
   compact: boolean,
 ) {
   const actor = cast.find((a) => a.seat === target);
-  const label = x + (compact ? 145 : 225);
   const d = Math.min(compact ? 70 : 126, h - 29);
   if (actor) {
-    avatar(c, art, actor, x + (compact ? 52 : 95) - d / 2, y - d / 2, d);
+    const cx = compact ? 48 : 86;
+    const edge = cx + d / 2;
+    const label = x + (width + edge) / 2;
+    const labelWidth = width - edge - (compact ? 22 : 32);
+    avatar(c, art, actor, x + cx - d / 2, y - d / 2, d);
     text(c, actor.seat + ' 号', label, y - (compact ? 17 : 24), compact ? 22 : 28, GOLD, center);
     text(
       c,
@@ -169,9 +173,9 @@ function placard(
       y + (compact ? 15 : 23),
       compact ? 30 : 43,
       ivory,
-      { ...heading, max: compact ? 124 : 202 },
+      { ...heading, max: labelWidth },
     );
-  } else text(c, '弃权', x + (compact ? 106 : 162), y, compact ? 29 : 41, CREAM, heading);
+  } else text(c, '弃权', x + width / 2, y, compact ? 29 : 41, CREAM, heading);
 }
 
 function voter(
@@ -214,7 +218,7 @@ function voting(c: Pen, art: Artwork, s: Segment, ballots: CountedVote[]) {
   const w = compact ? 800 : 1624;
   const h = Math.min(223, 558 / n - 14);
   const start = 700 - ((h + 14) * n) / 2 + 7;
-  const left = compact ? 212 : 332,
+  const left = compact ? 222 : 378,
     right = w - (compact ? 151 : 238);
   const tallyX = (right + w) / 2;
   const max = compact ? 72 : 104;
@@ -262,7 +266,7 @@ function voting(c: Pen, art: Artwork, s: Segment, ballots: CountedVote[]) {
         leading ? GOLD : '#805978',
         leading ? 3 : 1.5,
       );
-      placard(ctx, art, s.cast, row.target, x, y, h, compact);
+      placard(ctx, art, s.cast, row.target, x, y, h, left, compact);
       panel(ctx, x + left - 3, top + 17, 2, h - 34, 1, '#f5cd8c55');
       const pitch = Math.min(max + 25, (right - left) / row.voters.length);
       const d = Math.min(max, h - 49, pitch - 19);

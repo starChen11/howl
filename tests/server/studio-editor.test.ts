@@ -11,7 +11,13 @@ import { direct } from '@server/studio/director';
 import { projectEdition } from '@server/studio/edition';
 import type { Film } from '@server/studio/film';
 import { episodePaths } from '../../scripts/episode/paths';
-import { applyEdits, editedFilm, editorSheet, EditListSchema } from '../../scripts/episode/editor';
+import {
+  applyEdits,
+  editedFilm,
+  editorSheet,
+  EditListSchema,
+  trimDaylight,
+} from '../../scripts/episode/editor';
 
 function source() {
   const cast = SEAT_IDS.map((seat, i) => ({
@@ -50,6 +56,97 @@ function source() {
 }
 
 describe('按本局素材剪片', () => {
+  it('人工题签只改节目卡，引文只能回看，节选保持原序且不会改票、改整局或改有声发言', () => {
+    const { game, question, response, base } = source();
+    const input = {
+      version: 1,
+      feature: {
+        title: '你信谁？',
+        hook: '这次改票有道理吗？',
+        outro: '下局还能说服对方吗？',
+        leads: [response.marker, question.marker],
+        pause: {
+          before: response.marker,
+          title: '你会改票吗？',
+          question: '还记得前一天的选择吗？',
+        },
+        replay: question.marker,
+      },
+      notes: [
+        {
+          at: response.marker,
+          label: '上一轮',
+          quotes: [{ marker: question.marker, text: '怎么改票了呀？' }],
+        },
+      ],
+      subtitles: {
+        charactersPerSecond: 8,
+        trims: [{ marker: question.marker, keep: ['2号，', '怎么改票了呀？'] }],
+      },
+    };
+    const edit = EditListSchema.parse(input);
+    const plan = applyEdits(base, edit, game);
+    expect(plan.faces).toEqual([2, 1]);
+    expect(plan.choice?.before).toBe(response);
+    expect(plan.replay).toBe(question);
+    expect(plan.details?.get(response.marker)?.quotes[0]?.source).toBe(question);
+    expect(() => trimDaylight(game, game, edit)).toThrow('节选');
+    delete question.audio;
+    const shorter = trimDaylight(game, game, edit);
+    expect(shorter.scenes[0]?.text).toBe('2号，……怎么改票了呀？');
+    expect(shorter.scenes[1]).toEqual(response);
+    expect(question.text).toContain('不是说不信我吗');
+    for (const keep of [['怎么改票了呀？', '2号，'], ['换一句。']]) {
+      const invalid = EditListSchema.parse({
+        ...input,
+        subtitles: { charactersPerSecond: 8, trims: [{ marker: question.marker, keep }] },
+      });
+      expect(() => trimDaylight(game, game, invalid)).toThrow('原序');
+    }
+    const later = EditListSchema.parse({
+      ...input,
+      notes: [
+        {
+          at: question.marker,
+          label: '未来',
+          quotes: [{ marker: response.marker, text: '今天投3号。' }],
+        },
+      ],
+    });
+    expect(() => applyEdits(base, later, game)).toThrow('此前');
+    question.kind = 'event';
+    expect(() => trimDaylight(game, game, edit)).toThrow();
+  });
+  it('字幕试剪从白天公开发言按顺序截原句，不虚构录音切点，不可抹去原声', () => {
+    const { game, question, response, base } = source();
+    const opening = [
+      { marker: question.marker, text: '怎么改票了呀？', subtitle: true },
+      { marker: response.marker, text: '因为你说得对。', subtitle: true },
+    ];
+    const edits = EditListSchema.parse({ version: 1, opening });
+    const plan = () => applyEdits(base, edits, game);
+    expect(plan).toThrow('原声');
+    delete question.audio;
+    delete response.audio;
+    const result = projectEdition(
+      { cast: game.cast, shots: [] },
+      'suspense',
+      game,
+      undefined,
+      plan(),
+    );
+    const clips = result.scenes.filter(isPreview);
+    expect(clips.map((s) => s.text)).toEqual(opening.map((s) => s.text));
+    expect(
+      clips.every((s) => !s.sheriff && !s.out.length && !s.audio && s.cut?.kind === 'teaser'),
+    ).toBe(true);
+    expect(result.scenes.find((s) => s.marker === response.marker)?.text).toBe(response.text);
+    edits.opening?.reverse();
+    expect(plan).toThrow('顺序');
+    if (edits.opening?.[0]) edits.opening[0].text = '改了原意。';
+    expect(plan).toThrow('原话');
+  });
+
   it('自动预告和 Agent 选段都复用正片发言和原声，预告不提前标出警徽与出局名单', () => {
     const { game, question, response, base, cut } = source();
     const auto = projectEdition({ cast: game.cast, shots: [] }, 'suspense', game, undefined, base)

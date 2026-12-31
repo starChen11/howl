@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { presentedCast } from '@client/studio/lineup';
+import { FAMILY_IDS } from '@shared/studio-families';
 import { CHARACTER_IDS } from '@shared/characters';
 import { ReelSchema, type StudioActor, type Scene } from '@shared/studio';
-import { captionAt, durationOf, HOLD, LEAD } from '@client/studio/media';
+import { captionAt, captionPages, durationOf, HOLD, LEAD } from '@client/studio/media';
 import { correspondingScene, openProjection } from '@client/studio/projection';
 import { nightChapters } from '@client/studio/ProjectionDetails';
 import type { Segment } from '@client/studio/media';
@@ -138,6 +139,21 @@ it('台词在配音前段快速写完，保留完整尾页再换人，字幕版�
   expect(captionAt([90, 30], 12, 12 + HOLD)).toEqual({ page: 1, letters: 30 });
   expect(captionAt([90, 30], 13.4, 12 + HOLD)).toEqual({ page: 1, letters: 30 });
 });
+it('长字幕优先整句翻页，不增加页数，不丢字，不改已有录音的翻页点', () => {
+  const wrap = (t: string) => t.match(/.{1,6}/gu) ?? [];
+  const text = '你先想一想，她说的是“我没问。”你怎么能替她回答？';
+  const lines = wrap(text);
+  const pages = captionPages(lines, wrap);
+  expect(pages[0]?.join('')).toBe('你先想一想，她说的是“我没问。”');
+  expect(captionPages(lines)[0]).toEqual(lines.slice(0, 3));
+  for (const t of [text, text.repeat(3), '没有标点'.repeat(30), '啊……这票给谁？'.repeat(5)]) {
+    const split = captionPages(wrap(t), wrap);
+    expect(split.flat().join('')).toBe(t);
+    expect(split.length).toBeLessThanOrEqual(Math.ceil(wrap(t).length / 3));
+    expect(split.every((p) => p.length <= 3 && p.length > 0)).toBe(true);
+  }
+});
+
 it('片头名单在隐藏映射时只保留排序后的型号和数量，单人仅展示本人，身份版不展示型号', () => {
   const cast: StudioActor[] = CHARACTER_IDS.map((character, i) => ({
     character,
@@ -160,4 +176,37 @@ it('片头名单在隐藏映射时只保留排序后的型号和数量，单人�
   expect(presentedCast(cast, 'char-02')).toEqual({ kind: 'solo', actor: cast[1] });
   expect(JSON.stringify(presentedCast(cast, 'roles'))).not.toContain('model');
   expect(presentedCast(cast, 'strategy')).toEqual({ kind: 'table', people: cast });
+});
+
+it('公开的九家角色按席位展示立绘和型号，悬疑片头即使收到含身份数据也不显示底牌', () => {
+  const models = [
+    'gpt-1',
+    'claude-opus-test',
+    'gemini-a',
+    'deepseek-v4',
+    'grok-4',
+    'kimi-k',
+    'glm-5',
+    'qwen4',
+    'doubao-seed-2',
+  ];
+  const cast: StudioActor[] = FAMILY_IDS.map((family, i) => {
+    const model = models[i],
+      character = CHARACTER_IDS[i];
+    if (!model || !character) throw Error('缺少测试席位');
+    return { family, model, seat: (i + 1) as StudioActor['seat'], character, role: 'wolf' };
+  });
+  for (const view of ['suspense', 'audience'] as const) {
+    const result = presentedCast(cast, view);
+    expect(result.kind).toBe('table');
+    if (result.kind !== 'table') throw Error('阵容');
+    expect(result.people.map((a) => a.model)).toEqual(models);
+    expect(result.people.every((a) => !('role' in a))).toBe(true);
+    expect(
+      presentedCast(
+        cast.map((a) => ({ ...a, family: 'hidden' })),
+        view,
+      ).kind,
+    ).toBe('models');
+  }
 });

@@ -5,6 +5,7 @@ import { ReelSchema, type Cut, type Edit, type Reel, type Scene } from '@shared/
 import type { Film } from './film';
 
 type Quote = { source: Scene; text: string };
+type Preview = Quote & ({ from: number; to: number; seconds: number } | { subtitle: true });
 type Detail = { label: string; quotes: Quote[] };
 
 /** 剪辑决定由制作端给出。所有能影响悬疑版局内内容的选择只读公开镜头。 */
@@ -13,7 +14,7 @@ export interface Plan {
   title: string;
   hook: string;
   outro: string;
-  preview?: (Quote & { from: number; to: number; seconds: number })[];
+  preview?: Preview[];
   teaser?: Scene;
   choice?: { before: Scene; title: string; question: string };
   omit?: Scene[];
@@ -93,18 +94,16 @@ export function isPublicLine(s: Scene) {
 function intro(scenes: Scene[], plan: Plan) {
   const first = scenes[0];
   if (!first) throw new Error('影片未开局');
-  function preview(
-    marker: string,
-    clip?: { text: string; from: number; to: number; seconds: number },
-  ): Scene {
+  function preview(marker: string, clip?: Preview): Scene {
     const s = scenes.find((scene) => scene.marker === marker);
     if (!s || !isPublicLine(s) || (!clip && s.day !== 1))
       throw new Error('片头需要本视角的白天公开发言');
+    if (clip && (!s.text.includes(clip.text) || ('subtitle' in clip && s.audio)))
+      throw new Error('片头摘录与本视角原句不匹配');
     if (
       clip &&
-      (!s.text.includes(clip.text) ||
-        clip.from >= clip.to ||
-        clip.to - clip.from + 0.18 > clip.seconds + 1e-6)
+      'from' in clip &&
+      (clip.from >= clip.to || clip.to - clip.from + 0.18 > clip.seconds + 1e-6)
     )
       throw new Error('片头摘录与原声区间不符');
     // 多人预告抽走了上下文，“上一位”可能已经换人。正片仍保留原来的对照引文。
@@ -114,9 +113,10 @@ function intro(scenes: Scene[], plan: Plan) {
       marker: randomUUID(),
       out: [],
       text: clip?.text ?? s.text,
-      cut: clip
-        ? { kind: 'excerpt', from: clip.from, to: clip.to, seconds: clip.seconds, ...detail }
-        : { kind: 'teaser', ...detail },
+      cut:
+        clip && 'from' in clip
+          ? { kind: 'excerpt', from: clip.from, to: clip.to, seconds: clip.seconds, ...detail }
+          : { kind: 'teaser', ...detail },
     };
     delete result.sheriff;
     return result;
