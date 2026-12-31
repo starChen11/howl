@@ -13,6 +13,7 @@ import { initialProgress, produce } from '../../src/server/studio/production';
 import type { Film } from '../../src/server/studio/film';
 import { isVoiceTtsConfigured } from '../../src/server/voice/tts';
 import { loadVoicePackFromEnv } from '../../src/server/voice/voice-pack';
+import { episodeHistory } from './history';
 import { episodePaths } from './paths';
 
 const { project, root, check, number, dest } = episodePaths();
@@ -64,11 +65,12 @@ const invalid = await checkCast(
 );
 if (invalid) throw Error(invalid.message);
 await mkdir(root, { recursive: true });
+const history = demo || resume ? [] : await episodeHistory(root, number);
 if (!resume) {
   await mkdir(check);
   await mkdir(check + 'sound');
 }
-const session = demo ? undefined : openJournal(check, request, resume);
+const session = demo ? undefined : openJournal(check, request, resume, history);
 const progress = session?.progress ?? initialProgress(request);
 const abort = new AbortController();
 process.once('SIGINT', () => abort.abort());
@@ -86,6 +88,7 @@ try {
   saveProgress();
   const film = await produce(session?.request ?? request, {
     ...(session ? { journal: session.journal } : {}),
+    history: session?.history ?? history,
     progress,
     signal: abort.signal,
     saveGame: save,
@@ -106,6 +109,8 @@ try {
     : progress.voiced
       ? '已完成'
       : '已完成字幕版';
+  if (progress.sharedGames)
+    console.log('参赛选手可提起的往期共同经历来自', progress.sharedGames, '场对局');
   console.log(
     '已录制',
     project,

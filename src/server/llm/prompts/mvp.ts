@@ -1,5 +1,7 @@
 import { ROLE_LABELS } from '@shared/terms';
 import type { Family } from '@shared/studio-families';
+import type { TableContext } from '../../studio/memory';
+import { tableNotes } from './table';
 import { familyPrompt } from './families';
 import type { CharacterId } from '@shared/characters';
 import type { SeatId } from '@shared/domain';
@@ -28,6 +30,7 @@ export function awardMessages(
   record: string,
   result?: { winners: SeatId[]; votes: number },
   family?: Family,
+  table?: TableContext,
 ): TextMessage[] {
   const who = actor.seat + '号（' + actor.roleLabel + '）';
   const system = [
@@ -63,6 +66,9 @@ export function awardMessages(
       ].join('\n');
   return [
     { role: 'system', content: system },
-    { role: 'user', content: record + '\n\n' + task },
+    {
+      role: 'user',
+      content: tableNotes(table, result ? 'line' : 'judge', [], record) + record + '\n\n' + task,
+    },
   ];
 }

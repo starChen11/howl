@@ -103,6 +103,7 @@ export const StudioProgressSchema = z.object({
   day: z.number().int(),
   stage: z.string(),
   calls: z.number().int(),
+  sharedGames: count.optional(),
   recordings: z.number().int(),
   missing: z.number().int(),
   total: z.number().int(),

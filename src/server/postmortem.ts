@@ -9,6 +9,7 @@ import {
 import { optionalDelivery, type Delivery } from './delivery';
 import type { LlmConfig } from './llm/config';
 import { z } from 'zod';
+import { tableNotes } from './llm/prompts/table';
 
 import type { ReplaySnapshot } from '@shared/replay';
 import { POSTMORTEM_VOICE_MAX_CHARS } from '@shared/postmortem';
@@ -167,6 +168,16 @@ export async function answerPostmortem(
     day: last?.day ?? 0,
     phase: 'POSTMORTEM' as const,
   });
+  const turns =
+    'history' in request
+      ? request.history.flatMap((q) => [
+          { seat: q.seat, text: q.question },
+          { seat: q.target, text: q.answer },
+        ])
+      : [];
+  if (request.kind === 'answer') turns.push({ seat: request.seat, text: request.question });
+  const context = postmortemContextText(snapshot, !!config.studio);
+  const notes = tableNotes(config.studio?.table, spoken ? 'line' : 'judge', turns, context);
   const askModel = (seat: number, prompt: string, extra = '') =>
     complete(
       config,
@@ -184,7 +195,7 @@ export async function answerPostmortem(
         },
         {
           role: 'user',
-          content: postmortemContextText(snapshot, !!config.studio) + '\n\n' + prompt,
+          content: notes + context + '\n\n' + prompt,
         },
       ],
       {

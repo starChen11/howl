@@ -61,7 +61,7 @@ export async function recordMvp(
   ) {
     const raw = await complete(
       result ? bilingualConfig(config) : config,
-      awardMessages(actor, record, result, config.studio?.family),
+      awardMessages(actor, record, result, config.studio?.family, config.studio?.table),
       { gameId, seat: actor.seat, phase: 'POSTMORTEM', task: result ? 'speech' : 'vote', signal },
     );
     signal.throwIfAborted();

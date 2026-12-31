@@ -8,6 +8,7 @@ import { characterLine } from '../voice/line';
 import { deliveryCue } from '../voice/delivery';
 import { synthesizeVoice } from '../voice/tts';
 import { assembleFilm, snapshotOf, type Film, type Recording } from './film';
+import type { History } from './memory';
 import { players } from './players';
 import { recordReview } from './review';
 
@@ -17,6 +18,7 @@ export interface Material {
   seed: number;
 }
 export interface Job {
+  history?: History;
   journal?: RecordingJournal;
   progress: StudioProgress;
   signal: AbortSignal;
@@ -109,15 +111,21 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
     const details = studioUsageOf(id);
     if (details.length) progress.usage = details;
   }
-  const cast = players({ ...request, id }, seed, {
-    signal,
-    beforeRequest: () => {
-      signal.throwIfAborted();
-      syncUsage();
-      progress.calls++;
-      journal?.sync();
+  const cast = players(
+    { ...request, id },
+    seed,
+    {
+      signal,
+      beforeRequest: () => {
+        signal.throwIfAborted();
+        syncUsage();
+        progress.calls++;
+        journal?.sync();
+      },
     },
-  });
+    job.history,
+  );
+  if (request.source.kind === 'models') progress.sharedGames = cast.sharedGames;
   const record = async () => {
     try {
       const match = await cast.play((day, phase) => {

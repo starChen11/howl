@@ -1,4 +1,5 @@
 import { DELIVERY_PROMPT } from './prompts/character';
+import { tableNotes, visibleTurns } from './prompts/table';
 import { CHINESE_MONOLOGUE, MONOLOGUE_PROMPT } from './prompts/studio';
 import OpenAI from 'openai';
 
@@ -156,6 +157,10 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
     return { duplicate: true };
   }
   const client = modelClient(config, deps.fetchImpl);
+  const table = config.studio?.table;
+  const notes = table
+    ? tableNotes(table, input.bilingual ? 'line' : 'thought', visibleTurns(input.ctx))
+    : '';
 
   const messages: {
     role: 'system' | 'user' | 'assistant';
@@ -176,7 +181,10 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
           : (input.bilingual ? '\n' + BILINGUAL_DECISION : '') +
             (config.studio ? '\n' + MONOLOGUE_PROMPT : '')),
     },
-    { role: 'user', content: buildUserMessage(input.ctx, !!config.studio, !!config.compatible) },
+    {
+      role: 'user',
+      content: notes + buildUserMessage(input.ctx, !!config.studio, !!config.compatible),
+    },
   ];
   if (input.instruction !== undefined) {
     messages.push({ role: 'user', content: input.instruction });

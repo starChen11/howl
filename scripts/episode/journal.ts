@@ -7,6 +7,7 @@ import {
   StudioRequestSchema,
   type StudioRequest,
 } from '../../src/shared/studio';
+import { HistorySchema, type History } from '../../src/server/studio/memory';
 import { initialProgress } from '../../src/server/studio/production';
 import type { RecordingJournal } from '../../src/server/studio/journal';
 import type { Film } from '../../src/server/studio/film';
@@ -17,6 +18,7 @@ const schema = z.object({
   progress: StudioProgressSchema,
   gameId: z.uuid(),
   seed: z.number().int().positive(),
+  history: HistorySchema.optional(),
   entries: z.array(z.tuple([z.string(), z.json()])),
 });
 
@@ -46,7 +48,12 @@ export function saveSubtitleStage(path: string, film: Film) {
 }
 
 /** 仅适用于不依赖本地常驻会话的兼容接口字幕局，不把录制凭据或隐藏素材下发给网页。 */
-export function openJournal(check: string, request: StudioRequest, resume: boolean) {
+export function openJournal(
+  check: string,
+  request: StudioRequest,
+  resume: boolean,
+  previous: History = [],
+) {
   const { source } = request;
   if (
     source.kind !== 'models' ||
@@ -78,7 +85,9 @@ export function openJournal(check: string, request: StudioRequest, resume: boole
     const gameId = prior?.gameId ?? randomUUID();
     const seed = prior?.seed ?? randomInt(1, 2 ** 31 - 1);
     const entries: [string, unknown][] = prior?.entries ?? [];
-    const data = { version: 1, request: original, gameId, seed, progress, entries };
+    // 续录必须复用开局时的材料。旧日志未带往事，续录时也不能突然多出来。
+    const history = prior ? (prior.history ?? []) : previous;
+    const data = { version: 1, request: original, gameId, seed, progress, entries, history };
     let cursor = 0;
     function checkEnd() {
       if (cursor !== entries.length) throw new Error('续录与原局顺序不一致');
@@ -106,7 +115,7 @@ export function openJournal(check: string, request: StudioRequest, resume: boole
       },
     };
     journal.sync();
-    return { journal, progress, request: original, close };
+    return { journal, progress, request: original, history, close };
   } catch (error) {
     close();
     throw error;

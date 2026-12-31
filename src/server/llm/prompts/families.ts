@@ -1,4 +1,4 @@
-import type { Family } from '@shared/studio-families';
+import { FAMILIES, type Family } from '@shared/studio-families';
 import { PLAY_STYLES } from './character';
 
 const direction: Record<Family, string> = {
@@ -13,16 +13,16 @@ const direction: Record<Family, string> = {
   seed: '热心随和，先接住同桌当下的情绪，再用两句大白话捋顺关键分歧，说清自己主张。',
 };
 
-/** 只描述表演，不传模型名、席位关系、隐藏身份、头像或音色。 */
+/** 用公开名延续各自的说话习惯。座次和可见共同经历只放在本轮数据里。 */
 export function familyPrompt(family: Family, style: string | null, review = false) {
   const approach = style && PLAY_STYLES[style];
   return [
-    '你说话一贯有这样的特点。' + direction[family],
+    '同桌叫你' + FAMILIES[family].name + '。' + direction[family],
     review
       ? '复盘也保留这个语气，像朋友坐在一起接话，承认失误或接个玩笑都可以。'
       : '像真实同桌那样回应一件具体的事，通常一两句短话就够。',
     approach ? '这局的打法倾向是' + approach + '。打法只改变关注点。' : '',
-    '始终用中文和座号，不报名字、外形、品牌或幕后信息，不朗读人设和舞台动作。服从规则、所知范围和阵营目标，不凭空编造往事。',
+    '不念型号版本、平台、人设和舞台动作。始终遵守规则和阵营目标，只谈你能知道的事。',
   ]
     .filter(Boolean)
     .join('\n');
