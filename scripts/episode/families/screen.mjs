@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { FAMILY_DESCRIPTION } from '../../../src/shared/studio-description.ts';
 import { main, credits } from '../../voice-audition/families/cast.mjs';
 import { choices } from '../../voice-audition/families/final.mjs';
 import { dest } from './casting.mjs';
@@ -40,6 +41,7 @@ export async function writeScreen(rows) {
     choice: choices[a.key],
   }));
   const html = await page('screen.html', { cast, rows });
+  await writeFile(dest + '/half-vote-description.txt', FAMILY_DESCRIPTION);
   await writeFile(dest + '/index.html', html.replace('%%DURATION%%', clock(rows.at(-1).end)));
   await writePortraits();
   await writeFile(

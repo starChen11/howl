@@ -471,6 +471,8 @@
         <div class="actions" id="save">
           <a id="chapterfile" class="action" download>章节 TXT</a
           ><a id="subtitles" class="action" download>字幕 SRT</a
+          ><a id="description" class="action" target="_blank" rel="noopener" hidden
+            >投稿简介 TXT ↗</a
           ><a class="action" id="movie" download>保存 MP4 ↓</a>
         </div>
       </footer>
@@ -656,6 +658,8 @@
         $('movie').href = v.src;
         $('subtitles').href = 'subtitles/' + id + '.srt';
         $('chapterfile').href = 'subtitles/' + id + '-chapters.txt';
+        $('description').hidden = !v.description;
+        $('description').href = id + '-description.txt';
         $('chapters').replaceChildren();
         for (const [time, label] of v.chapters) {
           const el = button($('chapters'), label, () => {

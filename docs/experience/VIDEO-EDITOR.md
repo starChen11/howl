@@ -155,7 +155,19 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 
 打开 `episode-01-check/draft/index.html` 比较四版。四版全程公开参赛型号，悬疑版等到结算才揭晓底牌。可用 `--preview` 出静帧。字幕版请保留 `--draft`。带原声的节目先按视角完成[逻辑审片](#agent-逻辑审片)，核对原声切点后再去掉 `--draft` 分别导出和组装。中文后配音走[独立剪辑](#中文有声精剪)，保留旧片。先核对目的地以免覆盖同名文件。系列目录使用 `screening.ts --project=show --series=01,02 --stories`，只列同一项目已定稿的集号。
 
-发布时只交付获选视角的影片、封面与对应字幕章节。多视角目录包含全部身份。内部目录有完整素材、录音和对照文件，不外发。成片不自动上传。
+发布时只交付获选视角的影片、封面、对应字幕章节和投稿简介。多视角目录包含全部身份。内部目录有完整素材、录音和对照文件，不外发。成片不自动上传。
+
+### 投稿简介
+
+使用九家定选立绘时，**投稿简介只保留【角色形象及素材声明】**。各集、各视角共用[同一份纯文本](../../src/shared/studio-description.ts)，包含原作者、改绘说明、原设与图集链接、DeepSeek 双重署名和许可链接。标题、看点、名单、配音配乐说明、章节和置顶留言均单独处理。Agent 交片时核对声明只出现一次，勿将本机备忘整份贴入简介。
+
+命令行导出完整影片时，同目录自动生成 `<视角>-description.txt`。放映厅随当前剪法提供「投稿简介 TXT」，网页剧场在视频导出成功后可下载。旧角色阵容沿用原有导出内容。片头、颁奖、单独片尾等预览不生成整片简介。
+
+已有完整影片需要单独更新简介时，在原导出命令后加 `--description-only`，每次指定一个视角。下面的命令只更新首集后记版的 `suspense-description.txt`，无需重新渲染或请求配音。
+
+```powershell
+node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --cut=direct suspense --mandarin --afterword --description-only
+```
 
 ## 往期公开见闻
 
@@ -237,7 +249,7 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 
 ### 首集 GPT 片尾后记
 
-本机打开 `reports/productions/nine-table/episode-01-check/direct/afterword/index.html`。默认先看独立片尾（01:58）。点“从散场卡看”检查合片衔接。点下方头像回看正片原话，再回到之前的留言。投稿候选为同目录的 `suspense.mp4`（13:23）、`suspense.srt` 和 `suspense-chapters.txt`。置顶评论草稿、署名及待核对事项在 `release-notes.txt`。无后记版保留在上一级目录。
+本机打开 `reports/productions/nine-table/episode-01-check/direct/afterword/index.html`。默认先看独立片尾（01:58）。点“从散场卡看”检查合片衔接。点下方头像回看正片原话，再回到之前的留言。投稿候选为同目录的 `suspense.mp4`（13:23）、`suspense.srt` 和 `suspense-chapters.txt`。点击「投稿简介」打开只含声明的 `suspense-description.txt`。标题、置顶留言和核对资料见 `release-notes.txt`。无后记版保留在上一级目录。
 
 **内容与证据**　11:25.75 起，GPT 用首集的责任票开场，向观众道谢，聊剪辑中被剪短的论据、名字排版和读音、片头切点与错位回放。12:13.65 起，用第二天放逐票和场上原话讨论 Claude 如何把自报当成既定前提。再从女巫能看到刀口和狼不能自刀的规则回看 GPT 的夜间选择，区分别人追问后没有轮次与自己原本能先表态。12:55.75 起，邀请观众留言选视角、点名三位推理强手组成狼队或提议新游戏。这三项均为征集。
 

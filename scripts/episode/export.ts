@@ -12,6 +12,7 @@ import { ALIAS } from '../../configs/alias';
 import { isIntro, storyOf, type Edit, type Reel } from '../../src/shared/studio';
 import { direct, directStory } from '../../src/server/studio/director';
 import { studioName } from '../../src/shared/studio-families';
+import { submissionDescription } from '../../src/shared/studio-description';
 import { familyArtPath } from '../../src/server/studio/family-art';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 import { projectEdition } from '../../src/server/studio/edition';
@@ -47,6 +48,7 @@ const checkOnly = process.argv.includes('--check-logic');
 const inspect = sheetLogic || checkOnly;
 const mandarin = process.argv.includes('--mandarin');
 const afterwordOnly = process.argv.includes('--afterword-only');
+const descriptionOnly = process.argv.includes('--description-only');
 const withAfterword = afterwordOnly || process.argv.includes('--afterword');
 const cutName = process.argv.find((a) => a.startsWith('--cut='))?.slice(6);
 if (
@@ -87,6 +89,15 @@ if (process.argv.includes('story')) views.push('story');
 if (process.argv.includes('roles') || process.argv.includes('--roles'))
   throw new Error('已取消隐藏模型的视角。请用 original 看完整全知版。');
 const wanted = views.filter((v) => process.argv.includes(v));
+const fullEpisode = !preview && !opening && !awards && !afterwordOnly;
+if (
+  descriptionOnly &&
+  (!fullEpisode ||
+    inspect ||
+    wanted.length !== 1 ||
+    process.argv.some((a) => a.startsWith('--listen=') || a === '--questions' || a === '--sheet'))
+)
+  throw Error('请为已有完整影片指定一个视角，单独生成投稿简介');
 if ((inspect || cutName || mandarin) && (wanted.length !== 1 || wanted[0] === 'original'))
   throw Error('请指定单一节目剪辑视角，如 suspense');
 if (withAfterword && (sheetLogic || !cutName || wanted.length !== 1 || wanted[0] !== 'suspense'))
@@ -122,6 +133,19 @@ if (edits?.subtitles && (!subtitleDraft || film.shots.some((s) => s.scene.audio)
   throw Error('字幕节选只用于无配音的 --draft 试剪');
 if (mandarin && (!subtitleDraft || demo)) throw Error('中文配音要使用已定剪的真实字幕局');
 const audience = projectFilm(film, 'audience', 'game');
+const description = submissionDescription(audience.cast);
+async function writeDescription(view: Export) {
+  assert(description, '此片未使用九家定选立绘');
+  const target = destination + '/' + view + '-description.txt';
+  await writeFile(target, description);
+  console.log('投稿简介', target);
+}
+if (descriptionOnly) {
+  const view = wanted[0];
+  assert(view && existsSync(destination + '/' + view + '.mp4'), '未找到该版本的完整影片');
+  await writeDescription(view);
+  process.exit(0);
+}
 const sheet = process.argv.includes('--sheet');
 const questions = process.argv.includes('--questions');
 if (sheet || questions) {
@@ -508,6 +532,7 @@ try {
       await writeFile(output + '-chapters.txt', data.chapters);
     }
     await report(view, game, review, data.ends, extra, file);
+    if (fullEpisode && description) await writeDescription(view);
     await page.close();
   }
 } finally {

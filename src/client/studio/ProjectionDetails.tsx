@@ -1,6 +1,7 @@
 import { studioModelLabel } from '@shared/studio-cast';
 import { useRef } from 'react';
 import { studioName } from '@shared/studio-families';
+import { submissionDescription } from '@shared/studio-description';
 import { isIntro } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import type { Segment } from './media';
@@ -166,6 +167,7 @@ export function ProjectionFooter({
   };
   const lines = list.filter((s) => s.scene.seat);
   const spoken = lines.filter((s) => s.scene.audio).length;
+  const description = files && submissionDescription(list[0]?.cast ?? []);
   return (
     <div className="film-footer">
       <div className="film-info">
@@ -197,6 +199,15 @@ export function ProjectionFooter({
           >
             章节 TXT
           </button>
+          {description && (
+            <button
+              type="button"
+              className="theatre-minor"
+              onClick={() => downloadText(description, '-投稿简介.txt')}
+            >
+              投稿简介 TXT
+            </button>
+          )}
         </>
       )}
       {exporting ? (
