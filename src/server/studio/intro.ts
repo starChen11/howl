@@ -1,6 +1,6 @@
 import { DECK } from '@engine/deal';
 import type { WinMode } from '@shared/domain';
-import { focusOf, type Scene, type Viewpoint } from '@shared/studio';
+import { STUDIO_WOLF_NOTE, focusOf, type Scene, type Viewpoint } from '@shared/studio';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 import { SHERIFF_HALF_VOTES, formatHalfVotes } from '@shared/votes';
 
@@ -39,7 +39,7 @@ export function ruleCards(mode: WinMode) {
             : '让所有好人出局，包括神职和' + villager + '。',
         ],
       ],
-      '同一夜双方都达成胜利条件，' + wolf + '获胜。',
+      STUDIO_WOLF_NOTE + '不能刀自己或狼队友。同一夜双方都达成胜利条件，' + wolf + '获胜。',
     ),
     card(
       '三位神职',
@@ -86,7 +86,10 @@ export function watchOpening(scenes: Scene[], view: Viewpoint, families = false)
   const note = '警长 ' + formatHalfVotes(SHERIFF_HALF_VOTES) + ' 票　·　胜负已定，直接结算';
   const focus = focusOf(view);
   const models = view === 'audience';
-  const reference = [first, second, third].map(({ title, text }) => ({ title, text }));
+  const reference = [first, second, third].map(({ title, text }, index) => ({
+    title,
+    text: index === 0 && !text.includes(STUDIO_WOLF_NOTE) ? text + '\n' + STUDIO_WOLF_NOTE : text,
+  }));
   const brief: Scene = {
     marker: first.marker,
     day: first.day,
@@ -94,9 +97,10 @@ export function watchOpening(scenes: Scene[], view: Viewpoint, families = false)
     out: [],
     kind: 'opening',
     title: first.title,
-    text: [...rows.map((r) => r.join('　')), note].join('\n'),
+    text: [STUDIO_WOLF_NOTE, ...rows.map((r) => r.join('　')), note].join('\n'),
     cut: {
       kind: 'brief',
+      wolfRule: STUDIO_WOLF_NOTE,
       deck: `${wolves} 狼　${gods} 神　${villagers} 民`,
       seconds: 5.5,
       rows,
@@ -108,14 +112,12 @@ export function watchOpening(scenes: Scene[], view: Viewpoint, families = false)
     ...start,
     title: '参赛阵容',
     text: focus
-      ? '本局只跟随一位角色。'
+      ? '全桌模型公开，局内只看她的底牌，结算时揭晓其他身份。'
       : models
         ? families
           ? '按座号介绍九款模型，结算时揭晓身份。'
           : '参赛模型按名称排列，结算时揭晓身份。'
-        : view === 'roles'
-          ? '公开九人身份，隐藏模型。'
-          : '公开九人身份和对应模型。',
+        : '公开九人身份和对应模型。',
     cut: { kind: 'lineup', seconds: focus ? 4 : models && !families ? 5.5 : 7.5 },
   };
   return [lineup, brief, ...scenes.slice(4)];

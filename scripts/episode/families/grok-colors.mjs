@@ -401,13 +401,13 @@ export const options = [
     code: '13',
     title: '俏皮新录',
     group: 'take',
-    note: '和 GEMINI、DeepSeek 共用基础音色。听竞选时两人接话能否分清。',
+    note: '和 Gemini、DeepSeek 共用基础音色。听竞选时两人接话能否分清。',
   },
   {
     code: '14',
     title: '柔甜新录',
     group: 'take',
-    note: '和 OPUS 共用基础音色，语气更俏皮。听反问里的笑意。',
+    note: '和 Claude 共用基础音色，语气更俏皮。听反问里的笑意。',
   },
   {
     code: '15',

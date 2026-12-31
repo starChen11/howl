@@ -1,3 +1,4 @@
+import type { TableContext } from '../studio/memory';
 import type { Family } from '@shared/studio-families';
 import type { OpenAISelection } from '@shared/studio';
 import type { LocalRuntime } from './local/protocol';
@@ -17,7 +18,12 @@ export interface LlmConfig {
     temperature?: number;
   };
   /** 整局制作没有出手倒计时和应用层 token 限额。仍允许用户中止，保留故障超时。 */
-  studio?: { signal: AbortSignal; beforeRequest: () => void; family?: Family };
+  studio?: {
+    signal: AbortSignal;
+    beforeRequest: () => void;
+    family?: Family;
+    table?: TableContext;
+  };
   apiKey: string;
   model: string;
   /** v1 恒为 true（RULES AI-9）；关闭需走 `/manage-changes`。 */

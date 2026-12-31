@@ -36,7 +36,6 @@ export const seatName = (art: Artwork, a: StudioActor) =>
 export function viewpointTitle(view: Viewpoint, art?: Artwork) {
   if (view === 'strategy') return '全知博弈';
   if (view === 'suspense') return '悬疑推理';
-  if (view === 'roles') return '全知视角 · 只看身份';
   if (view === 'all') return '全知视角 · ' + (art?.edition ?? '全部公开');
   if (view === 'audience') return '观众视角 · 只看模型';
   const actor = focusOf(view);
@@ -177,14 +176,6 @@ export function portrait(
   expression?: 'confident' | 'sad' | 'smirk',
   column?: { width: number; bottom: number },
 ) {
-  if (actor.family === 'hidden') {
-    c.save();
-    c.translate(center, y + h * 0.34);
-    c.scale(h / 1020, h / 1020);
-    mystery(c);
-    c.restore();
-    return;
-  }
   const p = profile(art, actor.character);
   const img = (expression ? art.get(p.expressions[expression]) : undefined) ?? art.get(p.portrait);
   if (!img) {
@@ -254,7 +245,7 @@ export function gild(c: Pen, center: number, y: number, r: number) {
 export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, view: Viewpoint) {
   const { out, seat: speaker, sheriff } = scene;
   const preview = isPreview(scene);
-  const anonymous = preview && (view === 'suspense' || view === 'audience');
+  const compact = preview && (view === 'suspense' || view === 'audience');
   for (const a of cast) {
     const x = 32 + (a.seat - 1) * 207;
     const focus = speaker === a.seat;
@@ -268,7 +259,7 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
       x,
       y,
       198,
-      anonymous ? 88 : 130,
+      compact ? 88 : 130,
       15,
       focus ? '#842044f5' : mine ? '#53223ff0' : departed ? '#221b2de8' : '#211831e8',
       frame,
@@ -283,7 +274,7 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
       c,
       a.seat + (name.length > 5 ? '·' : ' · ') + name,
       x + 84,
-      y + (anonymous && !focus ? 44 : 29),
+      y + (compact && !focus ? 44 : 29),
       26,
       CREAM,
       {

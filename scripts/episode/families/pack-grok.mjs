@@ -74,8 +74,8 @@ export function clipsFor(film, files, lines) {
     shots.slice(reply - 1, ask + 2),
   ];
   const sceneList = parts.flat();
-  const actors = sceneList.map((s) => film.cast[s.seat - 1]?.name ?? '-').join(' ');
-  if (indices.includes(-1) || actors !== 'GEMINI Grok Grok - Grok Grok - Grok GLM Grok Grok DOUBAO')
+  const actors = sceneList.map((s) => film.cast[s.seat - 1]?.key ?? '-').join(' ');
+  if (indices.includes(-1) || actors !== 'gemini grok grok - grok grok - grok glm grok grok seed')
     throw Error('请核对 Grok 试镜的片段和接话顺序');
   return {
     sceneList,

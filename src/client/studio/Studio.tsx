@@ -32,7 +32,7 @@ function Archive({
     <section className="theatre-paper film-library" aria-label="本机片库">
       <h1>本机片库</h1>
       <p>
-        一局素材可剪出悬疑推理、全知博弈和单人故事，也可回看 12
+        一局素材可剪出悬疑推理、全知博弈和单人故事，也可回看 11
         个完整视角。请用同一浏览器和地址返回。
       </p>
       {!items.length && <p className="library-empty">片库还是空的。可以先制作一局离线演示。</p>}
@@ -62,6 +62,7 @@ function Archive({
                     <>
                       {' · '}
                       {p.calls} 次模型请求
+                      {!!p.sharedGames && ' · 同桌往事来自 ' + p.sharedGames + ' 场对局'}
                       {p.voiced && p.total > 0
                         ? (p.status === 'dubbing' ? ' · 本次配音 ' : ' · 配音 ') +
                           p.recordings +

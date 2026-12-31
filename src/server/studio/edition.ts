@@ -100,10 +100,10 @@ function intro(scenes: Scene[], plan: Plan) {
       throw new Error('片头需要本视角的白天公开发言');
     if (clip && (!s.text.includes(clip.text) || ('subtitle' in clip && s.audio)))
       throw new Error('片头摘录与本视角原句不匹配');
+    const excerpt = clip && 'seconds' in clip ? clip : undefined;
     if (
-      clip &&
-      'from' in clip &&
-      (clip.from >= clip.to || clip.to - clip.from + 0.18 > clip.seconds + 1e-6)
+      excerpt &&
+      (excerpt.from >= excerpt.to || excerpt.to - excerpt.from + 0.18 > excerpt.seconds + 1e-6)
     )
       throw new Error('片头摘录与原声区间不符');
     // 多人预告抽走了上下文，“上一位”可能已经换人。正片仍保留原来的对照引文。
@@ -113,10 +113,15 @@ function intro(scenes: Scene[], plan: Plan) {
       marker: randomUUID(),
       out: [],
       text: clip?.text ?? s.text,
-      cut:
-        clip && 'from' in clip
-          ? { kind: 'excerpt', from: clip.from, to: clip.to, seconds: clip.seconds, ...detail }
-          : { kind: 'teaser', ...detail },
+      cut: excerpt
+        ? {
+            kind: 'excerpt',
+            from: excerpt.from,
+            to: excerpt.to,
+            seconds: excerpt.seconds,
+            ...detail,
+          }
+        : { kind: 'teaser', ...detail },
     };
     delete result.sheriff;
     return result;
@@ -275,7 +280,7 @@ export function projectEdition(
 ) {
   if (review) return editReview(review, game, plan, view === 'suspense' ? film : undefined);
   if (view === 'suspense' && game.cast.some((a) => a.role)) throw new Error('悬疑版只接收公开投影');
-  if (view === 'story' && game.cast.some((a) => (a.role || a.model) && a.seat !== plan.faces[0]))
+  if (view === 'story' && game.cast.some((a) => Boolean(a.role) !== (a.seat === plan.faces[0])))
     throw new Error('单人故事只接收该角色的投影');
   return editGame(game, plan, view === 'strategy' ? film : undefined);
 }

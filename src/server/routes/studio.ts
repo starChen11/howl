@@ -15,6 +15,7 @@ import {
 import { aiModesResponse } from '../ai-mode';
 import { LlmError } from '../llm/client';
 import { compatibleCatalog } from '../llm/compatible';
+import { readHistory } from '../studio/memory';
 import { checkCast } from '../studio/players';
 import type { MetaStore } from '../store/meta-store';
 import { projectFilm, type Film } from '../studio/film';
@@ -218,9 +219,13 @@ export function studioRoutes(
     if (same) return StudioProgressSchema.parse(same);
     if (busy(owner))
       return res.code(409).send({ error: 'BUSY', message: '当前片库已有一部影片正在制作' });
-    return res
-      .code(202)
-      .send(launch(key, initialProgress(request), (control) => make(request, control)));
+    return res.code(202).send(
+      launch(key, initialProgress(request), async (control) => {
+        const history =
+          request.source.kind === 'models' ? await readHistory(store, owner + '/') : [];
+        return make(request, { ...control, history });
+      }),
+    );
   });
   app.post('/:id/dub', async (req, res) => {
     const owner = ownerOf(req),

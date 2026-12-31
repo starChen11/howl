@@ -21,7 +21,7 @@ import type { Artwork, Segment } from './media';
 const center = { align: 'center', weight: 700, family: SERIF } as const;
 const display = { family: SERIF, weight: 700 } as const;
 
-/** 介绍镜头采用比牌桌更窄的信息范围。匿名名单按型号排序，既不按座号，也不根据底牌排版。 */
+/** 介绍镜头采用比牌桌更窄的信息范围。旧版非家族名单按型号排序，既不按座号，也不根据底牌排版。 */
 export function presentedCast(cast: StudioActor[], view: Viewpoint) {
   const focus = focusOf(view);
   if (focus) {
@@ -49,7 +49,7 @@ export function presentedCast(cast: StudioActor[], view: Viewpoint) {
     seat,
     character,
     ...(role ? { role } : {}),
-    ...(view !== 'roles' && model ? { model } : {}),
+    ...(model ? { model } : {}),
   }));
   return { kind: 'table', people } as const;
 }

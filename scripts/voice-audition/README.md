@@ -10,14 +10,14 @@
 
 | 模型 | 试听页选择 | 录音来源 |
 |---|---|---|
-| GPT、OPUS、GEMINI、DeepSeek、KIMI、GLM、QWEN | C | 第三轮 C |
+| GPT、Claude、Gemini、DeepSeek、Kimi、GLM、Qwen | C | 第三轮 C |
 | Grok | B | 07 × 14 复选 B，使用 14 的原录音并参考 07 调音 |
-| DOUBAO | 上轮 | 第二轮实际入片的 A |
+| Doubao | 上轮 | 第二轮实际入片的 A |
 | MiniMax（备选） | C | 第三轮 C |
 
 Grok 的[复选 B](../episode/families/README.md#grok-音色复选)保留 14 的气息和连读，逐句略微加速、升调，按 07 调整共鸣。[七句定稿](../episode/families/grok-final.mjs)记录了原始请求、调音参数和文件校验值。新台词沿用 14 的基础配置和 B 的音色方向，另听新录音再决定微调幅度。
 
-配音按模型家族绑定。GPT 与 QWEN 使用同一基础预设，GEMINI 与 DeepSeek、Grok 与 OPUS 也分别共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
+配音按模型家族绑定。GPT 与 Qwen 使用同一基础预设，Gemini 与 DeepSeek、Grok 与 Claude 也分别共用一个预设。各自的音高、演绎和后期不同，保留完整配置，不按预设 ID 合并。试录中的角色要求和单句补录见[第三轮](families/third.mjs)及[第二轮](families/take-two.mjs)。新台词延续角色要求，按实际语境写单句演绎。
 
 - [九人完整中文对局试演](../episode/families/README.md)位于 `reports/productions/half-vote/index.html`。可按席位连播同一家在局内、心声或赛后问答中的表现。此片由 Agent 编排，使用定选参数录制 57 句新台词。
 - 初选短片存档位于 `reports/model-family-casting/final/index.html`。九人主片有 20 句，MiniMax 备选片有 2 句。点右侧头像切到对应模型发言。旧台本中的 Grok 保留初选 C，片内有当前定稿入口。
@@ -30,17 +30,17 @@ Grok 的[复选 B](../episode/families/README.md#grok-音色复选)保留 14 的
 
 | 本地文件 | 试镜内容 | 听看重点 |
 |---|---|---|
-| `table.mp4` | 《谁把逗号吃了？》20 句 | GPT、OPUS、GEMINI、DeepSeek、Grok、KIMI、GLM、QWEN、DOUBAO 依次为 1 至 9 号。看谁抢话、谁查原句、谁下判断 |
+| `table.mp4` | 《谁把逗号吃了？》20 句 | GPT、Claude、Gemini、DeepSeek、Grok、Kimi、GLM、Qwen、Doubao 依次为 1 至 9 号。看谁抢话、谁查原句、谁下判断 |
 | `sisters.mp4` | 《谁是姐姐？》5 句 | GPT 6.2 Astra 与 Sol 先念同一句再互相打趣。成熟版和年轻版均为选角示例，型号名称沿用主创示意 |
 | `reserve.mp4` | 《这段别剪》2 句 | MiniMax 单独试配导演口吻，保留九人主阵容 |
 
-每句一张静态试镜页。只用模型名、普通话女声与中文台词。曲目复用项目已有的《窗边的约定》和《散场以后》。片中发言均为编写的试音稿，不计作模型实战表现。OPUS 沿用 Claude 家族，DOUBAO 选用带豆包头套的 Seed 形象，Sol 使用原作者视频收录的 Q 版展示帧。
+每句一张静态试镜页。只用模型名、普通话女声与中文台词。曲目复用项目已有的《窗边的约定》和《散场以后》。片中发言均为编写的试音稿，不计作模型实战表现。Doubao 选用带豆包头套的 Seed 形象，Sol 使用原作者视频收录的 Q 版展示帧。
 
 ### 本机重做
 
 1. [立绘清单](families/cast.mjs)的 `sources` 把本地文件名映射到 [AI Girls Atlas](https://github.com/HABAI182/ai-girls-atlas/blob/main/THIRD_PARTY_NOTICES.md) 的收录路径和 SHA-256。将获准用于此次试镜的 11 个原文件按清单放入 `reports/model-family-casting/reference/`，打包会逐图核验。主图来自 [ZipZipPipe 设定集](https://www.pixiv.net/artworks/148186519)，Q 版来自[同作者展示视频](https://www.bilibili.com/video/BV1tE9XBbErS/)。DeepSeek 原型由上善无形创作，女仆版为 ZipZipPipe 二创。保留逐图署名与使用说明，仅供本机非商业试镜。公开制作时另核授权。
 2. 已有录音时直接运行 `node --import tsx scripts/voice-audition/families/pack.mjs`。脚本从 `studio/` 选择与当前文本和表演参数完全匹配的录音。只读本地素材，合成 MP4、海报、SRT、图册及试听页。录音不齐会停下，打包不会发起付费请求。只检查立绘时可单独运行 `node scripts/voice-audition/families/album.mjs`。
-3. [试听稿与表演方向](families/readings.mjs)使用火山 Seed TTS 3.0 的中文女声预设。换行只控制排版。正文、声线、音高、语速或演绎改变才需要新录音。首轮合成 32 条，包含 OPUS、GLM 和 MiniMax 的 5 条重录，成片选用 27 条。现有克隆槽和历史选秀均保留。原图、试听音频、成片及制作缓存都留在本机的 `reports/` 下。
+3. [试听稿与表演方向](families/readings.mjs)使用火山 Seed TTS 3.0 的中文女声预设。换行只控制排版。正文、声线、音高、语速或演绎改变才需要新录音。首轮合成 32 条，包含 Claude、GLM 和 MiniMax 的 5 条重录，成片选用 27 条。现有克隆槽和历史选秀均保留。原图、试听音频、成片及制作缓存都留在本机的 `reports/` 下。
 
 只有需要新录音且已获该批费用授权时才运行下面的命令。第一条只试前五句，第二条补录整套缺失项。调用前确认本机已配置火山密钥。补录后再运行上面的离线打包命令。
 
@@ -57,10 +57,10 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --fa
 
 | 听感参照 | 本轮入片 | 对照重点 |
 |---|---|---|
-| [第 10 期 00:22 起](https://www.bilibili.com/video/BV1NiHn6RExP/?t=22) | GPT B、OPUS B、Grok A、GEMINI A | GPT 短句收尾，OPUS 参考 Claude 带笑接话，Grok 高而脆，GEMINI 圆润、拖长尾音 |
-| [第 11 期 00:17 起](https://www.bilibili.com/video/BV1ctpD6iE51/?t=17) | DeepSeek A、DOUBAO A | 前者急着辩白，后者用平稳的普通话帮人解围 |
-| [第 13 期 00:47 起](https://www.bilibili.com/video/BV116nt63ED1/?t=47) | QWEN B | 千问说话有分寸，反问时咬字干净 |
-| 本轮未找到能逐人核对的片段 | KIMI A、GLM B、备选 MiniMax B | 轻声读笔记、冷面拆台、片场叫停，按对话需要试配 |
+| [第 10 期 00:22 起](https://www.bilibili.com/video/BV1NiHn6RExP/?t=22) | GPT B、Claude B、Grok A、Gemini A | GPT 短句收尾，Claude 带笑接话，Grok 高而脆，Gemini 圆润、拖长尾音 |
+| [第 11 期 00:17 起](https://www.bilibili.com/video/BV1ctpD6iE51/?t=17) | DeepSeek A、Doubao A | 前者急着辩白，后者用平稳的普通话帮人解围 |
+| [第 13 期 00:47 起](https://www.bilibili.com/video/BV116nt63ED1/?t=47) | Qwen B | 千问说话有分寸，反问时咬字干净 |
+| 本轮未找到能逐人核对的片段 | Kimi A、GLM B、备选 MiniMax B | 轻声读笔记、冷面拆台、片场叫停，按对话需要试配 |
 
 离线重做用 `node --import tsx scripts/voice-audition/families/pack.mjs --compare`。保留首轮的 `reference/`、`audio/`、页面以及本轮的 `second/studio/`。新片只写入 `second/`。同一模型全程用同一个预设。旧版只平衡音量和首尾留白，新版另收紧句中长停顿，部分长句保调提速。入片版和试听页共用处理后的 WAV。首轮成片和游戏里的声线分配不变。
 
@@ -71,19 +71,19 @@ node --env-file-if-exists=.env --import tsx scripts/voice-audition/seed.mjs --fa
 打开 `reports/model-family-casting/third/index.html`，这轮每人都有 A、B、C 三个候选。字母在同一角色的所有台词中固定。样片用声默认隐藏，勾选后可以看到「入片」。用 `third/film.html` 看九人配乐样片和 MiniMax 备选短片。
 
 1. 点「七人快听」，约 62 秒。每人先听上轮，再听第三轮样片的同一句。右上角链接直达牢大百科的对应时间点，跳转前会停止本地播放。
-2. 选人、选台词，点「四版连听」对比上轮和 A、B、C。点字母试听，再连听这条声线的全部台词。留意 GEMINI 从抢话到小声提问的变化，以及 GPT 追问与查杀时的收尾。
+2. 选人、选台词，点「四版连听」对比上轮和 A、B、C。点字母试听，再连听这条声线的全部台词。留意 Gemini 从抢话到小声提问的变化，以及 GPT 追问与查杀时的收尾。
 3. 用「选 A」等按钮或「都不合适」记录意见，再点「从头听九人对话」。同一人整段跟随选择，未选或都不合适时暂用样片版。MiniMax 单独听。选择保存在当前浏览器，可用「复制选角单」导出，不改动样片或游戏。
 
 | 原片对照 | 第三轮样片暂选 | 重点 |
 |---|---|---|
-| [第 10 期](https://www.bilibili.com/video/BV1NiHn6RExP/?t=22) | GPT B、OPUS A、Grok B、GEMINI C | GPT 用偏低的轻声，OPUS 参照 Claude 的带笑接话，Grok 尾音短促，GEMINI 语调跳跃 |
-| [第 11 期](https://www.bilibili.com/video/BV1ctpD6iE51/?t=17) | DeepSeek B、DOUBAO B | 前者拔高音调、急着辩白，后者用日常音量帮忙理清经过 |
-| [第 13 期](https://www.bilibili.com/video/BV116nt63ED1/?t=47) | QWEN C | 先哄人，再轻快反问 |
-| 未找到可逐人核对的片段 | KIMI C、GLM A、MiniMax A | 翻出证据、慵懒拆台、突然叫停 |
+| [第 10 期](https://www.bilibili.com/video/BV1NiHn6RExP/?t=22) | GPT B、Claude A、Grok B、Gemini C | GPT 用偏低的轻声，Claude 带笑接话，Grok 尾音短促，Gemini 语调跳跃 |
+| [第 11 期](https://www.bilibili.com/video/BV1ctpD6iE51/?t=17) | DeepSeek B、Doubao B | 前者拔高音调、急着辩白，后者用日常音量帮忙理清经过 |
+| [第 13 期](https://www.bilibili.com/video/BV116nt63ED1/?t=47) | Qwen C | 先哄人，再轻快反问 |
+| 未找到可逐人核对的片段 | Kimi C、GLM A、MiniMax A | 翻出证据、慵懒拆台、突然叫停 |
 
 本轮 200 次请求中有 197 条录音，含 32 条预设音色初筛。另有一次接口试探被拒，两次补录连接超时。只向火山发送自写台词和合成参数。参考片段仅用于本机听辨与音区、音色、节奏对照，原作者使用的供应商与预设未确认。未克隆、上传或混入原片声音。三轮编号相互独立。
 
-[选声表](families/third.mjs)只保留 66 条入围录音的生成参数。每名模型的三版分别用不同预设，样片十人各用一种预设。打包时按每版统一微调回放速率和高频，再平衡音量、收短长静音。GEMINI 最后一句在气口之后调低音量。试听与样片用同一份干声。
+[选声表](families/third.mjs)只保留 66 条入围录音的生成参数。每名模型的三版分别用不同预设，样片十人各用一种预设。打包时按每版统一微调回放速率和高频，再平衡音量、收短长静音。Gemini 最后一句在气口之后调低音量。试听与样片用同一份干声。
 
 - 离线重建用 `node --import tsx scripts/voice-audition/families/pack.mjs --reference`。保留首轮图录与 `reference/` 原图、`third/takes/` 录音缓存。上轮的 `second/audio/` 若不完整，页面只提供 A、B、C，隐藏跨轮快听。
 - 空缓存补录会消耗火山额度，需另获授权。沿用上方命令，将 `--families` 换成 `--families-reference`。带 `--sample` 最多 30 条首句，不带时最多 66 条。相同请求复用缓存。仅调整入片选择或后期参数时直接离线打包。

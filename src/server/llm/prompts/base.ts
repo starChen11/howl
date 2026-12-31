@@ -10,7 +10,7 @@ import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes } from '@shared/votes';
 import { personaOf, styleOf } from '@engine/personas';
 
-import { NO_SELF_SAVE, RULES_TEXT, winConditionText } from './rules';
+import { NO_SELF_SAVE, RULES_TEXT, STUDIO_RULES_TEXT, winConditionText } from './rules';
 
 /**
  * 提示组装（RFC-006 §2.4）。
@@ -23,11 +23,12 @@ export function buildSystemPrompt(input: {
   personaId: string | null;
   characterId?: CharacterId;
   family?: Family;
+  studio?: boolean;
   mode: 'slaughter-side' | 'slaughter-all';
 }): string {
   const lines = [
     '你正在参与一局身份推理对局，扮演其中一个席位。',
-    RULES_TEXT,
+    input.studio || input.family ? STUDIO_RULES_TEXT : RULES_TEXT,
     winConditionText(input.mode),
     INJECTION_NOTICE,
     '回答必须是一个 JSON 对象：action 必填；需要指向某人时给 target；reason 必填，用一句话说明判断依据。',
@@ -403,7 +404,9 @@ export function buildUserMessage(
         }。`,
       );
     } else if (payload.day === ctx.day) {
-      lines.push(`天亮摘要：平安夜。${NO_SELF_SAVE}仅凭无人出局不能确定谁被救过。`);
+      lines.push(
+        `天亮摘要：平安夜。${NO_SELF_SAVE}${studio ? '本局不允许空刀。' : ''}仅凭无人出局不能确定谁被救过。`,
+      );
     }
   }
   const lastBadge = [...ctx.publicEvents]

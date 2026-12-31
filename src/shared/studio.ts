@@ -5,6 +5,10 @@ import { ROLES, SEAT_IDS } from './domain';
 import { LocalSelectionSchema } from './local-ai';
 import { CountedVoteSchema, winModeSchema } from './schemas';
 
+/** 仅用于视频对局。真人桌仍可全员弃票。 */
+export const STUDIO_WOLF_RULE = '狼队每夜必刀一名非狼，禁自刀、禁空刀';
+export const STUDIO_WOLF_NOTE = '为降低对局复杂度，' + STUDIO_WOLF_RULE + '。';
+
 const seat = z.literal(SEAT_IDS);
 const character = z.enum(CHARACTER_IDS);
 /** 浏览器只能回送服务端公布的选项。密钥、环境变量名和接口地址均不进请求。 */
@@ -52,7 +56,7 @@ export const StorySchema = z.templateLiteral(['story-', character]);
 export type Story = z.infer<typeof StorySchema>;
 export const ViewpointSchema = z.union([
   character,
-  z.enum(['audience', 'roles', 'all']),
+  z.enum(['audience', 'all']),
   EditSchema,
   StorySchema,
 ]);
@@ -99,6 +103,7 @@ export const StudioProgressSchema = z.object({
   day: z.number().int(),
   stage: z.string(),
   calls: z.number().int(),
+  sharedGames: count.optional(),
   recordings: z.number().int(),
   missing: z.number().int(),
   total: z.number().int(),
@@ -125,7 +130,7 @@ export const StudioActorSchema = z.strictObject({
   character,
   role: z.enum(ROLES).optional(),
   model: z.string().optional(),
-  family: z.enum([...FAMILY_IDS, 'hidden']).optional(),
+  family: z.enum(FAMILY_IDS).optional(),
 });
 export type StudioActor = z.infer<typeof StudioActorSchema>;
 
@@ -187,6 +192,7 @@ const CutSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('brief'),
     deck: z.string(),
+    wolfRule: z.string().optional(),
     seconds,
     rows: z.array(z.tuple([z.string(), z.string()])).length(3),
     note: z.string(),

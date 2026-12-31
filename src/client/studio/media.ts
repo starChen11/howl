@@ -23,13 +23,10 @@ export type Artwork = Map<string, HTMLImageElement> & {
   edition?: string;
 };
 
-/** 与中文定选样片共用同一组原画和横幅取景。隐藏家族不发送任何立绘请求。 */
-function costume(key: Family | 'hidden'): Performer {
-  const hidden = key === 'hidden';
-  const { name, tag, color } = hidden
-    ? { name: '未知选手', tag: '身份推理', color: '#7060a4' }
-    : FAMILIES[key];
-  const asset = (suffix = '') => (hidden ? '' : '/api/studio/art/' + key + suffix + '.png');
+/** 与中文定选样片共用同一组原画和横幅取景。 */
+function costume(key: Family): Performer {
+  const { name, tag, color } = FAMILIES[key];
+  const asset = (suffix = '') => '/api/studio/art/' + key + suffix + '.png';
   const wide =
     key === 'gpt'
       ? { scale: 0.84, centerX: 780 / 1536 }

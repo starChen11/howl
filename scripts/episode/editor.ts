@@ -178,7 +178,7 @@ export function chineseVoiceSheet(film: Film, part: 'game' | 'review') {
     if (!scene.seat || isIntro(scene)) return [];
     const actor = cast.find((a) => a.seat === scene.seat);
     const family = actor?.family;
-    if (!actor || !family || family === 'hidden') return [];
+    if (!actor || !family) return [];
     return [
       {
         marker: scene.marker,

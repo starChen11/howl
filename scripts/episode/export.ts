@@ -1,6 +1,6 @@
 /**
  * 本机节目输出。只需要已授权的素材导出副本，不读取用户片库或密钥。
- * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview|--opening|--awards] [strategy|suspense|original|story|roles] [--character=char-04]
+ * 运行 pnpm exec tsx scripts/episode/export.ts [--episode=02] [--preview|--opening|--awards] [strategy|suspense|original|story] [--character=char-04]
  */
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
@@ -44,10 +44,11 @@ const destination = preview
         ? check + 'draft'
         : dest.slice(0, -1);
 const privateDir = draft ? destination : check.slice(0, -1);
-type Export = Edit | 'original' | 'story' | 'roles';
+type Export = Edit | 'original' | 'story';
 const views: Export[] = ['suspense', 'strategy', 'original'];
 if (process.argv.includes('story')) views.push('story');
-if (process.argv.includes('roles')) views.push('roles');
+if (process.argv.includes('roles') || process.argv.includes('--roles'))
+  throw new Error('已取消隐藏模型的视角。请用 original 看完整全知版。');
 const wanted = views.filter((v) => process.argv.includes(v));
 let demo = false;
 let subtitleDraft = false;
@@ -175,15 +176,13 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
               : s.scene.text === scene.text && s.scene.day === scene.day)),
     );
     assert(end > start);
-    if (actor && !demo && actor.family !== 'hidden' && !subtitleDraft)
-      assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
+    if (actor && !demo && !subtitleDraft) assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
     return {
       i,
       start: +start.toFixed(3),
       end: +end.toFixed(3),
       title: scene.title,
-      actor:
-        actor?.family === 'hidden' ? actor.seat + ' 号' : actor ? studioName(actor) : undefined,
+      actor: actor ? studioName(actor) : undefined,
       day: scene.day,
       night: scene.night,
       part: i < game.scenes.length ? 'game' : 'review',
@@ -209,7 +208,7 @@ try {
   for (const view of listen ? (['suspense'] as const) : wanted.length ? wanted : views) {
     const point = view === 'original' ? 'all' : view === 'story' ? storyOf(hero) : view;
     const cut = (part: 'game' | 'review') => {
-      if (view === 'original' || view === 'roles' || (!edits && (!plan || view === 'story')))
+      if (view === 'original' || (!edits && (!plan || view === 'story')))
         return projectFilm(film, point, part);
       const source = view === 'story' ? hero : view === 'suspense' ? 'audience' : 'all';
       const review = part === 'review' ? projectFilm(film, source, part) : undefined;
@@ -227,17 +226,19 @@ try {
     if (!opening)
       assert.equal(
         review.scenes.filter((s) => s.kind === 'question').length,
-        view === 'original' || view === 'roles' ? 9 : 4,
+        view === 'original' ? 9 : 4,
       );
-    if (view === 'roles') {
-      assert([...game.cast, ...review.cast].every((a) => a.role && !a.model));
-    }
+    assert(
+      [...game.cast, ...review.cast].every((a) => a.model),
+      '每个视角都需要公开模型',
+    );
     if (view === 'story') {
       const personal = projectFilm(film, hero, 'game');
       assert.deepEqual(game.cast, personal.cast);
       for (const s of game.scenes)
         if (s.audio) assert(personal.scenes.some((p) => p.audio === s.audio));
-      assert.equal(review.cast.filter((a) => a.model).length, 1);
+      assert.equal(game.cast.filter((a) => a.role).length, 1);
+      assert.equal(review.cast.filter((a) => a.role).length, 9);
       console.log('单人故事', studioName(actor));
     }
     if (view === 'suspense' || (first && view === 'strategy'))
@@ -269,9 +270,7 @@ try {
       assert(review.scenes.length > 1, '缺少获奖感言');
     }
     for (const s of [...game.scenes, ...review.scenes]) {
-      const a = game.cast.find((a) => a.seat === s.seat);
-      if (s.seat && !demo && a?.family !== 'hidden' && !subtitleDraft)
-        assert(s.audio, '有待处理的字幕镜头，未开始渲染');
+      if (s.seat && !demo && !subtitleDraft) assert(s.audio, '有待处理的字幕镜头，未开始渲染');
     }
     const allowed = new Map<string, string>();
     for (const [part, reel] of [
@@ -335,7 +334,7 @@ try {
     const download = preview ? undefined : page.waitForEvent('download', { timeout: 0 });
     void download?.catch(() => {});
     const charactersPerSecond =
-      view === 'original' || view === 'roles' ? 6 : (edits?.subtitles?.charactersPerSecond ?? 6);
+      view === 'original' ? 6 : (edits?.subtitles?.charactersPerSecond ?? 6);
     const data = await page.evaluate(
       ({ view, game, review, preview, charactersPerSecond }) =>
         (globalThis as unknown as { HowlEpisode: { render: typeof render } }).HowlEpisode.render(

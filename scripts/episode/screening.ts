@@ -8,6 +8,8 @@ import { timedText } from '../../src/shared/studio-subtitles';
 import { episodePaths } from './paths';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 
+if (process.argv.includes('--roles'))
+  throw new Error('已取消隐藏模型的视角。请去掉 --roles，全知原版会保留。');
 const series = process.argv
   .find((a) => a.startsWith('--series='))
   ?.slice('--series='.length)
@@ -45,21 +47,12 @@ async function prepare(number: string, previous?: string, next?: string) {
       info: '从开局看见身份与模型，跟进夜间行动和关键抉择前的心声。',
     },
     original: { code: 'A', name: '全知原版', info: '原始全知视角，保留完整发言、九组问答和票选。' },
-    ...(process.argv.includes('--roles')
-      ? {
-          roles: {
-            code: 'E',
-            name: '只看身份',
-            info: '看懂夜间行动，保留完整复盘。全程用座号隐藏模型。',
-          },
-        }
-      : {}),
     ...(process.argv.includes('--stories')
       ? {
           story: {
             code: 'D',
             name: '单人故事',
-            info: '本集主角的亲历视角，只显示她的型号和底牌。结算后揭晓全桌身份。',
+            info: '全桌模型公开，局内只看主角的底牌和她亲历的行动。结算后揭晓全桌身份。',
           },
         }
       : {}),

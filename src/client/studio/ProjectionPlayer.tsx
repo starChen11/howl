@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { NightChapters, Transcript } from './ProjectionDetails';
+import { NightChapters, ProjectionFooter, RuleGuide, Transcript } from './ProjectionDetails';
 import { isIntro, type StudioProgress, type Viewpoint } from '@shared/studio';
 import { MusicControl, useMusicPlayback } from '../audio/MusicControl';
 import { openProjection, type Playhead, type Projection } from './projection';
@@ -34,7 +34,6 @@ export function ProjectionPlayer({
   const [note, annotate] = useState('');
   const [files, setFiles] = useState<{ subtitles: string; chapters: string }>();
   const [retry, reload] = useState(0);
-  const guide = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const player = useRef<HTMLDivElement>(null);
   const exporter = useRef<AbortController | null>(null);
@@ -243,20 +242,9 @@ export function ProjectionPlayer({
     }
   };
 
-  const downloadText = (content: string, ext: string) => {
-    const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'Howl-' + viewpointTitle(view, screen?.art) + '-' + film.id.slice(0, 8) + ext;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
-  };
-  const lines = list.filter((s) => s.scene.seat);
-  const spoken = lines.filter((s) => s.scene.audio).length;
   const review = current?.part === 'review';
   const locked = loading || exporting;
   const first = screen?.game.findIndex(({ scene }) => !isIntro(scene)) ?? -1;
-  const rules = screen?.game.find(({ scene }) => scene.cut?.kind === 'brief')?.scene.cut;
   return (
     <>
       {error && (
@@ -334,31 +322,7 @@ export function ProjectionPlayer({
                   跳过片头
                 </button>
               )}
-              {rules?.kind === 'brief' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={locked}
-                    onClick={() => {
-                      play(false);
-                      guide.current?.showModal();
-                    }}
-                  >
-                    完整规则
-                  </button>
-                  <dialog className="film-rules" ref={guide} aria-label="本局规则">
-                    <button type="button" onClick={() => guide.current?.close()}>
-                      关闭
-                    </button>
-                    {rules.reference.map(({ title, text }) => (
-                      <section key={title}>
-                        <h3>{title}</h3>
-                        <p>{text}</p>
-                      </section>
-                    ))}
-                  </dialog>
-                </>
-              )}
+              <RuleGuide game={screen.game} locked={locked} pause={() => play(false)} />
               {(film.recordings > 0 || gain > 0 || muted) && (
                 <button type="button" onClick={onMute} aria-pressed={muted} disabled={locked}>
                   {muted ? '恢复声音' : '静音'}
@@ -391,57 +355,17 @@ export function ProjectionPlayer({
             <NightChapters game={screen.game} current={current} locked={locked} jump={toggle} />
             {cue && <MusicControl cue={cue} locked={exporting} />}
           </div>
-          <div className="film-footer">
-            <div className="film-info">
-              <strong>
-                {viewpointTitle(view, screen?.art)}　·　
-                {!spoken ? '字幕版' : spoken === lines.length ? '日语配音' : '部分配音'}
-              </strong>
-              <p role="status">
-                {loading
-                  ? '正在揭晓…'
-                  : note || '切换视角会对齐到可见的发言。导出含结算和复盘，期间请保留本页。'}
-              </p>
-            </div>
-            {files && (
-              <>
-                {!!files.subtitles && (
-                  <button
-                    type="button"
-                    className="theatre-minor"
-                    onClick={() => downloadText(files.subtitles, '.srt')}
-                  >
-                    中文字幕 SRT
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="theatre-minor"
-                  onClick={() => downloadText(files.chapters, '-章节.txt')}
-                >
-                  章节 TXT
-                </button>
-              </>
-            )}
-            {exporting ? (
-              <button
-                type="button"
-                className="theatre-minor"
-                onClick={() => exporter.current?.abort()}
-              >
-                取消导出
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="theatre-action"
-                disabled={loading}
-                onClick={() => void save()}
-              >
-                导出视频 <span aria-hidden="true">↓</span>
-              </button>
-            )}
-          </div>
+          <ProjectionFooter
+            title={viewpointTitle(view, screen.art)}
+            id={film.id}
+            list={list}
+            loading={loading}
+            note={note}
+            files={files}
+            exporting={exporting}
+            save={save}
+            cancel={() => exporter.current?.abort()}
+          />
           <Transcript current={current} />
         </>
       )}

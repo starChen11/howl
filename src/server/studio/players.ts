@@ -10,6 +10,7 @@ import { uniqueModels } from '@shared/studio-cast';
 import { CHARACTER_IDS } from '@shared/characters';
 import { localCatalog, localConfig } from '../llm/local';
 import { CHAT_CLOSE, CHAT_REPLY } from '../llm/prompts/studio';
+import { seatContext, type History } from './memory';
 import { recordMatch } from './match';
 import type { RecordingJournal } from './journal';
 
@@ -19,10 +20,31 @@ export interface ProductionControl {
 }
 
 /** 复用同一局同一配置的本机运行时。运行时内部严格按席位开独立会话。 */
-export function players(request: StudioRequest, seed: number, control: ProductionControl) {
+export function players(
+  request: StudioRequest,
+  seed: number,
+  control: ProductionControl,
+  history: History = [],
+) {
   const families = familyMap(request.source);
   const configs = new Map<string, LlmConfig>();
   const characters = characterIdsBySeat(seed);
+  const { source } = request;
+  const table = seatContext(
+    source.kind === 'models'
+      ? SEAT_IDS.map((seat) => {
+          const character = characters[seat];
+          const selected = source.cast[character];
+          return {
+            seat,
+            model:
+              selected === 'deepseek' ? (aiModesResponse().model ?? 'DeepSeek') : selected.model,
+            ...(families ? { family: families[character] } : {}),
+          };
+        })
+      : [],
+    history,
+  );
   const catalog =
     request.source.kind === 'models' &&
     Object.values(request.source.cast).some((m) => m !== 'deepseek' && m.provider === 'openai')
@@ -41,14 +63,18 @@ export function players(request: StudioRequest, seed: number, control: Productio
           ? catalog?.resolve(selection)
           : localConfig(selection);
     if (!base) throw new Error('自定义模型已变更，请刷新后重选');
-    const config = studioConfig(
-      base,
-      families ? { ...control, family: families[characters[seat]] } : control,
-    );
+    const context = table.contexts.get(seat);
+    if (!context) throw new Error('缺少本局选手');
+    const config = studioConfig(base, {
+      ...control,
+      table: context,
+      ...(context.family ? { family: context.family } : {}),
+    });
     configs.set(key, config);
     return config;
   };
   return {
+    sharedGames: table.games,
     configFor,
     async play(progress: (day: number, phase: string) => void, journal?: RecordingJournal) {
       let seq = 0;
