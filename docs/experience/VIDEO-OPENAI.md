@@ -15,21 +15,21 @@
 
 **当前**　北京区先启用安心体验，按授权开通四款，刷新核对四项均生效，经济版未开通。方舟仅四款 Model ID，零个自定义接入点。88API 五个固定分组均已配置，令牌到北京时间 2026-12-31 23:13 至 23:28 陆续到期。首轮 36 次和另批 4 次已结束。已接通选角、行动及赛后请求，完成替身整局和导出核对。首轮验人失败的四款均在格式调整后通过了一次补测。另获一局真实录制授权，仅使用本页九款，模型请求不设次数上限。项目 `nine-table` 第 01 集[实战已完成](#首场九家实战)。悬疑主剪内部试评 8.2 / 10，建议选用。配音、再开局或更改账号配置均不在此次授权中。
 
-**首轮授权**　仅第一阶段虚构场景联调，总共最多 36 次、每款最多 4 次，包含失败和重试，优先固定分组。已发满 36 次。九款连通并返回指定型号和用量，OPUS、Grok 未通过连通题严格 JSON 校验。虚构预言家首夜验人通过 5 款，Grok、GLM、QWEN 和 DOUBAO 返回格式未通过。中文发言 9/9，复盘答话 9/9。不含整局或配音。已确认 88API 五把单型号固定分组密钥，每把限额 10 元、有效期一天，不充值。方舟一把仅授权下列四个型号。保存在当前用户本机 `%LOCALAPPDATA%\Howl\studio.env`，不提交凭据。
+**首轮授权**　仅第一阶段虚构场景联调，总共最多 36 次、每款最多 4 次，包含失败和重试，优先固定分组。已发满 36 次。九款连通并返回指定型号和用量，Claude、Grok 未通过连通题严格 JSON 校验。虚构预言家首夜验人通过 5 款，Grok、GLM、Qwen 和 Doubao 返回格式未通过。中文发言 9/9，复盘答话 9/9。不含整局或配音。已确认 88API 五把单型号固定分组密钥，每把限额 10 元、有效期一天，不充值。方舟一把仅授权下列四个型号。保存在当前用户本机 `%LOCALAPPDATA%\Howl\studio.env`，不提交凭据。
 
 ## 首发配置
 
 | 家族 | 固定型号 ID | 建议渠道 | 服务端环境变量 |
 |---|---|---|---|
 | GPT | `gpt-6.3-astra` | 88API · OAI官K | `HOWL_88API_GPT_KEY` |
-| OPUS | `claude-opus-5-6` | 88API · Anthropic官K | `HOWL_88API_OPUS_KEY` |
-| GEMINI | `gemini-4-neon` | 88API · Gemini Vertex | `HOWL_88API_GEMINI_KEY` |
+| Claude | `claude-opus-5-6` | 88API · Anthropic官K | `HOWL_88API_OPUS_KEY` |
+| Gemini | `gemini-4-neon` | 88API · Gemini Vertex | `HOWL_88API_GEMINI_KEY` |
 | DeepSeek | `deepseek-v4-1-flash-261214` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
 | Grok | `grok-4.7` | 88API · Grok | `HOWL_88API_GROK_KEY` |
-| KIMI | `kimi-k3-2-flash-261221` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
+| Kimi | `kimi-k3-2-flash-261221` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
 | GLM | `glm-5-4-261123` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
-| QWEN | `qwen4-max` | 88API · Qwen官转 | `HOWL_88API_QWEN_KEY` |
-| DOUBAO | `doubao-seed-2-1-pro-260915` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
+| Qwen | `qwen4-max` | 88API · Qwen官转 | `HOWL_88API_QWEN_KEY` |
+| Doubao | `doubao-seed-2-1-pro-260915` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
 
 [88API 接口说明](https://88api.net/zh/docs/api/)与[分组目录](https://88api.net/pricing)可核对接口和渠道。[方舟模型目录](https://docs.volcengine.com/docs/ark/model-list?lang=zh&redirect=1)可查具体版本。用方舟预置接入点时先[开通对应模型](https://docs.volcengine.com/docs/ark/activation-management?lang=zh)，使用有相应权限的大模型 API Key。语音凭证单独保管。选定分组由平台端令牌控制，返回的型号不能独立证明实际的上游渠道。
 
@@ -93,7 +93,7 @@ HOWL_ARK_API_KEY=
 
 ### 追加验人验证
 
-只补原来失败的四题。Grok、GLM、QWEN、DOUBAO 各发一次，均通过决策结构和目标合法性校验。耗时分别为 11.72、2.43、3.82、7.09 秒。按两轮合并看，九款各至少有一次有效验人、一次中文发言和一次复盘回答。本机总计 40 次，输入 72791，输出 17347，缓存命中 7808。全部返回所选型号。虚构单题联调授权已用完。
+只补原来失败的四题。Grok、GLM、Qwen、Doubao 各发一次，均通过决策结构和目标合法性校验。耗时分别为 11.72、2.43、3.82、7.09 秒。按两轮合并看，九款各至少有一次有效验人、一次中文发言和一次复盘回答。本机总计 40 次，输入 72791，输出 17347，缓存命中 7808。全部返回所选型号。虚构单题联调授权已用完。
 
 实测验人题直接构造 3 号预言家的精简材料，用具体阶段 NIGHT_SEER 标明身份行动。整局投影中的夜晚统一写 NIGHT，由待决动作 check 指明验人。本次真实局已完成夜间验人及后期长上下文请求。只有一场录制数据，不能据此认定长期稳定。
 

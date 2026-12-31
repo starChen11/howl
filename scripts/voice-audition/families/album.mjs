@@ -16,7 +16,7 @@ export async function checkReferences(filenames = Object.keys(sources)) {
 export const creditLine =
   'ZipZipPipe 绘制及设计  ·  DeepSeek 原型 上善无形  ·  据 AI Girls Atlas 收录版本  ·  仅限非商业内部试镜';
 export const attribution = `<details><summary>立绘出处与使用说明</summary>
-<p>主阵容与备选按 <a href="${credits.original}">ZipZipPipe 人物设定集</a>原图排版。DeepSeek 的鲸鱼娘原型为上善无形创作，女仆设定为 ZipZipPipe 二创。OPUS 采用 Claude 家族设定，DOUBAO 采用带豆包头套的 Seed 版。</p>
+<p>主阵容与备选按 <a href="${credits.original}">ZipZipPipe 人物设定集</a>原图排版。DeepSeek 的鲸鱼娘原型为上善无形创作，女仆设定为 ZipZipPipe 二创。Doubao 采用带豆包头套的 Seed 版。</p>
 <p>两款 GPT 同时出场时，Astra 沿用常规立绘，Sol 采用 <a href="${credits.chibi}">《大 AI 和小 AI 们》</a>中同作者的 Q 版展示帧。版本与外形的选择仅为本次试配。图像文件保持原样。各图按版面同比缩放、局部取景，未重画。</p>
 <p>本机非商业试镜。<a href="${credits.catalogue}">逐图来源与许可登记</a> · <a href="${credits.creator}">作者声明</a> · DeepSeek 图按档案标明 <a href="${credits.share}">CC BY-NC-SA 4.0</a>，MiniMax 图有署名和非商用要求。其他图片按各自声明，仅供内部对照，公开发布或商用前须另核授权。模型名称属各自品牌，人物、台词与选声不代表厂商。</p></details>`;
 export async function makeAlbum() {

@@ -4,11 +4,13 @@
 
 **当前进度 · 2026-12-31**　九家首场真实对战《她来得及答吗？》已完成[字幕试剪与审片](docs/experience/VIDEO-EDITOR.md#九家首场实战的审片记录)。本机打开 `reports/productions/nine-table/episode-01-check/draft/index.html`，优先看悬疑推理版（8 分 26 秒）。同目录 `review.html` 可跳回 11 个镜头，结局分析默认折叠。内部试评 **8.2 / 10**，建议仅主剪进入配音准备。未发布，未计正式战绩。
 
-**视频赛制与熟人桌 · 已接入**　[剧场和命令行](docs/experience/VIDEO-EDITOR.md#往期公开见闻)共用每夜必刀、公开模型、中文称呼和全桌可提的往期见闻。首集重导四版共 332 幕，保留所有发言、选票和时间点。换座验证中，QWEN 和 Grok 是奶茶话题的两位当事人，另外七位都能作为在场者接话。本机 `reports/productions/nine-table/regulars/table.mp4` 是 65 秒编排试戏，不能据此认定真实模型会主动接梗。
+**节目署名**　选角、局内称呼、字幕、投票、复盘及试音共用[九家显示名](src/shared/studio-families.ts)。GPT、Claude、Gemini、DeepSeek、Grok、Kimi、GLM、Qwen、Doubao。具体版本在型号栏保留，Claude 参赛的 Opus 型号与原声线绑定不变。
+
+**视频赛制与熟人桌 · 已接入**　[剧场和命令行](docs/experience/VIDEO-EDITOR.md#往期公开见闻)共用每夜必刀、公开模型、中文称呼和全桌可提的往期见闻。首集重导四版共 332 幕，保留所有发言、选票和时间点。换座验证中，Qwen 和 Grok 是奶茶话题的两位当事人，另外七位都能作为在场者接话。本机 `reports/productions/nine-table/regulars/table.mp4` 是 65 秒编排试戏，不能据此认定真实模型会主动接梗。
 
 **历史样片**　[四集历史试映](docs/experience/VIDEO-SERIES.md)仅作内部测试，不计正式集数或联赛战绩。第三集已试做[Agent 主导的剪辑](docs/experience/VIDEO-EDITOR.md)，用四句真实交锋开场，按视角介绍参赛者，规则速览停留 5.5 秒。复盘后新增本局 MVP。真实票选、原声切点、四版视频及另一次离线并列获奖都已核对。
 
-**中文声线基准**　[定选表和试听入口](scripts/voice-audition/README.md#中文声线定选)按主创选角固定了九席和一位备选。Grok 使用 07 × 14 复选 B，DOUBAO 使用第二轮 A，GPT、OPUS、GEMINI、DeepSeek、KIMI、GLM、QWEN 及备选 MiniMax 使用第三轮 C。录音和配置见[模型与录音对应表](scripts/voice-audition/families/final.mjs)。社区立绘与虚构台词用于本机试镜，不计比赛战绩。GPT 双型号示例保留在[首轮](scripts/voice-audition/README.md#模型家族中文试镜)。
+**中文声线基准**　[定选表和试听入口](scripts/voice-audition/README.md#中文声线定选)按主创选角固定了九席和一位备选。Grok 使用 07 × 14 复选 B，Doubao 使用第二轮 A，GPT、Claude、Gemini、DeepSeek、Kimi、GLM、Qwen 及备选 MiniMax 使用第三轮 C。录音和配置见[模型与录音对应表](scripts/voice-audition/families/final.mjs)。社区立绘与虚构台词用于本机试镜，不计比赛战绩。GPT 双型号示例保留在[首轮](scripts/voice-audition/README.md#模型家族中文试镜)。
 
 **九家中文编排样片**　[《警长，顺序反了！》](scripts/episode/families/README.md)已用定选声线走完一局全知视角试演。打开 `reports/productions/half-vote/index.html` 可按章或按角色连播。Agent 编排对白与选择，引擎裁决，未调用模型参赛。导出 1080p 约 7 分 25 秒，逐镜核对 92 个画面，逐段核对 57 句原声及 5 段截取，已测单席连播和返回整局。
 
@@ -16,9 +18,9 @@
 
 **人物取景**　「本局阵容」和发言镜头已按人脸大小对齐 GPT、Grok 与其余七席，窄卡允许双翼和斧刃出画。逐镜核对 92 个镜头，更新了 32 个，另 60 个沿用原画面。整局配音、音乐、字幕与章节保持不变。[39 秒预览和前后对照](scripts/episode/families/README.md#看头像和表情)覆盖阵容、单人发言与双人复盘。下次换立绘时，先在阵容卡和发言卡上对照脸部大小，再检查同框时道具有没有遮住另一位角色。
 
-**表情精修**　GPT 和 OPUS 的狡黠改为含蓄的会意笑，GEMINI 的自信和狡黠改用细嘴线，淡去唇妆。已核对其余 41 张素材、录音和时间线不变，重导样片后核对 92 个镜头及 62 段语音。可用[四句试看片段](scripts/episode/families/README.md#看头像和表情)直接检查发言卡上的效果。
+**表情精修**　GPT 和 Claude 的狡黠改为含蓄的会意笑，Gemini 的自信和狡黠改用细嘴线，淡去唇妆。已核对其余 41 张素材、录音和时间线不变，重导样片后核对 92 个镜头及 62 段语音。可用[四句试看片段](scripts/episode/families/README.md#看头像和表情)直接检查发言卡上的效果。
 
-**QWEN 和 DeepSeek 的狡黠**　QWEN 去掉下唇大片粉色与高光。DeepSeek 的狡黠恢复常态的原始脸型和侧发，只保留眼神和闭口微笑的变化。已按同一比例对照四种表情，核对正常切换。对比换图前后 92 个镜头，画面只在片头、女巫发言和赛后追问三处有明显变化。其他 44 张图和 Grok B 版整条音轨未变。可看[四种表情与 19 秒实机短片](scripts/episode/families/README.md#看头像和表情)。
+**Qwen 和 DeepSeek 的狡黠**　Qwen 去掉下唇大片粉色与高光。DeepSeek 的狡黠恢复常态的原始脸型和侧发，只保留眼神和闭口微笑的变化。已按同一比例对照四种表情，核对正常切换。对比换图前后 92 个镜头，画面只在片头、女巫发言和赛后追问三处有明显变化。其他 44 张图和 Grok B 版整条音轨未变。可看[四种表情与 19 秒实机短片](scripts/episode/families/README.md#看头像和表情)。
 
 **Grok 音色定稿**　主创选定[07 × 14 复选 B](scripts/episode/families/README.md#grok-音色复选)。保留 14 的换气和连读，逐句提亮，向 07 的音色靠近。定选页和正片使用同一组七句干声，片头反问从新录音的 2.48 秒截取。已核对成片 62 段人声、89 条字幕和 17 个章节，复测七句连播。此次定稿未新增火山调用，样片累计 272 次。
 

@@ -173,10 +173,25 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   expect(progress.usage?.reduce((n, e) => n + e.calls, 0)).toBe(seen.length);
   expect(seen.length).toBeGreaterThan(50);
   expect(new Set(film.cast.map((a) => a.family))).toEqual(new Set(FAMILY_IDS));
+  const names = {
+    gpt: 'GPT',
+    claude: 'Claude',
+    gemini: 'Gemini',
+    deepseek: 'DeepSeek',
+    grok: 'Grok',
+    kimi: 'Kimi',
+    glm: 'GLM',
+    qwen: 'Qwen',
+    seed: 'Doubao',
+  };
   for (const row of settings) {
     const requests = seen.filter((v) => v.model === row.model);
     const actor = film.cast.find((a) => a.model === row.model);
     expect(actor?.family).toBe(familyOf(row.model));
+    if (!actor?.family) throw Error('缺少对应型号的参赛者');
+    const publicName = names[actor.family];
+    expect(studioName(actor)).toBe(publicName);
+    expect(requests.some((r) => r.messages.includes('同桌叫你' + publicName + '。'))).toBe(true);
     expect(requests.some((v) => v.messages.includes('你是 ' + actor?.seat + ' 号，身份是'))).toBe(
       true,
     );
@@ -206,6 +221,7 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   expect(daytime.every((row) => row.delivery?.emotion === 'curious' && !row.voiced)).toBe(true);
   expect(JSON.stringify(daytime)).not.toMatch(/我想先听|暂时只按|那一票我可/);
   const ending = chineseVoiceSheet(film, 'review');
+  expect(new Set(ending.map((line) => line.actor))).toEqual(new Set(Object.values(names)));
   expect(
     ending.filter((v) => v.actor === 'Grok').every((v) => v.reference.includes('复选 B')),
   ).toBe(true);

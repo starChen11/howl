@@ -69,8 +69,8 @@ it('公开话题给所有人，倒序换座不改当事人。换型号后可以�
       const notes = tableNotes(context, 'line');
       expect(notes).toContain(a.seat + '号 ' + FAMILIES[a.family].name);
       const role = ['grok', 'qwen'].includes(a.family) ? '你是当事人' : '你当时也在场';
-      expect(notes).toContain(role + '　Grok在赛后回答QWEN时提到奶茶和记账');
-      expect(notes).toContain('QWEN白天说过“奶茶我请”，Grok白天说过“奶茶先记账”');
+      expect(notes).toContain(role + '　Grok在赛后回答Qwen时提到奶茶和记账');
+      expect(notes).toContain('Qwen白天说过“奶茶我请”，Grok白天说过“奶茶先记账”');
       expect(notes).not.toContain('test');
       expect(tableNotes(context, 'judge')).not.toContain('奶茶');
       const repeat = tableNotes(context, 'line', [{ seat: 4, text: '奶茶喝了吗？' }]);
@@ -109,6 +109,7 @@ it('口癖只建议本人使用，外号需要对应的人刚接话。说过之�
   const spoken = '本喵听到大肥鱼问嘎啦嘛了。';
   const notes = tableNotes(gemini, 'line', turns, spoken);
   expect(notes).not.toContain('可选语气');
+  expect(notes).toContain('本喵是 Gemini 自称');
   expect(notes).toContain('大肥鱼指 DeepSeek');
   expect(tableNotes(glm, 'judge', [], spoken)).toContain('嘎啦嘛指 GLM');
   expect(tableNotes(gemini, 'thought', turns)).not.toContain('可选语气');

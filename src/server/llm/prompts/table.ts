@@ -1,3 +1,4 @@
+import { FAMILIES } from '@shared/studio-families';
 import type { ProjectedContext } from '@shared/project';
 import type { TableContext } from '../../studio/memory';
 
@@ -46,9 +47,9 @@ export function tableNotes(
   }
   if (roster) {
     const aliases = [
-      said('本喵') && '本喵是 GEMINI 自称',
-      said('大肥鱼') && '大肥鱼指 DeepSeek',
-      said('嘎啦嘛') && '嘎啦嘛指 GLM',
+      said('本喵') && '本喵是 ' + FAMILIES.gemini.name + ' 自称',
+      said('大肥鱼') && '大肥鱼指 ' + FAMILIES.deepseek.name,
+      said('嘎啦嘛') && '嘎啦嘛指 ' + FAMILIES.glm.name,
     ].filter(Boolean);
     if (aliases.length) parts.push('已出现的称呼　' + aliases.join('，') + '。不必复读。');
   }

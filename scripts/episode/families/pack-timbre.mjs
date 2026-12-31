@@ -62,10 +62,12 @@ async function lineVersions(tab, line, i) {
   return parts;
 }
 
-// 同一预置的 OPUS 和 Grok 在本片里都说了「教教我」，适合听辨两席。
+// 同一预置的 Claude 和 Grok 在本片里都说了「教教我」，适合听辨两席。
 export async function compareOpus(film, out) {
-  const peer = casting(film).find((t) => t.name === 'OPUS' && t.request.text.includes('教教我'));
-  if (!peer) throw Error('请核对 OPUS 的「教教我」原句');
+  const peer = casting(film).find(
+    (t) => film.cast[t.seat - 1]?.key === 'claude' && t.request.text.includes('教教我'),
+  );
+  if (!peer) throw Error('请核对 Claude 的「教教我」原句');
   const paths = [
     dest + '/audio/' + peer.id + '.wav',
     out + '/audio/C-6.wav',

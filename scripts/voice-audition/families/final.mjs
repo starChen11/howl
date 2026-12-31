@@ -1,4 +1,4 @@
-// 主创在「中文试镜 03」的定选。上轮指试听页使用的第二轮入片版，DOUBAO 为 A。
+// 主创在「中文试镜 03」的定选。上轮指试听页使用的第二轮入片版，Doubao 为 A。
 // 一律用已试听的 WAV，保留每句的补录、后期和原始请求，不对共享的预设做去重。
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { grokFinalTakes, grokB, readGrokB } from '../../episode/families/grok-final.mjs';
