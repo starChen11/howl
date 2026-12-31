@@ -44,8 +44,9 @@ function wrap(c: Pen, script: string, size: number, width: number) {
   const lines: string[] = [];
   for (const paragraph of script.split('\n')) {
     let row = '';
+    // 座号和英文名作为一段换行。长串字母分段处理，防止整行被压缩。
     for (const letter of paragraph.match(
-      /[“「『（]?\d+(?:\.\d+)? *(?:号|票|天|轮|番)?|[“「『（]?./gu,
+      /[“「『（]?(?:\d+(?:\.\d+)? *(?:号|票|天|轮|番)?|[A-Za-z]{1,24}|.)/gu,
     ) ?? []) {
       if (
         row &&
