@@ -3,10 +3,10 @@ import { projectFilm, type Film } from '../../src/server/studio/film';
 import { z } from 'zod';
 import { studioName } from '../../src/shared/studio-families';
 import { CHARACTER_IDS } from '../../src/shared/characters';
-import { isIntro, type Reel } from '../../src/shared/studio';
+import { isIntro, type Reel, type Scene } from '../../src/shared/studio';
 import { isPublicLine, type Plan } from '../../src/server/studio/edition';
 
-/** 剪辑单只接受素材引用。Agent 可以挑片和设切点，不能用自由文本替换角色对白或投票。 */
+/** 编辑题签仅用于节目卡。演员对白必须逐字引用原片，不允许修改投票。 */
 const excerpt = z.strictObject({
   marker: z.uuid(),
   text: z.string().trim().min(1),
@@ -14,15 +14,84 @@ const excerpt = z.strictObject({
   to: z.number().positive(),
   seconds: z.number().positive().max(30),
 });
-const opening = z.array(excerpt).min(1);
+const subtitle = z.strictObject({
+  marker: z.uuid(),
+  text: z.string().trim().min(1),
+  subtitle: z.literal(true),
+});
+const opening = z.array(z.union([excerpt, subtitle])).min(1);
+const label = z.string().trim().min(1).max(14);
+const question = z.string().trim().min(1).max(38);
+const quote = z.strictObject({ marker: z.uuid(), text: z.string().trim().min(1).max(38) });
 export const EditListSchema = z.strictObject({
   version: z.literal(1),
   pickups: z.array(z.uuid()).optional(),
   opening: opening.optional(),
   story: z.strictObject({ character: z.enum(CHARACTER_IDS), opening }).optional(),
   interviews: z.array(z.uuid()).length(4).optional(),
+  feature: z
+    .strictObject({
+      title: label,
+      hook: question,
+      outro: question,
+      leads: z.tuple([z.uuid(), z.uuid()]),
+      pause: z.strictObject({ before: z.uuid(), title: label, question }),
+      replay: z.uuid(),
+    })
+    .optional(),
+  notes: z
+    .array(
+      z.strictObject({
+        at: z.uuid(),
+        label,
+        quotes: z.array(quote).min(1).max(2),
+      }),
+    )
+    .optional(),
+  subtitles: z
+    .strictObject({
+      charactersPerSecond: z.number().min(5).max(10),
+      trims: z.array(
+        z.strictObject({ marker: z.uuid(), keep: z.array(z.string().trim().min(1)).min(1) }),
+      ),
+    })
+    .optional(),
 });
 export type EditList = z.infer<typeof EditListSchema>;
+
+/** 仅在已经投影的字幕试剪版里节选公开对白。相邻段落间明确标出删节，不能拼字造句。 */
+export function trimDaylight(game: Reel, publicGame: Reel, edit: EditList): Reel {
+  if (!edit.subtitles) return game;
+  const selected = new Map<string, string>();
+  for (const { marker, keep } of edit.subtitles.trims) {
+    const source = publicGame.scenes.find((s) => s.marker === marker);
+    if (
+      !source ||
+      source.kind !== 'speech' ||
+      !source.seat ||
+      source.night ||
+      source.audio ||
+      !game.scenes.some((s) => s.marker === marker && s.text === source.text && !s.audio) ||
+      selected.has(marker) ||
+      publicGame.cast.some((a) => a.role)
+    )
+      throw new Error('节选须对应本局唯一的公开字幕发言');
+    let cursor = 0;
+    for (const part of keep) {
+      const start = source.text.indexOf(part, cursor);
+      if (start < 0) throw new Error('节选必须按发言原序逐字引用');
+      cursor = start + part.length;
+    }
+    selected.set(marker, keep.join('……'));
+  }
+  return {
+    ...game,
+    scenes: game.scenes.map((s) => {
+      const text = selected.get(s.marker);
+      return text ? { ...s, title: s.title + ' · 节选', text } : s;
+    }),
+  };
+}
 
 /** 只应用本集为该句生成的补录，原片始终不改。重映之前用原有投影决定哪些人能听。 */
 export async function editedFilm(film: Film, edit: EditList, editor: string): Promise<Film> {
@@ -140,6 +209,41 @@ export function applyEdits(
   story?: (typeof CHARACTER_IDS)[number],
 ): Plan {
   const plan = { ...base };
+  const lines = daylight(publicGame);
+  const find = (marker: string): Scene => {
+    const scene = lines.find((s) => s.marker === marker);
+    if (!scene) throw new Error('请引用本局白天的公开原话');
+    return scene;
+  };
+  const feature = decisions.feature;
+  if (feature && !story) {
+    const [a, b] = feature.leads.map(find);
+    if (!a?.seat || !b?.seat || a.seat === b.seat) throw new Error('封面须引用两位不同发言人');
+    plan.faces = [a.seat, b.seat];
+    plan.title = feature.title;
+    plan.hook = feature.hook;
+    plan.outro = feature.outro;
+    plan.choice = { ...feature.pause, before: find(feature.pause.before) };
+    plan.replay = find(feature.replay);
+    plan.thoughts = [plan.replay];
+  }
+  if (decisions.notes) {
+    const details: NonNullable<Plan['details']> = new Map();
+    for (const { at, label, quotes } of decisions.notes) {
+      const current = find(at);
+      if (details.has(at)) throw new Error('同一幕只能有一张引文卡');
+      details.set(at, {
+        label,
+        quotes: quotes.map(({ marker, text }) => {
+          const source = find(marker);
+          if (lines.indexOf(source) >= lines.indexOf(current) || !source.text.includes(text))
+            throw new Error('引文必须出自此前的公开发言');
+          return { source, text };
+        }),
+      });
+    }
+    plan.details = details;
+  }
   if (review) {
     if (decisions.interviews) {
       const sets = editorSheet(publicGame, review);
@@ -158,14 +262,20 @@ export function applyEdits(
       : undefined
     : decisions.opening;
   if (!clips) return plan;
-  const lines = daylight(publicGame);
   let last = -1,
     end = 0;
   plan.preview = clips.map((clip) => {
     const ix = lines.findIndex((s) => s.marker === clip.marker);
     const source = lines[ix];
-    if (!source || !source.audio || !source.text.includes(clip.text))
-      throw new Error('片头须引用本局有原声的公开原话');
+    if (!source || !source.text.includes(clip.text)) throw new Error('片头须引用本局的公开原话');
+    if ('subtitle' in clip) {
+      if (source.audio) throw new Error('有声片头请按原声设切点');
+      if (ix <= last) throw new Error('字幕版请按原局顺序每句只选一段');
+      last = ix;
+      end = Infinity;
+      return { source, text: clip.text, subtitle: true as const };
+    }
+    if (!source.audio) throw new Error('片头须引用本局有原声的公开原话');
     if (ix < last || (ix === last && clip.from < end))
       throw new Error('请按原局顺序选择不重叠的片段');
     if (clip.from >= clip.to || clip.to - clip.from + 0.18 > clip.seconds + 1e-6)

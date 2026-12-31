@@ -20,6 +20,7 @@ import { episodePaths } from './paths';
 import {
   chineseVoiceSheet,
   editedFilm,
+  trimDaylight,
   applyEdits,
   daylight,
   editorSheet,
@@ -52,7 +53,13 @@ let demo = false;
 let subtitleDraft = false;
 if (!first) {
   const progress = JSON.parse(await readFile(check + 'progress.json', 'utf8'));
-  assert.equal(progress.status, 'ready', '本集素材尚未就绪');
+  const savedGame =
+    progress.status === 'review' &&
+    existsSync(check + 'recording.json') &&
+    !progress.voiced &&
+    (opening || process.argv.includes('--sheet')) &&
+    !process.argv.includes('--questions');
+  assert(progress.status === 'ready' || savedGame, '本集素材尚未就绪');
   demo = progress.demo === true;
   subtitleDraft = draft && progress.voiced === false;
   assert(
@@ -60,15 +67,14 @@ if (!first) {
     '离线演示仅用于试剪，请使用 --draft',
   );
 }
-await mkdir(destination, { recursive: true });
-await mkdir(destination + '/subtitles', { recursive: true });
-await mkdir(privateDir, { recursive: true });
 const sourceFilm: Film = JSON.parse(await readFile(filmPath, 'utf8'));
 const editor = check + 'editor/';
 const edits = process.argv.includes('--edit')
   ? EditListSchema.parse(JSON.parse(await readFile(editor + 'edit.json', 'utf8')))
   : undefined;
 const film = edits ? await editedFilm(sourceFilm, edits, editor) : sourceFilm;
+if (edits?.subtitles && (!subtitleDraft || film.shots.some((s) => s.scene.audio)))
+  throw Error('字幕节选只用于无配音的 --draft 试剪');
 const audience = projectFilm(film, 'audience', 'game');
 const sheet = process.argv.includes('--sheet');
 const questions = process.argv.includes('--questions');
@@ -114,6 +120,9 @@ if (sheet || questions) {
   console.log('已生成选片表', editor);
   process.exit(0);
 }
+await mkdir(destination, { recursive: true });
+await mkdir(destination + '/subtitles', { recursive: true });
+await mkdir(privateDir, { recursive: true });
 const listen = process.argv
   .find((a) => a.startsWith('--listen='))
   ?.slice(9)
@@ -145,20 +154,25 @@ if (script?.type !== 'chunk') throw Error('没有生成本地放映器');
 
 async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
   const list = [...game.scenes, ...review.scenes];
+  const opening = view === 'story' ? edits?.story?.opening : edits?.opening;
   assert.equal(list.length, ends.length);
   const rows = list.map((scene, i) => {
     const start = ends[i - 1] ?? 0;
     const end = ends[i] ?? 0;
     const actor = game.cast.find((a) => a.seat === scene.seat);
-    const source = film.shots.findIndex(
-      (s) =>
-        s.scene.marker === scene.marker ||
-        ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
-          s.scene.kind === 'speech' &&
+    const selected = scene.cut?.kind === 'teaser' && opening?.[i];
+    const source = film.shots.findIndex((s) =>
+      selected && 'subtitle' in selected
+        ? s.scene.marker === selected.marker &&
           s.scene.seat === scene.seat &&
-          (scene.audio
-            ? s.scene.audio === scene.audio
-            : s.scene.text === scene.text && s.scene.day === scene.day)),
+          s.scene.text.includes(scene.text)
+        : s.scene.marker === scene.marker ||
+          ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
+            s.scene.kind === 'speech' &&
+            s.scene.seat === scene.seat &&
+            (scene.audio
+              ? s.scene.audio === scene.audio
+              : s.scene.text === scene.text && s.scene.day === scene.day)),
     );
     assert(end > start);
     if (actor && !demo && actor.family !== 'hidden' && !subtitleDraft)
@@ -168,7 +182,8 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
       start: +start.toFixed(3),
       end: +end.toFixed(3),
       title: scene.title,
-      actor: actor ? studioName(actor) : undefined,
+      actor:
+        actor?.family === 'hidden' ? actor.seat + ' 号' : actor ? studioName(actor) : undefined,
       day: scene.day,
       night: scene.night,
       part: i < game.scenes.length ? 'game' : 'review',
@@ -203,15 +218,17 @@ try {
       const decisions = edits
         ? applyEdits(base, edits, audience, review, view === 'story' ? hero : undefined)
         : base;
-      return projectEdition(film, view, projectFilm(film, source, 'game'), review, decisions);
+      const reel = projectEdition(film, view, projectFilm(film, source, 'game'), review, decisions);
+      return edits && part === 'game' ? trimDaylight(reel, audience, edits) : reel;
     };
     const game = cut('game'),
       review = cut('review');
     assert.equal(review.scenes[0]?.kind, 'reveal');
-    assert.equal(
-      review.scenes.filter((s) => s.kind === 'question').length,
-      view === 'original' || view === 'roles' ? 9 : 4,
-    );
+    if (!opening)
+      assert.equal(
+        review.scenes.filter((s) => s.kind === 'question').length,
+        view === 'original' || view === 'roles' ? 9 : 4,
+      );
     if (view === 'roles') {
       assert([...game.cast, ...review.cast].every((a) => a.role && !a.model));
     }
@@ -317,15 +334,18 @@ try {
     }
     const download = preview ? undefined : page.waitForEvent('download', { timeout: 0 });
     void download?.catch(() => {});
+    const charactersPerSecond =
+      view === 'original' || view === 'roles' ? 6 : (edits?.subtitles?.charactersPerSecond ?? 6);
     const data = await page.evaluate(
-      ({ view, game, review, preview }) =>
+      ({ view, game, review, preview, charactersPerSecond }) =>
         (globalThis as unknown as { HowlEpisode: { render: typeof render } }).HowlEpisode.render(
           view,
           game,
           review,
           preview,
+          charactersPerSecond,
         ),
-      { view: point, game, review, preview } as const,
+      { view: point, game, review, preview, charactersPerSecond } as const,
     );
     if (data.frames)
       for (const [n, frame] of Object.entries(data.frames))

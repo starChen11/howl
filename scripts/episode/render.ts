@@ -22,7 +22,13 @@ export async function audition(publicLines: Reel) {
   return files;
 }
 
-export async function render(view: Viewpoint, game: Reel, review: Reel, preview: boolean) {
+export async function render(
+  view: Viewpoint,
+  game: Reel,
+  review: Reel,
+  preview: boolean,
+  charactersPerSecond = 6,
+) {
   const signal = new AbortController().signal;
   const art = await loadArtwork(game.cast);
   if (art.size !== 3 + 5 * game.cast.filter((a) => a.family !== 'hidden').length)
@@ -47,7 +53,7 @@ export async function render(view: Viewpoint, game: Reel, review: Reel, preview:
     const track = new Soundtrack(signal);
     const frames: Record<number, string> = {};
     for (const [i, s] of list.entries()) {
-      const duration = durationOf(s.scene, await track.get(s));
+      const duration = durationOf(s.scene, await track.get(s), charactersPerSecond);
       ends.push((ends.at(-1) ?? 0) + duration);
       if (
         !s.scene.cut &&
@@ -75,6 +81,7 @@ export async function render(view: Viewpoint, game: Reel, review: Reel, preview:
       ends.push(end);
       if (n % 10 === 0 || n === total) console.log(view + ' · ' + n + '/' + total);
     },
+    charactersPerSecond,
   );
   if (result.ext !== 'mp4') throw Error('本次试剪需要 MP4 编码器');
   const a = document.createElement('a');

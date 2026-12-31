@@ -21,6 +21,11 @@ const totals = new Map<string, UsageTotals>();
 
 // 只进入制作端片库，不进入比赛、回放席位或任何视角的投影。
 const customUsage = new Map<string, Map<string, StudioUsage>>();
+/** 续录时只接续这一局已落盘的统计，不把重放计入调用。 */
+export function restoreStudioUsage(id: string, rows: StudioUsage[]) {
+  if (customUsage.has(id)) throw new Error('已有同局录制');
+  customUsage.set(id, new Map(rows.map((row) => [row.channel + '\n' + row.model, { ...row }])));
+}
 export function studioUsageOf(id: string) {
   return Array.from(customUsage.get(id)?.values() ?? [], (row) => ({ ...row }));
 }

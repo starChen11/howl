@@ -21,7 +21,7 @@ import {
   WIDTH,
   WINE,
 } from './art';
-import { captionAt, speechHold, type Artwork, type Segment } from './media';
+import { captionAt, captionPages, speechHold, type Artwork, type Segment } from './media';
 import { drawBoard } from './boards';
 import { drawRules } from './rules';
 import { drawLineup } from './lineup';
@@ -227,15 +227,12 @@ function dialogue(
     text(c, '」', 1681, 974, 47, GOLD);
   }
   const size = 44;
-  const lines = wrap(c, scene.text, size, 1480);
-  const pages = Math.max(1, Math.ceil(lines.length / 3));
-  const lengths = Array.from(
-    { length: pages },
-    (_, i) => Array.from(lines.slice(3 * i, 3 * i + 3).join('')).length,
-  );
+  const reflow = (text: string) => wrap(c, text, size, 1480);
+  const pages = captionPages(reflow(scene.text), scene.audio ? undefined : reflow);
+  const lengths = pages.map((lines) => Array.from(lines.join('')).length);
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
     const { page, letters: visible } = captionAt(lengths, t, duration, speechHold(scene));
-    const slice = lines.slice(page * 3, page * 3 + 3);
+    const slice = pages[page] ?? [];
     let remaining = still ? Infinity : visible;
     const y = 892 - (slice.length - 1) * 34;
     slice.forEach((line, i) => {
@@ -251,7 +248,8 @@ function dialogue(
       );
       remaining -= letters.length;
     });
-    if (pages > 1) text(ctx, page + 1 + ' / ' + pages, 1630, 992, 22, thought ? GOLD : WINE);
+    if (pages.length > 1)
+      text(ctx, page + 1 + ' / ' + pages.length, 1630, 992, 22, thought ? GOLD : WINE);
     if (scene.audio) {
       for (let i = 0; i < 5; i++) {
         const h =

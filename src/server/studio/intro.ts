@@ -68,7 +68,7 @@ export function ruleCards(mode: WinMode) {
 }
 
 /** 片库仍保存三页完整规则。放映和导出共享一段短开场，详细说明在播放器内随时可查。 */
-export function watchOpening(scenes: Scene[], view: Viewpoint): Scene[] {
+export function watchOpening(scenes: Scene[], view: Viewpoint, families = false): Scene[] {
   const [first, second, third, start] = scenes;
   if (
     first?.rules?.page !== 1 ||
@@ -110,11 +110,13 @@ export function watchOpening(scenes: Scene[], view: Viewpoint): Scene[] {
     text: focus
       ? '本局只跟随一位角色。'
       : models
-        ? '参赛模型按名称排列，结算时揭晓身份。'
+        ? families
+          ? '按座号介绍九款模型，结算时揭晓身份。'
+          : '参赛模型按名称排列，结算时揭晓身份。'
         : view === 'roles'
           ? '公开九人身份，隐藏模型。'
           : '公开九人身份和对应模型。',
-    cut: { kind: 'lineup', seconds: focus ? 4 : models ? 5.5 : 7.5 },
+    cut: { kind: 'lineup', seconds: focus ? 4 : models && !families ? 5.5 : 7.5 },
   };
   return [lineup, brief, ...scenes.slice(4)];
 }

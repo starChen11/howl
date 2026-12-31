@@ -552,7 +552,7 @@
           el.href = route;
         }
       }
-      const choices = Object.keys(data).filter((id) => !blind || id !== 'story');
+      const choices = Object.keys(data).filter((id) => !blind || !['story', 'roles'].includes(id));
       let current = '',
         active = -1;
       const flags = {},
@@ -650,7 +650,8 @@
           el.setAttribute('aria-pressed', String(el.dataset.id === id));
         $('name').textContent = blind ? (id === 'suspense' ? '观众视角' : '全知视角') : v.name;
         $('desc').textContent = v.info;
-        $('format').textContent = (v.voiced ? '日语配音' : '离线演示') + '　·　中文字幕　·　1080p';
+        const sound = v.voiced ? '日语配音' : show.demo ? '离线演示' : '九模型对战　·　仅配乐';
+        $('format').textContent = sound + '　·　中文字幕　·　1080p';
         $('duration').textContent = stamp(Math.round(v.length));
         $('movie').href = v.src;
         $('subtitles').href = 'subtitles/' + id + '.srt';

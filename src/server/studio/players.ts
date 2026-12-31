@@ -11,6 +11,7 @@ import { CHARACTER_IDS } from '@shared/characters';
 import { localCatalog, localConfig } from '../llm/local';
 import { CHAT_CLOSE, CHAT_REPLY } from '../llm/prompts/studio';
 import { recordMatch } from './match';
+import type { RecordingJournal } from './journal';
 
 export interface ProductionControl {
   signal: AbortSignal;
@@ -49,7 +50,7 @@ export function players(request: StudioRequest, seed: number, control: Productio
   };
   return {
     configFor,
-    async play(progress: (day: number, phase: string) => void) {
+    async play(progress: (day: number, phase: string) => void, journal?: RecordingJournal) {
       let seq = 0;
       const agents = new Map<SeatId, Decider>();
       for (const seat of SEAT_IDS) {
@@ -66,6 +67,7 @@ export function players(request: StudioRequest, seed: number, control: Productio
         );
       }
       return recordMatch({
+        ...(journal ? { journal } : {}),
         gameId: request.id,
         mode: request.mode,
         seed,
