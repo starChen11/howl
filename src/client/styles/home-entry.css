@@ -1,0 +1,124 @@
+.home__entry {
+  display: grid;
+  place-items: center;
+  gap: 1dvh;
+  width: 100%;
+  font: 700 clamp(14px, 2.3dvh, 20px)/1.5 var(--serif);
+  color: #ffedd3;
+  text-shadow: 0 1px 5px #241423;
+  letter-spacing: 0.05em;
+}
+
+.home__start {
+  --size: min(82vw, max(300px, 46dvh), 460px);
+  display: grid;
+  place-items: center;
+  position: relative;
+  border: 0;
+  padding: 0;
+  width: var(--size);
+  min-height: 48px;
+  aspect-ratio: 400 / 84;
+  border-radius: 999px;
+  background: none;
+  font: 700 calc(var(--size) * 0.098)/1.1 var(--serif);
+  color: #fff6e3;
+  filter: drop-shadow(0 3px 7px #33132799);
+  cursor: pointer;
+  transition:
+    filter 150ms,
+    transform 150ms;
+}
+
+.home__start svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.home__start span {
+  position: relative;
+  letter-spacing: 0.12em;
+  text-indent: 0.12em;
+  text-shadow: 0 2px 3px #731332;
+}
+
+.home__produce {
+  text-decoration: none;
+}
+.home__produce span {
+  font-size: 0.79em;
+  letter-spacing: 0.03em;
+}
+.home__table {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 5px 5px 21px;
+  border: 1px solid #d6ae8394;
+  border-radius: 60px;
+  background: #25162dc7;
+  color: #ffebd4;
+  font:
+    500 15px/1.4 'Microsoft YaHei',
+    sans-serif;
+  margin-top: 8px;
+}
+.home__play {
+  color: #ffdfad;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 7px 16px;
+  border-radius: 40px;
+  border: 1px solid #ebb77988;
+  background: #79425460;
+  cursor: pointer;
+}
+.home__play:hover:enabled {
+  background: #924762;
+}
+
+.home__start:focus-visible {
+  outline-color: #fff2d1;
+}
+.home__start:hover {
+  filter: drop-shadow(0 3px 11px #e8b16499) brightness(1.06);
+}
+.home__start:active {
+  transform: scale(0.98);
+}
+
+.home__continue {
+  display: grid;
+  gap: 2px;
+  text-decoration: none;
+  text-shadow: none;
+  justify-items: center;
+  color: #54163b;
+  padding: 9px 32px;
+  min-width: min(260px, 84vw);
+  border: 2px solid #efbd7e;
+  outline: 1px solid #e1aa75;
+  outline-offset: -5px;
+  background: linear-gradient(#fffdf2, #fbe6cc);
+  border-radius: 40px;
+  box-shadow: 0 6px 20px #291c4199;
+}
+.home__continue small {
+  font: 500 13px/1.4 system-ui;
+  letter-spacing: 0;
+  color: #755066;
+}
+.home__continue:hover,
+.home__continue:focus-visible {
+  filter: brightness(1.08);
+  outline-color: #8f1743;
+}
+
+@media (max-aspect-ratio: 3/4) {
+  .home__entry {
+    font-size: clamp(14px, 3.9vw, 18px);
+    letter-spacing: 0.02em;
+  }
+}

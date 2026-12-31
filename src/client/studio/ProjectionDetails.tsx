@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { studioName } from '@shared/studio-families';
 import { isIntro } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
@@ -89,6 +90,127 @@ export function NightChapters({
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+export function RuleGuide({
+  game,
+  locked,
+  pause,
+}: {
+  game: Segment[];
+  locked: boolean;
+  pause: () => void;
+}) {
+  const guide = useRef<HTMLDialogElement>(null);
+  const rules = game.find(({ scene }) => scene.cut?.kind === 'brief')?.scene.cut;
+  if (rules?.kind !== 'brief') return null;
+  return (
+    <>
+      <button
+        type="button"
+        disabled={locked}
+        onClick={() => {
+          pause();
+          guide.current?.showModal();
+        }}
+      >
+        完整规则
+      </button>
+      <dialog className="film-rules" ref={guide} aria-label="本局规则">
+        <button type="button" onClick={() => guide.current?.close()}>
+          关闭
+        </button>
+        {rules.reference.map(({ title, text }) => (
+          <section key={title}>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </section>
+        ))}
+      </dialog>
+    </>
+  );
+}
+
+export function ProjectionFooter({
+  title,
+  id,
+  list,
+  loading,
+  note,
+  files,
+  exporting,
+  save,
+  cancel,
+}: {
+  title: string;
+  id: string;
+  list: Segment[];
+  loading: boolean;
+  note: string;
+  files: { subtitles: string; chapters: string } | undefined;
+  exporting: boolean;
+  save: () => Promise<void>;
+  cancel: () => void;
+}) {
+  const downloadText = (content: string, ext: string) => {
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Howl-' + title + '-' + id.slice(0, 8) + ext;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const lines = list.filter((s) => s.scene.seat);
+  const spoken = lines.filter((s) => s.scene.audio).length;
+  return (
+    <div className="film-footer">
+      <div className="film-info">
+        <strong>
+          {title}　·　
+          {!spoken ? '字幕版' : spoken === lines.length ? '日语配音' : '部分配音'}
+        </strong>
+        <p role="status">
+          {loading
+            ? '正在揭晓…'
+            : note || '切换视角会对齐到可见的发言。导出含结算和复盘，期间请保留本页。'}
+        </p>
+      </div>
+      {files && (
+        <>
+          {!!files.subtitles && (
+            <button
+              type="button"
+              className="theatre-minor"
+              onClick={() => downloadText(files.subtitles, '.srt')}
+            >
+              中文字幕 SRT
+            </button>
+          )}
+          <button
+            type="button"
+            className="theatre-minor"
+            onClick={() => downloadText(files.chapters, '-章节.txt')}
+          >
+            章节 TXT
+          </button>
+        </>
+      )}
+      {exporting ? (
+        <button type="button" className="theatre-minor" onClick={cancel}>
+          取消导出
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="theatre-action"
+          disabled={loading}
+          onClick={() => void save()}
+        >
+          导出视频 <span aria-hidden="true">↓</span>
+        </button>
+      )}
     </div>
   );
 }
