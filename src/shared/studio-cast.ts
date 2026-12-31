@@ -1,6 +1,14 @@
 import { CHARACTER_IDS } from './characters';
 import type { StudioModel } from './studio';
 
+/** 只格式化观众看到的版本号。模型请求、响应核对和去重始终保留渠道原始 ID。 */
+export function studioModelLabel(id: string) {
+  return id.replace(
+    /((?:^|\/)(?:glm-|claude-opus-|kimi-k|deepseek-v|doubao-seed-)\d{1,2})-(\d{1,2})(?=-|$)/iu,
+    '$1.$2',
+  );
+}
+
 /** 官方 agy 把思考档位附在名称后面。账号、调用渠道和思考强度均不构成新模型。 */
 export function modelName(item: StudioModel, deepseek: string | null) {
   if (item === 'deepseek') return deepseek ?? 'DeepSeek';

@@ -1,3 +1,4 @@
+import { studioModelLabel } from '@shared/studio-cast';
 import { ROLE_LABELS } from '@shared/terms';
 import { publicFamilyLineup } from '@shared/studio-families';
 import { focusOf, type StudioActor, type Viewpoint } from '@shared/studio';
@@ -112,7 +113,7 @@ function solo(c: Pen, actor: StudioActor, art: Artwork) {
   }
   if (actor.model) {
     text(c, '模型', 926, 770, 32, GOLD);
-    text(c, actor.model, 1050, 770, 45, CREAM, { weight: 500, max: 690 });
+    text(c, studioModelLabel(actor.model), 1050, 770, 45, CREAM, { weight: 500, max: 690 });
   }
   gild(c, 936, 918, 12);
   text(c, '其余八席的底牌，结算时揭晓', 974, 918, 33, '#e6d8ec', { weight: 400 });
@@ -151,11 +152,19 @@ function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: num
     text(c, style.name, 284, 595, 75, CREAM, center);
     gild(c, 284, 660, 11);
     for (const sign of [-1, 1]) panel(c, 284 + sign * 25, 659, sign * 145, 2, 1, '#d4aa7799');
-    text(c, a.model ?? style.trait, 284, 726, a.model ? 41 : 44, a.model ? '#ffe1b0' : CREAM, {
-      align: 'center',
-      max: 512,
-      weight: 500,
-    });
+    text(
+      c,
+      a.model ? studioModelLabel(a.model) : style.trait,
+      284,
+      726,
+      a.model ? 41 : 44,
+      a.model ? '#ffe1b0' : CREAM,
+      {
+        align: 'center',
+        max: 512,
+        weight: 500,
+      },
+    );
     c.restore();
   }
   for (let i = 0; i < 3; i++) {

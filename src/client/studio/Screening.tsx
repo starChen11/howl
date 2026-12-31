@@ -7,7 +7,7 @@ import { MusicProvider } from '../audio/MusicControl';
 import { ProjectionPlayer } from './ProjectionPlayer';
 
 const options = [
-  ['suspense', '悬疑推理', '跟着公开发言做判断。结算揭晓身份，回看关键交锋和精选问答。'],
+  ['suspense', '悬疑推理', '跟着公开发言做判断。结算揭晓身份，随后进入四组赛后问答。'],
   ['strategy', '全知博弈', '公开身份与模型，跟进夜间行动，在关键选择时听心声。'],
   [
     'story',

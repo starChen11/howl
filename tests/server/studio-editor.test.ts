@@ -88,7 +88,12 @@ describe('按本局素材剪片', () => {
     const plan = applyEdits(base, edit, game);
     expect(plan.faces).toEqual([2, 1]);
     expect(plan.choice?.before).toBe(response);
-    expect(plan.replay).toBe(question);
+    expect(plan.thoughts).toEqual([question]);
+    const noReplay = EditListSchema.parse({
+      ...input,
+      feature: { ...input.feature, replay: undefined },
+    });
+    expect(applyEdits(base, noReplay, game).thoughts).toEqual(base.thoughts);
     expect(plan.details?.get(response.marker)?.quotes[0]?.source).toBe(question);
     expect(() => trimDaylight(game, game, edit)).toThrow('节选');
     delete question.audio;

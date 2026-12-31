@@ -86,7 +86,7 @@ describe('自动局和影片视角', () => {
     expect(ViewpointSchema.safeParse('roles').success).toBe(false);
     expect(ViewpointSchema.safeParse('story-all').success).toBe(false);
   });
-  it('赌枪只看公开对话，真开枪与诈身份的投票前镜头一致，揭晓后才能回看开枪心声', async () => {
+  it('赌枪只看公开对话，真开枪与诈身份的投票前镜头一致，开枪心声只留在获准的局内视角', async () => {
     const { film } = await record();
     const line = (text: string, seat: 1 | 2, title = '轮流发言') => ({
       kind: 'speech' as const,
@@ -131,8 +131,10 @@ describe('自动局和影片视角', () => {
     expect(withGun.scenes.at(-1)?.cut).toMatchObject({ kind: 'shot', shooter: 1, target: 2 });
     const review = projectFilm(film, 'suspense', 'review');
     expect(review.scenes[0]?.kind).toBe('reveal');
-    expect(review.scenes[1]?.audio).toBe(inner.audio);
-    expect(review.scenes[2]?.cut?.kind).toBe('shot');
+    expect(review.scenes[1]?.kind).toBe('question');
+    expect(review.scenes.some((s) => s.audio === inner.audio || s.cut?.kind === 'shot')).toBe(
+      false,
+    );
     expect(projectFilm(film, 'strategy', 'game').scenes.at(-2)?.audio).toBe(inner.audio);
   });
   it('用前任警长的原话核对读徽争议，不能把验人计划当成查验结果', () => {
@@ -164,7 +166,7 @@ describe('自动局和影片视角', () => {
     expect(result.details?.get(claim.marker)?.quotes).toEqual([
       { source: plan, text: '今晚我先验6号。' },
     ]);
-    expect(result.replay).toBe(answer);
+    expect(result.thoughts).toContain(answer);
     for (const item of scenes)
       expect(cut(scenes.filter((s) => s !== item)).title).not.toBe(result.title);
     for (const pair of [
@@ -352,7 +354,7 @@ describe('自动局和影片视角', () => {
       await app.close();
     }
   });
-  it('悬疑版选段只看公开发言，结算时先翻牌再回放与发言直接相连的原声', async () => {
+  it('悬疑版只看公开发言，翻牌后直接开始问答，不能请求被移除的心声和发言录音', async () => {
     const { film, request } = await record();
     const proto = film.shots.find((s) => s.scene.kind === 'speech' && !s.scene.night)?.scene;
     if (!proto) throw Error('缺少公开发言');
@@ -398,17 +400,12 @@ describe('自动局和影片视角', () => {
       notes: [{ seat: 3, text: ask.text }],
     });
     const review = projectFilm(film, 'suspense', 'review');
-    expect(review.scenes.slice(0, 3).map((s) => s.kind)).toEqual(['reveal', 'thought', 'speech']);
-    expect(review.scenes[1]).toMatchObject({
-      text: thought.text,
-      audio: clip,
-      cut: { kind: 'replay' },
-    });
-    expect(review.scenes[2]).toMatchObject({
-      text: reply.text,
-      audio: reply.audio,
-      cut: { kind: 'replay' },
-    });
+    expect(review.scenes.slice(0, 3).map((s) => s.kind)).toEqual(['reveal', 'question', 'answer']);
+    expect(
+      review.scenes.some(
+        (s) => s.audio === clip || s.audio === reply.audio || s.cut?.kind === 'replay',
+      ),
+    ).toBe(false);
     const open = projectFilm(film, 'strategy', 'game');
     expect(open.scenes[open.scenes.findIndex((s) => s.marker === reply.marker) - 1]?.audio).toBe(
       clip,
@@ -423,16 +420,19 @@ describe('自动局和影片视角', () => {
       key = owner + '/' + request.id;
     await store.set(key + '.film', film);
     await store.set(key + '.' + clip, Buffer.from([3, 8]).toString('base64'));
+    await store.set(key + '.' + reply.audio, Buffer.from([3, 9]).toString('base64'));
     const app = buildApp({ studioStore: store });
-    const audio = async (view: string, part: string) =>
+    const audio = async (view: string, part: string, id = clip) =>
       app.inject({
         method: 'GET',
-        url: ['/api/studio', request.id, view, part, clip].join('/'),
+        url: ['/api/studio', request.id, view, part, id].join('/'),
         headers: { cookie: 'howl_studio=' + owner },
       });
     try {
       expect((await audio('suspense', 'game')).statusCode).toBe(404);
-      expect((await audio('suspense', 'review')).statusCode).toBe(200);
+      expect((await audio('suspense', 'review')).statusCode).toBe(404);
+      expect((await audio('suspense', 'game', reply.audio)).statusCode).toBe(200);
+      expect((await audio('suspense', 'review', reply.audio)).statusCode).toBe(404);
       expect((await audio('strategy', 'game')).statusCode).toBe(200);
       expect((await audio('strategy', 'review')).statusCode).toBe(404);
     } finally {
@@ -460,6 +460,17 @@ describe('自动局和影片视角', () => {
           original.scenes.filter((s) => s.board?.kind === 'vote'),
         );
         const review = projectFilm(film, view, 'review');
+        expect(review.scenes.slice(0, 9).map((s) => s.kind)).toEqual([
+          'reveal',
+          'question',
+          'answer',
+          'question',
+          'answer',
+          'question',
+          'answer',
+          'question',
+          'answer',
+        ]);
         const q = review.scenes.filter((s) => s.kind === 'question');
         expect(q).toHaveLength(4);
         for (const entry of q)

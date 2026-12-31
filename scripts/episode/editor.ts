@@ -46,7 +46,8 @@ export const EditListSchema = z.strictObject({
       outro: question,
       leads: z.tuple([z.uuid(), z.uuid()]),
       pause: z.strictObject({ before: z.uuid(), title: label, question }),
-      replay: z.uuid(),
+      // 旧剪辑单也以此标记全知版的局内心声。
+      replay: z.uuid().optional(),
     })
     .optional(),
   notes: z
@@ -234,8 +235,7 @@ export function applyEdits(
     plan.hook = feature.hook;
     plan.outro = feature.outro;
     plan.choice = { ...feature.pause, before: find(feature.pause.before) };
-    plan.replay = find(feature.replay);
-    plan.thoughts = [plan.replay];
+    if (feature.replay) plan.thoughts = [find(feature.replay)];
   }
   if (decisions.notes) {
     // 遗言可以承接和引用此前的公开发言，不能拿来冒充竞选或常规轮次。

@@ -1,3 +1,4 @@
+import { studioModelLabel } from '@shared/studio-cast';
 import { useRef } from 'react';
 import { studioName } from '@shared/studio-families';
 import { isIntro } from '@shared/studio';
@@ -21,7 +22,8 @@ export function Transcript({ current }: { current: Segment }) {
           <ol>
             {current.cast.map((a) => (
               <li key={a.seat}>
-                {a.seat} 号 · {studioName(a)}　{a.role && ROLE_LABELS[a.role]} {a.model}
+                {a.seat} 号 · {studioName(a)}　{a.role && ROLE_LABELS[a.role]}{' '}
+                {a.model && studioModelLabel(a.model)}
               </li>
             ))}
           </ol>

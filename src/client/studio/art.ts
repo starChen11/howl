@@ -1,3 +1,4 @@
+import { studioModelLabel } from '@shared/studio-cast';
 import { CHARACTERS, type CharacterId } from '@shared/characters';
 import {
   focusOf,
@@ -305,11 +306,19 @@ export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, 
     const role = a.role && ROLE_LABELS[a.role];
     if (role) text(c, role, x + 99, y + (a.model ? 89 : 101), 23, GOLD, { align: 'center' });
     if (a.model && !(preview && !a.role))
-      text(c, a.model, x + 99, y + (role ? 113 : 101), role ? 19 : 21, '#fff6ff', {
-        align: 'center',
-        weight: 500,
-        max: 182,
-      });
+      text(
+        c,
+        studioModelLabel(a.model),
+        x + 99,
+        y + (role ? 113 : 101),
+        role ? 19 : 21,
+        '#fff6ff',
+        {
+          align: 'center',
+          weight: 500,
+          max: 182,
+        },
+      );
     if (!a.model && !role)
       text(c, '— 未揭晓 —', x + 99, y + 102, 19, '#e3d7e2', { align: 'center', weight: 400 });
   }

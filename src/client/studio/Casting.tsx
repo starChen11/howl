@@ -15,6 +15,7 @@ import {
   configuredCast,
   modelIdentity,
   modelName,
+  studioModelLabel,
   recommendCast,
   uniqueModels,
 } from '@shared/studio-cast';
@@ -27,7 +28,8 @@ interface Props {
 }
 const levels = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高' };
 const label = (item: StudioModel, name: string | null) =>
-  modelName(item, name) + (item !== 'deepseek' && item.effort ? ' · ' + levels[item.effort] : '');
+  studioModelLabel(modelName(item, name)) +
+  (item !== 'deepseek' && item.effort ? ' · ' + levels[item.effort] : '');
 const optionId = (item: StudioModel) =>
   item === 'deepseek'
     ? item
