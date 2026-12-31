@@ -118,3 +118,13 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 **判断**　按[路线图九项权重](../../ROADMAP.md#怎样判断值得追更)内部试评 8.2 / 10。首看愿意回查原话，模型之间的追问有记忆点。三轮放逐票差大，部分发言重复，模型也会说错发言顺序或用药的夜晚。保留这些原话，避免将没有再次发言机会解读成故意回避。真实观众评分及续看未测。
 
 **下一步**　建议仅为悬疑主剪配音。该集本机的 `editor/voice-suspense.zh.json` 已按来源列出 37 段候选，含 26 次公开发言、揭晓后引用的一次心声、4 组问答及 2 段感言。3 段片头与 1 段回放可复用正片录音。清单用于估算工作量，不代表调用次数或授权。获准后先听 Grok B 和长句，按普通话录音时长重新校准字幕、节选、预告及停顿。沿用本局素材，不调用比赛模型重演。
+
+### 首集称呼版
+
+同一场悬疑主剪另存一版。打开本机 `reports/productions/nine-table/episode-01-check/address/index.html`，可按相同发言切换 08:45 的称呼版和 08:26 的原版。右侧逐句对照，底部五段连看约 97 秒，最后两段含复盘。称呼版影片是同目录的 `suspense.mp4`，另有对应的 SRT、章节表和 `release-notes.txt`。两版时长不同，勿混用字幕。
+
+这次经主创指定进行后期改写。先按原剪辑单投影，再对 26 次公开发言、4 组问答和 2 段感言润色。查验和归票仍报座号，接话可叫名字。Gemini 在被两边列入验人顺序时自称「本喵」，Kimi 听见 GLM 报救人时叫「嘎啦嘛」，GPT 在复盘被 DeepSeek 追问时回了句「大肥鱼」。三处各一次。片头注明后期润色，原局判断和口误照留。未重开对局，未合成人声，未往跨局记忆里写入改词。
+
+**核对**　两版 70 幕顺序相同。局内前 54 幕使用公开视角，结算揭晓后才回放当时的心声，心声逐字保留。4 次公开投票、责任票和 MVP 未改。3 段片头和 1 段回放都取自对应的新版发言，9 张提示卡的 14 处引文逐字匹配。实际排版发现 Claude 在第二天归票时被拆成两行，修正了[英文名换行](../../src/client/studio/render.ts)。重导后核对 44 页发言卡、129 条字幕和 75 处画面，音视频轨时长相差 6 毫秒。
+
+**再剪与回退**　在本机项目 `reports/productions/nine-table/inspection/` 保留 `address-dialogue.json` 的原句和改句。仓库根运行 `node --import tsx reports/productions/nine-table/inspection/address.ts --check` 可复核来源。换稿后重新导出称呼版，同时更新对照页内的时间和文字。原版和原始配音候选仍在 `draft/` 与 `editor/`。如采用称呼版配音，另核 `inspection/address-voice-plan.json` 中的 37 段与 4 处复用，再确认用量。对外发布前核对[立绘使用范围与署名](../../scripts/voice-audition/README.md)，另保留原始对局和制作资料在本机。
