@@ -107,4 +107,28 @@ describe('中文配音交付', () => {
     expect(plain).toBe('00:06:46 第 3 夜\n');
     expect(srt).toContain('00:06:49,000 --> 00:06:50,600\nDoubao　' + tail);
   });
+  it('同人独白短停顿，结尾留足读卡时间，连续同一章节只列一次', () => {
+    const { scene } = shot();
+    const first = { number: 1, total: 3, chapter: '制作后记' };
+    const last = { ...first, number: 3, chapter: '下期你来选' };
+    const main = durationOf(scene, pcm);
+    const short = durationOf(scene, pcm, 6, first);
+    expect(short).toBeGreaterThan(LEAD + pcm.duration);
+    expect(short).toBeLessThan(main);
+    expect(durationOf(scene, pcm, 6, last)).toBeGreaterThan(main);
+    const { plain, srt } = timedText(
+      [first, first, last].map(({ chapter }, i) => ({
+        ...scene,
+        kind: 'afterword',
+        title: '警长候选人',
+        actor: 'GPT',
+        chapter,
+        text: '谢谢你们。',
+        start: i * 5,
+        end: i * 5 + 5,
+      })),
+    );
+    expect(plain).toBe('00:00:00 制作后记\n00:00:10 下期你来选\n');
+    expect(srt.match(/GPT　谢谢你们。/g)).toHaveLength(3);
+  });
 });

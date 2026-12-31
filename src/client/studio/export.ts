@@ -83,7 +83,7 @@ export async function exportFilm(
     for (const [index, s] of scenes.entries()) {
       signal.throwIfAborted();
       const pcm = await soundtrack.get(s);
-      const duration = durationOf(s.scene, pcm, charactersPerSecond);
+      const duration = durationOf(s.scene, pcm, charactersPerSecond, s.afterword);
       const draw = createFrame(s, view, art);
       const fps = s.scene.board || s.scene.cut ? 15 : s.scene.seat ? 10 : 3;
       const frames = Math.ceil(duration * fps);
@@ -107,7 +107,8 @@ export async function exportFilm(
         end: start + duration,
         title,
         text,
-        kind,
+        kind: s.afterword ? 'afterword' : kind,
+        ...(s.afterword ? { chapter: s.afterword.chapter } : {}),
         day,
         ...(cut ? { edit: cut.kind } : {}),
         ...(actor ? { actor: studioName(actor) } : {}),

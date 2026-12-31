@@ -5,6 +5,7 @@ import { CHARACTER_IDS } from '@shared/characters';
 import { SEAT_IDS, type SeatId } from '@shared/domain';
 import type { Reel, Scene } from '@shared/studio';
 import { FAMILY_IDS } from '@shared/studio-families';
+import { prepareAfterword } from '../../scripts/episode/afterword';
 import { EditListSchema, trimDaylight } from '../../scripts/episode/editor';
 import {
   applyAddresses,
@@ -270,5 +271,68 @@ describe('Agent 逐句逻辑审片', () => {
     await expect(check({ ...line, text: '不好' })).rejects.toThrow(/文字/);
     await expect(check(line, Buffer.from('pickup'))).rejects.toThrow(/替换/);
     await expect(checkedTakes('two', plan, [line], async () => wav)).rejects.toThrow(/审片/);
+  });
+});
+
+describe('悬疑正片的制作后记', () => {
+  const revision = 'b'.repeat(64);
+  const line = {
+    chapter: '回看这一局',
+    title: '她为什么投我？',
+    text: '这一票是她投给我的。',
+    expression: 'neutral',
+  };
+  const vote: Scene = {
+    ...reveal,
+    kind: 'event',
+    title: '放逐投票',
+    board: { kind: 'vote', votes: [{ seat: 2, target: 6, halfVotes: 3 }] },
+  };
+  const source = reel(say(2, '我怀疑6号。'), vote);
+  const script = {
+    revision,
+    seat: 6,
+    options: [
+      ['A', '视角'],
+      ['B', '狼队'],
+      ['C', '换游戏'],
+    ],
+    lines: [
+      { ...line, panel: { kind: 'votes', i: 1 } },
+      {
+        ...line,
+        panel: { kind: 'quotes', label: '当时的发言', notes: [{ i: 0, text: '我怀疑6号' }] },
+      },
+      { ...line, chapter: '下期你来选', panel: { kind: 'poll', pick: 1 } },
+    ],
+  };
+  it('只给放映端追加独白，引用正片对应的选手、票权和原话，独立绑定录音', () => {
+    const before = structuredClone([source, post]);
+    const note = prepareAfterword(script, revision, source, post);
+    expect(note.segments.map((x) => x.scene.seat)).toEqual([6, 6, 6]);
+    expect(note.segments[0]?.afterword?.panel).toMatchObject({
+      kind: 'votes',
+      votes: [{ seat: 2, target: 6, halfVotes: 3 }],
+    });
+    expect(note.segments[1]?.scene.cut).toMatchObject({ notes: [{ seat: 2, text: '我怀疑6号' }] });
+    expect(note.segments[2]?.afterword).toMatchObject({
+      number: 3,
+      total: 3,
+      panel: { pick: 1, options: script.options },
+    });
+    expect([source, post]).toEqual(before);
+    expect(prepareAfterword(script, revision, source, post).revision).toBe(note.revision);
+    expect(
+      prepareAfterword({ ...script, lines: [line] }, revision, source, post).revision,
+    ).not.toBe(note.revision);
+  });
+  it('正片版本不符、误引、心声、假票型或缺选项均不渲染', () => {
+    const build = (game: Reel, params: unknown = script) =>
+      prepareAfterword(params, revision, game, post);
+    expect(() => build(source, { ...script, revision: 'c'.repeat(64) })).toThrow(/改剪/);
+    expect(() => build(reel(say(2, '我不怀疑6号。'), vote))).toThrow(/引文/);
+    expect(() => build(reel({ ...say(2, '我怀疑6号。'), kind: 'thought' }, vote))).toThrow(/引文/);
+    expect(() => build(reel(say(2, '我怀疑6号。'), reveal))).toThrow(/票型/);
+    expect(() => build(source, { ...script, options: undefined })).toThrow(/缺少/);
   });
 });

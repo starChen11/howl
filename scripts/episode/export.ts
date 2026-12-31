@@ -16,6 +16,8 @@ import { familyArtPath } from '../../src/server/studio/family-art';
 import { projectFilm, type Film } from '../../src/server/studio/film';
 import { projectEdition } from '../../src/server/studio/edition';
 import { pilot } from './pilot';
+import { prepareAfterword } from './afterword';
+import type { Segment } from '../../src/client/studio/media';
 import { episodePaths } from './paths';
 import {
   chineseVoiceSheet,
@@ -44,6 +46,8 @@ const sheetLogic = process.argv.includes('--logic-sheet');
 const checkOnly = process.argv.includes('--check-logic');
 const inspect = sheetLogic || checkOnly;
 const mandarin = process.argv.includes('--mandarin');
+const afterwordOnly = process.argv.includes('--afterword-only');
+const withAfterword = afterwordOnly || process.argv.includes('--afterword');
 const cutName = process.argv.find((a) => a.startsWith('--cut='))?.slice(6);
 if (
   cutName !== undefined &&
@@ -64,7 +68,7 @@ if (
 if (sheetLogic && (checkOnly || mandarin)) throw Error('生成审片单请与核对和配音导出分开运行');
 const draft =
   !!cutName || inspect || preview || opening || awards || process.argv.includes('--draft');
-const destination = cutName
+const baseDir = cutName
   ? check + cutName + (mandarin ? '' : '/subtitles')
   : preview
     ? check + 'preview'
@@ -75,6 +79,7 @@ const destination = cutName
         : draft
           ? check + 'draft'
           : dest.slice(0, -1);
+const destination = withAfterword ? baseDir + '/afterword' : baseDir;
 const privateDir = draft ? destination : check.slice(0, -1);
 type Export = Edit | 'original' | 'story';
 const views: Export[] = ['suspense', 'strategy', 'original'];
@@ -84,6 +89,8 @@ if (process.argv.includes('roles') || process.argv.includes('--roles'))
 const wanted = views.filter((v) => process.argv.includes(v));
 if ((inspect || cutName || mandarin) && (wanted.length !== 1 || wanted[0] === 'original'))
   throw Error('请指定单一节目剪辑视角，如 suspense');
+if (withAfterword && (sheetLogic || !cutName || wanted.length !== 1 || wanted[0] !== 'suspense'))
+  throw Error('请先审定悬疑正片，再用 --cut 和 suspense 添加片尾');
 if (mandarin && (!cutName || wanted[0] !== 'suspense'))
   throw Error('中文配音使用独立剪辑的公开悬疑视角，请指定 --cut 和 suspense');
 let demo = false;
@@ -197,28 +204,39 @@ async function renderer() {
 }
 const script = inspect ? undefined : await renderer();
 
-async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
-  const list = [...game.scenes, ...review.scenes];
+async function report(
+  view: Export,
+  game: Reel,
+  review: Reel,
+  ends: number[],
+  extra: Segment[],
+  file: string,
+) {
+  const main = [...game.scenes, ...review.scenes];
+  const list = [...main, ...extra.map((s) => s.scene)];
   const opening = view === 'story' ? edits?.story?.opening : edits?.opening;
   assert.equal(list.length, ends.length);
   const rows = list.map((scene, i) => {
     const start = ends[i - 1] ?? 0;
     const end = ends[i] ?? 0;
     const actor = game.cast.find((a) => a.seat === scene.seat);
+    const note = extra[i - main.length]?.afterword;
     const selected = scene.cut?.kind === 'teaser' && opening?.[i];
-    const source = film.shots.findIndex((s) =>
-      selected && 'subtitle' in selected
-        ? s.scene.marker === selected.marker &&
-          s.scene.seat === scene.seat &&
-          s.scene.text.includes(scene.text)
-        : s.scene.marker === scene.marker ||
-          ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
-            s.scene.kind === 'speech' &&
-            s.scene.seat === scene.seat &&
-            (scene.audio
-              ? s.scene.audio === scene.audio
-              : s.scene.text === scene.text && s.scene.day === scene.day)),
-    );
+    const source = note
+      ? -1
+      : film.shots.findIndex((s) =>
+          selected && 'subtitle' in selected
+            ? s.scene.marker === selected.marker &&
+              s.scene.seat === scene.seat &&
+              s.scene.text.includes(scene.text)
+            : s.scene.marker === scene.marker ||
+              ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
+                s.scene.kind === 'speech' &&
+                s.scene.seat === scene.seat &&
+                (scene.audio
+                  ? s.scene.audio === scene.audio
+                  : s.scene.text === scene.text && s.scene.day === scene.day)),
+        );
     assert(end > start);
     if (actor && !demo && !subtitleDraft) assert(scene.audio, '发现漏播 · 第 ' + (i + 1) + ' 幕');
     return {
@@ -229,8 +247,9 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
       actor: actor ? studioName(actor) : undefined,
       day: scene.day,
       night: scene.night,
-      part: i < game.scenes.length ? 'game' : 'review',
-      kind: scene.kind,
+      part: note ? 'afterword' : i < game.scenes.length ? 'game' : 'review',
+      kind: note ? 'afterword' : scene.kind,
+      ...(note ? { chapter: note.chapter } : {}),
       edit: scene.cut?.kind,
       ...(scene.cut?.kind === 'excerpt' ? { from: scene.cut.from, to: scene.cut.to } : {}),
       text: scene.text,
@@ -238,7 +257,7 @@ async function report(view: Export, game: Reel, review: Reel, ends: number[]) {
       original: source < 0 ? null : source + 1,
     };
   });
-  await writeFile(privateDir + '/' + view + '.json', JSON.stringify(rows, null, 2) + '\n');
+  await writeFile(privateDir + '/' + file + '.json', JSON.stringify(rows, null, 2) + '\n');
   console.log(
     view,
     rows.length + ' 幕',
@@ -296,7 +315,8 @@ try {
       );
     const approved = new Map<string, Buffer>();
     let takes: (MandarinTake | null)[] | undefined;
-    if (view !== 'original' && !listen && (inspect || mandarin || !draft)) {
+    let extra: Segment[] = [];
+    if (view !== 'original' && !listen && (inspect || mandarin || withAfterword || !draft)) {
       const proof = logicSheet(audience, game, review, edits, rawReview);
       const prefix = editor + view;
       if (sheetLogic) {
@@ -323,24 +343,56 @@ try {
         JSON.parse(await readFile(prefix + '.decisions.json', 'utf8')),
       );
       console.log('逻辑核对', view, summary);
+      const loadTakes = async (
+        revision: string,
+        sheet: string,
+        scenes: Reel['scenes'],
+        dir: string,
+        offset: number,
+      ) => {
+        const plan = JSON.parse(await readFile(sheet, 'utf8'));
+        return checkedTakes(revision, plan, scenes, async (i) => {
+          const wav = await readFile(dir + '/audio/' + i + '.wav');
+          approved.set('/dubbing/' + (offset + i) + '.wav', wav);
+          return wav;
+        });
+      };
       if (mandarin) {
-        const plan = JSON.parse(await readFile(prefix + '.zh.json', 'utf8'));
-        takes = await checkedTakes(
-          proof.revision,
-          plan,
-          [...game.scenes, ...review.scenes],
-          async (i) => {
-            const wav = await readFile(destination + '/audio/' + i + '.wav');
-            approved.set('/dubbing/' + i + '.wav', wav);
-            return wav;
-          },
-        );
-        console.log('已核对中文录音', approved.size, '处');
+        takes = afterwordOnly
+          ? []
+          : await loadTakes(
+              proof.revision,
+              prefix + '.zh.json',
+              [...game.scenes, ...review.scenes],
+              baseDir,
+              0,
+            );
       }
+      if (withAfterword) {
+        const root = editor + 'afterword/';
+        const script = JSON.parse(await readFile(root + 'script.json', 'utf8'));
+        const note = prepareAfterword(script, proof.revision, game, review);
+        extra = note.segments;
+        console.log('片尾后记', extra.length, '段', note.revision);
+        if (takes) {
+          const voice = await loadTakes(
+            note.revision,
+            root + 'voices.json',
+            extra.map((s) => s.scene),
+            destination,
+            takes.length,
+          );
+          takes.push(...voice);
+        }
+      }
+      if (mandarin) console.log('已核对中文录音', approved.size, '处');
       if (checkOnly) continue;
     }
     if (!browser || !script) throw Error('审片未完成');
-    if (listen) {
+    if (afterwordOnly) {
+      game.scenes = [];
+      review.scenes = [];
+    } else if (listen) {
       const pool = daylight(audience);
       game.scenes = listen.map((i) => {
         const s = pool[i - 1];
@@ -432,7 +484,7 @@ try {
     const charactersPerSecond =
       view === 'original' ? 6 : (edits?.subtitles?.charactersPerSecond ?? 6);
     const data = await page.evaluate(
-      ({ view, game, review, preview, charactersPerSecond, takes }) =>
+      ({ view, game, review, preview, charactersPerSecond, takes, extra }) =>
         (globalThis as unknown as { HowlEpisode: { render: typeof render } }).HowlEpisode.render(
           view,
           game,
@@ -440,19 +492,22 @@ try {
           preview,
           charactersPerSecond,
           takes,
+          extra,
         ),
-      { view: point, game, review, preview, charactersPerSecond, takes } as const,
+      { view: point, game, review, preview, charactersPerSecond, takes, extra } as const,
     );
     if (data.frames)
       for (const [n, frame] of Object.entries(data.frames))
         await writeFile(privateDir + '/' + view + '-' + n + '.jpg', Buffer.from(frame, 'base64'));
-    await writeFile(destination + '/' + view + '.jpg', Buffer.from(data.poster, 'base64'));
-    if (download) await (await download).saveAs(destination + '/' + view + '.mp4');
-    if (takes && data.srt && data.chapters) {
-      await writeFile(destination + '/' + view + '.srt', data.srt);
-      await writeFile(destination + '/' + view + '-chapters.txt', data.chapters);
+    const file = afterwordOnly ? 'afterword' : view;
+    const output = destination + '/' + file;
+    await writeFile(output + '.jpg', Buffer.from(data.poster, 'base64'));
+    if (download) await (await download).saveAs(output + '.mp4');
+    if ((takes || withAfterword) && data.srt && data.chapters) {
+      await writeFile(output + '.srt', data.srt);
+      await writeFile(output + '-chapters.txt', data.chapters);
     }
-    await report(view, game, review, data.ends);
+    await report(view, game, review, data.ends, extra, file);
     await page.close();
   }
 } finally {

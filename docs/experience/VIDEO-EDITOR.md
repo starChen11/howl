@@ -114,6 +114,30 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --cut=cu
 
 第一条只查决定、镜头、台词与录音文件。第二条还会解码校验音频和字界，混音并导出同目录的 MP4、海报、SRT、章节和时间表。两条命令都不联网合成。成片按正常速度放完，对照上版时按同一发言定位，不能混用时间码。改了录音就重听并重做关联切点和字幕。剪辑稿、听校表与复盘材料不写回比赛、模型记忆或公开目录。
 
+### 可选的主创后记
+
+先定剪和审片。由主创撰写返场角色的台词，向观众说明制作过程，用本期证据聊判断，最后征集下期选题。第一人称独白可以有角色口吻和玩笑，画面写明“片尾后记”和“主创撰稿”。不要把新对白塞进原局、赛后拷问或选手记忆。评论只归纳本场表现，别替选手补造当时的动机。征集方案不改变赛制。
+
+在 `editor/<剪辑名>/afterword/script.json` 放[片尾稿](../../scripts/episode/afterword.ts)。根字段 `revision` 取正片审片单的版本，`seat` 为本局讲述人。按播出顺序写 `lines`，每段有章节 `chapter`、画面标题 `title`、表情 `expression` 和台词 `text`。表情可选 `neutral`、`smirk`、`confident`、`sad`。可选的 `panel` 支持下表中的形式。
+
+| 旁卡 | 片尾稿的写法 | 取材约定 |
+| --- | --- | --- |
+| 引文 | `{"kind":"quotes","label":"当时的说法","notes":[{"i":33,"text":"5号既然是村民"}]}` | 用本版正片从零计的镜头编号，一到两句可见原话。署名来自被引用的镜头，不引用私密心声 |
+| 票型 | `{"kind":"votes","i":38}` | 选本版已展示的投票。由镜头取出每一票，保留原票权。小卡可容纳三个得票组 |
+| 选题 | `{"kind":"poll","pick":1}` | 在稿件根部用 `options` 列出三对标题与说明。依次用 0、1、2 点亮选项。观众在发布平台评论，影片不收集数据 |
+
+先加 `--afterword --check-logic` 检查正片、引用、票型和选项，记录输出的片尾版本。去掉 `--check-logic` 后可以试剪字幕。获准配音后另行录制、听校，将干声依片尾从零计的序号放在 `<剪辑名>/afterword/audio/<i>.wav`。同一版的 `editor/<剪辑名>/afterword/voices.json` 用上文中文录音表格式，`revision` 使用片尾版本。每段台词、字界、讲述人和文件摘要要对应最终录音。片尾独立编号，合片时自动按正片长度调整位置。
+
+以下命令在本机使用现有的首集素材，不调用配音或对战服务。先验片，再按需导出独立片尾与含片尾全片。
+
+```powershell
+node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --cut=direct suspense --afterword --mandarin --check-logic
+node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --cut=direct suspense --afterword-only --mandarin
+node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --cut=direct suspense --afterword --mandarin
+```
+
+含片尾导出会在原来的散场卡上提示讲述人即将返场。整片沿用赛后配乐进度，片尾独立播放时配乐从头开始。两个版本使用相同的人声和字界。带配音的文件都输出到 `<剪辑名>/afterword/`，仅字幕写到 `<剪辑名>/subtitles/afterword/`。不加片尾开关仍按原流程导出。
+
 ## 只补录听错的一句
 
 九家中文节目另有两张供审听的清单。`--sheet` 生成 `editor/voice-public.zh.json`，只列公开发言。`--questions` 生成 `editor/voice-review.zh.json`，用于结算后的问答及感言。逐句列出镜头、说话人、定选版本与语气，缺失的语气留空。Grok 的新台词需要按复选 B 听校。清单不发起合成，不能拿旧句干声顶替新对白。以下日语补录仅用于旧角色。
@@ -175,7 +199,7 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 
 ### 首集中文配音
 
-这版保留作历史对照，最新交付请看下方[揭晓后直接问答版](#首集揭晓后直接问答版)。
+这版保留作历史对照，最新交付请看下方[GPT 片尾后记](#首集-gpt-片尾后记)。
 
 在本机打开 `reports/productions/nine-table/episode-01-check/voiced/index.html`。右上角可切换整片和九人串听。下方头像跳到对应发言，右边可单听无配乐的整句，再听成片。同目录 `suspense.mp4` 是悬疑推理版，时长约 11:03，1080p，中文配音。请搭配此目录的字幕和章节表。`highlights.wav` 从成片摘出 12 段，约 57 秒，末段含复盘。`address/` 与 `draft/` 保留作对照。
 
@@ -210,3 +234,11 @@ node --import tsx scripts/episode/screening.ts --project=show --episode=01 --dra
 **型号**　[画面名称](../../src/shared/studio-cast.ts)仅将五种已知型号中分隔版本数字的横线显示为小数点。保留渠道的日期、档位和其他后缀。首集带日期的四个 ID 均来自方舟，见[实际请求记录汇总](VIDEO-OPENAI.md#首场九家实战)。对战请求、响应比对和统计始终使用完整原始型号。
 
 **复验**　在仓库根目录运行 `node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --cut=direct suspense --check-logic --mandarin`。按新顺序核验 36 段独立发言、29 处引文和 111 条前文依据。39 处人声均匹配上一版录音，含 3 处片头摘录。无新增模型或配音调用。核对 68 幕、135 条字幕和 16 个章节，定位检查 76 处画面，连续解码 8,770 帧，并在播放器原速复查揭晓到第一组问答的切换。制作核验脚本在本机 `inspection/direct/`。回退时直接打开 `logic/index.html`。
+
+### 首集 GPT 片尾后记
+
+本机打开 `reports/productions/nine-table/episode-01-check/direct/afterword/index.html`。默认先看独立片尾（01:58）。点“从散场卡看”检查合片衔接。点下方头像回看正片原话，再回到之前的留言。投稿候选为同目录的 `suspense.mp4`（13:23）、`suspense.srt` 和 `suspense-chapters.txt`。置顶评论草稿、署名及待核对事项在 `release-notes.txt`。无后记版保留在上一级目录。
+
+**内容与证据**　11:25.75 起，GPT 用首集的责任票开场，向观众道谢，聊剪辑中被剪短的论据、名字排版和读音、片头切点与错位回放。12:13.65 起，用第二天放逐票和场上原话讨论 Claude 如何把自报当成既定前提。再从女巫能看到刀口和狼不能自刀的规则回看 GPT 的夜间选择，区分别人追问后没有轮次与自己原本能先表态。12:55.75 起，邀请观众留言选视角、点名三位推理强手组成狼队或提议新游戏。这三项均为征集。
+
+**制作与验片**　获准新增火山配音后合成 16 次，含 3 次补录，选用 13 段。没有重开对局或新增对战模型请求。原有 68 幕的时刻、台词和投票保持不变。全片 81 幕，核对 52 处人声、165 条外挂字幕、19 章及 89 个画面采样点。完整解码 10,195 帧。独立片尾 13 幕、30 条字幕、3 章，原速连续播放至结尾，完整解码 1,425 帧。脚本和验片记录在本机 `inspection/afterword/`。

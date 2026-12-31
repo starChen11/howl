@@ -27,6 +27,7 @@ import { drawBoard } from './boards';
 import { drawRules } from './rules';
 import { drawLineup } from './lineup';
 import { drawAside, drawInsert } from './episode-art';
+import { afterwordPanel } from './afterword-art';
 
 export function surface() {
   const element = document.createElement('canvas');
@@ -74,6 +75,21 @@ function header(c: Pen, s: Segment, view: Viewpoint, art: Artwork) {
   c.fillRect(0, 0, WIDTH, 98);
   text(c, 'Howl', 42, 43, 45, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 188, 42, 11);
+  if (s.afterword) {
+    const { number, total } = s.afterword;
+    text(c, '片尾后记', 224, 43, 30, CREAM, { family: SERIF });
+    text(c, scene.title, 960, 43, 35, CREAM, { ...centered, max: 1020 });
+    text(
+      c,
+      '主创撰稿　' + String(number).padStart(2, '0') + ' / ' + total,
+      1874,
+      42,
+      27,
+      '#fae0ba',
+      { align: 'right', weight: 500 },
+    );
+    return;
+  }
   const when = '第 ' + scene.day + (scene.night ? ' 夜' : ' 天');
   const title = isPreview(scene)
     ? '本局片段'
@@ -202,7 +218,11 @@ function dialogue(
         ? scene.cut.detail
         : undefined;
   const speakerX = partner ? (style.wide ? 674 : 745) : 960;
-  portrait(c, art, actor, aside ? 644 : speakerX, 155, 977, expression);
+  if (s.afterword) {
+    const side = s.afterword.panel;
+    portrait(c, art, actor, aside || side ? 631 : 960, 68, 1100, expression);
+    if (side) afterwordPanel(c, art, s, side);
+  } else portrait(c, art, actor, aside ? 644 : speakerX, 155, 977, expression);
   if (aside) drawAside(c, art, s, aside);
   const shadow = c.createLinearGradient(0, 615, 0, 1080);
   shadow.addColorStop(0, '#1c0c2d00');
@@ -222,7 +242,7 @@ function dialogue(
       ? 'MVP　·　' + studioModelLabel(actor.model)
       : partner
         ? (scene.kind === 'question' ? '提问' : '回应') + '  ·  ' + seatName(art, partner)
-        : scene.title;
+        : (s.afterword?.chapter ?? scene.title);
   c.font = '600 29px ' + SANS;
   const w = Math.min(1170, c.measureText(context).width + 78);
   panel(c, 548, 695, w, 62, 31, winner ? GOLD : thought ? '#432753f7' : '#321b36f5', GOLD);
@@ -233,7 +253,25 @@ function dialogue(
     text(c, '」', 1681, 974, 47, GOLD);
   }
   const size = 44;
-  const reflow = (text: string) => wrap(c, text, size, 1480);
+  const reflow = (text: string) => {
+    const rows = wrap(c, text, size, 1480);
+    // 片尾独白按停顿分两行，避免把“队友”拆开，或最后一行只剩几个字。
+    if (!s.afterword || rows.length !== 2 || text.includes('\n')) return rows;
+    let best = rows,
+      score = Infinity;
+    for (const match of text.matchAll(/[，。！？]+[”」]?/gu)) {
+      const at = match.index + match[0].length;
+      if (at === text.length) continue;
+      const split = [text.slice(0, at), text.slice(at)];
+      const widths = split.map((v) => c.measureText(v).width);
+      const difference = Math.max(...widths) - Math.min(...widths);
+      if (difference < score && Math.max(...widths) <= 1480) {
+        best = split;
+        score = difference;
+      }
+    }
+    return best;
+  };
   const pages = captionPages(reflow(scene.text), scene.audio ? undefined : reflow);
   const lengths = pages.map((lines) => Array.from(lines.join('')).length);
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
@@ -241,7 +279,7 @@ function dialogue(
       lengths,
       t,
       duration,
-      speechHold(scene),
+      speechHold(scene, s.afterword),
       s.mandarin?.boundaries,
     );
     const slice = pages[page] ?? [];
@@ -265,7 +303,7 @@ function dialogue(
     if (scene.audio || s.mandarin) {
       for (let i = 0; i < 5; i++) {
         const h =
-          t >= duration - speechHold(scene)
+          t >= duration - speechHold(scene, s.afterword)
             ? 7
             : still
               ? 10 + 8 * (i % 3)
@@ -300,7 +338,13 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
     if (actor) write = dialogue(base, art, s, actor, partner);
     else if (scene.board) write = drawBoard(base, art, s, scene.board);
     else notice(base, s);
-    roster(base, art, cast, scene, view);
+    if (!s.afterword) roster(base, art, cast, scene, view);
+  }
+  if (s.afterwordHost && insert?.kind === 'outro') {
+    const name = profile(art, s.afterwordHost.character).name;
+    panel(base, 718, 866, 484, 85, 43, '#2d1938f5', '#e9bb82ac', 2);
+    avatar(base, art, s.afterwordHost, 730, 875, 66);
+    text(base, '片尾彩蛋　·　' + name + ' 还有话说', 823, 908, 29, CREAM, { max: 350 });
   }
   if (!insert) header(base, s, view, art);
   return (ctx: Pen, elapsed: number, duration: number, still = false) => {
@@ -315,5 +359,16 @@ export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
       }
     }
     write?.(ctx, elapsed, duration, still);
+    if (s.afterword && !still) {
+      const { number, total } = s.afterword;
+      const opacity = Math.max(
+        number === 1 ? 1 - elapsed / 0.36 : 0,
+        number === total ? 1 - (duration - elapsed) / 1.1 : 0,
+      );
+      if (opacity > 0) {
+        ctx.fillStyle = 'rgba(15,10,26,' + opacity + ')';
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      }
+    }
   };
 }
