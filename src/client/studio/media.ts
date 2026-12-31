@@ -118,7 +118,20 @@ export function compressSpeech(samples: Float32Array) {
   return out;
 }
 
+/** 仅制作端使用。片尾文字由主创编写，不能成为本局发言或复盘记录。 */
+export interface Afterword {
+  chapter: string;
+  number: number;
+  total: number;
+  panel?:
+    | { kind: 'poll'; options: [string, string][]; pick: number }
+    | { kind: 'votes'; title: string; votes: Extract<Scene['board'], { kind: 'vote' }>['votes'] };
+}
+
 export interface Segment {
+  afterword?: Afterword;
+  /** 只在同一文件紧接后记时，给原有的散场卡加一行提示。 */
+  afterwordHost?: Reel['cast'][number];
   scene: Scene;
   cast: Reel['cast'];
   part: 'game' | 'review';
@@ -178,8 +191,11 @@ export class Soundtrack {
 
 export const LEAD = 0.18;
 export const HOLD = 1.5;
-export const speechHold = (s: Scene) =>
-  s.cut?.kind === 'teaser' ? 0.75 : s.cut?.kind === 'excerpt' ? 0 : HOLD;
+export function speechHold(s: Scene, afterword?: Afterword) {
+  // 同一位讲述人换一张卡只留短停顿，最后一段留给观众看选项。
+  if (afterword) return afterword.number === afterword.total ? 3.2 : 0.55;
+  return s.cut?.kind === 'teaser' ? 0.75 : s.cut?.kind === 'excerpt' ? 0 : HOLD;
+}
 
 /** 无声长段优先在完整句子或分句之后翻页，不加页。配音镜头保留原来每三行一页的时间点。 */
 export function captionPages(lines: string[], reflow?: (text: string) => string[]) {
@@ -255,6 +271,7 @@ export function durationOf(
   scene: Scene,
   audio?: Pick<AudioBuffer, 'duration'>,
   charactersPerSecond = 6,
+  afterword?: Afterword,
 ) {
   if (scene.cut && 'seconds' in scene.cut) {
     if (audio && audio.duration + LEAD > scene.cut.seconds) throw new Error('片头原声超过镜头长度');
@@ -269,7 +286,7 @@ export function durationOf(
     return Math.max(4.5, Math.ceil(scene.text.length / 7));
   if (scene.board) return 3.2;
   const read = Array.from(scene.text).length;
-  const hold = speechHold(scene);
+  const hold = speechHold(scene, afterword);
   const duration = !scene.seat
     ? Math.max(2.4, read / 9)
     : (audio

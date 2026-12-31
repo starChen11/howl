@@ -8,11 +8,13 @@ export interface TimedScene {
   kind: string;
   text: string;
   edit?: string;
+  chapter?: string;
   /** 可选的实录时间。第 i 个值为第 i 个可见字符的起点，末值为读完的时刻。 */
   boundaries?: readonly number[];
 }
 
 function label(s: TimedScene) {
+  if (s.kind === 'afterword') return s.chapter;
   if (s.edit === 'lineup') return '参赛阵容';
   if (s.edit === 'brief') return '规则速览';
   if (s.start === 0) return '片头';

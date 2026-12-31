@@ -60,11 +60,19 @@ export async function render(
   preview: boolean,
   charactersPerSecond = 6,
   mandarin?: (MandarinTake | null)[],
+  afterword: Segment[] = [],
 ) {
   const signal = new AbortController().signal;
   const art = await loadArtwork(game.cast);
   if (art.size !== 3 + 5 * game.cast.length) throw Error('画面素材缺失 · ' + art.size);
-  const list = [...segments(game, 'game', '/game'), ...segments(review, 'review', '/review')];
+  const list = [
+    ...segments(game, 'game', '/game'),
+    ...segments(review, 'review', '/review'),
+    ...afterword,
+  ];
+  const ending = list[game.scenes.length + review.scenes.length - 1];
+  const host = review.cast.find((a) => a.seat === afterword[0]?.scene.seat);
+  if (ending?.scene.cut?.kind === 'outro' && host) ending.afterwordHost = host;
   if (mandarin) {
     if (mandarin.length !== list.length) throw Error('中文配音清单与剪辑版本不一致');
     const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
@@ -80,7 +88,7 @@ export async function render(
     }
   }
   const title =
-    view === 'all' || list[0]?.scene.kind === 'mvp'
+    view === 'all' || list[0]?.scene.kind === 'mvp' || list[0]?.afterword
       ? list[0]
       : list.find((s) => s.scene.cut?.kind === 'title');
   if (!title) throw Error('缺少片名');
