@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { compatibleCatalog } from '../../src/server/llm/compatible';
+import { LlmError } from '../../src/server/llm/client';
+import { atomicJson, openJournal, saveSubtitleStage } from './journal';
 import { configuredCast } from '../../src/shared/studio-cast';
 import { CHARACTER_IDS } from '../../src/shared/characters';
 import { StudioRequestSchema } from '../../src/shared/studio';
@@ -17,13 +19,18 @@ const { project, root, check, number, dest } = episodePaths();
 const demo = process.argv.includes('--demo');
 const plan = process.argv.includes('--plan');
 const models = process.argv.includes('--models');
+const resume = process.argv.includes('--resume');
 if (
   !project ||
-  [demo, plan, models].filter(Boolean).length !== 1 ||
+  [demo, plan, models, resume].filter(Boolean).length !== 1 ||
   !process.argv.some((v) => v.startsWith('--episode='))
 )
-  throw Error('明确指定 --project=项目名 --episode=集号 和 --plan、--demo 或 --models 三者之一');
-if (existsSync(check) || existsSync(dest)) throw Error('本集已有记录，请继续使用原局素材');
+  throw Error(
+    '明确指定 --project=项目名 --episode=集号 和 --plan、--demo、--models 或 --resume 其中之一',
+  );
+if ((!resume && existsSync(check)) || existsSync(dest))
+  throw Error('本集已有记录，请继续使用原局素材');
+if (resume && !existsSync(check + 'recording.json')) throw Error('本集没有可续录的记录');
 // 选角与开局分开。导出节目只使用公开选项，不写入密钥、路径或端点地址。
 const castPath = root + 'episode-' + number + '-cast.json';
 if (plan) {
@@ -57,21 +64,28 @@ const invalid = await checkCast(
 );
 if (invalid) throw Error(invalid.message);
 await mkdir(root, { recursive: true });
-await mkdir(check);
-await mkdir(check + 'sound');
-const progress = initialProgress(request);
+if (!resume) {
+  await mkdir(check);
+  await mkdir(check + 'sound');
+}
+const session = demo ? undefined : openJournal(check, request, resume);
+const progress = session?.progress ?? initialProgress(request);
 const abort = new AbortController();
 process.once('SIGINT', () => abort.abort());
-const saveProgress = () =>
-  writeFile(check + 'progress.json', JSON.stringify(progress, null, 2) + '\n');
+const saveProgress = () => {
+  session?.journal.sync();
+  atomicJson(check + 'progress.json', progress);
+};
 const save = async (film: Film) => {
-  await writeFile(check + 'film.json', JSON.stringify(film) + '\n', { mode: 0o600 });
-  await saveProgress();
+  if (session) saveSubtitleStage(check + 'film.json', film);
+  else atomicJson(check + 'film.json', film);
+  saveProgress();
 };
 let recording: Film | undefined;
-await saveProgress();
 try {
-  const film = await produce(request, {
+  saveProgress();
+  const film = await produce(session?.request ?? request, {
+    ...(session ? { journal: session.journal } : {}),
     progress,
     signal: abort.signal,
     saveGame: save,
@@ -102,10 +116,20 @@ try {
     '条录音，缺失',
     progress.missing,
   );
-} catch {
+} catch (error) {
   progress.status = abort.signal.aborted ? 'cancelled' : 'failed';
-  console.error('录制中断', progress.stage, progress.calls, '次模型请求，已保存阶段留在制作目录');
+  console.error(
+    '录制中断',
+    progress.stage,
+    progress.calls,
+    '次模型请求，已保存阶段留在制作目录',
+    error instanceof LlmError ? error.code : '未通过录制检查',
+  );
   process.exitCode = 1;
 } finally {
-  await saveProgress();
+  try {
+    saveProgress();
+  } finally {
+    session?.close();
+  }
 }

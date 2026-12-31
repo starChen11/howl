@@ -8,8 +8,10 @@ import type { PostmortemHistory } from '../llm/prompts/postmortem';
 import { ModelAnswerSchema } from '../postmortem';
 import { checkedJapanese } from '../voice/dialogue';
 import type { ReviewLine } from './review';
+import { capture, type RecordingJournal } from './journal';
 
 interface AwardOptions {
+  journal?: RecordingJournal;
   gameId: string;
   cast: Juror[];
   context: string;
@@ -72,7 +74,11 @@ export async function recordMvp(
     progress('本局 MVP 投票 · ' + seat + ' / 9');
     const actor = actorAt(seat);
     const target = configFor
-      ? ballot.parse(await ask(actor, configFor(seat))).target
+      ? await capture(
+          options.journal,
+          'mvp/' + seat,
+          async () => ballot.parse(await ask(actor, configFor(seat))).target,
+        )
       : seat === 9
         ? 4
         : seat % 2
@@ -110,8 +116,10 @@ export async function recordMvp(
       continue;
     }
     const config = configFor(seat);
-    const { text, speechJa, delivery } = ModelAnswerSchema.parse(
-      await ask(actor, config, { winners, votes: top }),
+    const { text, speechJa, delivery } = await capture(
+      options.journal,
+      'acceptance/' + seat,
+      async () => ModelAnswerSchema.parse(await ask(actor, config, { winners, votes: top })),
     );
     const ja = config.studio?.family ? undefined : checkedJapanese(text, speechJa, seat);
     lines.push({

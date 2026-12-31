@@ -1,6 +1,9 @@
 import { chineseVoiceSheet } from '../../scripts/episode/editor';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { openJournal, saveSubtitleStage } from '../../scripts/episode/journal';
 import { afterEach, it, expect, vi } from 'vitest';
 import { compatibleCatalog } from '@server/llm/compatible';
 import { CHAT_OPEN } from '@server/llm/prompts/studio';
@@ -135,6 +138,21 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   expect(saveAudio).not.toHaveBeenCalled();
   expect(saved).toHaveLength(2);
   for (const version of [...saved, film]) expect(version.cast).toEqual(film.cast);
+  const dir = mkdtempSync(join(tmpdir(), 'howl-cut-'));
+  const path = join(dir, 'film.json');
+  try {
+    for (const part of [...saved, film]) saveSubtitleStage(path, part);
+    const copy: Film = JSON.parse(readFileSync(path, 'utf8'));
+    expect(copy.shots.length).toBe(film.shots.length);
+    expect(copy.shots.slice(0, saved[0]?.shots.length)).toEqual(saved[0]?.shots);
+    const altered = structuredClone(film);
+    const first = altered.shots[0];
+    if (first) first.scene.text = '已变动';
+    expect(() => saveSubtitleStage(path, altered)).toThrow('不一致');
+  } finally {
+    unlinkSync(path);
+    rmdirSync(dir);
+  }
   expect(StudioProgressSchema.parse(progress).usage).toHaveLength(9);
   expect(progress.calls).toBe(seen.length);
   expect(progress.usage?.reduce((n, e) => n + e.calls, 0)).toBe(seen.length);
@@ -194,6 +212,83 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
     expect(new Set(personal.cast.map((a) => a.character)).size).toBe(9);
     expect(JSON.stringify(personal)).not.toMatch(/OPUS|GEMINI|DeepSeek|QWEN|DOUBAO|GLM|Grok|KIMI/);
     expect(projectFilm(film, 'all', part).scenes.some((s) => s.audio)).toBe(true);
+  }
+});
+
+it('字幕局在行动、问答、评奖中断后原序续录，每个已确认步骤只调用一次', async () => {
+  const req = castRequest();
+  const path = mkdtempSync(join(tmpdir(), 'howl-subtitles-')) + sep;
+  let calls = 0;
+  const server: typeof fetch = async (_input, opts) => {
+    const { model, messages } = JSON.parse(String(opts?.body)) as {
+      model: string;
+      messages: { content: string }[];
+    };
+    calls++;
+    const text = messages
+      .slice(1)
+      .map((v) => v.content)
+      .join('\n');
+    return Response.json({
+      model,
+      choices: [{ message: { role: 'assistant', content: JSON.stringify(response(text)) } }],
+      usage: { prompt_tokens: 20, completion_tokens: 5 },
+    });
+  };
+  vi.stubGlobal('fetch', server);
+  try {
+    let id: string | undefined;
+    let seed: number | undefined;
+    const keys: string[] = [];
+    for (const stop of ['turn/', 'review/answer/3/', 'mvp/7', '']) {
+      const current = openJournal(path, { ...req, id: randomUUID() }, !!id);
+      if (!current) throw new Error('缺失制作记录');
+      try {
+        const { journal, progress } = current;
+        id ??= journal.gameId;
+        seed ??= journal.seed;
+        expect(journal.gameId).toBe(id);
+        expect(journal.seed).toBe(seed);
+        expect(() => openJournal(path, req, true)).toThrow();
+        const append = journal.append;
+        journal.append = (key, value) => {
+          append(key, value);
+          keys.push(key);
+          if (stop && key.startsWith(stop)) throw new Error('停机');
+        };
+        const recording = produce(current.request, {
+          journal,
+          progress,
+          signal: new AbortController().signal,
+          saveAudio: vi.fn(),
+        });
+        if (stop) {
+          await expect(recording).rejects.toThrow('停机');
+          progress.status = 'failed';
+        } else {
+          const film = await recording;
+          expect(
+            projectFilm(film, 'audience', 'review').scenes.filter((s) => s.kind === 'answer'),
+          ).toHaveLength(9);
+          expect(progress.calls).toBe(calls);
+          expect(progress.usage?.reduce((n, row) => n + row.calls, 0)).toBe(calls);
+          expect(new Set(keys).size).toBe(calls);
+          expect(keys.filter((k) => k.startsWith('mvp/'))).toHaveLength(9);
+          progress.status = 'ready';
+        }
+        journal.sync();
+      } finally {
+        current.close();
+      }
+      if (stop) expect(() => openJournal(path, { ...req, mode: 'slaughter-all' }, true)).toThrow();
+    }
+    expect(() => openJournal(path, req, true)).toThrow();
+    expect(readFileSync(path + 'recording.json', 'utf8')).not.toMatch(
+      /HOWL_|fake-|apiKey|https?:|你是 \d 号，身份是/,
+    );
+  } finally {
+    unlinkSync(path + 'recording.json');
+    rmdirSync(path);
   }
 });
 

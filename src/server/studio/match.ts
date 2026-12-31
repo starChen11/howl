@@ -4,6 +4,7 @@ import { step } from '@engine/step';
 import type { GameState, SeatId, WinMode } from '@shared/domain';
 import type { GameEvent } from '@shared/events';
 import type { AgentDecision, Decider } from '../ai/agent';
+import type { RecordingJournal } from './journal';
 import { CHAT_OPEN, CHAT_REPLY, CHAT_CLOSE, sceneDirection } from '../llm/prompts/studio';
 import { nextActor, pendingForPhase, seatToSpeak } from '../orchestrator';
 import { project } from '../project';
@@ -25,6 +26,7 @@ export interface RecordedMatch {
 }
 
 interface RecordOptions {
+  journal?: RecordingJournal;
   gameId: string;
   seed: number;
   mode: WinMode;
@@ -54,7 +56,11 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
   const { gameId, seed, mode, signal } = options;
   const start = { seed, mode, playerSeat: null };
   const initial = createInitialState({ gameId, ...start });
-  const started = step(initial, { type: 'START', ts: Date.now(), ...start });
+  const started = step(initial, {
+    type: 'START',
+    ts: options.journal?.started ?? Date.now(),
+    ...start,
+  });
   let state = started.state;
   const events = [...started.events];
   const takes = new Map<number, Take>();
@@ -70,10 +76,13 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
     options.onTurn(day, phase, state.seq);
     const instruction = chat?.instruction ?? sceneDirection(phase);
     const turn = { seat, ctx, phase, signal, ...(instruction ? { instruction } : {}) };
+    const key = ['turn', state.seq, day, phase, seat].join('/');
+    const previous = options.journal?.read<AgentDecision>(key);
     let feedback: string | undefined;
     // 只有引擎拒绝了动作才纠错。错译或缺少音频时保留中文，不重做已经生效的选择。
     for (let attempt = 0; attempt < 2; attempt++) {
-      const decision = await options.decide({ ...turn, ...(feedback ? { feedback } : {}) });
+      const decision =
+        previous ?? (await options.decide({ ...turn, ...(feedback ? { feedback } : {}) }));
       signal.throwIfAborted();
       const { action, thought } = decision;
       if (
@@ -93,6 +102,7 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
         if (!rejected) {
           const first = next.events[0];
           if (!first) throw new Error('行动未产生事件');
+          if (!previous) options.journal?.append(key, decision);
           const audit: GameEvent = {
             gameId,
             seq: next.state.seq + 1,
@@ -128,7 +138,7 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
         }
         feedback = rejected.payload.message;
       }
-      if (attempt === 1) throw new Error('行动未被引擎接受');
+      if (previous || attempt === 1) throw new Error('行动未被引擎接受');
     }
   }
   return { state, events, takes, decisions };

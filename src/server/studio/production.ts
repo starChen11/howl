@@ -2,7 +2,8 @@ import { familyMap } from '@shared/studio-families';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { StudioProgress, StudioRequest } from '@shared/studio';
 import { phaseLabel } from '@shared/phase-labels';
-import { releaseUsage, studioUsageOf } from '../llm/usage';
+import { releaseUsage, restoreStudioUsage, studioUsageOf } from '../llm/usage';
+import type { RecordingJournal } from './journal';
 import { characterLine } from '../voice/line';
 import { deliveryCue } from '../voice/delivery';
 import { synthesizeVoice } from '../voice/tts';
@@ -16,6 +17,7 @@ export interface Material {
   seed: number;
 }
 export interface Job {
+  journal?: RecordingJournal;
   progress: StudioProgress;
   signal: AbortSignal;
   saveAudio: (id: string, audio: Uint8Array) => Promise<void>;
@@ -99,8 +101,10 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
   if (families && request.source.kind === 'models' && request.source.voice)
     throw new Error('中文节目请先制作字幕版');
   // 与真人游戏、其它浏览器以及请求幂等键隔离，绝不借用已存在的游戏 ID 或会话。
-  const id = randomUUID();
-  const seed = randomInt(1, 2 ** 31 - 1);
+  const { journal } = job;
+  const id = journal?.gameId ?? randomUUID();
+  const seed = journal?.seed ?? randomInt(1, 2 ** 31 - 1);
+  if (journal && progress.usage) restoreStudioUsage(id, progress.usage);
   function syncUsage() {
     const details = studioUsageOf(id);
     if (details.length) progress.usage = details;
@@ -111,6 +115,7 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
       signal.throwIfAborted();
       syncUsage();
       progress.calls++;
+      journal?.sync();
     },
   });
   const record = async () => {
@@ -118,7 +123,7 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
       const match = await cast.play((day, phase) => {
         progress.day = day;
         progress.stage = phase.startsWith('NIGHT') ? '夜间行动' : phaseLabel(phase);
-      });
+      }, journal);
       syncUsage();
       const snapshot = snapshotOf(match);
       progress.status = 'review';
@@ -132,6 +137,7 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
       }
       const save = job.saveGame;
       const review = await recordReview({
+        ...(journal ? { journal } : {}),
         snapshot,
         signal,
         ...(demo ? {} : { configFor: cast.configFor }),
@@ -145,6 +151,7 @@ export async function produce(request: StudioRequest, job: Job): Promise<Film> {
           progress.stage = stage;
         },
       });
+      journal?.checkEnd();
       return assembleFilm(match, snapshot, review, modelFor, families);
     } finally {
       syncUsage();

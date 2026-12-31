@@ -9,6 +9,7 @@ import { answerPostmortem } from '../postmortem';
 import { checkedJapanese } from '../voice/dialogue';
 import { recordMvp } from './mvp';
 import type { Take } from './match';
+import { capture, type RecordingJournal } from './journal';
 
 export interface ReviewLine {
   kind: 'question' | 'answer' | 'verdict' | 'closing' | 'mvp' | 'acceptance';
@@ -20,6 +21,7 @@ export interface ReviewLine {
 }
 
 interface ReviewOptions {
+  journal?: RecordingJournal;
   snapshot: ReplaySnapshot;
   saveReview?: (lines: ReviewLine[]) => Promise<void>;
   signal: AbortSignal;
@@ -41,26 +43,34 @@ export async function recordReview(options: ReviewOptions): Promise<ReviewLine[]
   async function ask(seat: SeatId, request: PostmortemRequest) {
     signal.throwIfAborted();
     if (!configFor) return { reply: demoReply(request), takes: new Map<string, Take>() };
-    const takes = new Map<string, Take>();
     const config = configFor(seat);
-    const reply = await answerPostmortem(
-      snapshot,
-      request,
-      process.env,
-      undefined,
-      (speaker, text, raw, delivery) => {
-        if (speaker !== seat) return;
-        if (config.studio?.family) {
-          if (delivery) takes.set(text, { delivery });
-          return;
-        }
-        const ja = checkedJapanese(text, raw, speaker);
-        if (ja) takes.set(text, { ja, ...(delivery ? { delivery } : {}) });
-      },
-      config,
-    );
-    signal.throwIfAborted();
-    return { reply, takes };
+    const key = ['review', request.kind, request.seat, seat].join('/');
+    const saved = await capture(options.journal, key, async () => {
+      const takes = new Map<string, Take>();
+      const reply = await answerPostmortem(
+        snapshot,
+        request,
+        process.env,
+        undefined,
+        (speaker, text, raw, delivery) => {
+          if (speaker !== seat) return;
+          if (config.studio?.family) {
+            if (delivery) takes.set(text, { delivery });
+            return;
+          }
+          const ja = checkedJapanese(text, raw, speaker);
+          if (ja) takes.set(text, { ja, ...(delivery ? { delivery } : {}) });
+        },
+        config,
+      );
+      signal.throwIfAborted();
+      if (reply.kind === 'questions' && !reply.questions.length)
+        throw new Error('没有收到有效的复盘问题');
+      if ('text' in reply && !reply.text.trim()) throw new Error('缺少赛后发言');
+      if (reply.kind === 'vote') checkedSeat(reply.target);
+      return { reply, takes: [...takes] };
+    });
+    return { reply: saved.reply, takes: new Map(saved.takes) };
   }
   for (const seat of SEAT_IDS) {
     progress('同桌问答 · ' + seat + ' / 9');
@@ -119,6 +129,7 @@ export async function recordReview(options: ReviewOptions): Promise<ReviewLine[]
   await options.saveReview?.(lines);
   const characters = characterIdsBySeat(snapshot.seed);
   const awards = await recordMvp({
+    ...(options.journal ? { journal: options.journal } : {}),
     gameId: snapshot.gameId,
     cast: SEAT_IDS.map((seat) => {
       const actor = snapshot.seats.find((a) => a.seat === seat);
