@@ -5,7 +5,7 @@ import { FAMILIES, familyOf, type Family } from '@shared/studio-families';
 import type { MetaStore } from '../store/meta-store';
 import { projectFilm, type Film } from './film';
 
-// 往期只带回可核对的关系和话题。自由文本、旧座号、身份、声线和推理记录均不进入下一局。
+// 往期只带回可核对的关系、话题和词表短语。自由文本、旧座号、身份、声线和推理记录均不进入下一局。
 const banter = [
   '奶茶',
   '记账',
@@ -30,12 +30,21 @@ const topics = [
   '平票',
   '遗言',
 ] as const;
+// 只认完整的短分句，且须逐字命中有限词表。不能由“提过”推断谁请客、谁已兑现。
+const remarks = z.enum(
+  banter.flatMap((topic) =>
+    ['我请', '我认', '算我的', '先记账', '先欠着', '我来还', '还算数', '我记下了'].map(
+      (ending) => topic + ending,
+    ),
+  ),
+);
 const moment = z.strictObject({
   marker: z.uuid(),
   actor: ModelIdSchema,
   peer: ModelIdSchema.optional(),
   kind: z.enum(['speech', 'campaign', 'banish', 'question', 'answer']),
   topics: z.array(z.enum(topics)).max(2),
+  remark: remarks.optional(),
 });
 export const MEMORY_LIMIT = 5;
 export const HistorySchema = z
@@ -85,7 +94,23 @@ export function publicMemories(film: Film): Moment[] {
       .filter((t) => text.includes(t) && !(t === '警徽' && text.includes('警徽流')))
       .slice(0, 2);
     if (kind === 'speech' && !tags.length) return;
-    memories.push({ actor, ...(peer ? { peer } : {}), marker, kind, topics: tags });
+    const remark =
+      kind === 'speech' &&
+      text
+        .split(/[，,。！!；;…\n]/u)
+        .map((phrase) => phrase.trim().replace(/^[1-9]号\s*/u, ''))
+        .find(
+          (phrase) =>
+            remarks.options.includes(phrase) && tags.some((tag) => phrase.startsWith(tag)),
+        );
+    memories.push({
+      actor,
+      ...(peer ? { peer } : {}),
+      marker,
+      kind,
+      topics: tags,
+      ...(remark ? { remark } : {}),
+    });
   }
   const asked = new Set<SeatId>();
   for (const [i, q] of review.scenes.entries()) {
@@ -139,7 +164,10 @@ export async function readHistory(
 }
 
 function describe(m: Moment, actor: string, peer?: string) {
-  if (m.kind === 'speech') return actor + '在白天公开提过' + m.topics.join('和');
+  if (m.kind === 'speech')
+    return (
+      actor + (m.remark ? '白天说过“' + m.remark + '”' : '在白天公开提过' + m.topics.join('和'))
+    );
   if (m.kind === 'campaign') return actor + '在警长竞选中投过' + peer + '一票';
   if (m.kind === 'banish') return actor + '在放逐投票中投过' + peer + '一票';
   const action = m.kind === 'question' ? '追问' : '回答';
@@ -195,15 +223,30 @@ export function seatContext(cast: Member[], history: History) {
               ),
             )
           : [];
+      const recalled = new Map<string, string>();
+      if (m.kind === 'question' || m.kind === 'answer') {
+        for (const line of moments) {
+          if (line.kind !== 'speech' || !line.remark || recalled.has(line.actor)) continue;
+          if (line.actor !== m.actor && line.actor !== m.peer) continue;
+          if (vivid.some((tag) => line.remark?.startsWith(tag))) {
+            recalled.set(line.actor, describe(line, pastName(line.actor)));
+          }
+        }
+      }
       const score =
         (vivid.length ? 5 + vivid.length : m.topics.length ? 2 : 0) +
         callbacks.length +
+        recalled.size +
         participants.length -
         age;
       const memory: Memory = {
         note:
           describe(m, pastName(m.actor), m.peer && pastName(m.peer)) +
-          (callbacks.length ? '，' + pastName(m.actor) + '白天也提过' + callbacks.join('和') : ''),
+          (recalled.size
+            ? '。' + [...recalled.values()].join('，')
+            : callbacks.length
+              ? '，' + pastName(m.actor) + '白天也提过' + callbacks.join('和')
+              : ''),
         participants,
         topics: m.topics,
         marker: m.marker,

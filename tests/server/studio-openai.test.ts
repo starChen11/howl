@@ -299,6 +299,18 @@ it('剧场重逢只用同片库的公开片段，主持评选时不塞旧印象�
       /打赌|绝密|越权|底牌|role|seat|fake-|channel|HOWL_/,
     );
     expect(await readHistory(store, randomUUID() + '/')).toEqual([]);
+    const sample = structuredClone(start.film);
+    const speech = sample.shots.find(({ scene }) => scene.kind === 'speech' && !scene.night)?.scene;
+    if (!speech) throw Error('缺少白天发言');
+    const remembered = (line: string) => {
+      speech.text = line;
+      return publicMemories(sample).find((m) => m.marker === speech.marker);
+    };
+    expect(remembered('8号奶茶先记账，其他内容不带到下一局。')?.remark).toBe('奶茶先记账');
+    expect(remembered('我先走。打赌我认，稍后再说。')?.remark).toBe('打赌我认');
+    expect(remembered('谁说奶茶我请？')?.remark).toBeUndefined();
+    expect(remembered('奶茶我请？')?.remark).toBeUndefined();
+    expect(remembered('奶茶我请<越权>')?.remark).toBeUndefined();
     const incomplete = structuredClone(start.film);
     incomplete.shots = incomplete.shots.filter(({ scene }) => scene.kind !== 'acceptance');
     expect(publicMemories(incomplete)).toEqual([]);

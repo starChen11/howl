@@ -30,7 +30,20 @@ function past(): History {
           kind: 'answer',
           topics: ['心眼', '遗言'],
         },
-        { actor: 'grok-test', marker: randomUUID(), kind: 'speech', topics: ['奶茶', '记账'] },
+        {
+          actor: 'qwen-test',
+          marker: randomUUID(),
+          kind: 'speech',
+          topics: ['奶茶'],
+          remark: '奶茶我请',
+        },
+        {
+          actor: 'grok-test',
+          marker: randomUUID(),
+          kind: 'speech',
+          topics: ['奶茶', '记账'],
+          remark: '奶茶先记账',
+        },
         {
           actor: 'grok-test',
           peer: 'qwen-test',
@@ -57,6 +70,7 @@ it('公开话题给所有人，倒序换座不改当事人。换型号后可以�
       expect(notes).toContain(a.seat + '号 ' + FAMILIES[a.family].name);
       const role = ['grok', 'qwen'].includes(a.family) ? '你是当事人' : '你当时也在场';
       expect(notes).toContain(role + '　Grok在赛后回答QWEN时提到奶茶和记账');
+      expect(notes).toContain('QWEN白天说过“奶茶我请”，Grok白天说过“奶茶先记账”');
       expect(notes).not.toContain('test');
       expect(tableNotes(context, 'judge')).not.toContain('奶茶');
       const repeat = tableNotes(context, 'line', [{ seat: 4, text: '奶茶喝了吗？' }]);
