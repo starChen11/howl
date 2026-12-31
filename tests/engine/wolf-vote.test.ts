@@ -22,6 +22,19 @@ function vote(state: ReturnType<typeof nightStart>, seat: number, target: number
 }
 
 describe('RUL-13 · 狼队投票', () => {
+  it('真人局首轮全员弃权仍可不产生刀口', () => {
+    let state = nightStart();
+    for (const { seat } of state.seats.filter((s) => s.role === 'wolf' && s.alive)) {
+      const result = run(state, { type: 'WOLF_VOTE', ts: 1, seat, target: 'abstain' });
+      expect(
+        result.events.some((e) => e.type === 'REJECTED' || e.type === 'WOLF_KILL_CHOSEN'),
+      ).toBe(false);
+      state = result.state;
+    }
+    expect(state.phase).not.toBe('NIGHT_WOLVES');
+    expect(state.phase).not.toBe('NIGHT_WOLF_RUNOFF');
+  });
+
   it('2:1 → 票型只给狼看，胜出者成为刀口并推进相位', () => {
     const state = nightStart();
     const pack = wolves(state);

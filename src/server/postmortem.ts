@@ -174,7 +174,7 @@ export async function answerPostmortem(
         {
           role: 'system',
           content:
-            postmortemSystemPrompt(snapshot, seat, extra, family) +
+            postmortemSystemPrompt(snapshot, seat, extra, family, !!config.studio) +
             (config.studio ? '\n' + (family ? CHINESE_TABLE : STUDIO_TABLE) : '') +
             (config.studio && (request.kind === 'answer' || request.kind === 'speech')
               ? '\n' + REVIEW_VOICE

@@ -166,6 +166,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
       content:
         buildSystemPrompt({
           personaId: input.personaId ?? null,
+          studio: !!config.studio,
           ...(config.studio?.family ? { family: config.studio.family } : {}),
           mode: input.mode,
           ...(input.ctx.self.characterId ? { characterId: input.ctx.self.characterId } : {}),

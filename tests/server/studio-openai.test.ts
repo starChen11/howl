@@ -98,9 +98,10 @@ function response(text: string) {
   throw new Error('未识别的请求');
 }
 
-it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MVP 和各版的家族保密', async () => {
+it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MVP 和各版的身份保密', async () => {
   const req = castRequest();
   const seen: { model: string; url: string; key: string | null; messages: string }[] = [];
+  let triedPass = false;
   const server: typeof fetch = async (input, opts) => {
     const { model, messages } = JSON.parse(String(opts?.body)) as {
       model: string;
@@ -116,9 +117,12 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
       key: new Headers(opts?.headers).get('authorization'),
       messages: JSON.stringify(messages),
     });
+    const proposePass = !triedPass && text.includes('当前需要你做出：wolf-vote');
+    triedPass ||= proposePass;
+    const reply = proposePass ? { action: 'abstain', reason: '尝试弃票' } : response(text);
     return Response.json({
       model,
-      choices: [{ message: { role: 'assistant', content: JSON.stringify(response(text)) } }],
+      choices: [{ message: { role: 'assistant', content: JSON.stringify(reply) } }],
       usage: { prompt_tokens: 20, completion_tokens: 5 },
     });
   };
@@ -135,6 +139,8 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
       saved.push(f);
     },
   });
+  expect(triedPass).toBe(true);
+  expect(seen.filter((r) => r.messages.includes('你上一次的 action 被拒绝'))).toHaveLength(1);
   expect(saveAudio).not.toHaveBeenCalled();
   expect(saved).toHaveLength(2);
   for (const version of [...saved, film]) expect(version.cast).toEqual(film.cast);
@@ -173,6 +179,8 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
     for (const r of requests) {
       expect(r.key).toBe('Bearer fake-' + row.apiKeyEnv);
       expect(r.url).toBe(row.baseURL + '/chat/completions');
+      expect(r.messages).toContain('禁自刀、禁空刀');
+      expect(r.messages).not.toContain('狼队全员弃票则当晚无刀');
       expect(r.messages).not.toMatch(/speechJa|reasonJa|日语|HOWL_|桃奈|雪音|堇雾/);
     }
     expect(progress.usage?.find((m) => m.model === row.model)).toMatchObject({
@@ -201,16 +209,15 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   expect(review.cast.every((a) => a.role && a.model)).toBe(true);
   for (const { scene } of film.shots) if (scene.seat) scene.audio = randomUUID();
   for (const part of ['game', 'review'] as const) {
-    const roles = projectFilm(film, 'roles', part);
-    expect(roles.cast.every((a) => !!a.role && !a.model && a.family === 'hidden')).toBe(true);
-    expect(roles.cast.map((a) => a.character)).toEqual(CHARACTER_IDS);
-    expect(roles.scenes.some((s) => s.audio)).toBe(false);
     const personal = projectFilm(film, storyOf('char-01'), part);
-    expect(personal.cast.filter((a) => a.family !== 'hidden')).toHaveLength(1);
-    const seat = personal.cast.find((a) => a.model)?.seat;
-    expect(personal.scenes.every((s) => !s.audio || s.seat === seat)).toBe(true);
-    expect(new Set(personal.cast.map((a) => a.character)).size).toBe(9);
-    expect(JSON.stringify(personal)).not.toMatch(/OPUS|GEMINI|DeepSeek|QWEN|DOUBAO|GLM|Grok|KIMI/);
+    expect(
+      personal.cast.map(({ character, family, model }) => ({ character, family, model })),
+    ).toEqual(film.cast.map(({ character, family, model }) => ({ character, family, model })));
+    expect(personal.cast.filter((a) => a.role)).toHaveLength(part === 'game' ? 1 : 9);
+    const seat = personal.cast.find((a) => a.character === 'char-01')?.seat;
+    const permitted = projectFilm(film, 'char-01', part).scenes.map((s) => s.audio);
+    expect(personal.scenes.some((s) => s.audio && s.seat !== seat)).toBe(true);
+    expect(personal.scenes.every((s) => !s.audio || permitted.includes(s.audio))).toBe(true);
     expect(projectFilm(film, 'all', part).scenes.some((s) => s.audio)).toBe(true);
   }
 });

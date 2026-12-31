@@ -31,11 +31,10 @@ export async function render(
 ) {
   const signal = new AbortController().signal;
   const art = await loadArtwork(game.cast);
-  if (art.size !== 3 + 5 * game.cast.filter((a) => a.family !== 'hidden').length)
-    throw Error('画面素材缺失 · ' + art.size);
+  if (art.size !== 3 + 5 * game.cast.length) throw Error('画面素材缺失 · ' + art.size);
   const list = [...segments(game, 'game', '/game'), ...segments(review, 'review', '/review')];
   const title =
-    view === 'all' || view === 'roles' || list[0]?.scene.kind === 'mvp'
+    view === 'all' || list[0]?.scene.kind === 'mvp'
       ? list[0]
       : list.find((s) => s.scene.cut?.kind === 'title');
   if (!title) throw Error('缺少片名');

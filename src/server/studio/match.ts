@@ -1,4 +1,5 @@
 import { applyEvent } from '@engine/apply';
+import { STUDIO_WOLF_RULE } from '@shared/studio';
 import { createInitialState } from '@engine/init';
 import { step } from '@engine/step';
 import type { GameState, SeatId, WinMode } from '@shared/domain';
@@ -79,7 +80,7 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
     const key = ['turn', state.seq, day, phase, seat].join('/');
     const previous = options.journal?.read<AgentDecision>(key);
     let feedback: string | undefined;
-    // 只有引擎拒绝了动作才纠错。错译或缺少音频时保留中文，不重做已经生效的选择。
+    // 只有视频赛制或引擎拒绝了动作才纠错。错译或缺少音频时保留中文，不重做已经生效的选择。
     for (let attempt = 0; attempt < 2; attempt++) {
       const decision =
         previous ?? (await options.decide({ ...turn, ...(feedback ? { feedback } : {}) }));
@@ -96,6 +97,15 @@ export async function recordMatch(options: RecordOptions): Promise<RecordedMatch
       }
       if (chat?.instruction === CHAT_CLOSE && action.type !== 'WOLF_READY') {
         feedback = CHAT_CLOSE;
+      } else if (
+        (phase === 'NIGHT_WOLVES' || phase === 'NIGHT_WOLF_RUNOFF') &&
+        (action.type !== 'WOLF_VOTE' ||
+          action.target === 'abstain' ||
+          action.confirmed === false ||
+          !ctx.legalTargets.includes(action.target))
+      ) {
+        // 真人桌的全员弃权与旧回放的直接下刀都不能用于视频局。不得替模型选人。
+        feedback = STUDIO_WOLF_RULE + '。请从当前合法目标中投一票。';
       } else {
         const next = step(state, action);
         const rejected = next.events.find((e) => e.type === 'REJECTED');

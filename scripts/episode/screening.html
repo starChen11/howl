@@ -552,7 +552,7 @@
           el.href = route;
         }
       }
-      const choices = Object.keys(data).filter((id) => !blind || !['story', 'roles'].includes(id));
+      const choices = Object.keys(data).filter((id) => !blind || id !== 'story');
       let current = '',
         active = -1;
       const flags = {},

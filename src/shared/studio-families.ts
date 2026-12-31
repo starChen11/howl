@@ -32,13 +32,11 @@ export function familyOf(model: string) {
 }
 
 export type FamilyMap = Record<CharacterId, Family>;
-/** 九家定选阵容里型号本身就是角色。只识别本视角已经公开的绑定。 */
+/** 九家定选阵容里型号本身就是角色。各视角共用同一份公开绑定。 */
 export function publicFamilyLineup(cast: StudioActor[]) {
   return (
     cast.length === FAMILY_IDS.length &&
-    cast.every(
-      (a) => a.family && a.family !== 'hidden' && a.model && familyOf(a.model) === a.family,
-    ) &&
+    cast.every((a) => a.family && a.model && familyOf(a.model) === a.family) &&
     new Set(cast.map((a) => a.family)).size === FAMILY_IDS.length
   );
 }
@@ -56,6 +54,5 @@ export function familyMap(source: StudioRequest['source']): FamilyMap | undefine
 }
 
 export function studioName(a: StudioActor) {
-  if (a.family === 'hidden') return '未知选手';
   return a.family ? FAMILIES[a.family].name : CHARACTERS[a.character].name;
 }

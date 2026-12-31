@@ -53,7 +53,7 @@ async function record(seed = 17, mode: StudioRequest['mode'] = 'slaughter-side')
 }
 
 describe('自动局和影片视角', () => {
-  it('九位主角各有单人剪辑，逐镜沿用本人的权限，复盘只公开主角的型号', async () => {
+  it('九个单人剪辑都公开全桌模型，私密行动和底牌只跟随主角', async () => {
     const { film } = await record();
     for (const { scene } of film.shots) if (scene.seat) scene.audio = randomUUID();
     for (const { seat, character } of film.cast) {
@@ -62,7 +62,8 @@ describe('自动局和影片视角', () => {
       const cut = projectFilm(film, story, 'game');
       const review = projectFilm(film, story, 'review');
       expect(cut.cast).toEqual(full.cast);
-      expect(cut.cast.filter((a) => a.model || a.role).map((a) => a.seat)).toEqual([seat]);
+      expect(cut.cast.every((a) => a.model)).toBe(true);
+      expect(cut.cast.filter((a) => a.role).map((a) => a.seat)).toEqual([seat]);
       const ids = new Set(full.scenes.map((s) => s.audio));
       for (const s of cut.scenes) {
         if (s.audio) expect(ids.has(s.audio)).toBe(true);
@@ -74,7 +75,7 @@ describe('自动局和影片视角', () => {
       );
       expect(review.scenes[0]?.kind).toBe('reveal');
       expect(review.cast.every((a) => a.role)).toBe(true);
-      expect(review.cast.filter((a) => a.model).map((a) => a.seat)).toEqual([seat]);
+      expect(review.cast.every((a) => a.model)).toBe(true);
       expect(review.scenes.some((s) => s.kind === 'question' && s.seat === seat)).toBe(true);
       expect(review.scenes.filter((s) => s.kind === 'question')).toHaveLength(4);
       expect(review.scenes.slice(-4, -1)).toEqual(
@@ -82,6 +83,7 @@ describe('自动局和影片视角', () => {
       );
       expect(cut.scenes.some((s) => s.kind === 'mvp' || s.kind === 'acceptance')).toBe(false);
     }
+    expect(ViewpointSchema.safeParse('roles').success).toBe(false);
     expect(ViewpointSchema.safeParse('story-all').success).toBe(false);
   });
   it('赌枪只看公开对话，真开枪与诈身份的投票前镜头一致，揭晓后才能回看开枪心声', async () => {
@@ -233,6 +235,47 @@ describe('自动局和影片视角', () => {
         .details?.get(quoted.marker)
         ?.quotes.map((q) => q.source.seat),
     ).toEqual([1]);
+  });
+  it('视频局拒绝空刀、自刀和未确认票，第二次仍非法就停止，不替模型选人', async () => {
+    for (const invalid of ['abstain', 'self', 'unconfirmed']) {
+      const votes: number[] = [];
+      await expect(
+        recordMatch({
+          gameId: randomUUID(),
+          seed: 17,
+          mode: 'slaughter-side',
+          signal: new AbortController().signal,
+          onTurn() {},
+          async decide(input) {
+            const { ctx, phase, feedback } = input;
+            const thought = { reason: '测试刀口。' };
+            if (phase === 'NIGHT_WOLF_CHAT')
+              return {
+                action: { type: 'WOLF_READY', seat: ctx.self.seat, ts: Date.now() },
+                thought,
+              };
+            if (phase !== 'NIGHT_WOLVES') return { ...(await scriptedAgent(input)), thought };
+            if (votes.length) expect(feedback).toContain('禁自刀、禁空刀');
+            votes.push(ctx.self.seat);
+            const target = ctx.legalTargets.find((n) => n !== 'abstain');
+            if (!target) throw new Error('没有候选人');
+            return {
+              action: {
+                type: 'WOLF_VOTE',
+                ts: Date.now(),
+                seat: ctx.self.seat,
+                target:
+                  invalid === 'abstain' ? 'abstain' : invalid === 'self' ? ctx.self.seat : target,
+                confirmed: invalid !== 'unconfirmed',
+              },
+              thought,
+            };
+          },
+        }),
+      ).rejects.toThrow('行动未被引擎接受');
+      expect(votes).toHaveLength(2);
+      expect(votes[0]).toBe(votes[1]);
+    }
   });
   it('狼队可接话或提前确认，每人仍须独立投票，其他角色看不到讨论', async () => {
     const sequence: string[] = [];
@@ -459,14 +502,13 @@ describe('自动局和影片视角', () => {
     expect(review.slice(-2).map((l) => l.seat)).toEqual([2, 3]);
     const full = projectFilm(film, 'all', 'game');
     expect(full.scenes.some((s) => s.title === '狼队讨论')).toBe(true);
-    for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
+    for (const view of [...CHARACTER_IDS, 'all', 'audience'] as const) {
       const game = projectFilm(film, view, 'game');
       const end = projectFilm(film, view, 'review');
       const main = game.cast.find((a) => a.character === view);
-      const modelCount = main ? 1 : view === 'roles' ? 0 : 9;
-      expect(game.cast.filter((s) => s.model)).toHaveLength(modelCount);
+      expect(game.cast.filter((s) => s.model)).toHaveLength(9);
       expect(game.cast.filter((s) => s.role)).toHaveLength(main ? 1 : view === 'audience' ? 0 : 9);
-      expect(end.cast.filter((s) => s.model)).toHaveLength(modelCount);
+      expect(end.cast.filter((s) => s.model)).toHaveLength(9);
       expect(end.cast.filter((s) => s.role)).toHaveLength(9);
       expect(end.scenes[0]?.kind).toBe('reveal');
       expect(end.scenes[1]?.kind).toBe('question');
@@ -509,6 +551,7 @@ describe('自动局和影片视角', () => {
       expect(intro[0]?.text).toContain(
         mode === 'slaughter-side' ? '神职全部出局，或让村民全部出局' : '所有好人出局',
       );
+      expect(intro[0]?.text).toContain('禁自刀、禁空刀');
       expect(intro[0]?.text).toContain('双方都达成胜利条件，狼人获胜');
       expect(intro[1]?.text).toMatch(
         /解药、毒药各一瓶，每夜最多用一瓶，全程不能自救。[\s\S]*被毒不能开枪[\s\S]*按中毒处理/,
@@ -516,16 +559,17 @@ describe('自动局和影片视角', () => {
       expect(intro[2]?.text).toMatch(
         /先竞选，再公布首夜死讯[\s\S]*1\.5 票[\s\S]*仅限首夜[\s\S]*白天被放逐[\s\S]*跳过遗言和开枪/,
       );
-      for (const view of [...CHARACTER_IDS, 'all', 'audience', 'roles'] as const) {
+      for (const view of [...CHARACTER_IDS, 'all', 'audience'] as const) {
         const game = projectFilm(film, view, 'game').scenes;
         expect(game[0]?.cut).toEqual({
           kind: 'lineup',
-          seconds: view === 'audience' ? 5.5 : view === 'roles' || view === 'all' ? 7.5 : 4,
+          seconds: view === 'audience' ? 5.5 : view === 'all' ? 7.5 : 4,
         });
         expect(game[1]?.cut).toMatchObject({
           kind: 'brief',
           seconds: 5.5,
           deck: '3 狼　3 神　3 民',
+          wolfRule: '为降低对局复杂度，狼队每夜必刀一名非狼，禁自刀、禁空刀。',
           reference: intro.map(({ title, text }) => ({ title, text })),
         });
         expect(game[1]?.text).toMatch(
@@ -575,7 +619,7 @@ describe('自动局和影片视角', () => {
     });
     expect(shown).toEqual(announced);
     expect(shown.flat().some((v) => v.halfVotes === 3)).toBe(true);
-    for (const view of [...CHARACTER_IDS, 'roles', 'all'] as const) {
+    for (const view of [...CHARACTER_IDS, 'all'] as const) {
       expect(projectFilm(film, view, 'game').scenes.filter((s) => s.board && !s.night)).toEqual(
         boards,
       );
@@ -583,14 +627,12 @@ describe('自动局和影片视角', () => {
   });
 
   it.each([2, 17])(
-    '逐夜核对两种全知、普通观众和九人视角的行动、心声及先后次序（种子 %i）',
+    '逐夜核对全知、普通观众和九人视角的行动、心声及先后次序（种子 %i）',
     async (seed) => {
       const { match, film } = await record(seed);
       const scenes = (view: Parameters<typeof projectFilm>[1]) =>
         projectFilm(film, view, 'game').scenes;
       const full = scenes('all');
-      expect(scenes('roles')[0]?.text).toContain('隐藏模型');
-      expect(scenes('roles').slice(1)).toEqual(full.slice(1));
       const cards = full.filter((s) => s.night && s.board);
       expect(cards.filter((s) => s.board?.kind === 'attack').map((s) => s.board)).toMatchObject(
         match.events.flatMap((e) =>
@@ -655,7 +697,7 @@ describe('自动局和影片视角', () => {
     },
   );
 
-  it('夜间查验心声只录一次，供本人及两种全知视角复用', async () => {
+  it('夜间查验心声只录一次，供本人及全知视角复用', async () => {
     const { request, signal, match, recordings, film } = await record();
     const progress = initialProgress(request);
     const os = recordings.find(
@@ -680,11 +722,11 @@ describe('自动局和影片视角', () => {
     );
     const clip = os.scene.audio;
     expect(clip).toBeTruthy();
-    for (const v of ['all', 'roles', 'audience'] as const)
+    for (const v of ['all', 'audience'] as const)
       expect(projectFilm(film, v, 'game').scenes.some((s) => s.audio === clip)).toBe(
         v !== 'audience',
       );
-    for (const v of ['all', 'roles', 'audience', ...CHARACTER_IDS] as const)
+    for (const v of ['all', 'audience', ...CHARACTER_IDS] as const)
       expect(projectFilm(film, v, 'review').scenes.every((s) => s.audio !== clip)).toBe(true);
     for (const a of film.cast) {
       expect(projectFilm(film, a.character, 'game').scenes.some((s) => s.audio === clip)).toBe(
@@ -730,7 +772,7 @@ describe('自动局和影片视角', () => {
           actor.role === 'witch' ? 200 : 404,
         );
       }
-      for (const view of ['all', 'roles', 'audience', 'strategy', 'suspense']) {
+      for (const view of ['all', 'audience', 'strategy', 'suspense']) {
         expect((await audio(view, 'game', owner, secret)).statusCode).toBe(
           view === 'audience' || view === 'suspense' ? 404 : 200,
         );

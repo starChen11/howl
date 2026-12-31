@@ -21,7 +21,10 @@ export function drawRules(c: Pen, title: string, rules: Extract<Cut, { kind: 'br
     c.fillRect(960 + side * 175, 87, side * 260, 2);
   }
   text(c, rules.deck, 1822, 78, 32, GOLD, { align: 'right' });
-  text(c, title, 960, 211, 92, CREAM, centered);
+  text(c, title, 960, rules.wolfRule ? 178 : 211, rules.wolfRule ? 76 : 92, CREAM, centered);
+  if (rules.wolfRule) {
+    text(c, rules.wolfRule, 960, 267, 45, '#ffe0ac', { ...centered, max: 1580 });
+  }
   const ink = c.createLinearGradient(280, 0, 1640, 0);
   ink.addColorStop(0, '#371936f5');
   ink.addColorStop(0.35, '#21152ff5');

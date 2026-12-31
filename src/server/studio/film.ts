@@ -1,4 +1,3 @@
-import { CHARACTER_IDS } from '@shared/characters';
 import { publicFamilyLineup, type FamilyMap } from '@shared/studio-families';
 import { randomUUID } from 'node:crypto';
 import { characterIdsBySeat } from '../../character-seats';
@@ -406,22 +405,16 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
     return projectEdition(film, view, game, review, direct(publicGame, review));
   }
   const focal = film.cast.find((actor) => actor.character === view)?.seat;
-  const god = view === 'roles' || view === 'all';
+  const god = view === 'all';
   const reveal = part === 'review';
-  // 家族和定版音色都能认出型号。匿名角色使用按座位分配的占位 ID，不能从配置顺序反查。
-  const anonymous = CHARACTER_IDS.filter((id) => id !== view);
-  const cast: StudioActor[] = film.cast.map(({ seat, character, role, model, family }) => {
-    const visible = view === 'audience' || view === 'all' || focal === seat;
-    const alias = family && !visible ? anonymous.shift() : character;
-    if (!alias) throw new Error('匿名角色数量不符');
-    return {
-      seat,
-      character: alias,
-      ...(reveal || god || focal === seat ? { role } : {}),
-      ...(visible ? { model } : {}),
-      ...(family ? { family: visible ? family : ('hidden' as const) } : {}),
-    };
-  });
+  // 选手公开，底牌仍按视角独立投影。不能直接把 Film 的演员对象发给客户端。
+  const cast: StudioActor[] = film.cast.map(({ seat, character, role, model, family }) => ({
+    seat,
+    character,
+    ...(reveal || god || focal === seat ? { role } : {}),
+    ...(model ? { model } : {}),
+    ...(family ? { family } : {}),
+  }));
   const scenes: Scene[] = [];
   for (const { scene, audience } of film.shots) {
     if (scene.kind === 'thought') {
@@ -440,13 +433,8 @@ export function projectFilm(film: Film, view: Viewpoint, part: 'game' | 'review'
     )
       scenes.push(scene);
   }
-  const projected = ReelSchema.parse({
+  return ReelSchema.parse({
     cast,
     scenes: reveal ? scenes : watchOpening(scenes, view, publicFamilyLineup(cast)),
   });
-  for (const scene of projected.scenes) {
-    if (scene.audio && cast.find((a) => a.seat === scene.seat)?.family === 'hidden')
-      delete scene.audio;
-  }
-  return projected;
 }

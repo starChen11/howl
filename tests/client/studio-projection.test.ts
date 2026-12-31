@@ -154,7 +154,7 @@ it('长字幕优先整句翻页，不增加页数，不丢字，不改已有录�
   }
 });
 
-it('片头名单在隐藏映射时只保留排序后的型号和数量，单人仅展示本人，身份版不展示型号', () => {
+it('旧版非家族名单按型号排序，单人片头只介绍本人，全知展示全桌', () => {
   const cast: StudioActor[] = CHARACTER_IDS.map((character, i) => ({
     character,
     seat: (i + 1) as StudioActor['seat'],
@@ -174,7 +174,6 @@ it('片头名单在隐藏映射时只保留排序后的型号和数量，单人�
   }
   expect(presentedCast(cast, 'story-char-01')).toEqual({ kind: 'solo', actor: cast[0] });
   expect(presentedCast(cast, 'char-02')).toEqual({ kind: 'solo', actor: cast[1] });
-  expect(JSON.stringify(presentedCast(cast, 'roles'))).not.toContain('model');
   expect(presentedCast(cast, 'strategy')).toEqual({ kind: 'table', people: cast });
 });
 
@@ -204,7 +203,11 @@ it('公开的九家角色按席位展示立绘和型号，悬疑片头即使收�
     expect(result.people.every((a) => !('role' in a))).toBe(true);
     expect(
       presentedCast(
-        cast.map((a) => ({ ...a, family: 'hidden' })),
+        cast.map(({ character, seat, model }) => ({
+          character,
+          seat,
+          ...(model ? { model } : {}),
+        })),
         view,
       ).kind,
     ).toBe('models');
