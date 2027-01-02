@@ -39,8 +39,25 @@ function blank(anchor: Scene, title: string, text: string, cut: Cut): Scene {
   };
 }
 
+/** 只从已经公开的投票板生成对照卡。头像表示得票人，文字同时标清轮次和投票方向。 */
+export function publicVoteNote(scene: Scene, text: string) {
+  if (scene.night || scene.kind !== 'event' || scene.board?.kind !== 'vote') return;
+  const vote = scene.board.votes.find((v) => v.seat + '→' + v.target === text);
+  if (!vote || vote.target === 'abstain' || !scene.text.includes(text)) return;
+  const type = scene.title.startsWith('警长竞选')
+    ? '警长'
+    : scene.title.startsWith('放逐投票')
+      ? '放逐'
+      : undefined;
+  if (!type) return;
+  const round = scene.title.includes('重投') ? '重投' : '票';
+  return { seat: vote.target, text: '第' + scene.day + '天 · ' + type + round + '　' + text };
+}
+
 function snippet(available: Map<string, Scene>, { source, text }: Quote) {
   const s = available.get(source.marker);
+  const vote = s && publicVoteNote(s, text);
+  if (vote) return vote;
   if (!s?.seat || s.kind !== 'speech' || !s.text.includes(text))
     throw new Error('摘录必须能在本视角原发言中找到');
   return { seat: s.seat, text };

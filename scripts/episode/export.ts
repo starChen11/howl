@@ -20,6 +20,7 @@ import { pilot } from './pilot';
 import { prepareAfterword } from './afterword';
 import type { Segment } from '../../src/client/studio/media';
 import { episodePaths } from './paths';
+import { packEdition } from './pack';
 import {
   chineseVoiceSheet,
   editedFilm,
@@ -70,8 +71,9 @@ if (
 if (sheetLogic && (checkOnly || mandarin)) throw Error('生成审片单请与核对和配音导出分开运行');
 const draft =
   !!cutName || inspect || preview || opening || awards || process.argv.includes('--draft');
+const pack = process.argv.includes('pack');
 const baseDir = cutName
-  ? check + cutName + (mandarin ? '' : '/subtitles')
+  ? check + cutName + (pack ? '/wolf-view' : '') + (mandarin ? '' : '/subtitles')
   : preview
     ? check + 'preview'
     : awards
@@ -83,8 +85,12 @@ const baseDir = cutName
           : dest.slice(0, -1);
 const destination = withAfterword ? baseDir + '/afterword' : baseDir;
 const privateDir = draft ? destination : check.slice(0, -1);
-type Export = Edit | 'original' | 'story';
+type Export = Edit | 'original' | 'story' | 'pack';
 const views: Export[] = ['suspense', 'strategy', 'original'];
+if (pack) {
+  if (!cutName) throw Error('狼队版请指定 --cut，使用相同剪辑的公开内容');
+  views.push('pack');
+}
 if (process.argv.includes('story')) views.push('story');
 if (process.argv.includes('roles') || process.argv.includes('--roles'))
   throw new Error('已取消隐藏模型的视角。请用 original 看完整全知版。');
@@ -102,8 +108,8 @@ if ((inspect || cutName || mandarin) && (wanted.length !== 1 || wanted[0] === 'o
   throw Error('请指定单一节目剪辑视角，如 suspense');
 if (withAfterword && (sheetLogic || !cutName || wanted.length !== 1 || wanted[0] !== 'suspense'))
   throw Error('请先审定悬疑正片，再用 --cut 和 suspense 添加片尾');
-if (mandarin && (!cutName || wanted[0] !== 'suspense'))
-  throw Error('中文配音使用独立剪辑的公开悬疑视角，请指定 --cut 和 suspense');
+if (mandarin && (!cutName || (wanted[0] !== 'suspense' && !pack)))
+  throw Error('中文配音请指定 --cut 和 suspense 或 pack');
 let demo = false;
 let subtitleDraft = false;
 if (!first) {
@@ -296,23 +302,25 @@ try {
     const point = view === 'original' ? 'all' : view === 'story' ? storyOf(hero) : view;
     const cut = (part: 'game' | 'review') => {
       if (view === 'original' || (!edits && (!plan || view === 'story')))
-        return projectFilm(film, point, part);
-      const source = view === 'story' ? hero : view === 'suspense' ? 'audience' : 'all';
+        return projectFilm(film, point === 'pack' ? 'suspense' : point, part);
+      const edit = view === 'pack' ? 'suspense' : view;
+      const source = edit === 'story' ? hero : edit === 'suspense' ? 'audience' : 'all';
       const review = part === 'review' ? projectFilm(film, source, part) : undefined;
       const base =
         view === 'story' ? directStory(audience, hero, review) : (plan ?? direct(audience, review));
       const decisions = edits
         ? applyEdits(base, edits, audience, review, view === 'story' ? hero : undefined)
         : base;
-      const reel = projectEdition(film, view, projectFilm(film, source, 'game'), review, decisions);
+      const reel = projectEdition(film, edit, projectFilm(film, source, 'game'), review, decisions);
       return edits && part === 'game' ? trimDaylight(reel, audience, edits) : reel;
     };
     const rawGame = cut('game'),
       rawReview = cut('review');
-    const { game, review } =
+    const { game: daylightCut, review } =
       edits && view !== 'original'
         ? applyAddresses(rawGame, rawReview, edits)
         : { game: rawGame, review: rawReview };
+    const game = view === 'pack' ? packEdition(film, daylightCut) : daylightCut;
     assert.equal(review.scenes[0]?.kind, 'reveal');
     if (!opening)
       assert.equal(
@@ -341,10 +349,15 @@ try {
     let takes: (MandarinTake | null)[] | undefined;
     let extra: Segment[] = [];
     if (view !== 'original' && !listen && (inspect || mandarin || withAfterword || !draft)) {
-      const proof = logicSheet(audience, game, review, edits, rawReview);
+      const proof = logicSheet(audience, game, review, edits, rawReview, view === 'pack');
       const prefix = editor + view;
       if (sheetLogic) {
         await mkdir(editor, { recursive: true });
+        if (proof.pack)
+          await writeFile(
+            prefix + '.night.json',
+            JSON.stringify({ revision: proof.revision, ...proof.pack }, null, 2) + '\n',
+          );
         await writeFile(
           prefix + '.public.json',
           JSON.stringify({ revision: proof.revision, ...proof.live }, null, 2) + '\n',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { isIntro, isPreview, type Reel, type Scene } from '../../src/shared/studio';
 import { studioName } from '../../src/shared/studio-families';
+import { publicVoteNote } from '../../src/server/studio/edition';
 import type { EditList } from './editor';
 
 /** 先完成两个分区的投影和节选，再决定称呼。不给编辑端任意改写对白的入口。 */
@@ -109,6 +110,7 @@ export function logicSheet(
   review: Reel,
   edit?: EditList,
   beforeReview = review,
+  includePack = false,
 ) {
   if (audience.cast.some((a) => a.role) || review.scenes[0]?.kind !== 'reveal')
     throw Error('逻辑审片需要独立的公开投影和先揭晓后复盘的剪辑');
@@ -175,11 +177,15 @@ export function logicSheet(
     if (!current) throw Error('提示卡所在发言未进入成片');
     for (const q of note.quotes) {
       const root = byMarker.get(q.marker);
+      const scene = source.get(q.marker);
+      const vote = scene && publicVoteNote(scene, q.text);
       if (
         !root ||
         root.i >= current.i ||
         !root.text.includes(q.text) ||
-        !current.card?.notes.some((n) => n.seat === root.seat && n.text === q.text)
+        !current.card?.notes.some(
+          (n) => n.seat === (vote?.seat ?? root.seat) && n.text === (vote?.text ?? q.text),
+        )
       )
         throw Error('提示卡引用的前文在成片中缺失或顺序错误：' + current.i);
       references.push({ at: current.i, i: root.i, text: q.text });
@@ -252,16 +258,43 @@ export function logicSheet(
     .filter((s) => isIntro(s) || s.cut?.kind === 'choice' || s.cut?.kind === 'summary')
     .map((s) => ({ title: s.title, text: s.text, seat: s.seat }));
   const live = { cast, cards, publicCut, omitted, references };
+  // 狼队版单独核对私密讨论、刀票和袭击。公开审片单中没有这些镜头的原文。
+  const pack = includePack
+    ? {
+        wolves: game.cast.filter((a) => a.role === 'wolf').map((a) => a.seat),
+        night: game.scenes.flatMap((s, i) =>
+          s.night &&
+          (s.kind === 'speech' || s.board?.kind === 'nightVote' || s.board?.kind === 'attack')
+            ? [
+                {
+                  i,
+                  marker: s.marker,
+                  day: s.day,
+                  kind: s.kind,
+                  title: s.title,
+                  seat: s.seat,
+                  text: s.text,
+                  board: s.board,
+                },
+              ]
+            : [],
+        ),
+      }
+    : undefined;
   const revision = createHash('sha256')
-    .update(JSON.stringify([live, post, edit]))
+    .update(JSON.stringify(pack ? [live, post, edit, pack] : [live, post, edit]))
     .digest('hex');
-  return { revision, live, post };
+  return { revision, live, post, pack };
 }
 
 export type LogicSheet = ReturnType<typeof logicSheet>;
 
 function reviewLines(sheet: LogicSheet) {
-  return [...sheet.live.publicCut, ...sheet.post.filter((s) => s.replayOf === undefined)];
+  return [
+    ...sheet.live.publicCut,
+    ...(sheet.pack?.night ?? []),
+    ...sheet.post.filter((s) => s.replayOf === undefined),
+  ].sort((a, b) => a.i - b.i);
 }
 
 /** 只预填有明确出处的引文。空表不能通过审核，也不覆盖上一份决定。 */
@@ -295,6 +328,8 @@ export function checkLogic(sheet: LogicSheet, decisions: unknown) {
     if (!pending.delete(d.i)) throw Error('审片决定重复或不属于本版发言：' + d.i);
     for (const ref of d.evidence) {
       const previous = lines.find((l) => l.i === ref.i);
+      if (sheet.pack?.night.some((s) => s.i === ref.i) && publicCut.some((s) => s.i === d.i))
+        throw Error('不能把狼队私聊当作白天的公开证据：' + d.i);
       if (ref.i >= d.i || !previous?.text.includes(ref.text))
         throw Error('回应引用了未来信息或观众没听到的前文：' + d.i);
     }

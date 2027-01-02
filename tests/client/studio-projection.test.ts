@@ -177,6 +177,24 @@ it('旧版非家族名单按型号排序，单人片头只介绍本人，全知�
   expect(presentedCast(cast, 'strategy')).toEqual({ kind: 'table', people: cast });
 });
 
+it('狼队版开场先展示三狼，只显示她们的身份，牌桌仍保留座号顺序', () => {
+  const cast: StudioActor[] = CHARACTER_IDS.map((character, i) => ({
+    character,
+    seat: (i + 1) as StudioActor['seat'],
+    model: 'M' + i,
+    role: i % 3 === 1 ? 'wolf' : i === 0 ? 'seer' : 'villager',
+  }));
+  const result = presentedCast(cast, 'pack');
+  if (result.kind !== 'table') throw Error('阵容');
+  expect(result.people.map((p) => p.seat)).toEqual([2, 5, 8, 1, 3, 4, 6, 7, 9]);
+  expect(result.people.flatMap((p) => ('role' in p ? [p.role] : []))).toEqual([
+    'wolf',
+    'wolf',
+    'wolf',
+  ]);
+  expect(cast[0]).toMatchObject({ seat: 1, role: 'seer' });
+});
+
 it('公开的九家角色按席位展示立绘和型号，悬疑片头即使收到含身份数据也不显示底牌', () => {
   const models = [
     'gpt-1',

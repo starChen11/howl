@@ -8,6 +8,9 @@ import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { openJournal, saveSubtitleStage } from '../../scripts/episode/journal';
+import { wolfTeamSeed } from '../../scripts/episode/wolf-team';
+import { packEdition } from '../../scripts/episode/pack';
+import { logicSheet, reviewTemplate, checkLogic } from '../../scripts/episode/logic-review';
 import { afterEach, it, expect, vi } from 'vitest';
 import { compatibleCatalog } from '@server/llm/compatible';
 import { CHAT_OPEN } from '@server/llm/prompts/studio';
@@ -232,6 +235,48 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   expect(review.scenes.find((s) => s.kind === 'acceptance')?.seat).toBe(3);
   expect(projectFilm(film, 'audience', 'game').cast.every((a) => !a.role && a.model)).toBe(true);
   expect(review.cast.every((a) => a.role && a.model)).toBe(true);
+  const audience = projectFilm(film, 'audience', 'game');
+  const day = projectFilm(film, 'suspense', 'game');
+  const pack = packEdition(film, day);
+  const wolves = film.cast.filter((a) => a.role === 'wolf');
+  expect(pack.cast.filter((a) => a.role)).toEqual(wolves);
+  expect(pack.scenes.filter((s) => s.kind === 'speech' && !s.night)).toEqual(
+    day.scenes.filter((s) => s.kind === 'speech' && !s.night),
+  );
+  const night = pack.scenes.filter((s) => s.night && (s.board || s.kind === 'speech'));
+  expect(night.map((s) => s.marker)).toEqual(
+    film.shots
+      .filter(
+        ({ scene: s }) =>
+          s.night &&
+          (s.kind === 'speech' || s.board?.kind === 'nightVote' || s.board?.kind === 'attack'),
+      )
+      .map(({ scene }) => scene.marker),
+  );
+  expect(night.some((s) => s.board?.kind === 'attack')).toBe(true);
+  expect(pack.scenes.some((s) => s.kind === 'thought')).toBe(false);
+  expect(() => packEdition(film, projectFilm(film, 'all', 'game'))).toThrow('公开剪辑');
+  const sheet = logicSheet(audience, pack, review, undefined, review, true);
+  expect(JSON.stringify(sheet.live)).not.toContain('我想先听你的建议');
+  const privateSpeech = sheet.pack?.night.find((s) => s.seat);
+  const publicSpeech = sheet.live.publicCut.find((s) => s.seat);
+  if (!privateSpeech || !publicSpeech) throw Error('缺少昼夜对白');
+  const template = reviewTemplate(sheet);
+  expect(template.decisions.some((d) => d.i === privateSpeech.i)).toBe(true);
+  const checked = {
+    ...template,
+    decisions: template.decisions.map((d) => ({
+      ...d,
+      reasoning: '保留台词',
+      delivery: '认真',
+      status: '通过',
+    })),
+  };
+  expect(checkLogic(sheet, checked).count).toBe(checked.decisions.length);
+  checked.decisions
+    .find((d) => d.i === publicSpeech.i)
+    ?.evidence.push({ i: privateSpeech.i, text: privateSpeech.text });
+  expect(() => checkLogic(sheet, checked)).toThrow('狼队私聊');
   for (const { scene } of film.shots) if (scene.seat) scene.audio = randomUUID();
   for (const part of ['game', 'review'] as const) {
     const personal = projectFilm(film, storyOf('char-01'), part);
@@ -382,8 +427,27 @@ it('剧场重逢只用同片库的公开片段，主持评选时不塞旧印象�
   }
 });
 
-it('字幕局在行动、问答、评奖中断后原序续录，每个已确认步骤只调用一次', async () => {
+it('限定狼队在启动前拒绝人数不符、重复、未知选手或非九家阵容', () => {
   const req = castRequest();
+  for (const invalid of [
+    '',
+    'GPT,Claude',
+    'GPT,gpt,Gemini',
+    'GPT,Claude,other',
+    'GPT,Claude,Gemini,Grok',
+  ])
+    expect(() => wolfTeamSeed(req, invalid)).toThrow('三位不同');
+  expect(() => wolfTeamSeed({ ...req, source: { kind: 'demo' } }, 'GPT,Claude,Gemini')).toThrow(
+    '九家',
+  );
+  expect(() => wolfTeamSeed(req, 'Kimi,Qwen,Doubao')).not.toThrow();
+});
+
+it('主题局只有指定三席收到狼队消息，行动、问答、评奖中断后原序续录，每个已确认步骤只调用一次', async () => {
+  const req = castRequest();
+  const themeSeed = wolfTeamSeed(req, 'GPT,Claude,Gemini');
+  const team = new Set(['gpt', 'claude', 'gemini']);
+  const inGame = new Map<string, string[]>();
   const path = mkdtempSync(join(tmpdir(), 'howl-subtitles-')) + sep;
   const history: History = [
     {
@@ -410,6 +474,11 @@ it('字幕局在行动、问答、评奖中断后原序续录，每个已确认�
       .slice(1)
       .map((v) => v.content)
       .join('\n');
+    if (text.includes('当前需要你做出：')) {
+      const turns = inGame.get(model) ?? [];
+      turns.push(JSON.stringify(messages));
+      inGame.set(model, turns);
+    }
     return Response.json({
       model,
       choices: [{ message: { role: 'assistant', content: JSON.stringify(response(text)) } }],
@@ -422,7 +491,13 @@ it('字幕局在行动、问答、评奖中断后原序续录，每个已确认�
     let seed: number | undefined;
     const keys: string[] = [];
     for (const stop of ['turn/', 'review/answer/3/', 'mvp/7', '']) {
-      const current = openJournal(path, { ...req, id: randomUUID() }, !!id, id ? [] : history);
+      const current = openJournal(
+        path,
+        { ...req, id: randomUUID() },
+        !!id,
+        id ? [] : history,
+        id ? undefined : themeSeed,
+      );
       if (!current) throw new Error('缺失制作记录');
       try {
         const { journal, progress } = current;
@@ -431,6 +506,7 @@ it('字幕局在行动、问答、评奖中断后原序续录，每个已确认�
         seed ??= journal.seed;
         expect(journal.gameId).toBe(id);
         expect(journal.seed).toBe(seed);
+        expect(journal.seed).toBe(themeSeed);
         expect(() => openJournal(path, req, true)).toThrow();
         const append = journal.append;
         journal.append = (key, value) => {
@@ -450,6 +526,23 @@ it('字幕局在行动、问答、评奖中断后原序续录，每个已确认�
           progress.status = 'failed';
         } else {
           const film = await recording;
+          expect(new Set(film.cast.filter((a) => a.role === 'wolf').map((a) => a.family))).toEqual(
+            team,
+          );
+          expect(inGame.size).toBe(9);
+          for (const [model, turns] of inGame) {
+            const wolf = team.has(familyOf(model) ?? '');
+            for (const prompt of turns) {
+              expect(prompt).not.toMatch(/--wolves|指定狼队|主题局|themeSeed|GPT,Claude,Gemini/);
+              expect(prompt.includes('你的狼队友：')).toBe(wolf);
+              expect(prompt.includes('先核对提问之后是否又轮到她发言')).toBe(true);
+              if (!wolf)
+                expect(prompt).not.toMatch(
+                  /我想先听你的建议|当前需要你做出：(chat|wolf-vote|wolf-runoff)/,
+                );
+            }
+          }
+          expect(projectFilm(film, 'audience', 'game').cast.every((a) => !a.role)).toBe(true);
           expect(
             projectFilm(film, 'audience', 'review').scenes.filter((s) => s.kind === 'answer'),
           ).toHaveLength(9);
@@ -464,6 +557,7 @@ it('字幕局在行动、问答、评奖中断后原序续录，每个已确认�
         current.close();
       }
       if (stop) expect(() => openJournal(path, { ...req, mode: 'slaughter-all' }, true)).toThrow();
+      if (stop) expect(() => openJournal(path, req, true, [], themeSeed)).toThrow('不能重新指定');
     }
     expect(() => openJournal(path, req, true)).toThrow();
     expect(readFileSync(path + 'recording.json', 'utf8')).not.toMatch(

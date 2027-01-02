@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { studioName } from '../../src/shared/studio-families';
 import { CHARACTER_IDS } from '../../src/shared/characters';
 import { isIntro, type Reel, type Scene } from '../../src/shared/studio';
-import { isPublicLine, type Plan } from '../../src/server/studio/edition';
+import { isPublicLine, publicVoteNote, type Plan } from '../../src/server/studio/edition';
 
 /** 编辑题签仅用于节目卡。节选按原序逐字引用，称呼和转述另核，不能修改投票。 */
 const excerpt = z.strictObject({
@@ -250,13 +250,14 @@ export function applyEdits(
       details.set(at, {
         label,
         quotes: quotes.map(({ marker, text }) => {
-          const source = spoken.find((s) => s.marker === marker);
+          const source = publicGame.scenes.find((s) => s.marker === marker);
           if (
             !source ||
-            spoken.indexOf(source) >= spoken.indexOf(current) ||
-            !source.text.includes(text)
+            publicGame.scenes.indexOf(source) >= publicGame.scenes.indexOf(current) ||
+            (!publicVoteNote(source, text) &&
+              (!spoken.includes(source) || !source.text.includes(text)))
           )
-            throw new Error('引文必须出自此前的公开发言');
+            throw new Error('引文必须出自此前的公开发言或已公布的单票');
           return { source, text };
         }),
       });

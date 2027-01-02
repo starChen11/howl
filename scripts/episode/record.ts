@@ -15,12 +15,16 @@ import { isVoiceTtsConfigured } from '../../src/server/voice/tts';
 import { loadVoicePackFromEnv } from '../../src/server/voice/voice-pack';
 import { episodeHistory } from './history';
 import { episodePaths } from './paths';
+import { wolfTeamSeed } from './wolf-team';
 
 const { project, root, check, number, dest } = episodePaths();
 const demo = process.argv.includes('--demo');
 const plan = process.argv.includes('--plan');
 const models = process.argv.includes('--models');
 const resume = process.argv.includes('--resume');
+const team = process.argv.filter((v) => v.startsWith('--wolves'));
+if (team.length && (!models || team.length !== 1 || !team[0]?.startsWith('--wolves=')))
+  throw Error('仅首次 --models 可指定一次 --wolves=GPT,Claude,Gemini，续录沿用原局');
 if (
   !project ||
   [demo, plan, models, resume].filter(Boolean).length !== 1 ||
@@ -64,13 +68,14 @@ const invalid = await checkCast(
     loadVoicePackFromEnv().ok,
 );
 if (invalid) throw Error(invalid.message);
+const themeSeed = team[0] ? wolfTeamSeed(request, team[0].slice('--wolves='.length)) : undefined;
 await mkdir(root, { recursive: true });
 const history = demo || resume ? [] : await episodeHistory(root, number);
 if (!resume) {
   await mkdir(check);
   await mkdir(check + 'sound');
 }
-const session = demo ? undefined : openJournal(check, request, resume, history);
+const session = demo ? undefined : openJournal(check, request, resume, history, themeSeed);
 const progress = session?.progress ?? initialProgress(request);
 const abort = new AbortController();
 process.once('SIGINT', () => abort.abort());

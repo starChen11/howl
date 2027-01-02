@@ -11,6 +11,7 @@ import { direct } from '@server/studio/director';
 import { projectEdition } from '@server/studio/edition';
 import type { Film } from '@server/studio/film';
 import { episodePaths } from '../../scripts/episode/paths';
+import { logicSheet } from '../../scripts/episode/logic-review';
 import {
   applyEdits,
   editedFilm,
@@ -56,6 +57,77 @@ function source() {
 }
 
 describe('按本局素材剪片', () => {
+  it('票型前情只引用此前公布的整张票，按轮次和目标显示，不能把口述当票型', () => {
+    const { game, question, response, base } = source();
+    const ballot: Scene = {
+      marker: randomUUID(),
+      kind: 'event',
+      day: 1,
+      night: false,
+      out: [],
+      title: '警长竞选 · 警下投票',
+      text: '警长票型：7→6、8→1',
+      board: {
+        kind: 'vote',
+        votes: [
+          { seat: 7, target: 6, halfVotes: 2 },
+          { seat: 8, target: 1, halfVotes: 2 },
+        ],
+      },
+    };
+    const banish: Scene = {
+      ...ballot,
+      marker: randomUUID(),
+      title: '放逐投票',
+      text: '7→2',
+      board: { kind: 'vote', votes: [{ seat: 7, target: 2, halfVotes: 2 }] },
+    };
+    game.scenes = [question, ballot, banish, response];
+    const note = (at: Scene, text: string) =>
+      EditListSchema.parse({
+        version: 1,
+        notes: [
+          {
+            at: at.marker,
+            label: '两次投票',
+            quotes: [
+              { marker: ballot.marker, text },
+              { marker: banish.marker, text: '7→2' },
+            ],
+          },
+        ],
+      });
+    expect(() => applyEdits(base, note(question, '7→6'), game)).toThrow('此前');
+    expect(() => applyEdits(base, note(response, '7→'), game)).toThrow('单票');
+    expect(() => applyEdits(base, note(response, '7→2'), game)).toThrow('单票');
+    const edit = note(response, '7→6');
+    const cut = projectEdition(
+      { cast: game.cast, shots: [] },
+      'suspense',
+      game,
+      undefined,
+      applyEdits(base, edit, game),
+    );
+    const r = cut.scenes.find((s) => s.marker === response.marker);
+    if (r?.cut?.kind !== 'detail') throw Error('投票对照缺失');
+    expect(r.cut.notes).toEqual([
+      { seat: 6, text: '第1天 · 警长票　7→6' },
+      { seat: 2, text: '第1天 · 放逐票　7→2' },
+    ]);
+    const review: Reel = {
+      cast: game.cast,
+      scenes: [{ ...ballot, kind: 'reveal', marker: randomUUID() }],
+    };
+    expect(logicSheet(game, cut, review, edit).live.references.map((r) => r.text)).toEqual([
+      '7→6',
+      '7→2',
+    ]);
+    const first = r.cut.notes[0];
+    assert(first);
+    first.seat = 2;
+    expect(() => logicSheet(game, cut, review, edit)).toThrow('提示卡引用');
+  });
+
   it('人工题签只改节目卡，引文只能回看，节选保持原序且不会改票、改整局或改有声发言', () => {
     const { game, question, response, base } = source();
     const input = {

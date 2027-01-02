@@ -6,7 +6,7 @@ import {
   isStory,
   type Scene,
   type StudioActor,
-  type Viewpoint,
+  type RenderView,
 } from '@shared/studio';
 import { ROLE_LABELS } from '@shared/terms';
 import { CHARACTER_ROSTER } from '../characters/roster';
@@ -34,7 +34,8 @@ export function profile(art: Artwork, id: CharacterId): Performer {
 export const seatName = (art: Artwork, a: StudioActor) =>
   a.seat + ' 号 · ' + profile(art, a.character).name;
 
-export function viewpointTitle(view: Viewpoint, art?: Artwork) {
+export function viewpointTitle(view: RenderView, art?: Artwork) {
+  if (view === 'pack') return '狼队视角';
   if (view === 'strategy') return '全知博弈';
   if (view === 'suspense') return '悬疑推理';
   if (view === 'all') return '全知视角 · ' + (art?.edition ?? '全部公开');
@@ -243,7 +244,7 @@ export function gild(c: Pen, center: number, y: number, r: number) {
 }
 
 /** 上方固定座位带。角色身份与模型完全来自当前段落的投影。 */
-export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, view: Viewpoint) {
+export function roster(c: Pen, art: Artwork, cast: StudioActor[], scene: Scene, view: RenderView) {
   const { out, seat: speaker, sheriff } = scene;
   const preview = isPreview(scene);
   const compact = preview && (view === 'suspense' || view === 'audience');

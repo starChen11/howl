@@ -61,9 +61,11 @@ export const ViewpointSchema = z.union([
   StorySchema,
 ]);
 export type Viewpoint = z.infer<typeof ViewpointSchema>;
+/** 狼队版仅从本机已经录完的节目制作，不作为网页或对局接口的请求参数。 */
+export type RenderView = Viewpoint | 'pack';
 export const storyOf = (id: (typeof CHARACTER_IDS)[number]): Story => `story-${id}`;
 export const isStory = (view: Viewpoint): view is Story => view.startsWith('story-');
-export const focusOf = (view: Viewpoint) =>
+export const focusOf = (view: RenderView) =>
   CHARACTER_IDS.find((id) => view === id || view === storyOf(id));
 export const DubRequestSchema = z.strictObject({
   token: z.uuid(),
