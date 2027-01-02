@@ -1,3 +1,5 @@
+export const TIMEOUT_CAPTION = '（发言超时，没说完）';
+
 /** 只使用导出视角已经放映的文字及实际编码的起止时刻。按实录字界分句，缺省按字数估时。 */
 export interface TimedScene {
   start: number;
@@ -7,6 +9,7 @@ export interface TimedScene {
   day: number;
   kind: string;
   text: string;
+  timeoutCaption?: boolean | undefined;
   edit?: string;
   chapter?: string;
   /** 可选的实录时间。第 i 个值为第 i 个可见字符的起点，末值为读完的时刻。 */
@@ -102,7 +105,10 @@ export function timedText(list: TimedScene[]) {
     for (const part of parts) {
       const from = at(offset);
       offset += size(part);
-      cues.push([cues.length + 1, from + ' --> ' + at(offset), actor + '　' + part, ''].join('\n'));
+      const note = item.timeoutCaption && offset === total ? '……\n' + TIMEOUT_CAPTION : '';
+      cues.push(
+        [cues.length + 1, from + ' --> ' + at(offset), actor + '　' + part + note, ''].join('\n'),
+      );
     }
   }
   const plain =

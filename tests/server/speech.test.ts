@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { SPEECH_MAX_CHARS, charCount, isWithinLimit, normalizeInput } from '@server/speech';
+import { charCount, normalizeInput } from '@server/speech';
 import { buildApp } from '@server/app';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 
 import { advanceToDaySpeech } from '../helpers/day';
-
-/**
- * RFC-011 §5 AC-5 / 7：字数与弃权。前端限制与后端校验共用同一组纯函数（SEC-4）。
- */
 
 describe('AC-5 · Unicode 计数', () => {
   it('中文按字算，emoji 算一个', () => {
@@ -17,9 +13,10 @@ describe('AC-5 · Unicode 计数', () => {
     expect(charCount('😀😀')).toBe(2);
   });
 
-  it('刚好 300 可以，301 不行', () => {
-    expect(isWithinLimit('字'.repeat(SPEECH_MAX_CHARS))).toBe(true);
-    expect(isWithinLimit('字'.repeat(SPEECH_MAX_CHARS + 1))).toBe(false);
+  it('计数不影响长发言提交', () => {
+    const text = '字'.repeat(300) + '🌸';
+    expect(charCount(text)).toBe(301);
+    expect(normalizeInput({ text, timedOut: false })).toEqual({ kind: 'speak', text });
   });
 });
 
@@ -34,33 +31,20 @@ describe('AC-7 · 弃权', () => {
 });
 
 describe('AC-5 / AC-6 的后端保障', () => {
-  it('后端拒绝超过 300 字的发言（不是只在提示词里截断）', async () => {
-    const { buildApp } = await import('@server/app');
-    const { InMemoryMetaStore } = await import('@server/store/meta-store');
-
-    const app = buildApp({ store: new InMemoryMetaStore() });
-    const created = await app.inject({
-      method: 'POST',
-      url: '/api/games',
-      payload: { mode: 'slaughter-side' },
-    });
-    const raw = created.headers['set-cookie'];
-    const header = Array.isArray(raw) ? raw[0] : raw;
-    const cookie = String(header).split(';')[0] ?? '';
-    const { gameId } = created.json<{ gameId: string }>();
-
+  it('长发言也要校验发言者座位', async () => {
+    const { app, registry, session, record } = await daySpeechApp(1);
     const res = await app.inject({
       method: 'POST',
-      url: `/api/games/${gameId}/actions`,
-      headers: { cookie },
+      url: `/api/games/${record.gameId}/actions`,
+      headers: { cookie: `session=${session.id}` },
       payload: {
-        action: { type: 'SPEECH', ts: 1, seat: 1, text: '字'.repeat(301) },
-        expectedVersion: 1,
+        action: { type: 'SPEECH', ts: Date.now(), seat: 2, text: '字'.repeat(701) },
+        expectedVersion: registry.stateOf(record).seq,
       },
     });
 
-    expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual(expect.objectContaining({ error: 'VALIDATION_FAILED' }));
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual(expect.objectContaining({ error: 'NOT_YOUR_SEAT' }));
   });
 
   it('超时提交已输入的草稿', async () => {
@@ -240,13 +224,15 @@ describe('C-120 · 草稿全链路：POST /input → 通道 → 超时提交', (
       .forGame(gameId)
       .input.read({ seat: 1 as never, timeoutMs: 60, kind: 'speech' });
 
-    await app.inject({
+    const text = '我怀疑 2 号。'.repeat(120) + '最后一句。';
+    const res = await app.inject({
       method: 'POST',
       url: `/api/games/${gameId}/input`,
       headers: { cookie },
-      payload: { text: '我怀疑 2 号。' },
+      payload: { text },
     });
 
-    expect(await pending).toEqual({ kind: 'timeout', text: '我怀疑 2 号。' });
+    expect(res.statusCode).toBe(200);
+    expect(await pending).toEqual({ kind: 'timeout', text });
   });
 });

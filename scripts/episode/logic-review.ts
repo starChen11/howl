@@ -146,6 +146,7 @@ export function logicSheet(
         kind: s.kind,
         original: original.text,
         text: s.text,
+        ...(s.timeoutCaption ? { timeoutCaption: true } : {}),
         audio: s.audio,
         ...(s.cut?.kind === 'detail' ? { card: s.cut } : {}),
         ...(original.board?.kind === 'vote' ? { votes: original.board.votes } : {}),

@@ -19,13 +19,16 @@ importers:
         version: 1.66.8
       openai:
         specifier: 7.57.0
-        version: 7.57.0(undici@8.12.4)(zod@4.6.7)
+        version: 7.57.0(undici@6.29.2)(zod@4.6.7)
       react:
         specifier: 19.3.1
         version: 19.3.1
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
+      undici:
+        specifier: 6.29.2
+        version: 6.29.2
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -1520,6 +1523,10 @@ packages:
   undici-types@6.21.0:
     resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
 
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
+    engines: {node: '>=18.17'}
+
   undici@8.12.4:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
@@ -2705,9 +2712,9 @@ snapshots:
 
   on-exit-leak-free@2.1.2: {}
 
-  openai@7.57.0(undici@8.12.4)(zod@4.6.7):
+  openai@7.57.0(undici@6.29.2)(zod@4.6.7):
     optionalDependencies:
-      undici: 8.12.4
+      undici: 6.29.2
       zod: 4.6.7
 
   optionator@0.9.4:
@@ -2963,6 +2970,8 @@ snapshots:
   typescript@6.0.3: {}
 
   undici-types@6.21.0: {}
+
+  undici@6.29.2: {}
 
   undici@8.12.4: {}
 

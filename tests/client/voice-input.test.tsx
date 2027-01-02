@@ -152,7 +152,7 @@ describe('RFC-028 AC-1 / AC-3 / AC-4 · 主发言区语音输入、预览、续�
     expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
-  it('语音续拼超 300 字禁用提交，删减后重新启用可提交；点「过」与卸载均自动中止录音', async () => {
+  it('长语音可直接提交，点「过」与卸载均自动中止录音', async () => {
     const user = userEvent.setup();
     const ctrl = createControllableEngine();
     const onSubmit = vi.fn();
@@ -166,19 +166,12 @@ describe('RFC-028 AC-1 / AC-3 / AC-4 · 主发言区语音输入、预览、续�
     ctrl.emitFinal('字'.repeat(305));
 
     const submitBtn = screen.getByRole('button', { name: '发言' }) as HTMLButtonElement;
-    expect(submitBtn.disabled).toBe(true);
-    expect(screen.getByRole('alert').textContent).toContain('超过 300 字');
     expect(onSubmit).not.toHaveBeenCalled();
-
-    // 删减至 ≤ 300 字后按钮恢复可用并可提交（同时自动 abort 仍在进行的录音）
-    const box = screen.getByLabelText('你的发言') as HTMLTextAreaElement;
-    await user.clear(box);
-    await user.type(box, '删减后的发言');
     expect(submitBtn.disabled).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();
     await user.click(submitBtn);
     expect(ctrl.abortCalls).toBe(1);
-    expect(onSubmit).toHaveBeenCalledWith('删减后的发言');
+    expect(onSubmit).toHaveBeenCalledWith('字'.repeat(305));
 
     // 再次开录点「过」自动中止
     await user.click(screen.getByRole('button', { name: '语音输入' }));
@@ -194,7 +187,7 @@ describe('RFC-028 AC-1 / AC-3 / AC-4 · 主发言区语音输入、预览、续�
 });
 
 describe('RFC-028 AC-2 / B1 / B2 · 狼队夜聊与赛后拷问/感想（含超字拦截、切题停麦与同 tick 多段续拼）', () => {
-  it('狼队夜聊支持语音续拼、手动停止、超 300 字拦截与恢复、提交及离场停麦（M11）', async () => {
+  it('狼队夜聊支持长语音续拼、手动停止、完整提交及离场停麦（M11）', async () => {
     const user = userEvent.setup();
     const ctrl = createControllableEngine();
     const onChat = vi.fn();
@@ -227,17 +220,15 @@ describe('RFC-028 AC-2 / B1 / B2 · 狼队夜聊与赛后拷问/感想（含超�
     await user.click(screen.getByRole('button', { name: '停止录音' }));
     expect(ctrl.stopCalls).toBe(1);
 
-    // M11：超 300 字禁用「说」并展示超字 alert，删减后恢复可发
+    // 长输入和新识别的语音应一起送达。
     await user.click(screen.getByRole('button', { name: '语音输入' }));
-    ctrl.emitFinal('字'.repeat(305));
-    expect(sendBtn.disabled).toBe(true);
-    expect(screen.getByRole('alert').textContent).toContain('超过 300 字');
-    await user.clear(input);
-    await user.type(input, '今晚先刀5号');
+    ctrl.emitFinal('字'.repeat(605));
+    expect(input.hasAttribute('maxlength')).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(sendBtn.disabled).toBe(false);
 
     await user.click(sendBtn);
-    expect(onChat).toHaveBeenCalledWith('今晚先刀5号');
+    expect(onChat).toHaveBeenCalledWith('今晚先刀5号' + '字'.repeat(605));
     expect(ctrl.abortCalls).toBe(2);
 
     // 切离 chat 阶段自动中止进行中的录音

@@ -31,6 +31,7 @@ const settings = JSON.parse(readFileSync(file, 'utf8')) as {
   apiKeyEnv: string;
   model: string;
   baseURL: string;
+  reasoning_effort: string;
 }[];
 const speech = { delivery: { emotion: 'curious', intensity: 2 } };
 function castRequest() {
@@ -97,7 +98,13 @@ function response(text: string) {
     case 'sheriff-pk':
     case 'sheriff-final-speech':
     case 'last-words':
-      return { action: 'speak', speech: '你刚才改主意了，是听到了什么？', reason, ...speech };
+      return {
+        action: 'speak',
+        table: { fact: '辅助立场标记', position: '未定', aim: '质疑' },
+        speech: '你刚才改主意了，是听到了什么？',
+        reason,
+        ...speech,
+      };
   }
   if (text.includes('轮到你拷问'))
     return [
@@ -114,11 +121,23 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   const req = castRequest();
   const seen: { model: string; url: string; key: string | null; messages: string }[] = [];
   let triedPass = false;
+  const longLine = '先听我说完。'.repeat(120) + '🌸尾句仍在。';
+  let said = false;
   const server: typeof fetch = async (input, opts) => {
-    const { model, messages } = JSON.parse(String(opts?.body)) as {
+    const body = JSON.parse(String(opts?.body)) as {
       model: string;
+      reasoning_effort: string;
       messages: { content: string }[];
     };
+    const { model, messages } = body;
+    expect(opts).toMatchObject({
+      redirect: 'error',
+      dispatcher: { dispatch: expect.any(Function) },
+    });
+    expect(body).not.toHaveProperty('max_tokens');
+    expect(body).not.toHaveProperty('max_completion_tokens');
+    expect(['max', 'xhigh']).toContain(body.reasoning_effort);
+    expect(body.reasoning_effort).toBe(settings.find((s) => s.model === model)?.reasoning_effort);
     const text = messages
       .slice(1)
       .map((v) => v.content)
@@ -132,6 +151,16 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
     const proposePass = !triedPass && text.includes('当前需要你做出：wolf-vote');
     triedPass ||= proposePass;
     const reply = proposePass ? { action: 'abstain', reason: '尝试弃票' } : response(text);
+    if (
+      !said &&
+      typeof reply === 'object' &&
+      'action' in reply &&
+      reply.action === 'speak' &&
+      'speech' in reply
+    ) {
+      reply.speech = longLine;
+      said = true;
+    }
     return Response.json({
       model,
       choices: [{ message: { role: 'assistant', content: JSON.stringify(reply) } }],
@@ -209,6 +238,17 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
       expect(r.messages).toContain('禁自刀、禁空刀');
       expect(r.messages).not.toContain('狼队全员弃票则当晚无刀');
       expect(r.messages).not.toMatch(/speechJa|reasonJa|日语|HOWL_|桃奈|雪音|堇雾/);
+      if (r.messages.includes('当前需要你做出：speak 决策')) {
+        expect(r.messages).toContain('先写简短的公开立场 table');
+        expect(r.messages).toContain('对跳成立后');
+        expect(r.messages.includes('你清楚自己是真预言家')).toBe(actor.role === 'seer');
+        expect(r.messages.includes('目标是狼队取胜')).toBe(actor.role === 'wolf');
+        const holder = /当前警长：(\d) 号/.exec(r.messages)?.[1];
+        if (holder)
+          expect(r.messages).toContain(
+            Number(holder) === actor.seat ? '警徽在你手里' : '只有' + holder + '号持徽，你无权交徽',
+          );
+      }
     }
     expect(progress.usage?.find((m) => m.model === row.model)).toMatchObject({
       calls: requests.length,
@@ -218,8 +258,12 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
       outputTokens: 5 * requests.length,
     });
   }
-  expect(JSON.stringify([progress, film])).not.toMatch(/fake-|HOWL_|baseURL|apiKey|https?:/);
+  expect(JSON.stringify([progress, film])).not.toMatch(
+    /fake-|HOWL_|baseURL|apiKey|https?:|辅助立场标记/,
+  );
   const daytime = chineseVoiceSheet(film, 'game');
+  expect(daytime.some((row) => row.text === longLine)).toBe(true);
+  expect(seen.some((r) => r.messages.includes(longLine + '</public_utterance>'))).toBe(true);
   expect(daytime.length).toBeGreaterThan(0);
   expect(daytime.every((row) => row.delivery?.emotion === 'curious' && !row.voiced)).toBe(true);
   expect(JSON.stringify(daytime)).not.toMatch(/我想先听|暂时只按|那一票我可/);

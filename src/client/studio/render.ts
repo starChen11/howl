@@ -1,4 +1,5 @@
 import { studioModelLabel } from '@shared/studio-cast';
+import { TIMEOUT_CAPTION } from '@shared/studio-subtitles';
 import { ROLE_LABELS } from '@shared/terms';
 import { isPreview, type StudioActor, type RenderView } from '@shared/studio';
 import {
@@ -298,6 +299,19 @@ function dialogue(
       );
       remaining -= letters.length;
     });
+    if (scene.timeoutCaption && page === pages.length - 1 && remaining >= 0) {
+      // 最后一行有空间时紧接原话，满行时移到卡片底部，避开页码。
+      const x = 203 + ctx.measureText(slice.at(-1) ?? '').width;
+      const inline = x + 12 * 36 < 1680;
+      text(
+        ctx,
+        '……' + TIMEOUT_CAPTION,
+        inline ? x : 203,
+        inline ? y + (slice.length - 1) * 68 : 997,
+        inline ? 36 : 30,
+        WINE,
+      );
+    }
     if (pages.length > 1)
       text(ctx, page + 1 + ' / ' + pages.length, 1630, 992, 22, thought ? GOLD : WINE);
     if (scene.audio || s.mandarin) {

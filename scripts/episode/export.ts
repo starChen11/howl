@@ -283,6 +283,7 @@ async function report(
       edit: scene.cut?.kind,
       ...(scene.cut?.kind === 'excerpt' ? { from: scene.cut.from, to: scene.cut.to } : {}),
       text: scene.text,
+      ...(scene.timeoutCaption ? { timeoutCaption: true } : {}),
       voice: !!scene.audio || (!!scene.seat && mandarin),
       original: source < 0 ? null : source + 1,
     };
@@ -540,7 +541,7 @@ try {
     const output = destination + '/' + file;
     await writeFile(output + '.jpg', Buffer.from(data.poster, 'base64'));
     if (download) await (await download).saveAs(output + '.mp4');
-    if ((takes || withAfterword) && data.srt && data.chapters) {
+    if ((takes || withAfterword || subtitleDraft) && data.srt && data.chapters) {
       await writeFile(output + '.srt', data.srt);
       await writeFile(output + '-chapters.txt', data.chapters);
     }

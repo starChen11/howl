@@ -10,7 +10,13 @@ import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes } from '@shared/votes';
 import { personaOf, styleOf } from '@engine/personas';
 
-import { NO_SELF_SAVE, RULES_TEXT, STUDIO_RULES_TEXT, winConditionText } from './rules';
+import {
+  COMPETITION_RULES_TEXT,
+  NO_SELF_SAVE,
+  RULES_TEXT,
+  STUDIO_RULES_TEXT,
+  winConditionText,
+} from './rules';
 
 /**
  * 提示组装（RFC-006 §2.4）。
@@ -28,7 +34,7 @@ export function buildSystemPrompt(input: {
 }): string {
   const lines = [
     '你正在参与一局身份推理对局，扮演其中一个席位。',
-    input.studio || input.family ? STUDIO_RULES_TEXT : RULES_TEXT,
+    input.family ? COMPETITION_RULES_TEXT : input.studio ? STUDIO_RULES_TEXT : RULES_TEXT,
     winConditionText(input.mode),
     INJECTION_NOTICE,
     '回答必须是一个 JSON 对象：action 必填；需要指向某人时给 target；reason 必填，用一句话说明判断依据。',
@@ -45,28 +51,20 @@ export function buildSystemPrompt(input: {
   } else if (input.characterId) {
     lines.push(
       characterPrompt(input.characterId, input.personaId),
-      '白天用一到三句短话把最在意的一点说清楚，通常 30 到 80 字。可以从反问、犹豫或反应说起。表态要有依据，归票时明确投向。别每轮照搬同一个句式，也别为了凑字数复述全场。',
-    );
-  } else if (input.personaId !== null) {
-    const persona = personaOf(input.personaId);
-    const style = styleOf(input.personaId);
-    lines.push(
-      `你的性格设定：${persona.label}（语气${persona.tone}，发言${style.targetSentences} 句左右，指认强度${style.aggression}/2）。`,
-    );
-    if (persona.quirk !== undefined) lines.push(`你说话时偶尔会带一句「${persona.quirk}」。`);
-    lines.push('保持这个性格的说话方式，但不要因为性格而做出违反规则的选择。');
-    const budget =
-      style.targetSentences === 1
-        ? '40–70 字、1 句'
-        : style.targetSentences === 2
-          ? '70–110 字、2 句'
-          : '100–150 字、3 句以内';
-    lines.push(
-      `普通白天发言控制在${budget}：先讲结论，再给一条核心理由，最后说今天投谁；只引用最关键的一条证据。不要逐条复述整局时间线，也不要把“我先捋一下”当固定开场。`,
+      '白天用短话把最在意的一点说清楚，必要时讲完理由。可以从反问、犹豫或反应说起。表态要有依据，归票时明确投向。别每轮照搬同一个句式，也别复述全场。',
     );
   } else {
+    if (input.personaId !== null) {
+      const persona = personaOf(input.personaId);
+      const style = styleOf(input.personaId);
+      lines.push(
+        `你的性格设定：${persona.label}（语气${persona.tone}，发言${style.targetSentences} 句左右，指认强度${style.aggression}/2）。`,
+      );
+      if (persona.quirk !== undefined) lines.push(`你说话时偶尔会带一句「${persona.quirk}」。`);
+      lines.push('保持这个性格的说话方式，但不要因为性格而做出违反规则的选择。');
+    }
     lines.push(
-      '普通白天发言控制在 80～140 字、最多 3 句：先讲结论，再给一条核心理由，最后说今天投谁；不要逐条复述整局时间线。',
+      '普通白天发言先讲结论，再给一条核心理由，最后说今天投谁。需要时说完影响选择的条件。不要逐条复述整局时间线，也不要把“我先捋一下”当固定开场。',
     );
   }
 
@@ -76,13 +74,17 @@ export function buildSystemPrompt(input: {
 /** 把一条公开事件渲染成可读的一行。**内容**才是模型要分析的东西，事件类型不是。 */
 function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
   switch (event.type) {
+    case 'LAST_WORDS':
+    case 'SHERIFF_SPEECH':
     case 'SPEECH': {
       const payload = event.payload as { seat: number; text: string };
-      const wrapped = wrapPublicUtterance({
-        seat: payload.seat as ProjectedContext['self']['seat'],
-        text: payload.text,
-      });
-      return wrapped.ok ? wrapped.text : `${payload.seat} 号发言（过长，已省略）`;
+      const prefix =
+        event.type === 'LAST_WORDS'
+          ? '（遗言）'
+          : event.type === 'SHERIFF_SPEECH'
+            ? '（竞选发言）'
+            : '';
+      return prefix + wrapPublicUtterance(payload).text;
     }
     case 'SPEECH_SKIPPED':
       return `${(event.payload as { seat: number }).seat} 号选择了跳过发言。`;
@@ -140,14 +142,6 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
       const label = payload.mode === 'first-night' ? '首夜出局者' : '被放逐者';
       return `进入遗言阶段：${label} ${payload.seats.join('、')} 号按座位顺序发言。`;
     }
-    case 'LAST_WORDS': {
-      const payload = event.payload as { seat: number; text: string };
-      const wrapped = wrapPublicUtterance({
-        seat: payload.seat as ProjectedContext['self']['seat'],
-        text: payload.text,
-      });
-      return wrapped.ok ? `（遗言）${wrapped.text}` : `${payload.seat} 号遗言（过长，已省略）`;
-    }
     case 'LAST_WORDS_SKIPPED':
       return `${(event.payload as { seat: number }).seat} 号放弃遗言。`;
     /* ---- RFC-022 · 竞选与警徽 ---- */
@@ -162,16 +156,6 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
       return payload.candidates.length === 0
         ? '没有人上警，本局没有警长。'
         : `警上候选人：${payload.candidates.join('、')} 号。`;
-    }
-    case 'SHERIFF_SPEECH': {
-      const payload = event.payload as { seat: number; text: string };
-      const wrapped = wrapPublicUtterance({
-        seat: payload.seat as ProjectedContext['self']['seat'],
-        text: payload.text,
-      });
-      return wrapped.ok
-        ? `（竞选发言）${wrapped.text}`
-        : `${payload.seat} 号竞选发言（过长，已省略）`;
     }
     case 'SHERIFF_SPEECH_SKIPPED':
       return `${(event.payload as { seat: number }).seat} 号跳过竞选发言。`;

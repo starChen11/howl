@@ -25,6 +25,8 @@ const question = z.string().trim().min(1).max(38);
 const quote = z.strictObject({ marker: z.uuid(), text: z.string().trim().min(1).max(38) });
 export const EditListSchema = z.strictObject({
   version: z.literal(1),
+  // 主创选定的一段未说完的公开原话。括注只在该段末尾显示。
+  timeoutCaption: z.uuid().optional(),
   pickups: z.array(z.uuid()).optional(),
   adjustments: z
     .array(
@@ -72,9 +74,10 @@ export type EditList = z.infer<typeof EditListSchema>;
 
 /** 仅在已经投影的字幕试剪版里节选公开对白。相邻段落间明确标出删节，不能拼字造句。 */
 export function trimDaylight(game: Reel, publicGame: Reel, edit: EditList): Reel {
-  if (!edit.subtitles) return game;
+  const timeout = edit.timeoutCaption;
+  if (!edit.subtitles && !timeout) return game;
   const selected = new Map<string, string>();
-  for (const { marker, keep } of edit.subtitles.trims) {
+  for (const { marker, keep } of edit.subtitles?.trims ?? []) {
     const source = publicGame.scenes.find((s) => s.marker === marker);
     if (
       !source ||
@@ -95,9 +98,25 @@ export function trimDaylight(game: Reel, publicGame: Reel, edit: EditList): Reel
     }
     selected.set(marker, keep.join('……'));
   }
+  if (timeout) {
+    const line = publicGame.scenes.find((s) => s.marker === timeout);
+    const matches = game.scenes.filter((s) => s.marker === timeout);
+    if (
+      !line?.seat ||
+      line.kind !== 'speech' ||
+      line.night ||
+      publicGame.cast.some((a) => a.role) ||
+      matches.length !== 1 ||
+      matches[0]?.text !== line.text ||
+      selected.has(timeout) ||
+      edit.adjustments?.some((a) => a.marker === timeout)
+    )
+      throw new Error('超时括注只能标在一段未改动的公开发言上');
+  }
   return {
     ...game,
     scenes: game.scenes.map((s) => {
+      if (s.marker === timeout) return { ...s, timeoutCaption: true as const };
       const text = selected.get(s.marker);
       return text ? { ...s, title: s.title + ' · 节选', text } : s;
     }),

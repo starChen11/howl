@@ -26,7 +26,7 @@ export const OpenAISelectionSchema = z.strictObject({
   channel: ChannelSchema,
   model: ModelIdSchema,
   route: z.string().regex(/^[a-f0-9]{24}$/),
-  effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
+  effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
 });
 export type OpenAISelection = z.infer<typeof OpenAISelectionSchema>;
 export const StudioModelSchema = z.union([
@@ -237,6 +237,8 @@ export const SceneSchema = z.strictObject({
     .optional(),
   board: BoardSchema.optional(),
   cut: CutSchema.optional(),
+  /** 仅在成片发言末尾显示的剪辑括注，不进入角色台词或配音。 */
+  timeoutCaption: z.literal(true).optional(),
   audio: z.uuid().optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;

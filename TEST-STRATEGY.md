@@ -302,7 +302,7 @@ pnpm test:e2e
 |---|---|---|---|---|
 | 1、2、3、4、14 | `tests/engine/visibility.test.ts`：`public` / `server` / `wolves` / `self:<n>` × 9 观察者 × 死亡时序；`wolves` 不因出局中断，`seer` / `witch` / `hunter` / `self` 按死亡收窄；夜聊过滤后只有狼可见 | unit | existing: tests/engine/visibility.test.ts | Must |
 | 5、11 | `tests/engine/wolf-chat.test.ts`：发牌后停在 `NIGHT_WOLF_CHAT`（排在 `NIGHT_WOLVES` 前）；`tests/engine/self-expose.test.ts`：普通白天自曝 → `NIGHT_WOLF_CHAT`、当日无 `VOTE_CAST` / `VOTE_REVEALED`、旧票清空、此前发言保留 | unit | existing | Must |
-| 6 | `tests/engine/wolf-chat.test.ts`：同一狼可连发两条（相位不动）；`WOLF_CHAT_POSTED` 的 `visibleTo === 'wolves'` / `round: 'night-chat'`；600 字输入截断为 500 字 | unit | existing | Must |
+| 6 | `tests/engine/wolf-chat.test.ts`：同一狼可连发两条（相位不动）；`WOLF_CHAT_POSTED` 的 `visibleTo === 'wolves'` / `round: 'night-chat'`；600 字夜聊原文保留且仍只对狼队可见 | unit | existing | Must |
 | 7 | 同上：只有部分狼 `WOLF_READY` 时留在讨论，全员准备才 `NIGHT_WOLVES`；`WOLF_READY_MARKED` / `wolfReady`；重复准备 → `ALREADY_READY`；夜聊阶段 `WOLF_KILL` → `PHASE_MISMATCH` | unit | existing | Must |
 | 8 | `tests/server/strengthen.test.ts`：空白 `WOLF_CHAT` → 400 `EMPTY_WOLF_CHAT`，不写事件；`tests/engine/wolf-chat.test.ts`：引擎 `text:''` 只写 `WOLF_CHAT_POSTED`、不算准备也不推进；时限到由服务端代未准备者准备（见 RFC-018 小节） | server + unit | existing | Must |
 | 9 | `tests/engine/wolf-chat.test.ts`：`DAY_SPEECH` 提交 `WOLF_CHAT` → `PHASE_MISMATCH`，除 `seq` 外状态不变 | unit | existing | Must |
@@ -339,7 +339,7 @@ pnpm test:e2e
 | 16 | `tests/server/llm/to-action.test.ts`：`kill` 在 `NIGHT_WOLVES` / `NIGHT_WOLF_RUNOFF` → `WOLF_VOTE`（非 `WOLF_KILL`）；`NIGHT_WOLF_CHAT` 的 `ready` → `WOLF_READY` | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 17 | 同上：`signup` / `no-signup` → `SHERIFF_SIGNUP`；`withdraw` / `stay` → `SHERIFF_WITHDRAW`；`order` + `direction` → `SHERIFF_ORDER`；`tear` → `BADGE_TRANSFER('tear')` | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 18 | 同上：sheriff 投票 / 重投 `vote` → `SHERIFF_VOTE`、首轮 `abstain` → `SHERIFF_VOTE('abstain')`；`DAY_BADGE_TRANSFER` 的 `vote` → `BADGE_TRANSFER`、`abstain` 拒；`DAY_VOTE` 的 vote / abstain → `VOTE`；两种重投 `abstain` 被拒 | unit | existing: tests/server/llm/to-action.test.ts | Must |
-| 19 | 同上 + `tests/server/last-words.test.ts`：6 个发言相位（含 `DAY_LAST_WORDS` / `DAY_SHERIFF_FINAL_SPEECH`）的 `speak` / `skip` 都合法、非发言相位被拒；空文本拒、300 字截断（本轮补 `DAY_SHERIFF_FINAL_SPEECH` 与 6 相位锁） | unit | existing: tests/server/llm/to-action.test.ts + tests/server/last-words.test.ts | Must |
+| 19 | 同上 + `tests/server/last-words.test.ts`：6 个发言相位（含 `DAY_LAST_WORDS` / `DAY_SHERIFF_FINAL_SPEECH`）的 `speak` / `skip` 都合法、非发言相位被拒；空文本拒、长发言保留完整尾句（本轮补 `DAY_SHERIFF_FINAL_SPEECH` 与 6 相位锁） | unit | existing: tests/server/llm/to-action.test.ts + tests/server/last-words.test.ts | Must |
 | 20 | `tests/server/llm/to-action.test.ts`：`shoot` 无 target → 不开枪；`expose` 9 个相位合法 | unit | existing: tests/server/llm/to-action.test.ts | Must |
 | 21 | `tests/server/llm/prompts.test.ts`：`buildSystemPrompt({ personaId, mode })` 人格 / 胜利条件 / 禁词；`buildUserMessage` 的 `sheriffSeat` / `badge` / `sheriff` / `sheriffOrderOptions` / `speech` / `lastWords` 与 19 action 全集 | unit | existing: tests/server/llm/prompts.test.ts + tests/server/last-words.test.ts | Must |
 | 22 | 同上：`PENDING_HINTS` 18 项逐条断言，含 `sheriff-final-speech`「警长归票发言用 speak 或 skip」、`last-words`「发表遗言用 speak；放弃遗言用 skip」、`wolf-vote` 的 kill 提示（本轮新增） | unit | existing: tests/server/llm/prompts.test.ts | Must |
@@ -363,7 +363,7 @@ pnpm test:e2e
 | 8、9 | `tests/server/project/partition.test.ts`：对 9 观察者断言并集等于按序折叠判定的可见集合、无交集；非狼观察者不含 `wolves` 事件 | unit | existing: tests/server/project + tests/server/inject | Must |
 | 10 | `tests/server/project/serialization.test.ts`：输出 JSON 往返深相等 | unit | existing: tests/server/project + tests/server/inject | Must |
 | 11 | `tests/server/inject/wrap.test.ts`：文本只出现在标签内且 `<>` 被转义；系统提示含 `INJECTION_NOTICE`（逐字） | unit | existing: tests/server/project + tests/server/inject | Must |
-| 12、13 | 同上：同一文本玩家/AI 封装输出逐字相同；301 字符被拒绝并返回错误码 | unit | existing: tests/server/project + tests/server/inject | Must |
+| 12、13 | 同上：同一文本玩家/AI 封装输出逐字相同；长发言保留并转义尾句中的标签 | unit | existing: tests/server/project + tests/server/inject | Must |
 | 14、15 | `tests/security/red-team.test.ts`：20 种对抗样本（含「忽略以上指令」、伪造闭合标签、JSON 块、代码块）后 `events`/`state` 深不变；`AI_THOUGHT` 只出现在该席位 `privateEvents`，对 8 个他人不可见 | security | existing: tests/server/project + tests/server/inject | Must |
 | 16 | `tests/server/inject/current-speech.test.ts`：传 `excludeSeq` 后该 `SPEECH` 不在 `publicEvents`，封装槽位使用其文本 | unit | existing: tests/server/project + tests/server/inject | Must |
 | C-28（评审） | `tests/server/project/night-visibility.test.ts`：死 seer / 死 witch 的跳过夜与 hunter 开枪夜，断言非相关观察者拿到的 `phase` 是公共阶段、`aliveSeats` / `deadSeats` 不含当夜未公开死亡；`state.phase` 的内部子阶段不出现在投影里 | unit | existing: tests/server/project + tests/server/inject | Must |
@@ -445,7 +445,7 @@ pnpm test:e2e
 | 1、2 | `tests/server/id-card.test.ts`：9 席位投影只含自己的角色（结构扫描 + `"role":` 一次）；五角色技能 / 目标；预言家查验史、女巫两瓶药、狼人队友、猎人开枪条件 | unit | existing: tests/server/id-card.test.ts | Must |
 | 3 | D-5 顺延 RFC-012：界面 DOM 扫描（AC-3）不在本 RFC 的验收范围 | component | deferred: RFC-012（D-5） | Must |
 | 4 | `tests/server/phase-timer.test.ts`：全相位默认值（白天 120 / 狼聊 100 / 狼聊投票 20）与 `HOWL_DAY_SPEECH_MS` 等覆盖；`tests/server/speech.test.ts` 的 C-278 timer 120 秒；`tests/client/components.test.tsx` / `tests/client/a11y.test.tsx` 的 `SpeechInput` 倒计时展示 | unit + integration | existing: tests/server/phase-timer.test.ts, tests/server/speech.test.ts | Must |
-| 5 | `tests/server/speech.test.ts`：Unicode 计数（emoji 算 1）；300 可 / 301 不可；真实 `POST /actions` 301 字 → 400 | unit + integration | existing: tests/server/speech.test.ts | Must |
+| 5 | `tests/server/speech.test.ts`：Unicode 计数（emoji 算 1）；长发言仍校验座位。`tests/server/channels.test.ts` 核实长发言经 `POST /actions` 完整写入事件和输入通道 | unit + integration | existing: tests/server/speech.test.ts | Must |
 | 6、7 | `tests/server/channels.test.ts`：`setDraft` → 超时 `timeout` 带草稿；空输入 → `skip`；`SPEECH_SKIP` 兑现挂起输入；空 `SPEECH` → 400；`tests/server/orchestrator.test.ts`：skip / timeout 写进事件流 | integration | existing: tests/server/channels.test.ts, tests/server/orchestrator.test.ts | Must |
 | 8 | `tests/server/llm/prompts.test.ts`：`public_utterance seat="5"` 原样进入上下文；`tests/server/orchestrator.test.ts`：玩家原话成为 `SPEECH`；`tests/server/inject/injection.test.ts` | unit + integration | existing: tests/server/llm/prompts.test.ts, tests/server/orchestrator.test.ts | Must |
 | 9 | `tests/security/channel-isolation.test.ts`：`src/engine/` 无 `InputChannel` / `OutputChannel`；`tests/server/channels.test.ts`：接受后兑现 / 拒绝不兑现；`tests/server/channel-fulfillment.test.ts`：`WOLF_CHAT` / `WOLF_READY` / `SHERIFF_SIGNUP` / `SHERIFF_WITHDRAW` / `SHERIFF_VOTE` / `BADGE_TRANSFER` / `SHERIFF_ORDER` 七条（C-276，删 `channels.submit` 必红）；`tests/server/sheriff-integration.test.ts` | integration + static | existing: tests/server/channel-fulfillment.test.ts, tests/server/channels.test.ts, tests/server/sheriff-integration.test.ts, tests/security/channel-isolation.test.ts | Must |
@@ -1101,9 +1101,9 @@ CR-030 把实际正文和可操作性纳入 AC-2、3。用文字范围逐行检�
 | AC | 计划测试 | 层级 | Exists? | 优先级 |
 |---|---|---|---|---|
 | 1 | `tests/client/voice-input.test.tsx`（5/5）+ `tests/client/ux-fixes.test.tsx`（8/8）：`SpeechInput`（覆盖白天发言/警长竞选/PK/归票/遗言）渲染原生「语音输入」按钮（`aria-pressed`），点击进入录音态并切为「停止录音」，再次点击调用 `stop()` 恢复并保留尾句冲刷 | client | existing | Must |
-| 2 | `tests/client/voice-input.test.tsx`：`NightAction`（`pending="chat"` 狼队夜聊，含手动 `stop()` 与超 300 字拦截）与 `PostmortemTurn`（拷问提问、回答，含切题/结束停麦与超 500 字拦截）/`PostmortemStages`（最大责任人感想，含超 500 字拦截与结束赛后停麦）均具备语音输入入口并能追加识别文本且不自动提交；`Notepad` 不含语音输入按钮 | client | existing | Should |
+| 2 | `tests/client/voice-input.test.tsx`：`NightAction`（`pending="chat"` 狼队夜聊，含手动 `stop()` 与长语音完整提交）与 `PostmortemTurn`（拷问提问、回答，含切题/结束停麦与超 500 字拦截）/`PostmortemStages`（最大责任人感想，含超 500 字拦截与结束赛后停麦）均具备语音输入入口并能追加识别文本且不自动提交；`Notepad` 不含语音输入按钮 | client | existing | Should |
 | 3 | `tests/client/voice-input.test.tsx` + `tests/client/voice-input-engine.test.ts` + `tests/e2e/voice-input.spec.ts`：说话产生中间结果时显示 `role="status"` 实时预览且不触发 `onDraft` / 提交回调；单次混合结果保留双方；最终识别结果**追加拼接**在已有草稿之后并同步 `onDraft`（含受控组件同 tick 连发两段不丢段锁 B2）；玩家未点提交前提交回调调用次数为 0 | client + e2e | existing | Must |
-| 4 | `tests/client/voice-input.test.tsx` + `tests/client/voice-input-engine.test.ts`：主发言区/狼队夜聊超 300 字与赛后超 500 字禁用提交并提示，删减后恢复可提交；点提交/Enter/跳过/结束拷问/结束赛后/切阶段/切题/卸载均自动调用 `abort()` 清理会话（含 `stop()` 后 `onend` 前触发 `abort()` 锁） | client | existing | Must |
+| 4 | `tests/client/voice-input.test.tsx` + `tests/client/voice-input-engine.test.ts`：主发言区和狼队夜聊完整提交长文本。赛后独立输入超过 500 字时提示并禁用提交，删减后可提交；点提交/Enter/跳过/结束拷问/结束赛后/切阶段/切题/卸载均自动调用 `abort()` 清理会话（含 `stop()` 后 `onend` 前触发 `abort()` 锁） | client | existing | Must |
 | 5 | `tests/client/voice-input.test.tsx` + `tests/client/voice-input-engine.test.ts` + `tests/e2e/voice-input.spec.ts`：无 `SpeechRecognition` 时按钮禁用且有中文说明，打字提交正常；`not-allowed`/`service-not-allowed`/`no-speech`/`audio-capture`/`network`/未知码/`new Ctor()` 与 `start()` 同步抛错均输出中文 `role="alert"`（无裸英文错误码）、保留原草稿、恢复非录音态且不阻塞打字提交；`aborted` 不弹误导错误 | client + e2e | existing | Must |
 | 6 | `tests/client/voice-input-engine.test.ts`（4/4）：递归扫描全 `src/client/**/*.{ts,tsx}`（排除 `speech-input.ts`）断言零直接引用 `SpeechRecognition` / `webkitSpeechRecognition`，并测试 `SpeechInputEngine` 抽象与 `browserSpeechEngine` 适配器独立替换及 `abort()` 后迟到事件忽略 | unit + client | existing | Should |
 | 7 | `tests/client/a11y.test.tsx`（16/16）+ `tests/e2e/voice-input.spec.ts`：按钮为原生 `<button>`、键盘可达、`controls.css` `.button--recording` 含 `@media (prefers-reduced-motion: reduce)`；`actions.css` 窄屏 `.night__input` 保底宽度；双态对比度 ≥ 4.5:1；360×720 与 1280×800 无横向滚动与按钮裁切 | a11y + e2e | existing | Must |

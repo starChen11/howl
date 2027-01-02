@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
+import { charCount } from '@shared/speech';
 import { ROLE_LABELS, TERMS } from '@shared/terms';
 
 import type { SpeechInputEngine } from '../audio/speech-input';
@@ -150,7 +150,7 @@ export function NightAction({
           className="night__chat"
           onSubmit={(event) => {
             event.preventDefault();
-            if (locked || charCount(chatDraft) > SPEECH_MAX_CHARS) return;
+            if (locked) return;
             chatVoice.abort();
             if (chatDraft.trim() !== '') onChat(chatDraft);
             setChatDraft('');
@@ -166,12 +166,11 @@ export function NightAction({
             placeholder="和队友商量今晚的计划…"
             autoComplete="off"
             readOnly={expired}
-            maxLength={SPEECH_MAX_CHARS + 50}
             value={chatDraft}
             onChange={(event) => setChatDraft(event.target.value)}
           />
           <span className="input__meta" aria-live="off">
-            {charCount(chatDraft)}/{SPEECH_MAX_CHARS} 字
+            {charCount(chatDraft)} 字
           </span>
           <VoiceInputButton
             supported={chatVoice.supported}
@@ -180,20 +179,11 @@ export function NightAction({
             compact
             onToggle={chatVoice.toggle}
           />
-          <button
-            type="submit"
-            className="button button--primary"
-            disabled={locked || charCount(chatDraft) > SPEECH_MAX_CHARS}
-          >
+          <button type="submit" className="button button--primary" disabled={locked}>
             说
           </button>
         </form>
         <VoiceInputFeedback interimText={chatVoice.interimText} error={chatVoice.error} />
-        {charCount(chatDraft) > SPEECH_MAX_CHARS ? (
-          <p className="input__error" role="alert">
-            超过 {SPEECH_MAX_CHARS} 字，请删减后再发。
-          </p>
-        ) : null}
       </section>
     );
   }

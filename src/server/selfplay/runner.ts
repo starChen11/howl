@@ -286,7 +286,7 @@ export function findPlayerRejection(
  * 成局之后的归类（AC-6）：玩家动作被拒 = 实现缺陷。
  *
  * 单拎出来是为了能用「真实完成局 + 人为注入的 REJECTED」测这条路径——真正的玩家
- * 输入通道在服务端会截断/归一化，很难从端到端制造一次拒绝。
+ * 输入通道在服务端会归一化空白发言，很难从端到端制造一次拒绝。
  */
 export function classifyFinished(
   events: readonly EventEnvelope[],

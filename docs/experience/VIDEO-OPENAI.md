@@ -13,7 +13,9 @@
 - [x] 第五阶段已完成的部分。Agent 先按公开信息挑主线，审看实际 MP4，核对四版的可见范围、节奏和完整视角。
 - [x] 有声交付。首集完成主创后记版，第二集完成双视角和赛后加映。后续选版、投稿和新局授权分开确认。
 
-**当前 · 2027-01-02**　用户单独授权 `nine-table` 第 02 集指定狼队的九家对战和火山配音。录制前核对 88API 五个固定分组和各自的单型号限制，已按本次授权更新令牌设置。方舟四款的授权范围及安心体验保持原样。有效期和金额设置见本机制作记录，实际调用前以平台为准。令牌可用不代表已获其他集的费用许可。
+**当前 · 2027-01-02**　第二集按相同阵容指定三狼，在 `nine-table-take2` 完成[一局新实录](#第二集重录实测)。本轮先交付字幕版，未合成配音。保留第一集的公开见闻，第二集初版不进入本局记忆。
+
+**第二集初版 · 2027-01-02**　用户单独授权 `nine-table` 第 02 集指定狼队的九家对战和火山配音。录制前核对 88API 五个固定分组和各自的单型号限制，已按本次授权更新令牌设置。方舟四款的授权范围及安心体验保持原样。有效期和金额设置见本机制作记录，实际调用前以平台为准。令牌可用不代表已获其他集的费用许可。
 
 **首集配置记录 · 2026-12-31**　北京区先启用安心体验，按授权开通四款，经济版未开通。方舟仅四款 Model ID，零个自定义接入点。88API 五个固定分组均已配置。首轮 36 次和另批 4 次已结束，完成替身整局和导出核对。首轮验人失败的四款均在格式调整后通过了一次补测。另获一局真实录制授权，仅使用本页九款，项目 `nine-table` 第 01 集[实战已完成](#首场九家实战)。其后的[首集有声精剪](VIDEO-EDITOR.md#首集有声精剪对照)与片尾另经授权制作。
 
@@ -34,6 +36,30 @@
 | Doubao | `doubao-seed-2-1-pro-260915` | 火山方舟北京区 | `HOWL_ARK_API_KEY` |
 
 [88API 接口说明](https://88api.net/zh/docs/api/)与[分组目录](https://88api.net/pricing)可核对接口和渠道。[方舟模型目录](https://docs.volcengine.com/docs/ark/model-list?lang=zh&redirect=1)可查具体版本。用方舟预置接入点时先[开通对应模型](https://docs.volcengine.com/docs/ark/activation-management?lang=zh)，使用有相应权限的大模型 API Key。语音凭证单独保管。选定分组由平台端令牌控制，返回的型号不能独立证明实际的上游渠道。
+
+### 九款型号的推理档位
+
+2027-01-02 从第二集重录开始，[九家配置](../../configs/studio-openai.example.json)明确指定 `reasoning_effort`。首集和第二集初版留空，按平台默认值执行。游戏行动、夜聊、复盘、票选和感言共用各自的选角配置。视频制作请求省略 `max_tokens` 和 `max_completion_tokens`，服务商自身的上下文和输出限制仍然有效。
+
+| 选手 | 请求值 | 核对依据 |
+|---|---|---|
+| GPT | `xhigh` | [OpenAI 推理接口](https://developers.openai.com/api/docs/guides/reasoning)中该型号的 Chat Completions 文本场景 |
+| Claude | `max` | [Claude effort 档位](https://platform.claude.com/docs/en/build-with-claude/effort) |
+| Gemini | `xhigh` | [Gemini 4 Neon 指南](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon)列出原生 XHIGH |
+| Grok | `xhigh` | [Grok 4.7 推理档位](https://docs.grok.com/developers/model-capabilities/text/reasoning) |
+| Qwen | `xhigh` | [Qwen4-Max 兼容接口](https://help.aliyun.com/zh/model-studio/qwen4-max) |
+| DeepSeek、GLM、Kimi | `max` | [方舟思考长度](https://console.volcengine.com/ark/region:cn-beijing/docs/deep-thinking)中本次三个版本的映射。DeepSeek 这一版传 `xhigh` 只会映射到 `high` |
+| Doubao | `max` | [方舟档位映射](https://console.volcengine.com/ark/region:cn-beijing/docs/deep-thinking)中 Seed 2.1 Pro 的 `max` 与 `xhigh` 均按 `high` 执行 |
+
+本机在选角单和用量汇总中核对的是请求档位。模型返回的 ID 只能核对型号，尤其经过兼容网关时，成功响应不能独立证明上游实际使用了几档算力。没有通过改型号、降低档位或省略参数来重试。配置改变会更新渠道标识，后续新局需用 `--plan` 生成新选角单。已完成的旧片可直接审看，不应重录或覆盖旧选角单。
+
+### 视频局的等待时间
+
+整局没有行动倒计时。一次模型决策的网络预算为 15 分钟，包含同一次决策的重试。请求仍可主动取消。Node 22 的 [Undici 默认设置](https://github.com/nodejs/undici/blob/v6.x/docs/docs/api/Client.md)在等待完整响应头或两段响应数据之间停顿 300 秒时就会中止。只改 SDK 超时不能消除这一层限制。
+
+从第二集重录起，[视频局的模型客户端](../../src/server/llm/client.ts)使用独立的 Undici 连接池。响应头和正文的等待时间都取[同一预算](../../src/server/llm/config.ts)，不会把两个 15 分钟相加。对战、复盘和评奖共用这个入口，不改真人局、配音和本机其他请求。上游网关仍可能提前断开。旧进程不会自动换用新代码。若录制中断，用原项目、集号和 `--resume` 从已存动作续录，不重新指定阵营，也不降低推理档位。
+
+2027-01-02 在本机用真实 SDK 向回环地址发送两条模拟请求，分别延迟响应头和剩余正文。两条都在约 312 秒后正常收到预设答复。未请求付费模型。此次检查覆盖本机等待，不保证外部平台同样保留连接。
 
 ## 配置方法
 
@@ -120,6 +146,14 @@ HOWL_ARK_API_KEY=
 - 输入、输出和缓存来自服务商返回的 usage，缓存为输入中的报告命中量，不再相加。未核对账单，不能据此推断实际扣款。每席角色、上下文和任务量不同，单局累计耗时不能用于模型排名。
 - [审片与交付](VIDEO-EDITOR.md#九家首场实战的审片记录)列出当前四版时长和取舍。本机 `reports/productions/nine-table/inspection/verified.json` 记录请求数、剪辑对照和时长核验。制作文件含身份和赛后信息，均未提交。
 - 本次一局授权已用完。重导同一局的字幕、核对时间轴均不需要密钥。下一场需另获授权且先核实临时令牌状态，录制后核对[往期见闻](VIDEO-EDITOR.md#往期公开见闻)的运用和称呼是否自然。不要重建或续期现有密钥来重做已完成的对战。
+
+## 第二集重录实测
+
+2027-01-02，`nine-table-take2` 第 02 集，沿用九款指定型号。对照选角单和逐型号用量，九家回传型号都与选角一致，四款请求 `xhigh`、五款请求 `max`。具体映射见[推理档位](#九款型号的推理档位)。核对过 SDK 发出的兼容请求没有两种输出 token 上限字段。服务端不把模型的思维过程写入影片。
+
+- 本局共记录 143 次请求，含 5 次失败。两次为旧进程下 Claude 等待约 308 秒后断开，另三次为输出校验失败。沿用同一局存档和已完成动作，未更换参赛模型。调整连接池后第 48 次请求用时约 589 秒，Claude 回答成功，整局及赛后流程完成。
+- 有用量记录的请求合计输入 1,061,852、输出 568,613 个 token，其中服务商另报缓存命中 73,374 个。3 次没有用量信息。以上数据不含开局前单独的 7 次接口探测，不能用来精确推算账单。
+- 本机 `reports/productions/nine-table-take2/inspection/episode-usage.json` 可复核本局汇总。后续[重剪这局](VIDEO-EDITOR.md#第二集重录字幕审片)使用已保存的画面和问答，无需再发对战请求。
 
 ## 第二场九家实战
 

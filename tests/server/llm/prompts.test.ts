@@ -113,11 +113,15 @@ describe('CR-020 · 狼队投票的动作说明不得把 vote 与 kill 混在一
     expect(message).toMatch(/wolf-vote 决策（[^）]*kill[^）]*不要用 vote/);
   });
 
-  it('普通发言给出结论—理由—投票的结构和分人格长度预算', () => {
+  it('普通发言保留性格节奏和投票依据，不要求按字数缩短', () => {
     const short = buildSystemPrompt({ personaId: 'blunt', mode: 'slaughter-side' });
     const long = buildSystemPrompt({ personaId: 'careful', mode: 'slaughter-side' });
-    expect(short).toContain('40–70 字、1 句');
-    expect(long).toContain('100–150 字、3 句以内');
+    const neutral = buildSystemPrompt({ personaId: null, mode: 'slaughter-side' });
+    expect(short).toContain('发言1 句左右');
+    expect(long).toContain('发言3 句左右');
+    for (const prompt of [short, long, neutral]) {
+      expect(prompt).not.toMatch(/发言[^。\n]*\d+\s*字/);
+    }
     expect(short).toContain('先讲结论');
     expect(short).toContain('最后说今天投谁');
   });

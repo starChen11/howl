@@ -21,9 +21,6 @@ export interface DecisionContext {
   orderOptions?: { startSeat: SeatId; direction: SpeechDirection }[];
 }
 
-/** AI 单轮发言上限，与 PRD FR-30 / RFC-006 §2.2 的 300 字一致。 */
-export const SPEECH_LIMIT = 300;
-
 export type DecisionResult = { action: Action } | { reject: string };
 
 const REQUIRED_TARGET: ReadonlySet<Decision['action']> = new Set([
@@ -182,11 +179,10 @@ export function toAction(decision: Decision, ctx: DecisionContext, ts: number): 
       return { action: { type: 'WITCH_ACT', ts, seat: ctx.seat, potion: 'none' } };
     case 'speak': {
       const text = decision.speech;
-      // 空发言等于没说话，拒绝；**超长则截断**（RFC §2.2）——因为啰嗦不该让整条决策作废。
       if (text === undefined || text.length === 0) {
         return { reject: 'speak 缺少非空 speech' };
       }
-      return { action: { type: 'SPEECH', ts, seat: ctx.seat, text: text.slice(0, SPEECH_LIMIT) } };
+      return { action: { type: 'SPEECH', ts, seat: ctx.seat, text } };
     }
     case 'skip':
       return { action: { type: 'SPEECH_SKIP', ts, seat: ctx.seat } };
