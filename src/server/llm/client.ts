@@ -1,6 +1,6 @@
 import { DELIVERY_PROMPT } from './prompts/character';
 import { tableNotes, visibleTurns } from './prompts/table';
-import { CHINESE_MONOLOGUE, MONOLOGUE_PROMPT } from './prompts/studio';
+import { CHINESE_MONOLOGUE, MONOLOGUE_PROMPT, competitionTurn } from './prompts/studio';
 import OpenAI from 'openai';
 import { Agent } from 'undici';
 
@@ -209,6 +209,7 @@ export async function decide(deps: LlmDeps, input: DecideInput): Promise<DecideO
 
   if (config.compatible) {
     const last = messages.at(-1);
+    if (last && config.studio?.family) last.content += '\n' + competitionTurn(input.ctx);
     if (last) last.content += '\n' + decisionContract(input.ctx);
   }
   if (!config.studio)

@@ -10,7 +10,13 @@ import { ROLE_LABELS } from '@shared/terms';
 import { formatHalfVotes } from '@shared/votes';
 import { personaOf, styleOf } from '@engine/personas';
 
-import { NO_SELF_SAVE, RULES_TEXT, STUDIO_RULES_TEXT, winConditionText } from './rules';
+import {
+  COMPETITION_RULES_TEXT,
+  NO_SELF_SAVE,
+  RULES_TEXT,
+  STUDIO_RULES_TEXT,
+  winConditionText,
+} from './rules';
 
 /**
  * 提示组装（RFC-006 §2.4）。
@@ -28,7 +34,7 @@ export function buildSystemPrompt(input: {
 }): string {
   const lines = [
     '你正在参与一局身份推理对局，扮演其中一个席位。',
-    input.studio || input.family ? STUDIO_RULES_TEXT : RULES_TEXT,
+    input.family ? COMPETITION_RULES_TEXT : input.studio ? STUDIO_RULES_TEXT : RULES_TEXT,
     winConditionText(input.mode),
     INJECTION_NOTICE,
     '回答必须是一个 JSON 对象：action 必填；需要指向某人时给 target；reason 必填，用一句话说明判断依据。',

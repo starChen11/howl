@@ -98,7 +98,13 @@ function response(text: string) {
     case 'sheriff-pk':
     case 'sheriff-final-speech':
     case 'last-words':
-      return { action: 'speak', speech: '你刚才改主意了，是听到了什么？', reason, ...speech };
+      return {
+        action: 'speak',
+        table: { fact: '辅助立场标记', position: '未定', aim: '质疑' },
+        speech: '你刚才改主意了，是听到了什么？',
+        reason,
+        ...speech,
+      };
   }
   if (text.includes('轮到你拷问'))
     return [
@@ -220,6 +226,17 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
       expect(r.messages).toContain('禁自刀、禁空刀');
       expect(r.messages).not.toContain('狼队全员弃票则当晚无刀');
       expect(r.messages).not.toMatch(/speechJa|reasonJa|日语|HOWL_|桃奈|雪音|堇雾/);
+      if (r.messages.includes('当前需要你做出：speak 决策')) {
+        expect(r.messages).toContain('先写简短的公开立场 table');
+        expect(r.messages).toContain('对跳成立后');
+        expect(r.messages.includes('你清楚自己是真预言家')).toBe(actor.role === 'seer');
+        expect(r.messages.includes('目标是狼队取胜')).toBe(actor.role === 'wolf');
+        const holder = /当前警长：(\d) 号/.exec(r.messages)?.[1];
+        if (holder)
+          expect(r.messages).toContain(
+            Number(holder) === actor.seat ? '警徽在你手里' : '只有' + holder + '号持徽，你无权交徽',
+          );
+      }
     }
     expect(progress.usage?.find((m) => m.model === row.model)).toMatchObject({
       calls: requests.length,
@@ -229,7 +246,9 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
       outputTokens: 5 * requests.length,
     });
   }
-  expect(JSON.stringify([progress, film])).not.toMatch(/fake-|HOWL_|baseURL|apiKey|https?:/);
+  expect(JSON.stringify([progress, film])).not.toMatch(
+    /fake-|HOWL_|baseURL|apiKey|https?:|辅助立场标记/,
+  );
   const daytime = chineseVoiceSheet(film, 'game');
   expect(daytime.length).toBeGreaterThan(0);
   expect(daytime.every((row) => row.delivery?.emotion === 'curious' && !row.voiced)).toBe(true);

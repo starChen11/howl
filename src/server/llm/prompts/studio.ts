@@ -1,3 +1,5 @@
+import type { ProjectedContext } from '@shared/project';
+
 export const STUDIO_TABLE =
   '九位同桌都是女生。中文用座号或“她”，日语尽量省略性别代词，保留相同座号。不要提模型、平台或幕后制作。';
 export const CHINESE_TABLE = [
@@ -24,12 +26,50 @@ export const CHAT_REPLY =
   '队友都已有机会表态。还有实质分歧或需要协调的风险，才用 chat 简短回应一次，讲清利弊。已经同意、没新信息或打算各投各的，直接 ready。';
 export const CHAT_CLOSE =
   '请用 action=ready 结束讨论。这不代表同意任何目标，下一阶段仍然独立投票。';
+
+const advice: Record<ProjectedContext['self']['role'], string> = {
+  seer: '你清楚自己是真预言家。遇到坚持和你对跳的人，通常应把她当作头号狼嫌，争取白天处理她，留查验给能区分阵营的活人。对跳后重新交代今晚验谁和理由；若仍验对手，讲清哪个具体疑点会让结果改变选择。真实验过的、推断的、计划验的分开说。',
+  witch:
+    '救下的人是银水，按本局禁自刀规则判断她的阵营。开口前权衡这条信息能否改变票型、会不会暴露自己。用毒比较错毒的代价与不用毒会不会丢掉轮次。',
+  hunter:
+    '留意谁想借发言试探身份或逼你开枪。按已公布的死讯和票型找目标，不能假定自己一定能开枪。能开枪也可选择不开。',
+  villager:
+    '你没有夜间查验。对比两边怎样找狼、谁的说法和票型对不上。别替预言家凭空填查验，也别跟着上一位复读。投票时考虑自己这一票能改变什么。',
+  wolf: '目标是狼队取胜。夜聊时可商量悍跳、分票风险、白天配合与退路。白天根据局面选择冲票、切割或倒钩，立场要能用当时桌面信息解释。装预言家也要像真预言家一样随局势更新查验计划。白天别说漏夜聊或未公布的刀口。',
+};
+
+/** 只看本席投影。没有由程序判定谁跳了身份或谁说得对。 */
+export function competitionTurn(ctx: ProjectedContext) {
+  const lines = [advice[ctx.self.role]];
+  if (ctx.phase === 'NIGHT') return lines[0];
+  if (ctx.badge === 'destroyed') lines.push('警徽已撕毁，本局无人再能交徽。');
+  else if (ctx.sheriffSeat === ctx.self.seat)
+    lines.push('警徽在你手里，归票有影响力。你若出局才轮到你处置警徽。');
+  else if (ctx.sheriffSeat != null)
+    lines.push('现在只有' + ctx.sheriffSeat + '号持徽，你无权交徽。遇到错误假设可以当面纠正。');
+  else if (ctx.sheriff?.phase)
+    lines.push('竞选还没结束。只有当选才有警徽，交徽方案须以当选为前提。');
+  else lines.push('目前没有警长，你手里没有警徽。');
+  if (ctx.pending === 'vote' || ctx.pending === 'sheriff-vote' || ctx.pending === 'sheriff-runoff')
+    lines.push('先核对投票目的和刚刚出现的新证据。不要把警长票直接照抄成放逐票。');
+  // 像 jaSeats 一样只在单次生成中辅助组织语言，DecisionSchema 不保留此字段。
+  if (
+    ['speak', 'sheriff-speech', 'sheriff-pk', 'sheriff-final-speech', 'last-words'].includes(
+      ctx.pending ?? '',
+    )
+  )
+    lines.push(
+      '若选择 speak，在同一 JSON 中先写简短的公开立场 table，再写 speech。table 是对象，fact 填一件已公开的关键事实，position 填维持、改判或未定，focus 填本次关注的座号（无则省略），aim 填质疑、回应、争票等一个发言目的。只写结果，不写推理过程或秘密。speech 只说自然的台词，不念字段。',
+    );
+  return lines.join('\n');
+}
+
 export function sceneDirection(phase: string) {
   switch (phase) {
     case 'DAY_SHERIFF_SPEECH':
       return '你为什么值得拿这枚警徽？用自己的口吻说清最有说服力的一点。若已有对手，可以直接回应她的主张。';
     case 'DAY_SPEECH':
-      return '像本人在桌边说话，先回应与你最有关的一句话或一票，给出一个别人还没说过的判断、反问或态度。刚说过的死因组合、规则和查验请求不用再念。撞了观点，可以只说自己犹豫在哪。通常一两句，三四十字就够。不要硬找矛盾或编故事。';
+      return '先处理会改变站边、查验或今天票型的新情况。自己之前的计划若受影响，要说清改不改、为什么。别被上一句话带着走，不必接每个假设。用自己的口吻抓一个关键点，通常一两句，必要时说完理由。别编造对话或重复局面。';
     case 'DAY_SHERIFF_FINAL_SPEECH':
       return '这是你最后一次拉票的机会。说清今天投谁、为什么是她。若你改了主意，把促使你动摇的那一下说出来。别再复述整轮发言。';
     case 'DAY_LAST_WORDS':
@@ -39,7 +79,7 @@ export function sceneDirection(phase: string) {
   }
 }
 export const REVIEW_VOICE =
-  '接住对方真正想问的那一点。承认、反驳或打趣都可以，用自己的说法，尽量一两句。区分当时的判断和现在才知道的事实，只从当时记录的依据谈动机。不要讲解整局或重复上一轮问答。';
+  '先核对问题里的时间、警徽归属和票种。提问前提有误就纠正，不能用后来的发言解释之前的票。对方真正想问的那一点，承认、反驳或打趣都可以。用自己的说法，尽量一两句。区分当时的判断和现在才知道的事实，只从当时记录的依据谈动机。不要讲解整局或重复上一轮问答。';
 export const REVIEW_QUESTION =
   '选一个你最想追问的同桌，指着一次真实的发言、改票或行动，像朋友一样只问一句，通常二十到四十字。优先问之前没谈过的转折，别替她下结论，不用列出所有相关的人。返回恰好一条。';
 export const REVIEW_ALIGN =
