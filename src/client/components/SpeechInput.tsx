@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { SPEECH_MAX_CHARS, charCount } from '@shared/speech';
+import { charCount } from '@shared/speech';
 
 import type { SpeechInputEngine } from '../audio/speech-input';
 import type { PreviousSpeech } from '../previous-speech';
@@ -11,7 +11,7 @@ import { VoiceInputButton, VoiceInputFeedback } from './VoiceInputButton';
 /**
  * 玩家输入区（RFC-011 §2.2 / RFC-012 §2.2 / RFC-022 §7 / RFC-028）。
  *
- * - 300 字上限按 Unicode 算（与后端同一函数）；
+ * - 字数提示按 Unicode 计数，不截断键盘或语音输入；
  * - 引导提示**不代填**；
  * - 倒计时只是显示，服务端才是权威；
  * - 竞选发言、PK 发言、警长归票发言与遗言复用同一个输入框，共享统一语音输入能力（F61）。
@@ -56,10 +56,8 @@ export function SpeechInput({
   });
 
   const count = charCount(text);
-  const over = count > SPEECH_MAX_CHARS;
 
   const submitDraft = () => {
-    if (over) return;
     voice.abort();
     const trimmed = text.trim();
     if (trimmed.length === 0) onSkip();
@@ -84,7 +82,7 @@ export function SpeechInput({
           {heading}
         </label>
         <p className="input__meta">
-          {count}/{SPEECH_MAX_CHARS} 字 · {remaining} 秒
+          {count} 字 · {remaining} 秒
         </p>
       </div>
       {previous ? (
@@ -100,8 +98,6 @@ export function SpeechInput({
         className="input__box"
         aria-describedby="speech-hint"
         value={text}
-        // 浏览器按 UTF-16 单元截断，给每个字符预留两单元，仍按共享字数规则限制提交。
-        maxLength={(SPEECH_MAX_CHARS + 50) * 2}
         onChange={(event) => {
           setText(event.target.value);
           onDraft?.(event.target.value);
@@ -115,7 +111,7 @@ export function SpeechInput({
         }}
       />
       <div className="input__actions">
-        <button type="submit" className="button button--primary" disabled={over}>
+        <button type="submit" className="button button--primary">
           {submitLabel}
         </button>
         <button
@@ -135,11 +131,6 @@ export function SpeechInput({
         />
       </div>
       <VoiceInputFeedback interimText={voice.interimText} error={voice.error} />
-      {over ? (
-        <p className="input__error" role="alert">
-          超过 {SPEECH_MAX_CHARS} 字，请删减后再发。
-        </p>
-      ) : null}
     </form>
   );
 }

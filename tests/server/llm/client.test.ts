@@ -304,7 +304,7 @@ describe('AC-5 · 429 与网络错误也会重试', () => {
   });
 });
 
-describe('B4 · 301 字发言在 decide 层被截断（不是被拒）', () => {
+describe('B4 · decide 完整保留长发言', () => {
   it('模型返回 301 字发言 → schema 通过（不拒绝）', async () => {
     const fetchImpl = (async () =>
       chatResponse({

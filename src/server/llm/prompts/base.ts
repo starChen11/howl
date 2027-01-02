@@ -82,13 +82,17 @@ export function buildSystemPrompt(input: {
 /** 把一条公开事件渲染成可读的一行。**内容**才是模型要分析的东西，事件类型不是。 */
 function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
   switch (event.type) {
+    case 'LAST_WORDS':
+    case 'SHERIFF_SPEECH':
     case 'SPEECH': {
       const payload = event.payload as { seat: number; text: string };
-      const wrapped = wrapPublicUtterance({
-        seat: payload.seat as ProjectedContext['self']['seat'],
-        text: payload.text,
-      });
-      return wrapped.ok ? wrapped.text : `${payload.seat} 号发言（过长，已省略）`;
+      const prefix =
+        event.type === 'LAST_WORDS'
+          ? '（遗言）'
+          : event.type === 'SHERIFF_SPEECH'
+            ? '（竞选发言）'
+            : '';
+      return prefix + wrapPublicUtterance(payload).text;
     }
     case 'SPEECH_SKIPPED':
       return `${(event.payload as { seat: number }).seat} 号选择了跳过发言。`;
@@ -146,14 +150,6 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
       const label = payload.mode === 'first-night' ? '首夜出局者' : '被放逐者';
       return `进入遗言阶段：${label} ${payload.seats.join('、')} 号按座位顺序发言。`;
     }
-    case 'LAST_WORDS': {
-      const payload = event.payload as { seat: number; text: string };
-      const wrapped = wrapPublicUtterance({
-        seat: payload.seat as ProjectedContext['self']['seat'],
-        text: payload.text,
-      });
-      return wrapped.ok ? `（遗言）${wrapped.text}` : `${payload.seat} 号遗言（过长，已省略）`;
-    }
     case 'LAST_WORDS_SKIPPED':
       return `${(event.payload as { seat: number }).seat} 号放弃遗言。`;
     /* ---- RFC-022 · 竞选与警徽 ---- */
@@ -168,16 +164,6 @@ function renderEvent(event: ProjectedContext['publicEvents'][number]): string {
       return payload.candidates.length === 0
         ? '没有人上警，本局没有警长。'
         : `警上候选人：${payload.candidates.join('、')} 号。`;
-    }
-    case 'SHERIFF_SPEECH': {
-      const payload = event.payload as { seat: number; text: string };
-      const wrapped = wrapPublicUtterance({
-        seat: payload.seat as ProjectedContext['self']['seat'],
-        text: payload.text,
-      });
-      return wrapped.ok
-        ? `（竞选发言）${wrapped.text}`
-        : `${payload.seat} 号竞选发言（过长，已省略）`;
     }
     case 'SHERIFF_SPEECH_SKIPPED':
       return `${(event.payload as { seat: number }).seat} 号跳过竞选发言。`;

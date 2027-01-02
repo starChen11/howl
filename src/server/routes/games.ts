@@ -25,7 +25,6 @@ import { TruthViewSchema } from '@shared/truth';
 import { ReplaySnapshotSchema } from '@shared/replay-schema';
 import type { ReplaySnapshot } from '@shared/replay';
 import { pendingForPhase } from '../orchestrator';
-import { isWithinLimit } from '../speech';
 import {
   answerPostmortem,
   PostmortemRequestSchema,
@@ -324,14 +323,6 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       if (!record.events.length)
         return reply.code(410).send({ error: 'GAME_EXPIRED', message: '对局已释放' });
       const text = typeof request.body?.text === 'string' ? request.body.text : '';
-      // 草稿也是玩家输入，同样要过 300 字上限（SEC-4）；否则超时提交会绕过 AC-5。
-      if (!isWithinLimit(text)) {
-        return reply.code(400).send({
-          error: 'VALIDATION_FAILED',
-          message: '发言超过 300 字',
-          issues: ['text'],
-        });
-      }
 
       channels.setDraft(record.gameId, text);
       return reply.send({ ok: true });
@@ -495,15 +486,6 @@ export function registerGameRoutes(app: FastifyInstance, options: GameRoutesOpti
       return reply.code(400).send({
         error: 'VALIDATION_FAILED',
         message: '空输入应提交 SPEECH_SKIP（弃权）',
-        issues: ['action.text'],
-      });
-    }
-
-    // AC-5 / SEC-4：前端限制之外，后端必须再校验一次。按 Unicode 字符数算。
-    if (parsed.data.action.type === 'SPEECH' && !isWithinLimit(parsed.data.action.text)) {
-      return reply.code(400).send({
-        error: 'VALIDATION_FAILED',
-        message: '发言超过 300 字',
         issues: ['action.text'],
       });
     }

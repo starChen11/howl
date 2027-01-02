@@ -157,12 +157,12 @@ describe('RFC-032 N1 / N3 · 狼聊字数提示与双层弹窗 Escape 优先级'
       />,
     );
 
-    expect(screen.getByText('0/300 字')).toBeTruthy();
+    expect(screen.getByText('0 字')).toBeTruthy();
     await user.type(screen.getByLabelText('狼队讨论'), '今晚刀二号');
-    expect(screen.getByText('5/300 字')).toBeTruthy();
+    expect(screen.getByText('5 字')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '说' }));
     expect(sent).toEqual(['今晚刀二号']);
-    expect(screen.getByText('0/300 字')).toBeTruthy();
+    expect(screen.getByText('0 字')).toBeTruthy();
   });
 
   it('GameMenu 与 ResultModal 同时打开时，按 Escape 只关 ResultModal，GameMenu 保持打开', async () => {

@@ -11,9 +11,6 @@ import { phaseChangedDraft } from './visibility';
  * 讨论时限由服务端负责代未准备者提交 `WOLF_READY`，引擎不读时钟。
  */
 
-/** 夜聊文本的上限。PRD 只约束白天玩家发言的 300 字，狼队私聊按 RFC-005 §4 截断到 500。 */
-export const WOLF_CHAT_LIMIT = 500;
-
 /** `WOLF_CHAT`（`NIGHT_WOLF_CHAT`）。 */
 const wolfChat: ActionHandlerFor<'WOLF_CHAT'> = (state, action) => {
   const actor = seatAt(state, action.seat);
@@ -35,8 +32,7 @@ const wolfChat: ActionHandlerFor<'WOLF_CHAT'> = (state, action) => {
       visibleTo: 'wolves',
       payload: {
         seat: action.seat,
-        // 截断而不是拒绝：狼队的内部发言不该因为太长而卡住流程（RFC-005 §4）。
-        text: action.text.slice(0, WOLF_CHAT_LIMIT),
+        text: action.text,
         round: 'night-chat',
       },
     },

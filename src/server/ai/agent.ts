@@ -342,7 +342,7 @@ export function createLlmAgent(input: {
                 reason: outcome.decision.reason,
               });
             const action = translated.action;
-            // 超长中文会被截断，不能给截断后的发言配上未发出的后半句。
+            // 演绎信息和日语配音只附在本次生成的同一段完整发言上。
             const speechJa = outcome.decision.speechJa;
             if (
               (action.type === 'SPEECH' || action.type === 'WOLF_CHAT') &&

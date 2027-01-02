@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { InputChannel, OutputChannel, PlayerInput, SpeechChunk } from '@shared/channels';
-import {
-  SPEECH_MAX_CHARS,
-  SPEECH_TIMEOUT_MS,
-  charCount,
-  isWithinLimit,
-  normalizeInput,
-  remainingSeconds,
-} from '@server/speech';
+import { SPEECH_TIMEOUT_MS, charCount, normalizeInput, remainingSeconds } from '@server/speech';
 import { GameRegistry } from '@server/store/game-registry';
 import { InMemoryMetaStore } from '@server/store/meta-store';
 import { HttpInputChannel } from '@server/channels/http';
@@ -23,15 +16,10 @@ import { skipSheriffElectionInRegistry } from '../helpers/sheriff';
  * 并证明新增通道实现不需要改引擎（AC-12）。
  */
 
-describe('AC-5 · 300 字上限按 Unicode 字符算', () => {
+describe('AC-5 · 发言计数按 Unicode 字符算', () => {
   it('emoji 只算一个字符', () => {
     expect(charCount('😀')).toBe(1);
-    expect(isWithinLimit('😀'.repeat(SPEECH_MAX_CHARS))).toBe(true);
-    expect(isWithinLimit('😀'.repeat(SPEECH_MAX_CHARS + 1))).toBe(false);
-  });
-
-  it('超长文本被判定为超限', () => {
-    expect(isWithinLimit('x'.repeat(SPEECH_MAX_CHARS + 1))).toBe(false);
+    expect(charCount('😀'.repeat(501))).toBe(501);
   });
 });
 
@@ -285,7 +273,7 @@ describe('AC-6 / AC-9 · 生产接线：被拒绝的发言不会通知编排层'
     channels.forGame(gameId).input.close();
   });
 
-  it('草稿接口也校验 300 字上限（不能绕过 AC-5）', async () => {
+  it('草稿接口接受长发言', async () => {
     const { buildApp } = await import('@server/app');
     const app = buildApp({ store: new InMemoryMetaStore() });
     const created = await app.inject({
@@ -305,7 +293,7 @@ describe('AC-6 / AC-9 · 生产接线：被拒绝的发言不会通知编排层'
       payload: { text: '字'.repeat(301) },
     });
 
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(200);
   });
 
   it('通道注册表本身能兑现挂起的输入（生产回路的单元证据）', async () => {
@@ -530,21 +518,22 @@ describe('AC-9 · 路由接受发言时通知挂起通道（正向用例）', ()
       .forGame(current.gameId)
       .input.read({ seat: speaker as never, timeoutMs: 5_000, kind: 'speech' });
 
+    const text = '我觉得 2 号像狼。'.repeat(95) + '但我改票了。';
     const res = await app.inject({
       method: 'POST',
       url: `/api/games/${current.gameId}/actions`,
       headers: { cookie: `session=${session.id}` },
       payload: {
-        action: { type: 'SPEECH', ts: 1, seat: speaker, text: '我觉得 2 号像狼' },
+        action: { type: 'SPEECH', ts: 1, seat: speaker, text },
         expectedVersion: registry.stateOf(current).seq,
       },
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json<{ events: { type: string }[] }>().events.some((e) => e.type === 'SPEECH')).toBe(
-      true,
+    expect(res.json().events).toContainEqual(
+      expect.objectContaining({ type: 'SPEECH', payload: expect.objectContaining({ text }) }),
     );
-    expect(await pending).toEqual({ kind: 'speak', text: '我觉得 2 号像狼' });
+    expect(await pending).toEqual({ kind: 'speak', text });
   });
 });
 

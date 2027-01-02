@@ -141,8 +141,8 @@ describe('第二夜起夜聊仍然存在（评审 B1）', () => {
   });
 });
 
-describe('夜聊文本截断（RFC §4）', () => {
-  it('超过 500 字的部分被截断，事件仍然产出', () => {
+describe('夜聊文本', () => {
+  it('长消息原样进入狼队私有事件', () => {
     const state = opened();
     const wolf = state.seats.find((seat) => seat.role === 'wolf')?.seat;
     if (wolf === undefined) throw new Error('没有 wolf');
@@ -156,7 +156,8 @@ describe('夜聊文本截断（RFC §4）', () => {
 
     const posted = events.find((event) => event.type === 'WOLF_CHAT_POSTED');
     if (posted?.type !== 'WOLF_CHAT_POSTED') throw new Error('没有 WOLF_CHAT_POSTED');
-    expect(posted.payload.text).toHaveLength(500);
+    expect(posted.payload.text).toBe('x'.repeat(600));
+    expect(posted.visibleTo).toBe('wolves');
   });
 });
 

@@ -122,7 +122,7 @@ describe('AC-4 / AC-5 · 新手提示', () => {
 });
 
 describe('AC-11 · 输入区键盘可用', () => {
-  it('300 字以上禁止提交并给出提示', async () => {
+  it('长发言可完整粘贴和提交，计数只作提示', async () => {
     const user = userEvent.setup();
     let submitted = '';
     render(
@@ -135,11 +135,13 @@ describe('AC-11 · 输入区键盘可用', () => {
 
     const box = screen.getByLabelText(/你的发言/);
     await user.click(box);
-    await user.paste('字'.repeat(301));
-
-    expect(screen.getByRole('alert').textContent).toContain('超过');
-    expect((screen.getByRole('button', { name: '发言' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(submitted).toBe('');
+    const text = '字'.repeat(720) + '🌸句尾';
+    await user.paste(text);
+    expect(box.hasAttribute('maxlength')).toBe(false);
+    expect(screen.getByText('723 字 · 30 秒')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '发言' }));
+    expect(submitted).toBe(text);
   });
 
   it('空白输入按「过」处理', async () => {

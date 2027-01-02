@@ -128,7 +128,7 @@ for (const turn of turns) {
     await checkKeyboardFocus(draft);
     const text = '🌸'.repeat(299);
     await page.keyboard.insertText(text);
-    await expect(form.locator('.input__meta')).toContainText('299/300 字');
+    await expect(form.locator('.input__meta')).toContainText('299 字');
     await form.getByRole('button', { name: '语音输入' }).click();
     await page.evaluate(() =>
       (window as unknown as { __howlMockSpeech: MockSpeechControl }).__howlMockSpeech.emitInterim(
@@ -160,7 +160,7 @@ for (const turn of turns) {
         '好',
       ),
     );
-    await expect(form.locator('.input__meta')).toContainText('300/300 字');
+    await expect(form.locator('.input__meta')).toContainText('300 字');
     await expect(preview).toHaveCount(0);
     await draft.focus();
     for (const [width, height] of [

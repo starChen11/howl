@@ -154,7 +154,7 @@ describe('RFC-036 AC-5 · 本人接话', () => {
     });
   });
 
-  it('能输入 299 个双码元字并口述到 300 字，计时和临时预览不重置草稿，超字可删改', () => {
+  it('双码元长草稿能继续口述，计时和临时预览不重置内容', () => {
     let session: SpeechInputCallbacks | undefined;
     const engine: SpeechInputEngine = {
       id: 'test-previous-speech',
@@ -170,12 +170,12 @@ describe('RFC-036 AC-5 · 本人接话', () => {
     const box = screen.getByRole<HTMLTextAreaElement>('textbox');
     const draft = '🌸'.repeat(299);
     const submit = screen.getByRole<HTMLButtonElement>('button', { name: '发言' });
-    expect(box.maxLength < 0 || box.maxLength >= 600).toBe(true);
+    expect(box.hasAttribute('maxlength')).toBe(false);
     fireEvent.change(box, { target: { value: draft } });
     fireEvent.click(screen.getByRole('button', { name: '语音输入' }));
     act(() => session?.onInterim('长预览'.repeat(100)));
     rerender(<SpeechInput remaining={22} {...props} />);
-    expect(screen.getByText('299/300 字 · 22 秒')).toBeTruthy();
+    expect(screen.getByText('299 字 · 22 秒')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('长预览'.repeat(100));
     expect(screen.getByRole('button', { name: '停止录音' }).getAttribute('aria-pressed')).toBe(
       'true',
@@ -183,15 +183,16 @@ describe('RFC-036 AC-5 · 本人接话', () => {
     expect(box.value).toBe(draft);
     expect(props.onDraft).toHaveBeenCalledTimes(1);
     act(() => session?.onFinal('好'));
-    expect(screen.getByText('300/300 字 · 22 秒')).toBeTruthy();
+    expect(screen.getByText('300 字 · 22 秒')).toBeTruthy();
     expect(box.value).toBe(draft + '好');
     expect(submit.disabled).toBe(false);
     act(() => session?.onFinal('呀'));
-    expect(submit.disabled).toBe(true);
+    expect(screen.getByText('301 字 · 22 秒')).toBeTruthy();
+    expect(submit.disabled).toBe(false);
     expect(props.onSubmit).not.toHaveBeenCalled();
-    fireEvent.change(box, { target: { value: draft + '好' } });
+    expect(props.onDraft).toHaveBeenLastCalledWith(draft + '好呀');
     fireEvent.click(submit);
-    expect(props.onSubmit).toHaveBeenCalledWith(draft + '好');
+    expect(props.onSubmit).toHaveBeenCalledWith(draft + '好呀');
     expect(props.onSkip).not.toHaveBeenCalled();
   });
 });

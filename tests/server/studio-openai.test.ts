@@ -121,6 +121,8 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   const req = castRequest();
   const seen: { model: string; url: string; key: string | null; messages: string }[] = [];
   let triedPass = false;
+  const longLine = '先听我说完。'.repeat(120) + '🌸尾句仍在。';
+  let said = false;
   const server: typeof fetch = async (input, opts) => {
     const body = JSON.parse(String(opts?.body)) as {
       model: string;
@@ -149,6 +151,16 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
     const proposePass = !triedPass && text.includes('当前需要你做出：wolf-vote');
     triedPass ||= proposePass;
     const reply = proposePass ? { action: 'abstain', reason: '尝试弃票' } : response(text);
+    if (
+      !said &&
+      typeof reply === 'object' &&
+      'action' in reply &&
+      reply.action === 'speak' &&
+      'speech' in reply
+    ) {
+      reply.speech = longLine;
+      said = true;
+    }
     return Response.json({
       model,
       choices: [{ message: { role: 'assistant', content: JSON.stringify(reply) } }],
@@ -250,6 +262,8 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
     /fake-|HOWL_|baseURL|apiKey|https?:|辅助立场标记/,
   );
   const daytime = chineseVoiceSheet(film, 'game');
+  expect(daytime.some((row) => row.text === longLine)).toBe(true);
+  expect(seen.some((r) => r.messages.includes(longLine + '</public_utterance>'))).toBe(true);
   expect(daytime.length).toBeGreaterThan(0);
   expect(daytime.every((row) => row.delivery?.emotion === 'curious' && !row.voiced)).toBe(true);
   expect(JSON.stringify(daytime)).not.toMatch(/我想先听|暂时只按|那一票我可/);

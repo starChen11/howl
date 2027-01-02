@@ -43,9 +43,10 @@ describe('AC-9 · 投票', () => {
     expect(result).toEqual({ reject: expect.stringContaining('不能弃权') });
   });
 
-  it('发言超长被截断到 300 字，而不是整条拒绝', () => {
+  it('长发言完整进入引擎动作，保留尾句和双码元字符', () => {
+    const text = '字'.repeat(299) + '🌸' + '后半句'.repeat(150) + '所以我投三号。';
     const result = toAction(
-      decision({ action: 'speak', speech: 'x'.repeat(400) }),
+      decision({ action: 'speak', speech: text }),
       { ...BASE, phase: 'DAY_SPEECH', legalTargets: [] },
       100,
     );
@@ -54,7 +55,7 @@ describe('AC-9 · 投票', () => {
     if (!('action' in result)) throw new Error('应当产出 action');
     expect(result.action.type).toBe('SPEECH');
     if (result.action.type !== 'SPEECH') throw new Error('类型窄化失败');
-    expect(result.action.text).toHaveLength(300);
+    expect(result.action.text).toBe(text);
   });
 
   it('abstain → target: abstain 的 VOTE', () => {
