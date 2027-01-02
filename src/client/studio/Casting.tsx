@@ -26,7 +26,7 @@ interface Props {
   creating: boolean;
   start: (input: Omit<StudioRequest, 'id'>) => Promise<void>;
 }
-const levels = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高' };
+const levels = { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' };
 const label = (item: StudioModel, name: string | null) =>
   studioModelLabel(modelName(item, name)) +
   (item !== 'deepseek' && item.effort ? ' · ' + levels[item.effort] : '');
