@@ -19,6 +19,7 @@ function label(s: TimedScene) {
   if (s.edit === 'brief') return '规则速览';
   if (s.start === 0) return '片头';
   if (s.title === '第一夜') return '九人入座';
+  if (s.day === 1 && s.title === '狼队讨论') return '第 1 夜狼队讨论';
   if (s.title === '警长候选人') return '警长竞选';
   if (s.title === '入夜' && s.day > 1) return '第 ' + s.day + ' 夜';
   if (s.title === '天亮公布') return '第 ' + s.day + ' 天发言';

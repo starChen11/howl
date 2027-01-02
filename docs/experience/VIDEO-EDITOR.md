@@ -43,6 +43,18 @@ node --env-file-if-exists=.env --import tsx scripts/episode/record.ts --project=
 node --import tsx scripts/episode/record.ts --project=show --episode=01 --resume
 ```
 
+### 指定狼队的主题局
+
+若本期选题已指定三位狼人，在首次 `--models` 时附加 `--wolves`，代替上面的普通开局命令。同一项目、集号只选一种开局。示例假定第 02 集的九家中文字幕选角单已经核准。
+
+```powershell
+node --env-file-if-exists=.env --import tsx scripts/episode/record.ts --project=show --episode=02 --models --wolves=GPT,Claude,Gemini
+```
+
+[开局脚本](../../scripts/episode/wolf-team.ts)在本机随机取满足这三个狼位的发牌种子，不筛选座号、其余身份、对战表现或胜负。名单用三个不同的家族名，不写入选角单、往事和赛前提示。六位好人收到各自正常的身份信息，三位狼人按规则知道队友。发言、夜间商量、独立投票、复盘和获奖感言由参赛模型给出。续录只用原项目、集号和 `--resume`，不能再次指定阵营。Windows 同步目录短暂占用存档时，只重试替换同一份文件。
+
+在成片片头向观众交代指定阵营的前提。悬疑版不说出三位名字，结算时揭晓。想先听夜间计划，再对照白天实际打法，可从同一剪辑单另出[狼队视角](#狼队视角)。
+
 ## 选片和剪辑单
 
 ```powershell
@@ -64,7 +76,7 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --questi
 | `story` | 单人版的 `character` 和独立 `opening`，其中必须有主角本人的公开发言。封面、片名和收尾选用主角与片头中首位与她同场发言的角色，只有主角发言时仅展示她本人 |
 | `interviews` | 四个不同问题的 `marker`。若没有主角的问题，单人版沿用以她为主的问答选择 |
 | `feature` | 悬疑和全知博弈共用的节目卡。两位主角用公开发言 `leads` 的两个标识确定。用 `title`、`hook`、`outro` 设片名、问题和收尾。用 `pause` 的 `before`、`title`、`question` 指定在哪次公开发言前留出判断时间。悬疑版揭晓后直接进入问答。旧单的 `replay` 可省略，保留时只指定全知版局内心声的位置。题签不能剧透或代角色说话 |
-| `notes` | 每项用 `at` 指向发言、`label` 标注前情、`quotes` 放一至两条更早的白天发言原句。每条填 `marker` 和 `text`，引文不能倒用后面的证词。各版均公开型号，保留原话的称呼，不替换座号 |
+| `notes` | 每项用 `at` 指向发言、`label` 标注前情、`quotes` 放一至两条更早的白天原话或已公布的单票。每条填 `marker` 和 `text`。引用票型时使用投票公告的标识和完整的 `7→6` 形式。程序同时核对公告原文与结构化票板，显示日期、警长票或放逐票、投票方向和得票人头像。引文不能使用后面的证词或私聊 |
 | `subtitles` | 供无声原片试剪和定剪后另录中文使用。用 `charactersPerSecond` 设置每秒阅读字数（5 至 10），`trims` 中每项以 `marker` 指向白天发言或遗言，`keep` 放按顺序截出的连续原文。镜头标明“节选”，多段中间加省略号。全知原版保留原句与默认速度。做有声剪辑前重新听校原声切点，不复用无声切点 |
 | `adjustments` | 无原声的公开对白或赛后发言，每句最多一处。用 `marker` 定位，用 `from` 指定唯一原串，`to` 指定同席名字或登记过的昵称、自称。局内优先保留座号，直接接话才考虑替换。补引前文时用 `cite` 指向被点名者的 `marker` 与逐字 `text`，只能在直接称呼后逐字接话，例如「Qwen，你说她“给自己留了一晚回旋”。可」。可选「你说」「你刚才说」及其带「她」的形式，引文后用句号，按原句语境决定是否接「可」 |
 | `pickups` | 试听选中的补录编号数组，同一句只能选一个，删除该项即可回到原声 |
@@ -103,7 +115,7 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --cut=cu
 
 ### 中文有声精剪
 
-现有中文制作入口用于九家无声原片的悬疑主剪。先确认有本次配音授权，使用[定选声线](../../scripts/voice-audition/README.md#中文声线定选)录音、听校。只把这句要播出的文字及演绎提示交给合成服务。为读音写的中文读法只用于干声。镜头、字幕和选手名字仍与审片稿一致。片头截取相应发言的原声，不能另外改词。结算后不插入局内心声和公开发言的回放。
+现有中文制作入口支持九家无声原片的悬疑主剪和狼队视角。先确认有本次配音授权，使用[定选声线](../../scripts/voice-audition/README.md#中文声线定选)录音、听校。只把这句要播出的文字及演绎提示交给合成服务。为读音写的中文读法只用于干声。镜头、字幕和选手名字仍与审片稿一致。片头截取相应发言的原声，不能另外改词。结算后不插入局内心声和公开发言的回放。
 
 将选定的 24 kHz 单声道干声放在 `episode-01-check/cut-b/audio/<i>.wav`，把录音表保存在 `editor/cut-b/suspense.zh.json`。表内 `revision` 取自当版审片单。按定剪顺序填写 `clips` 数组，每幕一项，非发言填 `null`。有声项填 `seat`、`text`、`starts`、`sha256`。字界 `starts` 是从干声起点计算的秒数，按屏幕原文每个 Unicode 码点一项，最后再加一句读完的时刻。`sha256` 是听校通过的整份 WAV 文件的十六进制摘要。
 
@@ -113,6 +125,23 @@ node --import tsx scripts/episode/export.ts --project=show --episode=01 --cut=cu
 ```
 
 第一条只查决定、镜头、台词与录音文件。第二条还会解码校验音频和字界，混音并导出同目录的 MP4、海报、SRT、章节和时间表。两条命令都不联网合成。成片按正常速度放完，对照上版时按同一发言定位，不能混用时间码。改了录音就重听并重做关联切点和字幕。剪辑稿、听校表与复盘材料不写回比赛、模型记忆或公开目录。
+
+### 狼队视角
+
+`pack` 仅供本机独立剪辑导出。它沿用同名悬疑版的片头、公开发言、引文、停顿和赛后问答。阵容先介绍三位狼人。[狼队镜头](../../scripts/episode/pack.ts)按原始顺序合并三名狼人的个人投影，在规则速览和后续入夜处插入狼队密谈、刀票、重投及最终刀口。好人的具体身份、查验、药物操作和个人心声不在局内展示。已出局的狼无法再看夜聊，影片会继续跟随在场的队友。
+
+```powershell
+node --import tsx scripts/episode/export.ts --project=show --episode=02 --cut=premiere pack --logic-sheet
+```
+
+先独立看公开单，另看 `editor/premiere/pack.night.json` 的计划和实际投票，最后看赛后单。夜聊需要逐句审片，不能拿它做白天质疑的公开依据。决定写入 `pack.decisions.json`。使用 `pack.zh.json` 和 `premiere/wolf-view/audio/<i>.wav`。两版镜头号和审片版本不同，复用同一句时按来源标识、发言人、正文和是否为片头节选核对干声与字界。
+
+```powershell
+node --import tsx scripts/episode/export.ts --project=show --episode=02 --cut=premiere pack --check-logic --mandarin
+node --import tsx scripts/episode/export.ts --project=show --episode=02 --cut=premiere pack --mandarin
+```
+
+狼队版保存在 `episode-02-check/premiere/wolf-view/`。悬疑版把上面三条命令里的 `pack` 换成 `suspense`，在 `premiere/` 单独输出。面向猜身份的观众时，只选悬疑版及其无剧透封面。不要把另一版的封面、章节、夜间审片单或整个制作目录一并发布。
 
 ### 可选的主创后记
 
@@ -263,3 +292,28 @@ node --import tsx scripts/episode/export.ts --project=nine-table --episode=01 --
 **内容与证据**　11:25.75 起，GPT 用首集的责任票开场，向观众道谢，聊剪辑中被剪短的论据、名字排版和读音、片头切点与错位回放。12:13.65 起，用第二天放逐票和场上原话讨论 Claude 如何把自报当成既定前提。再从女巫能看到刀口和狼不能自刀的规则回看 GPT 的夜间选择，区分别人追问后没有轮次与自己原本能先表态。12:55.75 起，邀请观众留言选视角、点名三位推理强手组成狼队或提议新游戏。这三项均为征集。
 
 **制作与验片**　获准新增火山配音后合成 16 次，含 3 次补录，选用 13 段。没有重开对局或新增对战模型请求。原有 68 幕的时刻、台词和投票保持不变。全片 81 幕，核对 52 处人声、165 条外挂字幕、19 章及 89 个画面采样点。完整解码 10,195 帧。独立片尾 13 幕、30 条字幕、3 章，原速连续播放至结尾，完整解码 1,425 帧。脚本和验片记录在本机 `inspection/afterword/`。
+
+## 第二集指定狼队实录
+
+2027-01-02，《投走了，还怎么验？》沿用首集九家模型。指定 GPT、Claude、Gemini 当狼，其余六席开局不知情。只录一局。两版都保留 22 段公开发言及遗言。开头三段直接截取同局原话和录音。围绕“今晚要验的人，今天该不该投出去”串起前后两天的发言与票型。投票提示只取当时已公布的票板，角色当时说错的话保留原样。
+
+本机打开 `reports/productions/nine-table/episode-02-check/premiere/index.html`。默认为悬疑版，在公开发言中可按相同的发言进度换视角。直接进入狼队版可用 `index.html#pack`。只有局内展示的信息不同，两版都在结算亮牌后直接进入四组拷问，保留票选和感言。
+
+| 文件 | 内容 | 时长 | 幕 | 人声 | SRT 字幕 | 解码帧 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `suspense.mp4` | 只看公开信息，猜谁在说谎 | 09:23 | 57 | 35 | 118 | 6,865 |
+| `wolf-view/pack.mp4` | 多看八段夜聊、三轮刀票和三次刀口 | 11:59 | 71 | 43 | 154 | 8,581 |
+| `extra.mp4` | 剩余五组原局问答，开头含赛果 | 02:24 | 14 | 10 | 31 | 1,477 |
+
+**赛后加映**　00:38 单列警长票、白天发言和放逐票的先后，避免把 GLM 的事后解释当作当时就知道的信息。01:27 可听 Kimi 解释“若是好人”这句。Grok 另答了两次女巫的选择。加映与正片互补，合计九组原局问答，未代写台词。
+
+**声音和画面**　50 段独立对白，含两版共用的 32 段、狼队专有 8 段和加映 10 段。火山配音共尝试 72 次，71 次取得音频，含 Grok B 共鸣参照和补录。试听校正人名、座号及“先验对跳”等断句。三支影片均为 1920 × 1080，中文立体声和同名字幕。按每段干声比对成片音轨，再核对字幕字界。本机原速播放均自然结束，无停滞、缓冲或播放错误。并行播放期间浏览器分别报告 27、27、10 帧丢弃，另行逐帧解码无缺帧或时间戳错位。
+
+**复核与回退**　在仓库根目录用以下命令复核两个版本的审片决定、证据和中文配音，无需外部调用。各版有独立清单。公开对白不能以夜聊作证。重剪用新的 `--cut` 名称，保留 `premiere`。本机 `reports/productions/nine-table/inspection/second/PRODUCTION.md` 记录本集选片、独立加映与验片步骤。素材和工作文件均在本机，不提交到代码仓库。
+
+```powershell
+node --import tsx scripts/episode/export.ts --project=nine-table --episode=02 --cut=premiere suspense --check-logic --mandarin
+node --import tsx scripts/episode/export.ts --project=nine-table --episode=02 --cut=premiere pack --check-logic --mandarin
+```
+
+放映页分别提供同版 MP4、字幕、章节、投稿简介和两种比例的封面。悬疑版使用 `covers/suspense-16x9.jpg` 或 `covers/suspense-4x3.jpg`。狼队版使用 `covers/pack-16x9.jpg` 或 `covers/pack-4x3.jpg`。加映需在正片后观看。第二集尚未投稿。

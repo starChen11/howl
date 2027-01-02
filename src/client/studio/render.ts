@@ -1,6 +1,6 @@
 import { studioModelLabel } from '@shared/studio-cast';
 import { ROLE_LABELS } from '@shared/terms';
-import { isPreview, type StudioActor, type Viewpoint } from '@shared/studio';
+import { isPreview, type StudioActor, type RenderView } from '@shared/studio';
 import {
   avatar,
   backdrop,
@@ -65,7 +65,7 @@ function wrap(c: Pen, script: string, size: number, width: number) {
   return lines;
 }
 
-function header(c: Pen, s: Segment, view: Viewpoint, art: Artwork) {
+function header(c: Pen, s: Segment, view: RenderView, art: Artwork) {
   const { scene } = s;
   const bar = c.createLinearGradient(0, 0, 0, 98);
   bar.addColorStop(0, '#120c24fc');
@@ -315,7 +315,7 @@ function dialogue(
 }
 
 /** 放映与导出使用同一画布。局内、赛后提问、回答和感言共用一张发言卡。 */
-export function createFrame(s: Segment, view: Viewpoint, art: Artwork) {
+export function createFrame(s: Segment, view: RenderView, art: Artwork) {
   const base = surface();
   const { scene, cast } = s;
   backdrop(base, art, scene.night);

@@ -1,7 +1,7 @@
 import { studioModelLabel } from '@shared/studio-cast';
 import { ROLE_LABELS } from '@shared/terms';
 import { publicFamilyLineup } from '@shared/studio-families';
-import { focusOf, type StudioActor, type Viewpoint } from '@shared/studio';
+import { focusOf, type StudioActor, type RenderView } from '@shared/studio';
 import {
   CREAM,
   GOLD,
@@ -23,7 +23,7 @@ const center = { align: 'center', weight: 700, family: SERIF } as const;
 const display = { family: SERIF, weight: 700 } as const;
 
 /** 介绍镜头采用比牌桌更窄的信息范围。旧版非家族名单按型号排序，既不按座号，也不根据底牌排版。 */
-export function presentedCast(cast: StudioActor[], view: Viewpoint) {
+export function presentedCast(cast: StudioActor[], view: RenderView) {
   const focus = focusOf(view);
   if (focus) {
     const actor = cast.find((a) => a.character === focus);
@@ -49,9 +49,10 @@ export function presentedCast(cast: StudioActor[], view: Viewpoint) {
   const people = cast.map(({ seat, character, role, model }) => ({
     seat,
     character,
-    ...(role ? { role } : {}),
+    ...(role && (view !== 'pack' || role === 'wolf') ? { role } : {}),
     ...(model ? { model } : {}),
   }));
+  if (view === 'pack') people.sort((a, b) => Number(!!b.role) - Number(!!a.role));
   return { kind: 'table', people } as const;
 }
 
@@ -119,9 +120,17 @@ function solo(c: Pen, actor: StudioActor, art: Artwork) {
   text(c, '其余八席的底牌，结算时揭晓', 974, 918, 33, '#e6d8ec', { weight: 400 });
 }
 
-function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: number) {
+function table(
+  c: Pen,
+  art: Artwork,
+  people: StudioActor[],
+  page: number,
+  p: number,
+  pack: boolean,
+) {
   const cast = people.slice(3 * page, 3 * page + 3);
-  text(c, '本 局 阵 容', 960, 89, 49, CREAM, center);
+  const title = pack ? (page === 0 ? '狼 队 三 人 组' : '好人阵营 · 底牌待揭晓') : '本 局 阵 容';
+  text(c, title, 960, 89, 49, CREAM, center);
   for (const [i, a] of cast.entries()) {
     const x = 74 + i * 602;
     const style = profile(art, a.character);
@@ -174,7 +183,7 @@ function table(c: Pen, art: Artwork, people: StudioActor[], page: number, p: num
   }
 }
 
-export function drawLineup(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
+export function drawLineup(c: Pen, art: Artwork, s: Segment, view: RenderView) {
   const cast = presentedCast(s.cast, view);
   const shade = c.createLinearGradient(0, 0, WIDTH, 0);
   shade.addColorStop(0, '#1710259c');
@@ -189,7 +198,14 @@ export function drawLineup(c: Pen, art: Artwork, s: Segment, view: Viewpoint) {
     return (ctx: Pen, t: number, duration: number, still: boolean) => {
       const at = (t * 3) / duration,
         page = Math.min(2, Math.floor(at));
-      table(ctx, art, cast.people, page, still ? 1 : Math.min(1.5, (at - page) * 12));
+      table(
+        ctx,
+        art,
+        cast.people,
+        page,
+        still ? 1 : Math.min(1.5, (at - page) * 12),
+        view === 'pack',
+      );
     };
   }
   const x = cast.kind === 'solo' ? 480 : 386;

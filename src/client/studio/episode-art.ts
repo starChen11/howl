@@ -1,4 +1,4 @@
-import type { Cut, Viewpoint } from '@shared/studio';
+import type { Cut, RenderView } from '@shared/studio';
 import {
   avatar,
   seatName,
@@ -51,7 +51,7 @@ function wash(c: Pen) {
   c.fillRect(0, 465, WIDTH, HEIGHT - 465);
 }
 
-function masthead(c: Pen, art: Artwork, view: Viewpoint, label: string) {
+function masthead(c: Pen, art: Artwork, view: RenderView, label: string) {
   text(c, 'Howl', 90, 78, 50, GOLD, { family: 'Georgia,serif', weight: 700 });
   gild(c, 250, 80, 9);
   text(c, label, 287, 78, 30, CREAM, { weight: 500 });
@@ -193,7 +193,7 @@ export function drawInsert(
   c: Pen,
   art: Artwork,
   s: Segment,
-  view: Viewpoint,
+  view: RenderView,
   cut: Exclude<Cut, { kind: 'detail' | 'replay' | 'teaser' | 'excerpt' | 'lineup' | 'brief' }>,
 ) {
   const { scene } = s;

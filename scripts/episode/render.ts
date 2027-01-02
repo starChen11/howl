@@ -1,4 +1,4 @@
-import type { Viewpoint, Reel } from '../../src/shared/studio';
+import type { RenderView, Reel } from '../../src/shared/studio';
 import { DEFAULT_VOLUME } from '../../src/client/audio/music';
 import {
   LEAD,
@@ -54,7 +54,7 @@ export function matchMandarin(s: Segment, take: MandarinTake | null, pcm?: Audio
 }
 
 export async function render(
-  view: Viewpoint,
+  view: RenderView,
   game: Reel,
   review: Reel,
   preview: boolean,

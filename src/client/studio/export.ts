@@ -8,7 +8,7 @@ import {
   Output,
   WebMOutputFormat,
 } from 'mediabunny';
-import type { Viewpoint } from '@shared/studio';
+import type { RenderView, Viewpoint } from '@shared/studio';
 import { studioName } from '@shared/studio-families';
 import { timedText, type TimedScene } from '@shared/studio-subtitles';
 import { WIDTH, HEIGHT, viewpointTitle } from './art';
@@ -49,7 +49,7 @@ async function formats(sound: boolean, music: boolean) {
 /** 逐镜头离线编码。画面和音轨用同一个时间轴，后台标签页与慢机器不会让录制跳句。 */
 export async function exportFilm(
   scenes: Segment[],
-  view: Viewpoint,
+  view: RenderView,
   art: Artwork,
   signal: AbortSignal,
   musicGain: number,

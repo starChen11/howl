@@ -25,7 +25,21 @@ const schema = z.object({
 export function atomicJson(path: string, data: unknown) {
   const tmp = path + '.' + randomUUID() + '.tmp';
   writeFileSync(tmp, JSON.stringify(data) + '\n', { flag: 'wx', mode: 0o600 });
-  renameSync(tmp, path);
+  // Windows 上同步目录可能短暂占用旧文件。只重试同一份落盘数据，不重做模型决策。
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return renameSync(tmp, path);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (
+        process.platform !== 'win32' ||
+        attempt >= 5 ||
+        !['EBUSY', 'EPERM', 'EACCES'].includes(code ?? '')
+      )
+        throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * 2 ** attempt);
+    }
+  }
 }
 
 /** 复盘、颁奖各自重新组装影片。保住已保存的随机镜头标识，避免先剪出的片头在追加问答后失效。 */
@@ -53,7 +67,9 @@ export function openJournal(
   request: StudioRequest,
   resume: boolean,
   previous: History = [],
+  themeSeed?: number,
 ) {
+  if (resume && themeSeed !== undefined) throw Error('续录不能重新指定阵营');
   const { source } = request;
   if (
     source.kind !== 'models' ||
@@ -61,7 +77,8 @@ export function openJournal(
     source.previewFirst ||
     Object.values(source.cast).some((c) => c === 'deepseek' || c.provider !== 'openai')
   ) {
-    if (resume) throw new Error('只支持续录自定义接口的字幕局');
+    if (resume || themeSeed !== undefined)
+      throw new Error('续录和指定阵营只支持自定义接口的字幕局');
     return;
   }
   const path = check + 'recording.json';
@@ -83,7 +100,7 @@ export function openJournal(
     const progress = prior?.progress ?? initialProgress(original);
     progress.status = 'game';
     const gameId = prior?.gameId ?? randomUUID();
-    const seed = prior?.seed ?? randomInt(1, 2 ** 31 - 1);
+    const seed = prior?.seed ?? themeSeed ?? randomInt(1, 2 ** 31 - 1);
     const entries: [string, unknown][] = prior?.entries ?? [];
     // 续录必须复用开局时的材料。旧日志未带往事，续录时也不能突然多出来。
     const history = prior ? (prior.history ?? []) : previous;
