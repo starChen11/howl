@@ -273,6 +273,12 @@ export function durationOf(
   charactersPerSecond = 6,
   afterword?: Afterword,
 ) {
+  if (scene.cut?.kind === 'wolfExit') {
+    const voice = audio
+      ? LEAD + audio.duration
+      : Array.from(scene.text).length / charactersPerSecond;
+    return Math.ceil(Math.max(3.6, voice + 1.05) * 20) / 20;
+  }
   if (scene.cut && 'seconds' in scene.cut) {
     if (audio && audio.duration + LEAD > scene.cut.seconds) throw new Error('片头原声超过镜头长度');
     return scene.cut.seconds;
