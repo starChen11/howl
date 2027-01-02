@@ -1,4 +1,5 @@
 import type { Cut, RenderView } from '@shared/studio';
+import { formatHalfVotes, tallyCountedVotes } from '@shared/votes';
 import {
   avatar,
   seatName,
@@ -9,11 +10,13 @@ import {
   panel,
   type Pen,
   portrait,
+  profile,
   SERIF,
   text,
   viewpointTitle,
   WIDTH,
 } from './art';
+import { drawBoard } from './boards';
 import type { Artwork, Segment } from './media';
 
 const center = { align: 'center', family: SERIF, weight: 700 } as const;
@@ -92,6 +95,105 @@ function divider(c: Pen, x: number, y: number, d: number) {
     c.fillRect(x + sign * 34, y, sign * (d - 34), 2);
   }
   gild(c, x, y, 16);
+}
+
+/** 只读狼队投影。淘汰标记来自画面当下的出局名单与本轮开票结果。 */
+function packRow(c: Pen, art: Artwork, s: Segment, x: number, y: number, fallen: number[]) {
+  const pack = s.cast.filter((a) => a.role === 'wolf');
+  if (pack.length !== 3) throw Error('片头缺少狼队阵容');
+  for (const [i, a] of pack.entries()) {
+    const left = x + (i - 1) * 290 - 124;
+    const out = fallen.includes(a.seat);
+    c.save();
+    if (out) c.globalAlpha = 0.53;
+    panel(c, left, y - 45, 248, 90, 45, '#23152fff', out ? rose : GOLD, 2);
+    avatar(c, art, a, left + 9, y - 36, 72);
+    text(c, profile(art, a.character).name, left + 163, y, 34, CREAM, { ...center, max: 146 });
+    c.restore();
+    if (out) {
+      c.beginPath();
+      c.moveTo(left + 12, y + 34);
+      c.lineTo(left + 79, y - 34);
+      c.lineWidth = 6;
+      c.strokeStyle = '#ff8676';
+      c.stroke();
+    }
+  }
+}
+
+/** 同一个投票组件播出当时的完整票板。旁白取被放逐者紧接着说出的遗言原声。 */
+export function drawWolfExit(c: Pen, art: Artwork, s: Segment, view: RenderView) {
+  const { scene } = s;
+  const actor = actorAt(s, scene.seat);
+  if (view !== 'pack' || actor?.role !== 'wolf' || scene.board?.kind !== 'vote')
+    throw Error('狼队放逐预告缺少原投票');
+  const [top] = tallyCountedVotes(scene.board.votes);
+  if (top?.target !== actor.seat) throw Error('放逐票板与预告不一致');
+  c.fillStyle = '#180c27ce';
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+  halo(c, 367, 490, 491);
+  portrait(c, art, actor, 370, 105, 1370, 'sad', { width: 870, bottom: 1080 });
+  wash(c);
+  masthead(c, art, view, '推理三强同队　/　第 ' + scene.day + ' 天');
+  const place = (ctx: Pen) => {
+    ctx.save();
+    ctx.translate(675, 98);
+    ctx.scale(0.63, 0.63);
+  };
+  place(c);
+  const vote = drawBoard(c, art, s, scene.board);
+  c.restore();
+  panel(c, 99, 851, 1722, 145, 26, '#1c112bf5', '#e5b87eb0', 2);
+  text(c, seatName(art, actor), 150, 923, 46, GOLD, { ...display, max: 302 });
+  text(c, '遗言', 550, 923, 34, rose, center);
+  gild(c, 641, 924, 9);
+  text(c, scene.text, 702, 922, 51, CREAM, { weight: 600, max: 1066 });
+  return (ctx: Pen, t: number, duration: number, still: boolean) => {
+    place(ctx);
+    vote?.(ctx, t * 1.86, duration, still);
+    ctx.restore();
+    const pop = still ? 1 : clamp((t - 1.14) / 0.2);
+    packRow(ctx, art, s, 1280, 177, pop ? [...scene.out, actor.seat] : scene.out);
+    if (!pop) return;
+    ctx.save();
+    ctx.translate(374, 730);
+    ctx.rotate(-0.074);
+    ctx.globalAlpha = pop;
+    const k = 1 + 0.36 * (1 - pop) ** 2;
+    ctx.scale(k, k);
+    panel(ctx, -252, -67, 504, 134, 14, '#691f38f5', '#ffc5ae', 4);
+    panel(ctx, -244, -59, 488, 118, 8, 'transparent', '#ffb699', 1);
+    text(ctx, formatHalfVotes(top.halfVotes) + ' 票放逐', 0, -2, 75, '#fff2d8', center);
+    ctx.restore();
+  };
+}
+
+function lastWolf(c: Pen, art: Artwork, s: Segment, seat: number) {
+  const actor = actorAt(s, seat);
+  if (actor?.role !== 'wolf') throw Error('末狼题签需要一名狼人');
+  halo(c, 1440, 516, 670);
+  portrait(c, art, actor, 1440, 55, 1480, 'confident');
+  const shade = c.createLinearGradient(0, 0, 1320, 0);
+  shade.addColorStop(0, '#170e28');
+  shade.addColorStop(0.65, '#20102ff2');
+  shade.addColorStop(1, '#20102f00');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+  wash(c);
+  masthead(c, art, 'pack', '九模型狼人杀');
+  text(c, '推理三强当狼，两天连失两人', 593, 243, 49, GOLD, center);
+  divider(c, 593, 318, 425);
+  text(c, s.scene.title, 593, 455, 120, CREAM, { ...center, max: 934 });
+  divider(c, 593, 589, 425);
+  packRow(
+    c,
+    art,
+    s,
+    593,
+    721,
+    s.cast.filter((a) => a.seat !== seat).map((a) => a.seat),
+  );
+  text(c, s.scene.text, 593, 877, 39, rose, { ...center, max: 945 });
 }
 
 function longLine(
@@ -194,11 +296,18 @@ export function drawInsert(
   art: Artwork,
   s: Segment,
   view: RenderView,
-  cut: Exclude<Cut, { kind: 'detail' | 'replay' | 'teaser' | 'excerpt' | 'lineup' | 'brief' }>,
+  cut: Exclude<
+    Cut,
+    { kind: 'detail' | 'replay' | 'teaser' | 'excerpt' | 'lineup' | 'brief' | 'wolfExit' }
+  >,
 ) {
   const { scene } = s;
   c.fillStyle = '#130e24c4';
   c.fillRect(0, 0, WIDTH, HEIGHT);
+  if (view === 'pack' && cut.kind === 'title' && cut.faces.length === 1 && cut.faces[0]) {
+    lastWolf(c, art, s, cut.faces[0]);
+    return;
+  }
   if (cut.kind === 'shot') {
     masthead(c, art, view, '第 ' + scene.day + ' 天   /   最后的行动');
     return shot(c, art, s, cut);

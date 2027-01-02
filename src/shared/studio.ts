@@ -174,6 +174,7 @@ const detail = z.strictObject({
   notes: z.array(quote).min(1).max(2),
 });
 const CutSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('wolfExit'), source: z.uuid() }),
   z.strictObject({ kind: z.literal('teaser'), detail: detail.optional() }),
   z.strictObject({
     kind: z.literal('excerpt'),

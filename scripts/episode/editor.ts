@@ -27,6 +27,14 @@ export const EditListSchema = z.strictObject({
   version: z.literal(1),
   // 主创选定的一段未说完的公开原话。括注只在该段末尾显示。
   timeoutCaption: z.uuid().optional(),
+  // 狼队专题只接受本局镜头标识和逐字摘录。投票人、出局者、最终刀口从影片投影取。
+  packStory: z
+    .strictObject({
+      exits: z.tuple([quote, quote]),
+      lastKnife: z.uuid(),
+      selfVote: quote.extend({ echo: z.uuid() }),
+    })
+    .optional(),
   pickups: z.array(z.uuid()).optional(),
   adjustments: z
     .array(
@@ -294,6 +302,12 @@ export function applyEdits(
       const focal = story && publicGame.cast.find((a) => a.character === story)?.seat;
       if (!focal || chosen.includes(focal)) plan.interview = chosen.filter((s) => s !== undefined);
     }
+  }
+  if (decisions.packStory) {
+    if (story || decisions.opening) throw new Error('放逐片头不能与其他预告混用');
+    delete plan.preview;
+    delete plan.teaser;
+    return plan;
   }
   const clips = story
     ? decisions.story?.character === story

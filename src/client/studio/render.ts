@@ -27,7 +27,7 @@ import { captionAt, captionPages, speechHold, type Artwork, type Segment } from 
 import { drawBoard } from './boards';
 import { drawRules } from './rules';
 import { drawLineup } from './lineup';
-import { drawAside, drawInsert } from './episode-art';
+import { drawAside, drawInsert, drawWolfExit } from './episode-art';
 import { afterwordPanel } from './afterword-art';
 
 export function surface() {
@@ -170,7 +170,9 @@ function dialogue(
   const style = profile(art, actor.character);
   const color = style?.accentDay ?? WINE;
   const automatic =
-    scene.kind === 'closing' || scene.title.includes('遗言')
+    scene.kind === 'closing' ||
+    scene.title.includes('遗言') ||
+    (thought && s.part === 'review' && scene.cut?.kind === 'detail')
       ? 'sad'
       : scene.kind === 'question'
         ? 'smirk'
@@ -275,13 +277,16 @@ function dialogue(
   };
   const pages = captionPages(reflow(scene.text), scene.audio ? undefined : reflow);
   const lengths = pages.map((lines) => Array.from(lines.join('')).length);
+  // wrap 已去掉段落换行。时间轴也跳过相同的字界，避免后半段提前翻页。
+  const glyphs = Array.from(scene.text);
+  const boundaries = s.mandarin?.boundaries.filter((_, i) => glyphs[i] !== '\n');
   return (ctx: Pen, t: number, duration: number, still: boolean) => {
     const { page, letters: visible } = captionAt(
       lengths,
       t,
       duration,
       speechHold(scene, s.afterword),
-      s.mandarin?.boundaries,
+      boundaries,
     );
     const slice = pages[page] ?? [];
     let remaining = still ? Infinity : visible;
@@ -344,7 +349,8 @@ export function createFrame(s: Segment, view: RenderView, art: Artwork) {
     scene.cut.kind !== 'excerpt'
       ? scene.cut
       : undefined;
-  if (insert?.kind === 'lineup') write = drawLineup(base, art, s, view);
+  if (insert?.kind === 'wolfExit') write = drawWolfExit(base, art, s, view);
+  else if (insert?.kind === 'lineup') write = drawLineup(base, art, s, view);
   else if (insert?.kind === 'brief') drawRules(base, scene.title, insert);
   else if (insert) write = drawInsert(base, art, s, view, insert);
   else if (scene.kind === 'reveal') reveal(base, art, s);

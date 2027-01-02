@@ -25,6 +25,7 @@ function label(s: TimedScene) {
   if (s.day === 1 && s.title === '狼队讨论') return '第 1 夜狼队讨论';
   if (s.title === '警长候选人') return '警长竞选';
   if (s.title === '入夜' && s.day > 1) return '第 ' + s.day + ' 夜';
+  if (s.kind === 'thought' && s.title.startsWith('最后一刀')) return '最后一刀 · 内心 OS';
   if (s.title === '天亮公布') return '第 ' + s.day + ' 天发言';
   if (s.title === '警长归票' && s.kind === 'event') return '第 ' + s.day + ' 天归票';
   if (s.kind === 'reveal') return '身份揭晓';
@@ -47,7 +48,8 @@ function time(milliseconds: number) {
 const size = (s: string) => Array.from(s).length;
 function lines(text: string, duration: number, boundaries?: readonly number[]) {
   const parts: string[] = [];
-  let rest = text.replace(/[\r\n]+/g, ' ').trim();
+  // 每个换行在原音频上各占一个字界，等分好时间再合并显示空白。
+  let rest = text.replace(/[\r\n]/g, ' ').trim();
   const total = Math.max(1, size(text));
   const at = (i: number) => boundaries?.[i] ?? (duration * i) / total;
   // 尽量在完整短句处换字幕，避免把座号和“号”拆开。
@@ -95,7 +97,13 @@ export function timedText(list: TimedScene[]) {
     const parts = lines(item.text, spoken, item.boundaries);
     const total = size(parts.join(''));
     let offset = 0;
-    const actor = item.actor + (item.kind === 'thought' ? '（心声）' : '');
+    const actor =
+      item.actor +
+      (item.kind === 'thought'
+        ? item.title.includes('复盘原话')
+          ? '（心声 · 复盘原话）'
+          : '（心声）'
+        : '');
     const at = (position: number) =>
       time(
         Math.round(
@@ -107,7 +115,12 @@ export function timedText(list: TimedScene[]) {
       offset += size(part);
       const note = item.timeoutCaption && offset === total ? '……\n' + TIMEOUT_CAPTION : '';
       cues.push(
-        [cues.length + 1, from + ' --> ' + at(offset), actor + '　' + part + note, ''].join('\n'),
+        [
+          cues.length + 1,
+          from + ' --> ' + at(offset),
+          actor + '　' + part.trim().replace(/ +/g, ' ') + note,
+          '',
+        ].join('\n'),
       );
     }
   }

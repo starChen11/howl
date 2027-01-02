@@ -2,6 +2,23 @@ import { describe, it, expect } from 'vitest';
 import { timedText, type TimedScene } from '@shared/studio-subtitles';
 
 describe('实际剪辑的配套文件', () => {
+  it('保留段落换行所占的录音字界，区分原局心声与回答摘录', () => {
+    const text = '我会再想想。\n\n我改票了。';
+    const speech = {
+      start: 0,
+      end: 5,
+      day: 4,
+      kind: 'thought',
+      title: '赛后心声 · 复盘原话',
+      actor: 'DeepSeek',
+      text,
+      boundaries: Array.from({ length: text.length + 1 }, (_, i) => i / 4),
+    };
+    const { srt } = timedText([speech]);
+    expect(srt).toContain('00:00:00,000 --> 00:00:03,250');
+    expect(srt).toContain('DeepSeek（心声 · 复盘原话）　我会再想想。 我改票了。');
+  });
+
   it('超时只在末条字幕另起一行提示，不计入配音字界', () => {
     const text = '第一轮她原本要投给我，听完下一位的解释改了主意。今晚我想先听听她怎么说，除非';
     const line = {

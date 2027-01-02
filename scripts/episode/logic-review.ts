@@ -154,6 +154,25 @@ export function logicSheet(
     ];
   });
   const byMarker = new Map(publicCut.map((s) => [s.marker, s]));
+  if (edit?.packStory) {
+    const exits = game.scenes.filter((s) => s.cut?.kind === 'wolfExit');
+    if (!includePack || exits.length !== edit.packStory.exits.length)
+      throw Error('狼队专题缺少放逐预告');
+    for (const [j, clip] of edit.packStory.exits.entries()) {
+      const shot = exits[j],
+        last = byMarker.get(clip.marker);
+      if (
+        game.scenes[j] !== shot ||
+        shot?.cut?.kind !== 'wolfExit' ||
+        shot.cut.source !== clip.marker ||
+        shot.text !== clip.text ||
+        !last ||
+        last.seat !== shot.seat ||
+        !last.text.includes(clip.text)
+      )
+        throw Error('放逐预告必须对应正片仍在的本人遗言');
+    }
+  }
   const opening = game.scenes.filter(isPreview);
   const clips = game.cast.filter((a) => a.role).length === 1 ? edit?.story?.opening : edit?.opening;
   if (clips && clips.length !== opening.length) throw Error('片头与选片数量不一致');
@@ -231,7 +250,7 @@ export function logicSheet(
       marker,
     }));
   const post = review.scenes.flatMap((s, j) => {
-    if (!s.seat) return [];
+    if (!s.seat && !(edit?.packStory && s.kind === 'verdict')) return [];
     const anchor = byMarker.get(s.marker);
     if (anchor && (anchor.seat !== s.seat || anchor.text !== s.text))
       throw Error('揭晓后的回放与本局对白不符');
@@ -265,7 +284,10 @@ export function logicSheet(
         wolves: game.cast.filter((a) => a.role === 'wolf').map((a) => a.seat),
         night: game.scenes.flatMap((s, i) =>
           s.night &&
-          (s.kind === 'speech' || s.board?.kind === 'nightVote' || s.board?.kind === 'attack')
+          (s.kind === 'speech' ||
+            s.kind === 'thought' ||
+            s.board?.kind === 'nightVote' ||
+            s.board?.kind === 'attack')
             ? [
                 {
                   i,

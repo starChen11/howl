@@ -20,7 +20,7 @@ import { pilot } from './pilot';
 import { prepareAfterword } from './afterword';
 import type { Segment } from '../../src/client/studio/media';
 import { episodePaths } from './paths';
-import { packEdition } from './pack';
+import { packEdition, packReview } from './pack';
 import {
   chineseVoiceSheet,
   editedFilm,
@@ -134,6 +134,8 @@ const edits =
   cutName || process.argv.includes('--edit')
     ? EditListSchema.parse(JSON.parse(await readFile(editor + 'edit.json', 'utf8')))
     : undefined;
+if (edits?.packStory && (wanted.length !== 1 || wanted[0] !== 'pack'))
+  throw Error('狼队专题剪辑只可导出 pack 视角');
 const film = edits ? await editedFilm(sourceFilm, edits, editor) : sourceFilm;
 if (edits?.subtitles && (!subtitleDraft || film.shots.some((s) => s.scene.audio)))
   throw Error('字幕节选只用于无配音的 --draft 试剪');
@@ -252,6 +254,7 @@ async function report(
     const actor = game.cast.find((a) => a.seat === scene.seat);
     const note = extra[i - main.length]?.afterword;
     const selected = scene.cut?.kind === 'teaser' && opening?.[i];
+    const marker = scene.cut?.kind === 'wolfExit' ? scene.cut.source : scene.marker;
     const source = note
       ? -1
       : film.shots.findIndex((s) =>
@@ -259,7 +262,7 @@ async function report(
             ? s.scene.marker === selected.marker &&
               s.scene.seat === scene.seat &&
               s.scene.text.includes(scene.text)
-            : s.scene.marker === scene.marker ||
+            : s.scene.marker === marker ||
               ((scene.cut?.kind === 'excerpt' || scene.cut?.kind === 'teaser') &&
                 s.scene.kind === 'speech' &&
                 s.scene.seat === scene.seat &&
@@ -315,13 +318,13 @@ try {
       const reel = projectEdition(film, edit, projectFilm(film, source, 'game'), review, decisions);
       return edits && part === 'game' ? trimDaylight(reel, audience, edits) : reel;
     };
-    const rawGame = cut('game'),
-      rawReview = cut('review');
+    const rawGame = cut('game');
+    const rawReview = edits?.packStory ? packReview(cut('review'), edits.packStory) : cut('review');
     const { game: daylightCut, review } =
       edits && view !== 'original'
         ? applyAddresses(rawGame, rawReview, edits)
         : { game: rawGame, review: rawReview };
-    const game = view === 'pack' ? packEdition(film, daylightCut) : daylightCut;
+    const game = view === 'pack' ? packEdition(film, daylightCut, edits?.packStory) : daylightCut;
     assert.equal(review.scenes[0]?.kind, 'reveal');
     if (!opening)
       assert.equal(
