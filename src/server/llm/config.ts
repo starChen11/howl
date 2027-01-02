@@ -57,11 +57,13 @@ export function bilingualConfig(config: LlmConfig): LlmConfig {
   };
 }
 
+export const STUDIO_TIMEOUT_MS = 15 * 60_000;
+
 export function studioConfig(
   base: LlmConfig,
   control: NonNullable<LlmConfig['studio']>,
 ): LlmConfig {
-  return { ...base, studio: control, timeoutMs: 15 * 60_000 };
+  return { ...base, studio: control, timeoutMs: STUDIO_TIMEOUT_MS };
 }
 
 function readInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {

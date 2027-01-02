@@ -26,7 +26,7 @@ export const OpenAISelectionSchema = z.strictObject({
   channel: ChannelSchema,
   model: ModelIdSchema,
   route: z.string().regex(/^[a-f0-9]{24}$/),
-  effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh']).optional(),
+  effort: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
 });
 export type OpenAISelection = z.infer<typeof OpenAISelectionSchema>;
 export const StudioModelSchema = z.union([

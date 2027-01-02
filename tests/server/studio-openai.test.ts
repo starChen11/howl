@@ -31,6 +31,7 @@ const settings = JSON.parse(readFileSync(file, 'utf8')) as {
   apiKeyEnv: string;
   model: string;
   baseURL: string;
+  reasoning_effort: string;
 }[];
 const speech = { delivery: { emotion: 'curious', intensity: 2 } };
 function castRequest() {
@@ -115,10 +116,20 @@ it('九席走真实 SDK 和引擎。逐渠道核对请求、存档、问答、MV
   const seen: { model: string; url: string; key: string | null; messages: string }[] = [];
   let triedPass = false;
   const server: typeof fetch = async (input, opts) => {
-    const { model, messages } = JSON.parse(String(opts?.body)) as {
+    const body = JSON.parse(String(opts?.body)) as {
       model: string;
+      reasoning_effort: string;
       messages: { content: string }[];
     };
+    const { model, messages } = body;
+    expect(opts).toMatchObject({
+      redirect: 'error',
+      dispatcher: { dispatch: expect.any(Function) },
+    });
+    expect(body).not.toHaveProperty('max_tokens');
+    expect(body).not.toHaveProperty('max_completion_tokens');
+    expect(['max', 'xhigh']).toContain(body.reasoning_effort);
+    expect(body.reasoning_effort).toBe(settings.find((s) => s.model === model)?.reasoning_effort);
     const text = messages
       .slice(1)
       .map((v) => v.content)

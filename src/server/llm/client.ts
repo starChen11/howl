@@ -2,10 +2,11 @@ import { DELIVERY_PROMPT } from './prompts/character';
 import { tableNotes, visibleTurns } from './prompts/table';
 import { CHINESE_MONOLOGUE, MONOLOGUE_PROMPT } from './prompts/studio';
 import OpenAI from 'openai';
+import { Agent } from 'undici';
 
 import type { ProjectedContext } from '@shared/project';
 
-import type { LlmConfig } from './config';
+import { STUDIO_TIMEOUT_MS, type LlmConfig } from './config';
 import { styleOf } from '@engine/personas';
 import { DecisionLog, type DecisionKey } from './decision-log';
 import { tokenStats, type CallMeta, type CallMetaSink } from './meta';
@@ -44,6 +45,13 @@ export class LlmError extends Error {
 /** 可重试的错误码。 */
 export const RETRYABLE = new Set(['NETWORK', 'RATE_LIMITED', 'SERVER_ERROR', 'INVALID_OUTPUT']);
 
+// Node 的默认 fetch 在等待响应头或后续数据 300 秒后会先于 SDK 超时。
+// 仅视频局使用此连接池。整轮截止时间（含重试）和用户取消仍由 requestSignal 控制。
+const studioDispatcher = new Agent({
+  headersTimeout: STUDIO_TIMEOUT_MS,
+  bodyTimeout: STUDIO_TIMEOUT_MS,
+});
+
 /** 局内和赛后只共用这一种 Chat Completions 调用。禁止 SDK 隐式重试和重定向。 */
 export function modelClient(config: LlmConfig, fetchImpl?: typeof fetch) {
   return (
@@ -59,7 +67,10 @@ export function modelClient(config: LlmConfig, fetchImpl?: typeof fetch) {
       project: null,
       adminAPIKey: null,
       webhookSecret: null,
-      fetchOptions: { redirect: 'error' },
+      fetchOptions: {
+        redirect: 'error',
+        ...(config.studio ? { dispatcher: studioDispatcher } : {}),
+      },
     })
   );
 }

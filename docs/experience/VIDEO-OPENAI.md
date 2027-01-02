@@ -35,6 +35,30 @@
 
 [88API 接口说明](https://88api.net/zh/docs/api/)与[分组目录](https://88api.net/pricing)可核对接口和渠道。[方舟模型目录](https://docs.volcengine.com/docs/ark/model-list?lang=zh&redirect=1)可查具体版本。用方舟预置接入点时先[开通对应模型](https://docs.volcengine.com/docs/ark/activation-management?lang=zh)，使用有相应权限的大模型 API Key。语音凭证单独保管。选定分组由平台端令牌控制，返回的型号不能独立证明实际的上游渠道。
 
+### 九款型号的推理档位
+
+2027-01-02 从第二集重录开始，[九家配置](../../configs/studio-openai.example.json)明确指定 `reasoning_effort`。首集和第二集初版留空，按平台默认值执行。游戏行动、夜聊、复盘、票选和感言共用各自的选角配置。视频制作请求省略 `max_tokens` 和 `max_completion_tokens`，服务商自身的上下文和输出限制仍然有效。
+
+| 选手 | 请求值 | 核对依据 |
+|---|---|---|
+| GPT | `xhigh` | [OpenAI 推理接口](https://developers.openai.com/api/docs/guides/reasoning)中该型号的 Chat Completions 文本场景 |
+| Claude | `max` | [Claude effort 档位](https://platform.claude.com/docs/en/build-with-claude/effort) |
+| Gemini | `xhigh` | [Gemini 4 Neon 指南](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon)列出原生 XHIGH |
+| Grok | `xhigh` | [Grok 4.7 推理档位](https://docs.grok.com/developers/model-capabilities/text/reasoning) |
+| Qwen | `xhigh` | [Qwen4-Max 兼容接口](https://help.aliyun.com/zh/model-studio/qwen4-max) |
+| DeepSeek、GLM、Kimi | `max` | [方舟思考长度](https://console.volcengine.com/ark/region:cn-beijing/docs/deep-thinking)中本次三个版本的映射。DeepSeek 这一版传 `xhigh` 只会映射到 `high` |
+| Doubao | `max` | [方舟档位映射](https://console.volcengine.com/ark/region:cn-beijing/docs/deep-thinking)中 Seed 2.1 Pro 的 `max` 与 `xhigh` 均按 `high` 执行 |
+
+本机在选角单和用量汇总中核对的是请求档位。模型返回的 ID 只能核对型号，尤其经过兼容网关时，成功响应不能独立证明上游实际使用了几档算力。没有通过改型号、降低档位或省略参数来重试。配置改变会更新渠道标识，后续新局需用 `--plan` 生成新选角单。已完成的旧片可直接审看，不应重录或覆盖旧选角单。
+
+### 视频局的等待时间
+
+整局没有行动倒计时。一次模型决策的网络预算为 15 分钟，包含同一次决策的重试。请求仍可主动取消。Node 22 的 [Undici 默认设置](https://github.com/nodejs/undici/blob/v6.x/docs/docs/api/Client.md)在等待完整响应头或两段响应数据之间停顿 300 秒时就会中止。只改 SDK 超时不能消除这一层限制。
+
+从第二集重录起，[视频局的模型客户端](../../src/server/llm/client.ts)使用独立的 Undici 连接池。响应头和正文的等待时间都取[同一预算](../../src/server/llm/config.ts)，不会把两个 15 分钟相加。对战、复盘和评奖共用这个入口，不改真人局、配音和本机其他请求。上游网关仍可能提前断开。旧进程不会自动换用新代码。若录制中断，用原项目、集号和 `--resume` 从已存动作续录，不重新指定阵营，也不降低推理档位。
+
+2027-01-02 在本机用真实 SDK 向回环地址发送两条模拟请求，分别延迟响应头和剩余正文。两条都在约 312 秒后正常收到预设答复。未请求付费模型。此次检查覆盖本机等待，不保证外部平台同样保留连接。
+
 ## 配置方法
 
 首发可直接引用[六把密钥的示例](../../configs/studio-openai.example.json)。Windows 默认检查本机工作区外的 `%LOCALAPPDATA%\Howl\studio.env`。已准备该文件的机器可直接使用 `pnpm dev`，打开[对局剧场](http://localhost:5173/?studio=1)，选「自定义阵容」。如果文件保存在其他位置，用服务端环境变量 `HOWL_OPENAI_ENV` 指向它，在当前 Windows 用户运行的 PowerShell 中可设置 `$env:HOWL_OPENAI_ENV = Join-Path $env:LOCALAPPDATA 'Howl\studio.env'`。也可以只在项目已忽略的 `.env` 中填对应字段。显式的 `HOWL_OPENAI_CONFIG` 优先于本机默认文件，需要同时读取独立密钥时显式指定 `HOWL_OPENAI_ENV`。现有进程环境变量优先。密钥只填在等号后。不要把实际值粘贴到消息、配置样例或提交中。

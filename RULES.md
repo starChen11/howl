@@ -62,6 +62,7 @@ Howl 优先开发 [AI 对战视频制作](ROADMAP.md)，同时维护浏览器真
 | @fastify/static | **10.1.11** | 生产环境托管前端产物 |
 | Zod | **4.6.7** | 结构化输出与 API schema 校验（NFR-14） |
 | openai（SDK） | **7.57.0** | DeepSeek 为 OpenAI 兼容协议；仅服务端使用 |
+| undici | **6.29.2** | 视频局专用 HTTP 连接池，匹配本机 Node 22 的 fetch。2027-01-02 经 [npm 注册表](https://registry.npmjs.org/undici/6.29.2) 核对版本、完整性、MIT 许可及 Node ≥ 18.17，兼容项目要求和 OpenAI SDK |
 | Vitest | **5.1.0** | 单元与集成测试；peer `vite ^6.4 \|\| ^7 \|\| ^8` ✓、`@types/node ^22 \|\| >=24` ✓ |
 | @vitest/coverage-v8 | **5.1.0** | 覆盖率门禁（TEST-2） |
 | @playwright/test | **1.65.1** | 浏览器冒烟测试（TEST-6） |
