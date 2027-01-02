@@ -57,6 +57,18 @@ function source() {
 }
 
 describe('按本局素材剪片', () => {
+  it('超时括注只标主创指定的公开原话，文字和配音不变', () => {
+    const { game, question, response } = source();
+    const edit = EditListSchema.parse({ version: 1, timeoutCaption: question.marker });
+    const result = trimDaylight(game, game, edit);
+    expect(result.scenes).toEqual([{ ...question, timeoutCaption: true }, response]);
+    expect(question.timeoutCaption).toBeUndefined();
+    const altered = { ...game, scenes: [{ ...question, text: '另写台词' }] };
+    expect(() => trimDaylight(altered, game, edit)).toThrow('公开发言');
+    question.night = true;
+    expect(() => trimDaylight(game, game, edit)).toThrow('公开发言');
+  });
+
   it('票型前情只引用此前公布的整张票，按轮次和目标显示，不能把口述当票型', () => {
     const { game, question, response, base } = source();
     const ballot: Scene = {

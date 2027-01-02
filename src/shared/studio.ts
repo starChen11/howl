@@ -237,6 +237,8 @@ export const SceneSchema = z.strictObject({
     .optional(),
   board: BoardSchema.optional(),
   cut: CutSchema.optional(),
+  /** 仅在成片发言末尾显示的剪辑括注，不进入角色台词或配音。 */
+  timeoutCaption: z.literal(true).optional(),
   audio: z.uuid().optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;

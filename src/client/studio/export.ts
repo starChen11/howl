@@ -107,6 +107,7 @@ export async function exportFilm(
         end: start + duration,
         title,
         text,
+        ...(s.scene.timeoutCaption ? { timeoutCaption: true } : {}),
         kind: s.afterword ? 'afterword' : kind,
         ...(s.afterword ? { chapter: s.afterword.chapter } : {}),
         day,

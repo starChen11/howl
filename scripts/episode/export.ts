@@ -283,6 +283,7 @@ async function report(
       edit: scene.cut?.kind,
       ...(scene.cut?.kind === 'excerpt' ? { from: scene.cut.from, to: scene.cut.to } : {}),
       text: scene.text,
+      ...(scene.timeoutCaption ? { timeoutCaption: true } : {}),
       voice: !!scene.audio || (!!scene.seat && mandarin),
       original: source < 0 ? null : source + 1,
     };

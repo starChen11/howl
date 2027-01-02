@@ -2,6 +2,23 @@ import { describe, it, expect } from 'vitest';
 import { timedText, type TimedScene } from '@shared/studio-subtitles';
 
 describe('实际剪辑的配套文件', () => {
+  it('超时只在末条字幕另起一行提示，不计入配音字界', () => {
+    const text = '第一轮她原本要投给我，听完下一位的解释改了主意。今晚我想先听听她怎么说，除非';
+    const line = {
+      start: 0,
+      end: 8,
+      kind: 'speech',
+      day: 1,
+      actor: 'DeepSeek',
+      title: '轮流发言',
+      text,
+      boundaries: Array.from({ length: text.length + 1 }, (_, i) => i / 6),
+    };
+    const original = timedText([line]);
+    const marked = timedText([{ ...line, timeoutCaption: true }]);
+    expect(marked.srt).toBe(original.srt.trimEnd() + '……\n（发言超时，没说完）\n');
+  });
+
   it('字幕只引用当前镜头，标出独白，按实际时长分句，章节不提前写出胜方', () => {
     const first: TimedScene = {
       start: 0,
