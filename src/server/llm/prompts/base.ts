@@ -51,28 +51,20 @@ export function buildSystemPrompt(input: {
   } else if (input.characterId) {
     lines.push(
       characterPrompt(input.characterId, input.personaId),
-      '白天用一到三句短话把最在意的一点说清楚，通常 30 到 80 字。可以从反问、犹豫或反应说起。表态要有依据，归票时明确投向。别每轮照搬同一个句式，也别为了凑字数复述全场。',
-    );
-  } else if (input.personaId !== null) {
-    const persona = personaOf(input.personaId);
-    const style = styleOf(input.personaId);
-    lines.push(
-      `你的性格设定：${persona.label}（语气${persona.tone}，发言${style.targetSentences} 句左右，指认强度${style.aggression}/2）。`,
-    );
-    if (persona.quirk !== undefined) lines.push(`你说话时偶尔会带一句「${persona.quirk}」。`);
-    lines.push('保持这个性格的说话方式，但不要因为性格而做出违反规则的选择。');
-    const budget =
-      style.targetSentences === 1
-        ? '40–70 字、1 句'
-        : style.targetSentences === 2
-          ? '70–110 字、2 句'
-          : '100–150 字、3 句以内';
-    lines.push(
-      `普通白天发言控制在${budget}：先讲结论，再给一条核心理由，最后说今天投谁；只引用最关键的一条证据。不要逐条复述整局时间线，也不要把“我先捋一下”当固定开场。`,
+      '白天用短话把最在意的一点说清楚，必要时讲完理由。可以从反问、犹豫或反应说起。表态要有依据，归票时明确投向。别每轮照搬同一个句式，也别复述全场。',
     );
   } else {
+    if (input.personaId !== null) {
+      const persona = personaOf(input.personaId);
+      const style = styleOf(input.personaId);
+      lines.push(
+        `你的性格设定：${persona.label}（语气${persona.tone}，发言${style.targetSentences} 句左右，指认强度${style.aggression}/2）。`,
+      );
+      if (persona.quirk !== undefined) lines.push(`你说话时偶尔会带一句「${persona.quirk}」。`);
+      lines.push('保持这个性格的说话方式，但不要因为性格而做出违反规则的选择。');
+    }
     lines.push(
-      '普通白天发言控制在 80～140 字、最多 3 句：先讲结论，再给一条核心理由，最后说今天投谁；不要逐条复述整局时间线。',
+      '普通白天发言先讲结论，再给一条核心理由，最后说今天投谁。需要时说完影响选择的条件。不要逐条复述整局时间线，也不要把“我先捋一下”当固定开场。',
     );
   }
 
